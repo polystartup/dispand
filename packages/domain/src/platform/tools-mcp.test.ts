@@ -10,7 +10,7 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
 import { jobTokenOf } from "./token.ts";
-import { runnerGrantCurrent, stopAsking, exposedName, exposedTools } from "./exposed.ts";
+import { runnerGrantCurrent, exposedName, exposedTools } from "./exposed.ts";
 import { handleJobToolsMcp } from "./tools-mcp.ts";
 
 const servers: FakeMcp[] = [];
@@ -402,6 +402,23 @@ test("an always allow that comes after another answer grants nothing", async () 
   expect((await call(router.agents.toolAsk, { id: s.agent.id }, { context: s.context }))[0]!.actions.map((a) => a.permission === "ask")).toEqual([true, true]);
 });
 
+test("the engine itself refuses always allow on a CLI tool question, with or without a remember scope, and grants nothing", async () => {
+  const s = await setup();
+  const create = await named(s.client, "github_create_issue");
+  const flags = async () => (await call(router.agents.toolAsk, { id: s.agent.id }, { context: s.context }))[0]!.actions.map((a) => a.permission === "ask");
+  // One of the agent's tools (a scope is offered), then a name that stands for nothing (none is).
+  for (const toolName of [`mcp__job_tools__${create}`, `mcp__other__${create}`]) {
+    const id = await s.ask(toolName, {}, true);
+    const [asked] = await s.context.db.select().from(questions).where(eq(questions.id, id));
+    expect(!!asked!.remember).toBe(toolName.startsWith("mcp__job_tools__"));
+    await expect(
+      s.context.engine.answer(id, { kind: "permission", decision: "allow-always" }, { type: "user", userId: s.context.ownerId }),
+    ).rejects.toMatchObject({ code: "INVALID" });
+    expect((await s.context.db.select().from(questions).where(eq(questions.id, id)))[0]).toMatchObject({ status: "pending", answer: null });
+  }
+  expect(await flags()).toEqual([true, true]);
+});
+
 test("always allow on a runner tool records its identity and grants only its action", async () => {
   const s = await setup();
   const [harness] = await s.context.db.select().from(harnesses).where(eq(harnesses.id, s.agent.harnessId));
@@ -427,8 +444,6 @@ test("always allow on a runner tool records its identity and grants only its act
   expect(await runnerGrantCurrent(s.context.db, s.runId, name, question!.about!)).toBe(true);
   await s.context.db.update(agentTools).set({ unasked: [] }).where(eq(agentTools.agentId, s.agent.id));
   expect(await runnerGrantCurrent(s.context.db, s.runId, name, question!.about!)).toBe(false);
-  await s.context.db.update(toolsTable).set({ runnerTool: "replacement" }).where(eq(toolsTable.id, s.tool.id));
-  expect(await stopAsking(s.context.db, s.runId, name, question!.about)).toBe(false);
 });
 
 test("off actions disappear from the Job tools list and refuse even a saved approval", async () => {
@@ -456,7 +471,6 @@ test("workspace-disabled actions disappear from cloud specs and the Job endpoint
   const denied = await s.client.callTool({ name: list, arguments: {} });
   expect(denied.isError).toBe(true);
   expect(s.calls).toEqual([]);
-  expect(await stopAsking(s.context.db, s.runId, `mcp__job_tools__${list}`, null)).toBe(false);
   await call(router.tools.setActionEnabled, { toolId: s.tool.id, action: "list_issues", enabled: true }, { context: s.context });
   expect((await s.client.listTools()).tools.map((t) => t.name)).toContain(list);
 });
