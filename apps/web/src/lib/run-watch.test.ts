@@ -353,3 +353,45 @@ test("a polled reference streams once its run is also shown in the foreground, s
   expect(fake.runs.stream).toHaveBeenLastCalledWith({ runId: last }, expect.anything());
   expect(page.result.current.state?.run.id).toBe(last);
 });
+
+test("a refusal learned by a refresh or a consent read ends the watch too", async () => {
+  openStreams();
+  const hook = renderHook(() => useRunWatch("run_a"));
+  await waitFor(() => expect(hook.result.current.state?.run.id).toBe("run_a"));
+  fake.runs.get.mockRejectedValue(new ORPCError("NOT_FOUND"));
+  await expect(refreshRun("run_a")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(hook.result.current).toEqual({ state: null, interrupted: false, syncedAt: null, unavailable: true });
+  expect((fake.runs.stream.mock.calls[0]![1]!.signal as AbortSignal).aborted).toBe(true);
+
+  const q = question({ runId: "run_c", stepRunId: "s1", status: "answered", consent: "awaiting" });
+  fake.runs.stream.mockImplementation(async (_input, options) =>
+    (async function* () {
+      yield { type: "snapshot" as const, ...snap("run_c") };
+      yield { type: "question" as const, question: q };
+      await new Promise((resolve) => options!.signal!.addEventListener("abort", resolve));
+    })(),
+  );
+  const consent = renderHook(() => useRunWatch("run_c"));
+  await waitFor(() => expect(consent.result.current.unavailable).toBe(true));
+  expect(consent.result.current.state).toBeNull();
+});
+
+test("a run left to references alone gives the last stream back for the next conversation", async () => {
+  openStreams();
+  const ids = Array.from({ length: MAX_RUN_STREAMS - 1 }, (_, i) => `run_${i}`);
+  ids.forEach((id) => renderHook(() => useRunWatch(id, { background: true })));
+  // A run page and a reference to the same run: it takes the last stream.
+  const page = renderHook(() => useRunWatch("run_x"));
+  const reference = renderHook(() => useRunWatch("run_x", { background: true }));
+  await waitFor(() => expect(fake.runs.stream).toHaveBeenCalledTimes(MAX_RUN_STREAMS));
+  await waitFor(() => expect(reference.result.current.state?.run.id).toBe("run_x"));
+  const stream = fake.runs.stream.mock.calls.at(-1)![1]!.signal as AbortSignal;
+  page.unmount();
+  await waitFor(() => expect(stream.aborted).toBe(true));
+  // Polled at once, with nothing shown as interrupted.
+  await waitFor(() => expect(fake.runs.get).toHaveBeenCalledWith({ runId: "run_x" }, expect.anything()));
+  expect(reference.result.current.interrupted).toBe(false);
+  const chat = renderHook(() => useRunWatch("run_chat"));
+  await waitFor(() => expect(chat.result.current.state?.run.id).toBe("run_chat"));
+  expect(fake.runs.stream).toHaveBeenLastCalledWith({ runId: "run_chat" }, expect.anything());
+});

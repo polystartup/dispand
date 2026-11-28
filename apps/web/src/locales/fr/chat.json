@@ -77,6 +77,7 @@
     "startAnew": "Rien ne se relance tout seul, et cette conversation n’accepte plus de messages. Vérifiez la raison ci-dessus, puis lancez un nouveau travail pour ce qui manque encore."
   },
   "reconnecting": "Reconnexion aux mises à jour en direct…",
+  "unavailable": "Cette conversation n’est plus disponible.",
   "progress": "Progression",
   "step": "Étape",
   "stepStatus": {
