@@ -69,6 +69,7 @@
     "subtitle": "Vous êtes connecté·e, mais vous n’êtes affecté·e à aucun espace de travail.",
     "ask": "Demandez au propriétaire de {{organization}} de vous en attribuer un :",
     "noOrganization": "Vous ne faites partie d’aucune organisation. Demandez une nouvelle invitation à la personne qui vous a invité·e.",
+    "madeOwner": "{{name}} est désormais propriétaire de l’organisation.",
     "failed": "Impossible de charger qui contacter."
   }
 }

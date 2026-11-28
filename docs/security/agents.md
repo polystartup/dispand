@@ -441,7 +441,8 @@
   name the runner was told but the owner put back since is refused there for lack of an
   approval, and asks again from the session's next start.
 - **A Job's token is the only way into the Job endpoint (`/mcp/job`), and it dies with the
-  Job.** It is 32 random bytes, made when the Job is created. The database keeps its SHA-256 (to
+  Job.** It is 32 random bytes, made when the Job is created, and replaced each time a personal
+  action pauses: the token its stopped worker held is dead, and a resume's start gets the new one. The database keeps its SHA-256 (to
   find the Job) and its sealed form (to hand it to the Job's CLI sessions at each start), never
   the token; it is not kept with the step, not in a run's view, and never sent to the browser.
   The endpoint answers 401 without a valid token of a Job still going, and every tool call is

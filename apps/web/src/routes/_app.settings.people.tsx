@@ -11,6 +11,7 @@ import { OrganizationPeople } from "../components/settings/OrganizationPeople.ts
 import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitations.tsx";
 import { List } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
+import { noteHandover } from "../lib/handover-notice.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/settings/people")({ component: People });
@@ -29,7 +30,9 @@ function People() {
   const router = useRouter();
   const [newOwner, setNewOwner] = useState<string>();
   // The root's guard holds the person's roles: read again, as their ownership is gone.
-  const transferred = async (name: string) => {
+  const transferred = async (name: string, noWorkspace: boolean) => {
+    // With no role left, the invalidation replaces this page with the no-workspace screen, which says it.
+    if (noWorkspace) noteHandover(name);
     await router.invalidate();
     setNewOwner(name);
   };
@@ -57,7 +60,7 @@ function People() {
 }
 
 /** What only the organization's owner manages: all its people, those it deleted, and its data retention. */
-function OwnerSections({ onTransferred }: { onTransferred: (name: string) => void }) {
+function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWorkspace: boolean) => void }) {
   const retention = useQuery(orpc.organization.retention.queryOptions());
   return (
     <>

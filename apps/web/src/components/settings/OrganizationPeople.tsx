@@ -18,7 +18,13 @@ const selectClass = "min-h-11 rounded-md border border-input bg-surface px-3 tex
  * workspace, takes it away, removes them from the organization, deletes them, or hands them its
  * ownership (`onTransferred`: the page's own rights have changed).
  */
-export function OrganizationPeople({ retentionDays, onTransferred }: { retentionDays: number; onTransferred: (name: string) => void }) {
+export function OrganizationPeople({
+  retentionDays,
+  onTransferred,
+}: {
+  retentionDays: number;
+  onTransferred: (name: string, keepsNoWorkspace: boolean) => void;
+}) {
   const { t } = useTranslation(["settings", "common"]);
   const directory = useQuery(orpc.organization.directory.queryOptions({ retry: false }));
   const status = useRef<HTMLParagraphElement>(null);
@@ -28,12 +34,12 @@ export function OrganizationPeople({ retentionDays, onTransferred }: { retention
   const unassign = useMutation(orpc.organization.unassign.mutationOptions());
   const archive = useMutation(orpc.organization.archiveMember.mutationOptions());
   const remove = useMutation(orpc.organization.removeMember.mutationOptions());
-  // Who was confirmed as the new owner: a later read of the directory may not list them.
-  const [heir, setHeir] = useState("");
+  // Who was confirmed as the new owner, and whether the owner is left with no workspace: a later read of the directory may not say.
+  const [heir, setHeir] = useState({ name: "", noWorkspace: false });
   const transfer = useMutation(
     orpc.organization.transferOwnership.mutationOptions({
       // The mutation's own callback, not one of `mutate`'s: the page reads its rights again even if left meanwhile.
-      onSuccess: () => onTransferred(heir),
+      onSuccess: () => onTransferred(heir.name, heir.noWorkspace),
     }),
   );
   const failed = assign.error ?? unassign.error ?? archive.error ?? remove.error ?? transfer.error;
@@ -77,7 +83,7 @@ export function OrganizationPeople({ retentionDays, onTransferred }: { retention
             focusStatus={() => status.current?.focus()}
             onRemove={() => act(() => remove.mutate({ userId: person.userId }, done(t("organizationPeople.left", { name: person.name }))))}
             onTransfer={() => {
-              setHeir(person.name);
+              setHeir({ name: person.name, noWorkspace: kept.length === 0 });
               act(() => transfer.mutate({ userId: person.userId }));
             }}
             onAssign={(workspaceId, role) =>

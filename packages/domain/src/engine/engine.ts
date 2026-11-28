@@ -2,7 +2,7 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, type AskTarget, type Grant, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
+import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -1392,7 +1392,7 @@ export class Engine {
       const route: Route = { ...move.route, left };
       const [moved] = await tx
         .update(questions)
-        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(now) })
+        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(route.hop, now) })
         .where(eq(questions.id, q.id))
         .returning();
       await recordAudit(tx, {
@@ -2121,7 +2121,9 @@ export class Engine {
     // The runner lost the session: answers and chat messages wait until the resume has carried
     // what it missed, as during a reconcile, or they would go to the lost session (which the runner
     // reports only once) and be marked delivered.
-    if (event.type === "error" && event.kind === "not-running") await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
+    // So did one stopped as its grant ended (`GRANT_ENDED`).
+    const lost = event.type === "error" && (event.kind === "not-running" || event.message === GRANT_ENDED);
+    if (lost) await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
     else await this.handleEvent(sessionId, event, from);
     // The chat may be idle now (a replay too, if the process stopped before): its next queued message goes.
     if (SETTLING.has(event.type)) {
@@ -3027,6 +3029,9 @@ export class Engine {
         return null;
       }
       case "session-ended":
+        // The worker its grant's end stopped mid-turn is gone: its action goes on, every check run again (`resumeClaimed`).
+        // Not a chat whose resumed turn has ended since (idle): the reason stays on its row after a resume, as every pause's does.
+        if (step.placement?.kind === "personal" && step.pendingAction?.paused === "grant" && !step.working && step.turnStatus !== "idle") return "resume";
         // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
         // next input starts a fresh worker (`chatInput`).
         if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
@@ -3107,7 +3112,7 @@ export class Engine {
             addresseeId: event.payload.kind === "consult" ? null : addressee,
             route: routed?.route ?? null,
             // A routed question's first hop has 72 h (`sweepEscalations`).
-            answerBy: routed ? answerBy() : null,
+            answerBy: routed ? answerBy(routed.route.hop) : null,
             // A personal action's: the worker that asks it, by its grant (`personalAnswer`).
             grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
             runId: step.runId,
@@ -3187,6 +3192,18 @@ export class Engine {
         }
         return (await this.complete(tx, step, { result: event.text }, out)) ? "advance" : null;
       case "error":
+        // Its runner stopped this personal worker because its grant ended (`GRANT_ENDED`, whatever kind marks it):
+        // its enrollment ended, a check denied it, or its deadline passed while Dispand couldn't renew it. The
+        // engine's own pause ended it, or it was between turns: nothing more, as at its retirement. Mid-turn,
+        // its session is lost and it pauses for why; when its checks still pass, until its worker is gone
+        // (`grant`, `session-ended`). It goes on only on a fresh grant, every check run again.
+        if (step.placement?.kind === "personal" && event.message === GRANT_ENDED && ACTIVE_STEP.includes(step.status)) {
+          if (!step.working && (step.pendingAction?.paused || step.turnStatus === "idle")) return null;
+          const checked = await checkPlacement(tx, step.id);
+          await this.unconfirm(tx, step, out);
+          await this.pauseIn(tx, step.id, { kind: "resume" }, checked.kind === "paused" ? checked.reason : "grant", out);
+          return null;
+        }
         // A personal step this engine paused had its grant, and so its worker, ended by that pause: whatever that
         // worker reports fails nothing and resumes nothing; the step waits for its recovery. A replacement holds a
         // grant of its own, and its errors count.
@@ -3541,31 +3558,46 @@ export class Engine {
   private async pausePersonal(stepId: string, action: PendingAction, reason: Paused) {
     const out: Out[] = [];
     await this.db.transaction(async (tx) => {
-      // The step's row first, then its grants, as a turn's end does.
-      const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+      // Its run first, as every path that changes a run's row and its steps (the token below; `lockRun`).
+      const [step] = await tx.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, stepId));
       if (!step) return;
-      // Its slot goes back even mid-turn: nothing it waits for was sent.
-      await release(tx, step, out, this.refused);
-      await endStepGrants(tx, stepId, "paused");
-      await this.hold(tx, stepId, action, out);
-      // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
-      const [held] = await tx
-        .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
-        .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
-        .returning();
-      if (held) {
-        out.push({ type: "step", step: stepView(held) });
-        // Answers it had taken in but not yet delivered now wait for its recovery.
-        const recorded = await tx
-          .select()
-          .from(questions)
-          .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
-        for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
-      }
-      await this.auditPersonal(tx, stepId, "job.paused", { reason });
+      await lockRun(tx, step.runId);
+      await this.pauseIn(tx, stepId, action, reason, out);
     });
     this.publish(out);
+  }
+
+  /** `pausePersonal` inside `tx`, its run locked, what it tells left in `out`. */
+  private async pauseIn(tx: Tx, stepId: string, action: PendingAction, reason: Paused, out: Out[]) {
+    // The step's row first, then its grants, as a turn's end does.
+    const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+    if (!step) return;
+    // Its slot goes back even mid-turn: nothing it waits for was sent.
+    await release(tx, step, out, this.refused);
+    await endStepGrants(tx, stepId, "paused");
+    // The Job's token its stopped worker held dies with the pause: a resume's start reads the new one (`jobTokenOf`), as a reopened chat's does.
+    const [run] = await tx.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, step.runId));
+    if (this.secrets && run?.tokenHash) {
+      const token = issueJobToken(this.secrets, step.runId);
+      await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+    }
+    await this.hold(tx, stepId, action, out);
+    // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
+    const [held] = await tx
+      .update(stepRuns)
+      .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
+      .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
+      .returning();
+    if (held) {
+      out.push({ type: "step", step: stepView(held) });
+      // Answers it had taken in but not yet delivered now wait for its recovery.
+      const recorded = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
+      for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
+    }
+    await this.auditPersonal(tx, stepId, "job.paused", { reason });
     counts.counter("dispand.personal.pauses").add(1, { "dispand.pause.reason": reason });
     emitLog("engine", "info", "personal action paused", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
   }
@@ -3637,7 +3669,8 @@ export class Engine {
         .returning();
       if (!step || !row) return null;
       await this.auditPersonal(tx, step.id, "question.awaitingConsent", { enrollmentId }, undefined, row.id);
-      out.push({ type: "question", question: questionView(row) });
+      // With the step as locked: one that ended meanwhile is told as ended, as `consentsEnded` would.
+      out.push({ type: "question", question: questionView(row, step) });
       return row;
     });
     this.publish(out);
@@ -4106,10 +4139,25 @@ export class Engine {
     }
   }
 
+  /**
+   * A personal step ended with answers still awaiting its subscriber's consent: each is told again
+   * with the step ended (`questionView`), so nobody reads it as waiting any more, and the
+   * subscriber's Inbox count drops (`questions.stream`).
+   */
+  private async consentsEnded(tx: Tx, step: StepRow, out: Out[]) {
+    if (step.placement?.kind !== "personal") return;
+    const awaiting = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.stepRunId, step.id), sql`${questions.consent}->>'state' = 'awaiting'`, isNull(questions.deliveredAt)));
+    for (const q of awaiting) out.push({ type: "question", question: questionView(q, step) });
+  }
+
   /** Completes the step; its questions still pending (orphaned ones included) expire. */
   private async complete(tx: Tx, step: StepRow, outputs: Record<string, string>, out: Out[]): Promise<boolean> {
     const row = await endStep(tx, step, { status: "succeeded", outputs }, out);
     if (!row) return false;
+    await this.consentsEnded(tx, row, out);
     await release(tx, row, out, this.refused);
     // A checkpoint's Approval asked in a chat is the root's, not the step's: it stays.
     await this.expire(tx, eq(questions.stepRunId, step.id), out);
@@ -4177,6 +4225,7 @@ export class Engine {
   private async fail(tx: Tx, step: StepRow, error: string, out: Out[], stop?: StopReason) {
     const row = await endStep(tx, step, { status: "failed", error }, out);
     if (!row) return;
+    await this.consentsEnded(tx, row, out);
     // A failed iteration fails its loop too: nothing else would close the loop's row.
     if (step.iteration > 0) {
       const [run] = await tx.select({ workflowId: runs.workflowId, version: runs.version, def: runs.def }).from(runs).where(eq(runs.id, step.runId));

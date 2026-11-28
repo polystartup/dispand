@@ -80,7 +80,11 @@
   explicit recovery: neither CLI restores a pending request in a replacement worker. `grant.check` repeats the checks and renews the deadline; an
   expired, ended or failing grant is denied and deleted. Grants end, with `grant.end` to their
   runner, at turn end, when the step ends or pauses, when a newer one replaces them, and when
-  their enrollment ends. Personal execution stays off behind `personalSwitch`: nothing is placed
+  their enrollment ends. One that ends otherwise while its step is at work (its enrollment ended,
+  a check denied it, its deadline passed on the runner) has its worker stopped by the runner with
+  the protocol's `GRANT_ENDED` words, whatever kind marks the error: the step pauses for why
+  (`grant` when its checks still pass), and goes on only on a fresh grant, every check run again:
+  once that worker is gone (`session-ended`, or its runner's next report no longer lists it). Personal execution stays off behind `personalSwitch`: nothing is placed
   personally, the hub denies every grant check (`dispand.runner.personal_refusals`), and the
   runner refuses a start that carries a grant.
   `hub.request` sends

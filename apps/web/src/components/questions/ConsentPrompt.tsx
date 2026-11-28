@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { refreshRun } from "../../lib/run-watch.ts";
 
-type Consenting = { id: string; runId: string; consent?: "awaiting" | "given"; recovery?: boolean; yoursToConsent?: boolean };
+type Consenting = { id: string; runId: string; consent?: "awaiting" | "given" | "ended"; recovery?: boolean; yoursToConsent?: boolean };
 
 /**
  * Another person's answer to a personal action: its subscriber continues it with one action of their
  * own (`questions.consent`), without answering again; anyone else sees it wait; a paused action's answer
- * waits for its recovery. Nothing for any other question.
+ * waits for its recovery; once the Job ended without it, everyone reads that. Nothing for any other question.
  */
 export function ConsentPrompt({ question }: { question: Consenting }) {
   const { t } = useTranslation("questions");
@@ -20,6 +20,12 @@ export function ConsentPrompt({ question }: { question: Consenting }) {
       </p>
     );
   if (question.yoursToConsent) return <Continue question={question} />;
+  if (question.consent === "ended")
+    return (
+      <p role="status" className="text-[13px] text-muted">
+        {t("consent.ended")}
+      </p>
+    );
   return question.consent === "awaiting" ? (
     <p role="status" className="text-[13px] text-muted">
       {t("consent.waiting")}

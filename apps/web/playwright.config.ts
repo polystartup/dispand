@@ -8,10 +8,11 @@ const COLLECTOR = "http://127.0.0.1:3199";
 // port fails the run at once, with Playwright saying which port is already used.
 const reuseExistingServer = false;
 
-const server = (port: number) => ({
+const server = (port: number, extra: Record<string, string> = {}) => ({
   command: `pnpm exec vite dev --port ${port} --strictPort`,
   url: `http://localhost:${port}`,
   env: {
+    ...extra,
     DATABASE_URL: "pglite://memory",
     BETTER_AUTH_URL: `http://localhost:${port}`,
     DISPAND_GIT_FILE_URLS: "1",
@@ -36,13 +37,20 @@ const CHAINS = [
 
 /** The projects of the specs that share an app and its owner: "main-1" takes every spec the others don't name. */
 const main = [
-  { name: "main-1", testIgnore: specs("custom-setup", "assistant", "harness-choice", ...CHAINS.flat()), port: 3100 },
+  { name: "main-1", testIgnore: specs("custom-setup", "consent-escalation", "assistant", "harness-choice", ...CHAINS.flat()), port: 3100 },
   ...CHAINS.map((chain, i) => ({
     name: `main-${i + 2}`,
     testMatch: specs("auth", "settings", ...chain, "yz-audit", "zzz-telemetry"),
     port: 3103 + i,
   })),
 ];
+
+/**
+ * consent-escalation.spec.ts's own app, started with the "custom-setup" project: there the person who
+ * started a run has a second before its question escalates (development only), which would move any
+ * other spec's questions.
+ */
+const CONSENT_APP = { project: "custom-setup", port: 3107, env: { DISPAND_STARTER_HOP_MS: "1000" } };
 
 const projects = [
   // Each "main-N" first runs its setup on the fresh app (auth.setup.ts: the owner, signed in), then
@@ -51,7 +59,8 @@ const projects = [
     { name: `setup-${name}`, testMatch: /auth\.setup\.ts$/, use: { baseURL: `http://localhost:${port}` } },
     { name, ...match, dependencies: [`setup-${name}`], use: { baseURL: `http://localhost:${port}`, storageState: authFile(name) } },
   ]),
-  { name: "custom-setup", testMatch: specs("custom-setup"), use: { baseURL: "http://localhost:3101" } },
+  // consent-escalation.spec.ts runs here, on an app of its own (`CONSENT_APP`).
+  { name: "custom-setup", testMatch: specs("custom-setup", "consent-escalation"), use: { baseURL: "http://localhost:3101" } },
   { name: "assistant", testMatch: specs("assistant"), use: { baseURL: "http://localhost:3102" } },
   { name: "harness-choice", testMatch: specs("harness-choice"), use: { baseURL: "http://localhost:3106" } },
 ];
@@ -84,5 +93,6 @@ export default defineConfig({
     ...projects
       .filter((p) => !p.name.startsWith("setup-") && (!process.env.E2E_PROJECT || p.name === process.env.E2E_PROJECT))
       .map((p) => server(Number(new URL(p.use.baseURL).port))),
+    ...(!process.env.E2E_PROJECT || process.env.E2E_PROJECT === CONSENT_APP.project ? [server(CONSENT_APP.port, CONSENT_APP.env)] : []),
   ],
 });

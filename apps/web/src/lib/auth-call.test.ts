@@ -1,8 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createI18n } from "./i18n.ts";
-import { AuthCallError, authCall, authErrorMessage } from "./auth-call.ts";
+
+const client = vi.hoisted(() => ({ signOut: vi.fn() }));
+vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
+const { AuthCallError, authCall, authErrorMessage, signOut } = await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
   await expect(authCall(async () => ({ data: { ok: true }, error: null }))).resolves.toEqual({ ok: true });
@@ -29,6 +32,20 @@ test("authErrorMessage maps statuses to client-safe text, in the page's language
   expect(authErrorMessage(en, new AuthCallError(500))).toBe("Something went wrong. Try again.");
   expect(authErrorMessage(en, new Error("anything"))).toMatch(/reach the server/);
   expect(authErrorMessage(fr, new AuthCallError(401))).toBe("E-mail ou mot de passe incorrect.");
+});
+
+test("signOut tells the other tabs once the session has ended, and not when it hasn't", async () => {
+  const heard = vi.fn();
+  const channel = new BroadcastChannel("dispand-sign-out");
+  channel.onmessage = heard;
+  client.signOut.mockResolvedValueOnce({ data: {}, error: null });
+  await signOut();
+  await vi.waitFor(() => expect(heard).toHaveBeenCalledOnce());
+  client.signOut.mockResolvedValueOnce({ data: null, error: { status: 500 } });
+  await expect(signOut()).rejects.toBeInstanceOf(AuthCallError);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(heard).toHaveBeenCalledOnce();
+  channel.close();
 });
 
 test("the Better Auth client is only used inside auth-call.ts", () => {

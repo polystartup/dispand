@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  GRANT_ENDED,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -79,8 +80,8 @@ export type SessionsOptions = {
 
 /** A personal action runs only in the container runner, in a gVisor worker: never on the bare install or under runc. */
 export const PERSONAL_NEEDS_GVISOR = "this runner can't run this personal action: personal subscriptions run only in the container runner under gVisor";
-/** A grant's session ends when its grant does: Dispand pauses the action. */
-export const GRANT_ENDED = "this action's personal grant ended";
+/** A grant's session ends when its grant does (its words: the protocol's): Dispand pauses the action. */
+export { GRANT_ENDED };
 /** How long a grant waits for the runtime to confirm its run's previous worker is gone before it stays paused. */
 export const TEARDOWN_WAIT_MS = 60_000;
 

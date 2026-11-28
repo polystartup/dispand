@@ -470,6 +470,7 @@
     "failed": "Could not continue. It may have changed: reload and look again.",
     "waiting": "Answered. Waiting for the subscriber to continue it.",
     "recovery": "Answered. The action is paused and needs recovery before it can continue.",
+    "ended": "Answered. The Job ended before the subscriber continued with this answer.",
     "answeredByOther": "Answered by someone else"
   }
 }
