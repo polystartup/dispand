@@ -26,6 +26,8 @@ export type ServerConfig = {
   filesDir: string;
   /** Development only: `DISPAND_GIT_FILE_URLS=1` lets marketplaces be `file://` Git URLs (e2e fixtures). */
   gitFileUrls: boolean;
+  /** Development only: `DISPAND_STARTER_HOP_MS`, how long the person who started a run has before its question escalates, instead of 72 h (e2e). */
+  starterHopMs?: number;
   /** Where a trace is opened (`DISPAND_TRACE_URL`, an http(s) URL with `{traceId}`): the Audit page links there. */
   traceUrl?: string;
 };
@@ -61,6 +63,8 @@ export function loadServerConfig(
   // Optional: empty is unset (Compose passes it through empty when it isn't given).
   const previousKey = env.DISPAND_SECRET_KEY_PREVIOUS?.trim() || undefined;
   if (previousKey !== undefined && !key32.test(previousKey)) throw new Error("DISPAND_SECRET_KEY_PREVIOUS must be 32 bytes, base64");
+  const hopMs = production ? undefined : env.DISPAND_STARTER_HOP_MS?.trim() || undefined;
+  if (hopMs !== undefined && !/^[1-9][0-9]{0,8}$/.test(hopMs)) throw new Error("DISPAND_STARTER_HOP_MS must be a number of milliseconds");
   const traceUrl = env.DISPAND_TRACE_URL?.trim() || undefined;
   if (traceUrl && (!/^https?:\/\//.test(traceUrl) || !traceUrl.includes("{traceId}") || !URL.canParse(traceUrl.replaceAll("{traceId}", "0")))) {
     throw new Error("DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it");
@@ -78,6 +82,7 @@ export function loadServerConfig(
     host: env.HOST,
     filesDir: settings.DISPAND_FILES_DIR!,
     gitFileUrls: !production && env.DISPAND_GIT_FILE_URLS === "1",
+    ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
   };
 }
