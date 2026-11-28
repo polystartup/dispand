@@ -9,8 +9,8 @@
   runs a call only when it finds, in its own records, an approval of that Job for that tool and
   those arguments (key order aside), answered with an allowance and not used yet, and uses it
   up: it never takes the runner's word that the owner said yes, an approval allows one call,
-  and "always allow" is no approval of later calls: it is the owner taking that action off
-  the agent's asking ones ([agents.md](agents.md)), and the answer itself is used up as it is given. The name a tool is asked and called under
+  and a remembered answer (run-only or future-run, [agents.md](agents.md)) is no approval of later calls either: it
+  changes what asks, and a remembered Allow uses up the approval it was given on. The name a tool is asked and called under
   is derived from the tool's id and the action's name alone, so an approval can't move to
   another tool or action; a tool's schema is passed on as data and never compiled. That name
   is words cut short and a mark, so the question the owner answers also carries, from the

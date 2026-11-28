@@ -420,16 +420,14 @@
   remembered decisions (`runs.remembered`) end with the run and carry no version. Tools reached by URL and runner tools
   have this list; runner tools use it in Job sessions only. The list changes in three ways, each a person's: a member on the
   agent's page; an item of a proposal a person approved (the write is a grant: an agent
-  can list it, never make it on its own); and the answer "always allow" to an approval of
-  that action, in a cloud session or a Job's CLI session. For a CLI session the server resolves
-  the name the question was asked under (which stands for one tool and action for good) on
-  the run's own agent; a name that stands for nothing the agent chose grants nothing, and the
-  runner is then told "allow", once. On "always", the runner only stops asking about that
-  name of the Job's tools server in the session that asked. So no agent removes its own questions. Accepted: an unasked action that reaches outside (a search,
+  can list it, never make it on its own); and a person's future-run Allow to an approval of
+  that action in a Job's cloud or CLI session (`agents/remember.ts`, offered as above). The older "always allow" is
+  refused on every question that offers a remember scope and on every CLI tool question (`mcp__`), first by
+  `questions.answer` and again by the engine (`questions.answer.chooseScope`). So no agent removes its own questions. Accepted: an unasked action that reaches outside (a search,
   a fetch) can carry in its arguments what the Job read; the owner keeps such actions asking
   on agents that read confidential tables. An unasked action also runs for a session in
   `bypassPermissions` mode. Run/Ask/Off changes keep the two lists disjoint under a row lock;
-  a late Always answer cannot re-enable an Off action. Off names remain saved if discovery
+  a late future-run Allow cannot re-enable an Off action. Off names remain saved if discovery
   temporarily omits them, even when another permission changes. Unrelated agent updates preserve both
   lists, and an explicit unasked list that would restore an Off action is refused. Enabling an
   action selects Ask; changing it to Run is a separate grant. Runner denials are sent to live

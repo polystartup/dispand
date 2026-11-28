@@ -1,6 +1,6 @@
 // A sandboxed session's tools reach its CLI only over the CLI's own control channel: the
-// supervisor connects to every MCP server the session gets (the Job's, tools by URL with their
-// headers, runner tools through `mcp-proxy`), and offers them to Claude Code as in-process SDK
+// supervisor connects to every MCP server the session gets (the Job's two, `job` and `job_tools`,
+// with the Job's token; runner tools through `mcp-proxy`), and offers them to Claude Code as in-process SDK
 // servers, to Codex as dynamic tools. No process in the worker holds a tool's address, token or
 // command, so none can call one without the CLI, whose calls the permission broker decides.
 import type { McpSdkServerConfigWithInstance, McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
