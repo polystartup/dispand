@@ -369,8 +369,13 @@
   workflow through `runs.stream` and shows the chat's questions inline; they are counted in
   the Inbox too, and answering in either place updates both. Widgets showing one run share
   its watch (`apps/web/src/lib/run-watch.ts`); at most 3 run streams are open at once and other
-  runs are polled. An interrupted watch keeps its last snapshot. The chat shows a reconnecting
-  notice until a stream event or successful poll arrives. A quiet open stream leaves the notice hidden.
+  runs are polled. A watch that only refers to its run (`useRunWatch(id, { background: true })`)
+  never takes the last free stream, so the conversation or page a person works in keeps one. An
+  interrupted watch keeps its last snapshot and `syncedAt`, when the server last sent it. The
+  chat shows a reconnecting notice until a stream event or successful poll arrives. A quiet open
+  stream leaves the notice hidden. A run the server refuses to its reader (`NOT_FOUND`, the one
+  answer for a run gone, never there or not theirs) is `unavailable`: its watch drops the
+  snapshot and ends.
   The cap is per tab: the reverse proxy serves HTTP/2 (`deploy/README.md`), so several tabs
   don't exhaust the browser's connections.
   Grid and Table widgets (`type: "grid" | "table"`, `table_id` and a `config` of 1-20 field ids, plus a cover
