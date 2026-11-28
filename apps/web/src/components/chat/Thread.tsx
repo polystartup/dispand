@@ -27,6 +27,7 @@ import { useFormat } from "../../lib/format.ts";
 import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
+  JOB_TOOL,
   heldAttachments,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -44,6 +45,7 @@ import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
+import { JobPart } from "./JobPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 
 type Question = RunSnapshot["questions"][number];
@@ -394,6 +396,7 @@ const toolConfig = AuiConfig({
       [TRACE_TOOL]: { type: "backend", render: Trace },
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
+      [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },
       [CONSULT_TOOL]: { type: "backend", display: "standalone", render: ConsultPart },
     },

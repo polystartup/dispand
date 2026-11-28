@@ -135,5 +135,12 @@
   "artifactExpand": "Agrandir",
   "artifactGenerated": "Généré par l’agent. N’y saisissez ni mot de passe ni secret.",
   "artifactCollapse": "Réduire",
-  "artifactOpen": "Ouvrir"
+  "artifactOpen": "Ouvrir",
+  "job": "Job",
+  "jobLoading": "Chargement des détails…",
+  "jobUnavailable": "Les détails de ce Job ne sont pas disponibles.",
+  "jobOpen": "Ouvrir",
+  "jobStale": "Pas à jour : dernière réception à {{time}}",
+  "jobLastActivity": "Dernière activité le {{time}}",
+  "jobEnded": "Terminé le {{time}}"
 }
