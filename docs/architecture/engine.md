@@ -459,9 +459,10 @@
     process running the same application version, Temporal replays deterministic workflow code
     (changing it needs patching or worker versioning), and Restate keeps a call on the
     deployment it began on. A Job that waits days for an answer outlives several deploys.
-  - Steps are at least once in DBOS and Temporal: after a crash a step may run again, and the
-    library asks for idempotent steps. The engine promises less to repeat: a Tool step cut by a
-    restart fails and is never called again (`docs/PRODUCT.md`).
+  - Steps are at least once by default in DBOS and Temporal: after a crash a step may run
+    again, and the libraries ask for idempotent steps. The engine's rule is the other way: a Tool
+    step cut by a restart fails and is never called again (`docs/PRODUCT.md`), so each step would
+    need its retries turned off, which is the recovery these libraries are for.
   - graphile-worker backfills missed cron fires by a time window it can't limit otherwise, and
     only for tasks it already knew; the engine fires a schedule once, for the latest time
     missed.
