@@ -1,5 +1,5 @@
 import { APIConnectionError as AnthropicConnectionError, APIError as AnthropicError } from "@anthropic-ai/sdk";
-import { APIConnectionError as OpenAIConnectionError } from "openai";
+import { APIConnectionError as OpenAIConnectionError, APIError as OpenAIError } from "openai";
 import { createAnthropicClient } from "./anthropic.ts";
 import type { ClientDeps, ClientHarness, ModelClient } from "./model-client.ts";
 import { createChatClient } from "./openai-chat.ts";
@@ -48,6 +48,17 @@ export function retryDelay(err: unknown, retried: number): number | undefined {
   const asked = askedWait(header("retry-after-ms"), header("retry-after"));
   if (asked !== undefined) return asked <= MAX_RETRY_WAIT_MS ? asked : undefined;
   return 5_000 * 2 ** retried * (1 - Math.random() * 0.25);
+}
+
+/**
+ * Whether the provider refused the call for passing the model's context window: OpenAI's code,
+ * Anthropic's "prompt is too long", or the words OpenAI-compatible servers use (vLLM, llama.cpp,
+ * Mistral, Gemini). Only a 400 is read: the runner makes the call again with less history.
+ */
+export function contextTooLong(err: unknown): boolean {
+  if (!(err instanceof AnthropicError || err instanceof OpenAIError) || err.status !== 400) return false;
+  if (err instanceof OpenAIError && err.code === "context_length_exceeded") return true;
+  return /prompt is too long|context(?:[ _](?:length|window|size))|maximum context|input token count/i.test(err.message);
 }
 
 /** The wait a provider asks for, in milliseconds: `retry-after-ms`, else `retry-after` in seconds or as a date. */

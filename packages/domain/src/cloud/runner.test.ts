@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import OpenAI from "openai";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { currentTraceId, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -17,7 +18,7 @@ import { writeMemory } from "../memory/store.ts";
 import { TEXTS } from "./builtins.ts";
 import { createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES } from "./clients.ts";
 import { fixture } from "./fake-fetch.ts";
-import type { ChatItem } from "./model-client.ts";
+import { OMITTED_TEXT, type ChatItem } from "./model-client.ts";
 import { fakeModel, say, use, type Script } from "./test-model.ts";
 import { CloudRunner, textStream, type ToolCaller } from "./runner.ts";
 import { stored } from "../messages/index.ts";
@@ -886,6 +887,57 @@ test("a model call the provider asks to wait too long for fails the step at once
   const refused = await until(engine, await engine.startRun(workflow.id), "failed");
   expect(refused.error).toBe(stored("cloud.fail.providerError", { status: 503 }));
   expect(later.calls).toEqual([503]);
+});
+
+/** The refusal an OpenAI(-compatible) provider answers a call past the model's context window with. */
+const tooLong = () =>
+  OpenAI.APIError.generate(
+    400,
+    { error: { message: "Your input exceeds the context window of this model.", code: "context_length_exceeded" } },
+    undefined,
+    new Headers(),
+  );
+
+test("a call the provider finds too long is made again at once with half the history, and the step goes on", async () => {
+  // Two tool results of about 30k tokens each: within the default budget (`contextBudget`), not within half of it.
+  const tools: ToolCaller = {
+    specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+    call: async () => ({ text: "x".repeat(90_000), isError: false }),
+  };
+  const model = fakeModel(
+    use("Tool", {}, "c1"),
+    use("Tool", {}, "c2"),
+    () => {
+      throw tooLong();
+    },
+    say("Done."),
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  expect(model.inputs).toHaveLength(4);
+  expect(model.inputs[2]!.items.map((x) => x.role)).toEqual(["user", "assistant", "tool", "assistant", "tool"]);
+  // The oldest call and its result are left out; the task and the latest call stay.
+  expect(model.inputs[3]!.items).toEqual([
+    { role: "user", text: "Write a note." },
+    { role: "user", text: OMITTED_TEXT, omission: true },
+    ...model.inputs[2]!.items.slice(3),
+  ]);
+  // Only what was sent: the session keeps its whole history.
+  const [session] = await engine.db.select().from(cloudSessions);
+  expect(session!.items.filter((x) => x.role === "tool")).toHaveLength(2);
+  expect(session!.items.some((x) => x.role === "user" && x.omission)).toBe(false);
+});
+
+test("a call still too long with less history fails the step, saying so", async () => {
+  const refuse = () => {
+    throw tooLong();
+  };
+  const model = fakeModel(refuse, refuse, refuse);
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const run = await until(engine, await engine.startRun(workflow.id), "failed");
+  expect(run.error).toBe(stored("cloud.fail.contextTooLong"));
+  expect(model.inputs).toHaveLength(2);
 });
 
 test("a model call that fails once its answer began to stream isn't made again", async () => {
