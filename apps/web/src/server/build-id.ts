@@ -3,7 +3,7 @@
  * server of one image answers the same and a new image answers another. A development server has no
  * build; it and a build made without that setting answer "development", so no tab is ever behind.
  */
-export const BUILD_ID: string = import.meta.env.DISPAND_BUILD_ID ?? "development";
+export const BUILD_ID = (import.meta.env.DISPAND_BUILD_ID as string | undefined) ?? "development";
 
 /** The header every API response carries it in, for the page to compare with its own (`lib/build-watch.ts`). */
 export const BUILD_HEADER = "dispand-build";

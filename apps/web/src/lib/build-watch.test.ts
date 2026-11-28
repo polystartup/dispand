@@ -51,13 +51,6 @@ test("a deploy answering with two ids in turn reloads once for each, never in a 
   expect(reload).toHaveBeenCalledTimes(2);
 });
 
-test("an answer from the page's own build ends the wait", () => {
-  watch.seen("b");
-  watch.seen("a");
-  watch.atSafeMoment();
-  expect(reload).not.toHaveBeenCalled();
-});
-
 test("text typed in the page keeps it from reloading and shows the notice", () => {
   document.body.innerHTML = "<textarea></textarea>";
   document.querySelector("textarea")!.value = "half a message";

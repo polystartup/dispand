@@ -51,9 +51,9 @@ export function createBuildWatch(reload: () => void = () => location.reload()) {
     own(id: string) {
       own ??= id;
     },
-    /** A build id the server answered with: none (a proxy's error, a server that sends none) says nothing. */
+    /** A build id the server answered with: none (a proxy's error, a server that sends none) says nothing, and neither does the page's own. */
     seen(id: string | null | undefined) {
-      if (id && own) newer = id === own ? null : id;
+      if (id && own && id !== own) newer = id;
     },
     /** Reloads when the tab comes back into view. Returns its removal. */
     listen() {
@@ -62,7 +62,7 @@ export function createBuildWatch(reload: () => void = () => location.reload()) {
       return () => document.removeEventListener("visibilitychange", onVisible);
     },
     /** For `useSyncExternalStore`: whether the notice shows. */
-    subscribe(listener: () => void) {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
