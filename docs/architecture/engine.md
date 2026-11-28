@@ -463,10 +463,10 @@
     again, and the libraries ask for idempotent steps. The engine's rule is the other way: a Tool
     step cut by a restart fails and is never called again (`docs/PRODUCT.md`), so each step would
     need its retries turned off, which is the recovery these libraries are for.
-  - graphile-worker backfills missed cron fires by a time window it can't limit otherwise, and
-    only for tasks it already knew; the engine fires a schedule once, for the latest time
-    missed.
+  - graphile-worker doesn't backfill missed cron fires unless asked; with `fill` it backfills a
+    time window, only for tasks it already knew, and can't limit it otherwise. The engine fires a
+    schedule once, for the latest time missed.
 
-  pg-boss (PostgreSQL only, and PGlite works with it) is the one slice worth reconsidering:
-  timers, cron, sweeps and the daily purge, if the scheduler is reworked anyway. Not before,
-  and not for the engine's steps.
+  pg-boss needs no server of its own beyond PostgreSQL, and its docs say it runs on PGlite. It is
+  the one slice worth reconsidering: timers, cron, sweeps and the daily purge, if the scheduler
+  is reworked anyway. Not before, and not for the engine's steps.
