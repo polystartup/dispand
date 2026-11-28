@@ -77,6 +77,7 @@
     "startAnew": "Nothing runs again by itself, and this conversation takes no more messages. Check the reason above, then start new work for what is still needed."
   },
   "reconnecting": "Reconnecting to live updates…",
+  "unavailable": "This conversation isn't available any more.",
   "progress": "Progress",
   "step": "Step",
   "stepStatus": {

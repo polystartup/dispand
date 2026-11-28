@@ -12,15 +12,42 @@ export const POLL_MS = 3000;
 /** A stream that sends nothing this long is held back on the way (a buffering proxy): the run is polled instead. */
 export const STREAM_WAIT_MS = 5000;
 
-type WatchedRun = { state: RunSnapshot | null; interrupted: boolean };
-const initial: WatchedRun = { state: null, interrupted: false };
-type Entry = { value: WatchedRun; listeners: Set<() => void>; stop: AbortController };
+/**
+ * A run as its watch knows it. `syncedAt`: when the server last sent it (a snapshot, an event or a
+ * read), null before; while `interrupted`, nothing newer has come since. `unavailable`: the server
+ * refused the run to this reader (gone, never there, or not theirs to read: one answer for all), so
+ * nothing of it is kept and the watch has ended.
+ */
+type WatchedRun = { state: RunSnapshot | null; interrupted: boolean; syncedAt: number | null; unavailable: boolean };
+const initial: WatchedRun = { state: null, interrupted: false, syncedAt: null, unavailable: false };
+/**
+ * `foreground`: how many of its subscribers show the run itself, not a reference to it
+ * (`useRunWatch`). `connection`: its stream while one is open.
+ */
+type Entry = { value: WatchedRun; listeners: Set<() => void>; stop: AbortController; foreground: number; connection?: AbortController };
 
-function publish(entry: Entry, state: RunSnapshot | null, interrupted = false) {
-  if (entry.value.state === state && entry.value.interrupted === interrupted) return;
-  entry.value = { state, interrupted };
+function publish(entry: Entry, value: WatchedRun) {
+  const now = entry.value;
+  // A refusal is final: an event or a read already on its way changes nothing after it.
+  if (now.unavailable) return;
+  if (now.state === value.state && now.interrupted === value.interrupted && now.syncedAt === value.syncedAt && now.unavailable === value.unavailable) return;
+  entry.value = value;
   for (const listener of entry.listeners) listener();
 }
+/** The run as the server sent it just now. */
+const received = (entry: Entry, state: RunSnapshot | null, interrupted = false) =>
+  publish(entry, { state, interrupted, syncedAt: Date.now(), unavailable: false });
+/** Nothing comes through: the last state stays, as of when it came. */
+const lost = (entry: Entry) => publish(entry, { ...entry.value, interrupted: true });
+/** `runs.get` and `runs.stream` answer NOT_FOUND to a reader who may not read the run, whatever the reason. */
+const refused = (err: unknown) => (err as { code?: unknown } | null)?.code === "NOT_FOUND";
+/** Whichever read learns the run is refused: nothing of it stays, and the watch ends. */
+function refuse(entry: Entry) {
+  publish(entry, { ...initial, unavailable: true });
+  entry.stop.abort();
+}
+/** A stream given up for the conversation's sake (`useRunWatch`): the watch goes on by polling at once. */
+const YIELD = "yield";
 
 /** One watch per run, shared by every widget showing it. */
 const entries = new Map<string, Entry>();
@@ -46,10 +73,11 @@ async function watch(runId: string, entry: Entry) {
   // Once a stream was held back, this run is polled: the next one would be held back too.
   let held = false;
   for (let attempt = 0; !signal.aborted; attempt++) {
-    if (!held && !runOver(entry.value.state) && streaming < MAX_RUN_STREAMS) {
+    // A watch with nothing in the foreground leaves the last stream to one that has.
+    if (!held && !runOver(entry.value.state) && streaming < (entry.foreground > 0 ? MAX_RUN_STREAMS : MAX_RUN_STREAMS - 1)) {
       streaming++;
       // The stream's first event, its snapshot, comes at once from the server.
-      const connection = new AbortController();
+      const connection = (entry.connection = new AbortController());
       const stop = () => connection.abort();
       signal.addEventListener("abort", stop, { once: true });
       let heard = false;
@@ -61,36 +89,40 @@ async function watch(runId: string, entry: Entry) {
       try {
         for await (const event of await api.runs.stream({ runId }, { signal: connection.signal })) {
           heard = true;
-          publish(entry, applyRunEvent(entry.value.state, event));
+          received(entry, applyRunEvent(entry.value.state, event));
           // Whether an answer waiting for consent is the reader's to give comes only from a read.
-          if (event.type === "question" && event.question.consent === "awaiting") void readConsent(runId, entry).catch(() => undefined);
+          if (event.type === "question" && event.question.consent === "awaiting") void readConsent(runId, entry).catch((err) => refused(err) && refuse(entry));
           // Something came through: the next end of the stream starts the backoff over.
           attempt = -1;
           // A final run lets the connection go; resumable Job chats keep listening.
           if (runOver(entry.value.state)) break;
         }
-      } catch {
+      } catch (err) {
+        if (refused(err)) return refuse(entry);
         // Offline or the server restarted: decided below like a clean close.
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
         streaming--;
+        entry.connection = undefined;
       }
       if (signal.aborted) return;
+      if (connection.signal.reason === YIELD) continue;
       const next = afterStream(entry.value.state, Math.max(attempt, 0));
       // The terminal event can precede other changes in its commit. Fetch the final snapshot
       // on the next pass, and keep polling if that read fails.
       if (next.stop) continue;
-      publish(entry, entry.value.state, true);
+      lost(entry);
       if (!held) await sleep(next.delayMs, signal);
     } else {
       try {
-        publish(entry, await api.runs.get({ runId }, { signal }));
+        received(entry, await api.runs.get({ runId }, { signal }));
         attempt = -1;
         if (runOver(entry.value.state)) return;
-      } catch {
+      } catch (err) {
         if (signal.aborted) return;
-        publish(entry, entry.value.state, true);
+        if (refused(err)) return refuse(entry);
+        lost(entry);
       }
       await sleep(POLL_MS, signal);
     }
@@ -102,9 +134,12 @@ export async function refreshRun(runId: string): Promise<void> {
   const entry = entries.get(runId);
   if (!entry) return;
   const before = entry.value.state;
-  const state = await api.runs.get({ runId }, { signal: entry.stop.signal });
+  const state = await api.runs.get({ runId }, { signal: entry.stop.signal }).catch((err: unknown) => {
+    if (refused(err) && entries.get(runId) === entry) refuse(entry);
+    throw err;
+  });
   if (entries.get(runId) !== entry || entry.value.state !== before) return;
-  publish(entry, state, entry.value.interrupted);
+  received(entry, state, entry.value.interrupted);
 }
 
 /**
@@ -117,31 +152,39 @@ async function readConsent(runId: string, entry: Entry): Promise<void> {
   const state = entry.value.state;
   if (!state || mine.size === 0) return;
   const questions = state.questions.map((q) => (mine.has(q.id) && q.consent === "awaiting" && !q.recovery ? { ...q, yoursToConsent: true } : q));
-  publish(entry, { ...state, questions }, entry.value.interrupted);
+  publish(entry, { ...entry.value, state: { ...state, questions } });
 }
 
-/** One shared snapshot and delivery status for all consumers watching this run. */
-export function useRunWatch(runId: string | null): WatchedRun {
+/**
+ * One shared snapshot and delivery status for all consumers watching this run. `background`: the
+ * consumer refers to the run (a reference in a message) rather than showing it, so its watch never
+ * takes the last of the `MAX_RUN_STREAMS` streams: the conversation or page a person works in keeps
+ * one, and references past that are polled.
+ */
+export function useRunWatch(runId: string | null, { background = false }: { background?: boolean } = {}): WatchedRun {
   const subscribe = useCallback(
     (listener: () => void) => {
       if (!runId) return () => {};
-      let entry = entries.get(runId);
-      if (!entry) {
-        entry = { value: initial, listeners: new Set(), stop: new AbortController() };
-        entries.set(runId, entry);
-        void watch(runId, entry);
-      }
-      const mine = entry;
+      const known = entries.get(runId);
+      const mine = known ?? { value: initial, listeners: new Set(), stop: new AbortController(), foreground: 0 };
       mine.listeners.add(listener);
+      if (!background) mine.foreground++;
+      // Started once its first subscriber is counted, so a foreground one may take the last stream.
+      if (!known) {
+        entries.set(runId, mine);
+        void watch(runId, mine);
+      }
       return () => {
         mine.listeners.delete(listener);
+        // Left to references alone, the run gives the last stream back to the foreground.
+        if (!background && --mine.foreground === 0 && streaming >= MAX_RUN_STREAMS) mine.connection?.abort(YIELD);
         if (mine.listeners.size === 0) {
           mine.stop.abort();
           entries.delete(runId);
         }
       };
     },
-    [runId],
+    [runId, background],
   );
   return useSyncExternalStore(
     subscribe,
