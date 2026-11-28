@@ -32,12 +32,7 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
     state &&
     (run?.finishedAt ??
       Math.max(
-        ...[
-          run!.createdAt,
-          ...state.messages.map((m) => m.createdAt),
-          ...state.questions.map((q) => q.createdAt),
-          ...state.steps.flatMap((s) => [s.startedAt, s.queuedAt]),
-        ]
+        ...[run!.createdAt, ...state.messages.map((m) => m.createdAt), ...state.questions.map((q) => q.createdAt), ...state.steps.map((s) => s.startedAt)]
           .filter((d) => d !== null)
           .map((d) => new Date(d).getTime()),
       ));
