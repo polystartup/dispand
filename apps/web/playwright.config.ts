@@ -36,7 +36,7 @@ const CHAINS = [
 
 /** The projects of the specs that share an app and its owner: "main-1" takes every spec the others don't name. */
 const main = [
-  { name: "main-1", testIgnore: specs("custom-setup", "assistant", ...CHAINS.flat()), port: 3100 },
+  { name: "main-1", testIgnore: specs("custom-setup", "assistant", "harness-choice", ...CHAINS.flat()), port: 3100 },
   ...CHAINS.map((chain, i) => ({
     name: `main-${i + 2}`,
     testMatch: specs("auth", "settings", ...chain, "yz-audit", "zzz-telemetry"),
@@ -53,6 +53,7 @@ const projects = [
   ]),
   { name: "custom-setup", testMatch: specs("custom-setup"), use: { baseURL: "http://localhost:3101" } },
   { name: "assistant", testMatch: specs("assistant"), use: { baseURL: "http://localhost:3102" } },
+  { name: "harness-choice", testMatch: specs("harness-choice"), use: { baseURL: "http://localhost:3106" } },
 ];
 
 export default defineConfig({
@@ -74,8 +75,8 @@ export default defineConfig({
   // only on what it made (a list is never asserted empty: the unit tests do that). What still holds the
   // order is auth.spec.ts, which needs a first launch (it comes first), and zzz-telemetry, which reads
   // the whole chain's telemetry. "main-1" takes
-  // every spec the others don't name, so a new spec always runs. "custom-setup" and "assistant" (the
-  // day-one acceptance) need an app with nothing set up (first launch: no harness, no Assistant).
+  // every spec the others don't name, so a new spec always runs. "custom-setup", "assistant" (the
+  // day-one acceptance) and "harness-choice" need an app with nothing set up (first launch: no harness, no Assistant).
   projects,
   webServer: [
     { command: "node e2e/collector.mjs", url: `${COLLECTOR}/health`, reuseExistingServer },
