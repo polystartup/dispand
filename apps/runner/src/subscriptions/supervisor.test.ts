@@ -119,6 +119,35 @@ describe("a Codex status read that fails", () => {
     expect(await subs.status()).toEqual([]);
   });
 
+  test("right after the runner's own renewal reports the last identity, which keeps the enrollment", async () => {
+    const { subs, codex } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    expect(await subs.status()).toEqual(reported);
+    expect(await subs.renew()).toBe(true);
+    failing(codex.env);
+    expect(await subs.status()).toEqual(reported);
+  });
+
+  test.each([
+    ["the login file changed before the renewal", { FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" }, true],
+    ["the renewal read another account", { FAKE_CODEX_REFRESH_WRITES_LOGIN: "1", FAKE_CODEX_SESSIONS_RENEWED: signedInAs("user-2", "acct-1") }, false],
+  ])("after a renewal reports nothing when %s", async (_, env, outside) => {
+    const { subs, codex, home } = await setup(env);
+    expect(await subs.status()).toEqual(reported);
+    if (outside) await writeFile(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "another sign-in" } }));
+    expect(await subs.renew()).toBe(true);
+    failing(codex.env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("after the runner's own renewal, then an outside change of the login file, reports nothing", async () => {
+    const { subs, codex, home } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    expect(await subs.status()).toEqual(reported);
+    expect(await subs.renew()).toBe(true);
+    await writeFile(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "another sign-in" } }));
+    failing(codex.env);
+    expect(await subs.status()).toEqual([]);
+  });
+
   test("confirms no enrollment with the identity it kept", async () => {
     const { subs, codex } = await setup();
     expect(await subs.status()).toEqual(reported);
