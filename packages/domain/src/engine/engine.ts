@@ -1392,7 +1392,7 @@ export class Engine {
       const route: Route = { ...move.route, left };
       const [moved] = await tx
         .update(questions)
-        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(now) })
+        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(route.hop, now) })
         .where(eq(questions.id, q.id))
         .returning();
       await recordAudit(tx, {
@@ -3107,7 +3107,7 @@ export class Engine {
             addresseeId: event.payload.kind === "consult" ? null : addressee,
             route: routed?.route ?? null,
             // A routed question's first hop has 72 h (`sweepEscalations`).
-            answerBy: routed ? answerBy() : null,
+            answerBy: routed ? answerBy(routed.route.hop) : null,
             // A personal action's: the worker that asks it, by its grant (`personalAnswer`).
             grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
             runId: step.runId,
