@@ -24,6 +24,7 @@ import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
+import { pluginNativeKey } from "../skills/native.ts";
 import { HeaderValue, insertTool, refreshActions } from "../tools/store.ts";
 import { hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
@@ -227,7 +228,9 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
       throw err;
     }
     for (const tool of created.tools) await refreshActions(context.db, context.secrets, context.tools, tool);
-    const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds };
+    // The native source of the commit the token covers: the native install that follows carries it, and is refused if the plugin moved since.
+    const sourceKey = pluginNativeKey({ url, sha, entryName: entry.name, nativeRoot: nativeRoot ?? null });
+    const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds, ...(sourceKey ? { sourceKey } : {}) };
     if (!setupPicked) return { ...made, setup: undefined };
     // Set up as `setUp` does, from the definitions the token covers: an item refused leaves the plugin installed, and Set up goes on from there.
     const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, true);

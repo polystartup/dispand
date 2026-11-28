@@ -82,12 +82,15 @@ export function NativePluginAction({
   resource,
   name,
   action,
+  sourceKey,
   onDone,
 }: {
   harnessId: string;
   resource: Resource;
   name: string;
   action: "add" | "remove";
+  /** The native source the list showed: the install carries it, and is refused if it changed since. */
+  sourceKey?: string;
   onDone: () => void;
 }) {
   const { t, i18n } = useTranslation("harnesses");
@@ -95,8 +98,8 @@ export function NativePluginAction({
   const state = (word: string) => (i18n.exists(`harnesses:native.word.${word}`) ? t(`native.word.${word}` as never) : word.replaceAll("_", " "));
   const queryClient = useQueryClient();
   const preview = useQuery({
-    queryKey: ["native-plugin-preview", harnessId, resource.kind, resource.id, action],
-    queryFn: () => api.runners.workspacePlugin({ harnessIds: [harnessId], resource, action, dryRun: true }),
+    queryKey: ["native-plugin-preview", harnessId, resource.kind, resource.id, action, sourceKey],
+    queryFn: () => api.runners.workspacePlugin({ harnessIds: [harnessId], resource, action, dryRun: true, sourceKey }),
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -104,7 +107,7 @@ export function NativePluginAction({
     refetchOnReconnect: false,
   });
   const apply = useMutation({
-    mutationFn: (revision: string) => api.runners.workspacePlugin({ harnessIds: [harnessId], resource, action, dryRun: false, revision }),
+    mutationFn: (revision: string) => api.runners.workspacePlugin({ harnessIds: [harnessId], resource, action, dryRun: false, revision, sourceKey }),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ["native-plugins"] });
     },
@@ -171,7 +174,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
   const [expanded, setExpanded] = useState(false);
   const workspace = useQuery({ ...orpc.runners.workspaceSkills.queryOptions(), enabled: expanded });
   const inventory = useQuery(inventoryOptions(harness.runnerId, expanded && runner?.status === "online"));
-  const [action, setAction] = useState<{ resource: Resource; name: string; action: "add" | "remove" } | null>(null);
+  const [action, setAction] = useState<{ resource: Resource; name: string; action: "add" | "remove"; sourceKey?: string } | null>(null);
   const target = inventory.data?.targets?.find((x) => x.harness === harness.kind);
   const available = runner?.status === "online" && !inventory.error && !inventory.data?.error && target?.available;
   return (
@@ -220,7 +223,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
                     size="sm"
                     variant="ghost"
                     disabled={!available || !target?.add || !!binding || !!item.unavailable || !!action}
-                    onClick={() => setAction({ resource: item.resource, name: item.name, action: "add" })}
+                    onClick={() => setAction({ resource: item.resource, name: item.name, action: "add", sourceKey: item.sourceKey })}
                   >
                     {t("native.install")}
                   </Button>
@@ -239,7 +242,17 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
             );
           })}
         </ul>
-        {action && <NativePluginAction harnessId={harness.id} {...action} onDone={() => setAction(null)} />}
+        {action && (
+          <NativePluginAction
+            harnessId={harness.id}
+            {...action}
+            onDone={() => {
+              setAction(null);
+              // A plugin or package that changed meanwhile is listed as it is now, to look at again.
+              void queryClient.invalidateQueries({ queryKey: orpc.runners.workspaceSkills.key() });
+            }}
+          />
+        )}
       </div>
     </details>
   );

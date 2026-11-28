@@ -76,12 +76,18 @@ export async function nativeInstalls(context: Context, pluginId: string): Promis
 }
 
 /**
- * Moves the plugin's native install to the plugin's current commit on each harness the owner was
- * shown (`shown`) that still holds it: removed, then added again, each previewed then applied. A
- * shown harness where that fails, or that can't be asked now, and one holding it that wasn't
- * shown, are returned, with why.
+ * Moves the plugin's native install to the commit the owner reviewed (`sourceKey`, its native
+ * source) on each harness they were shown (`shown`) that still holds it: removed, then added
+ * again, each previewed then applied. A shown harness where that fails (the plugin moved past
+ * that commit since: removed, not added), or that can't be asked now, and one holding it that
+ * wasn't shown, are returned, with why.
  */
-export async function moveNative(context: Context, pluginId: string, shown: string[]): Promise<{ name: string; reason: Text }[]> {
+export async function moveNative(
+  context: Context,
+  pluginId: string,
+  shown: string[],
+  sourceKey: string | undefined,
+): Promise<{ name: string; reason: Text }[]> {
   const installs = await nativeInstalls(context, pluginId);
   const leftBehind: { name: string; reason: Text }[] = installs.harnesses
     .filter((h) => !shown.includes(h.id))
@@ -96,7 +102,7 @@ export async function moveNative(context: Context, pluginId: string, shown: stri
     }
   }
   const step = async (harnessId: string, action: "add" | "remove") => {
-    const request = { harnessIds: [harnessId], resource: { kind: "plugin" as const, id: pluginId }, action };
+    const request = { harnessIds: [harnessId], resource: { kind: "plugin" as const, id: pluginId }, action, ...(action === "add" ? { sourceKey } : {}) };
     const plan = await call(workspacePlugin, { ...request, dryRun: true }, { context });
     if (plan.error || plan.blocked || !plan.revision) throw new StepFailed(plan.error ? { text: plan.error } : say("plugins.update.nativeBlocked"));
     const result = await call(workspacePlugin, { ...request, dryRun: false, revision: plan.revision }, { context });

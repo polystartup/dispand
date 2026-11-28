@@ -43,6 +43,7 @@ import { movesNativePin, nativePin, pinnedFiles, storePluginFiles } from "./runn
 import { nativeReview, shownFile } from "./native-code.ts";
 import { acted, Id, chosenSkills, PluginRow, findPlugin } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
+import { pluginNativeKey } from "../skills/native.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
 
@@ -601,7 +602,12 @@ export const update = managerProcedure
       // An earlier update's Approval whose items this one reopened or removed left the Inbox.
       context.engine.questionChanged(context.access.workspaceId);
       // The native installs shown follow, at the commit the screen's token covers: what can't (or a Job, which may not touch them) is left behind, the update stays.
-      const leftBehind = await moveNative(context, row.id, input.native);
+      const leftBehind = await moveNative(
+        context,
+        row.id,
+        input.native,
+        pluginNativeKey({ url, sha, entryName: row.entryName, nativeRoot: nativeRoot ?? null }),
+      );
       const stemJob = assistant ? await handToStem(context, row.id, assistant.agentId, handed, handedTables) : undefined;
       return { sha, ...(failed.length ? { failed } : {}), ...(leftBehind.length ? { leftBehind } : {}), ...(stemJob ? { stemJob } : {}) };
     }),

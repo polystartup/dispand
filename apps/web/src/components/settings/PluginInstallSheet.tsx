@@ -147,9 +147,10 @@ function InstallForm({
           const request = { harnessIds: group.map((h) => h.id), resource: { kind: "plugin" as const, id: result.pluginId }, action: "add" as const };
           let report: Awaited<ReturnType<typeof api.runners.workspacePlugin>> = {};
           try {
-            report = await api.runners.workspacePlugin({ ...request, dryRun: true });
+            // With the commit the install's review covered: a plugin updated since isn't installed natively.
+            report = await api.runners.workspacePlugin({ ...request, dryRun: true, sourceKey: result.sourceKey });
             if (report.revision && !report.blocked && !report.error)
-              report = await api.runners.workspacePlugin({ ...request, dryRun: false, revision: report.revision });
+              report = await api.runners.workspacePlugin({ ...request, dryRun: false, revision: report.revision, sourceKey: result.sourceKey });
           } catch (e) {
             report = { ...report, error: refusal(e, t("install.nativeFailed")) };
           }

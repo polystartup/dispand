@@ -10,6 +10,7 @@ import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { moveNative } from "./native.ts";
+import { pluginNativeKey } from "../skills/native.ts";
 import { installReviewed, lawFirm, lawFirmMarket, removePlugin } from "./test-support.ts";
 
 const AGENTS = ["Intake and research", "Drafting", "Matter upkeep"];
@@ -563,11 +564,40 @@ test("an update names the harnesses holding the plugin natively and moves each i
       .update(schema.plugins)
       .set({ url: "https://example.com/law-firm.git", sha: "a".repeat(40), entryName: "law-firm", nativeRoot: "." })
       .where(eq(schema.plugins.id, pluginId));
-    // Only what the screen showed moves.
-    expect(await moveNative(ctx, pluginId, [])).toMatchObject([{ name: "Claude Code", reason: say("plugins.update.notShown") }]);
+    // Only what the screen showed moves, to the commit it showed.
+    const reviewed = pluginNativeKey({ url: "https://example.com/law-firm.git", sha: "a".repeat(40), entryName: "law-firm", nativeRoot: "." });
+    expect(await moveNative(ctx, pluginId, [], reviewed)).toMatchObject([{ name: "Claude Code", reason: say("plugins.update.notShown") }]);
     expect(operations).toEqual([]);
-    expect(await moveNative(ctx, pluginId, ["h_native"])).toEqual([]);
+    expect(await moveNative(ctx, pluginId, ["h_native"], reviewed)).toEqual([]);
     expect(operations).toEqual(["remove preview", "remove", "add preview", "add"]);
+  } finally {
+    remove();
+  }
+});
+
+test("a native move installs only the commit its update showed: a plugin moved meanwhile is removed there, not added", async () => {
+  const { ctx, pluginId, remove } = await setUp();
+  try {
+    const operations = await nativeRunner(ctx, pluginId);
+    const source = { url: "https://example.com/law-firm.git", entryName: "law-firm", nativeRoot: "." };
+    await ctx.db
+      .update(schema.plugins)
+      .set({ ...source, sha: "a".repeat(40) })
+      .where(eq(schema.plugins.id, pluginId));
+    // Another manager's update lands while the runner removes the old install.
+    const answer = vi.mocked(ctx.hub.plugins).getMockImplementation()!;
+    vi.mocked(ctx.hub.plugins).mockImplementation(async (runner, msg) => {
+      const reply = await answer(runner, msg);
+      if (msg.operation.action === "remove" && !msg.operation.dryRun)
+        await ctx.db
+          .update(schema.plugins)
+          .set({ sha: "b".repeat(40) })
+          .where(eq(schema.plugins.id, pluginId));
+      return reply;
+    });
+    const reviewed = pluginNativeKey({ ...source, sha: "a".repeat(40) });
+    expect(await moveNative(ctx, pluginId, ["h_native"], reviewed)).toMatchObject([{ name: "Claude Code", reason: { key: "plugins.install.changed" } }]);
+    expect(operations).toEqual(["remove preview", "remove"]);
   } finally {
     remove();
   }
@@ -595,7 +625,7 @@ test("an offline runner is named as unchecked; a native step that fails leaves t
     // The fixture's source is a local folder, which can't be installed natively: the add is refused.
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, native: ["h_native"] }, { context: ctx });
     expect(result.sha).toBe(shown.sha);
-    expect(result.leftBehind).toMatchObject([{ name: "Claude Code" }]);
+    expect(result.leftBehind).toMatchObject([{ name: "Claude Code", reason: { key: "runners.noNativeSource" } }]);
     expect(operations.at(-1)).toBe("remove");
     const [plugin] = await ctx.db.select({ sha: schema.plugins.sha }).from(schema.plugins).where(eq(schema.plugins.id, pluginId));
     expect(plugin!.sha).toBe(shown.sha);
