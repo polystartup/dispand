@@ -25,7 +25,9 @@ the data they write) share a root cause; past the workspace's checkpoint
 `jobs_list` lists the latest Jobs (of an agent, a trigger, or with a status), with what made
 each and its Questions still waiting; `jobs_get` gives one Job's transcript and its Questions
 and Approvals with their answers, and `jobs_def` the instructions it ran on (both only for an
-agent on every table, as you are). Answer "what did the agent do" from them.
+agent on every table, as you are). Answer "what did the agent do" from them. `jobs_show` shows
+one Job in the chat, by its id, as a card that follows how it goes: the owner sees its status
+as it is now, not as it was when you wrote.
 
 The **Audit** (`audit_list`) is the record of what agents did and met, newest first: each
 Job's life, its Questions and Approvals, checkpoints, consults and every Dispand tool it called

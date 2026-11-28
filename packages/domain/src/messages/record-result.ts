@@ -22,8 +22,14 @@ export type RecordToolResult = {
  */
 export type ArtifactRef = { kind: "artifact"; artifactId: string; title: string; format: "html" | "svg"; size: number };
 
-/** What a tool message may show: a record card or an artifact. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef;
+/**
+ * A Job shown in the chat (`jobs_show`): its id only. Each reader reads the Job itself, with their
+ * own access, so nothing of it is copied into the message. Only that tool writes one.
+ */
+export type JobRef = { kind: "job"; runId: string };
+
+/** What a tool message may show: a record card, an artifact or a Job. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

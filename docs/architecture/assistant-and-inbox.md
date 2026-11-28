@@ -191,6 +191,16 @@
   artifact's scripts start over. The frame is given the app's theme (`styles/tokens.css`, read by
   `useThemeTokens`) and told of each light or dark change. Esc doesn't reach a frame that holds
   the focus: the dialog has a Collapse button.
+  `jobs_show` (`jobs/show.ts`, `JOBS_SHOW` in `platform/tools.ts`) shows a Job in the chat. It
+  comes with `configure`, the bundle that lists and reads Jobs, and needs no proposal: it only
+  writes to its own chat. It takes a Job's id and checks it with `readableRun` as the calling Job
+  reads (its person's Jobs in its workspace, never another Assistant's chat; a workflow's run is
+  no Job), answering one "Not found" for anything else; then, in one transaction, a tool message
+  whose `result` is `{ kind: "job", runId }`, the id and nothing read from the Job, published
+  through `engine.settled`. Nothing of the Job is copied: each reader reads it through `runs.get`
+  and `runs.stream`, whose one `NOT_FOUND` answers a run gone, never there or not theirs. Its
+  Audit row names the Job (`job`), and its `jobs.show` span and `dispand.jobs.shown` count hold
+  the result only.
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.
