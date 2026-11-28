@@ -30,6 +30,7 @@ import { storableText } from "../text.ts";
 import {
   agents,
   attachments,
+  audit,
   chatQueue,
   eventFires,
   events,
@@ -3576,7 +3577,7 @@ export class Engine {
     await release(tx, step, out, this.refused);
     await endStepGrants(tx, stepId, "paused");
     // The Job's token its stopped worker held dies with the pause: a resume's start reads the new one (`jobTokenOf`), as a reopened chat's does.
-    const [run] = await tx.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, step.runId));
+    const [run] = await tx.select({ tokenHash: runs.tokenHash, workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId));
     if (this.secrets && run?.tokenHash) {
       const token = issueJobToken(this.secrets, step.runId);
       await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
@@ -3597,6 +3598,18 @@ export class Engine {
         .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
       for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
     }
+    // Told once per pause: a re-check (each reconnect resumes it) that finds it paused for the same reason since
+    // its last grant pauses nothing new. Read from its trail, not its row, whose reason outlives a resume.
+    // By id: assigned once the step's row is locked, as a grant's row is (`issueGrant`).
+    const [last] = run
+      ? await tx
+          .select({ action: audit.action, details: audit.details })
+          .from(audit)
+          .where(and(eq(audit.workspaceId, run.workspaceId), eq(audit.jobId, step.runId), inArray(audit.action, ["job.paused", "job.grantIssued"])))
+          .orderBy(desc(audit.id))
+          .limit(1)
+      : [];
+    if (last?.action === "job.paused" && last.details?.reason === reason) return;
     await this.auditPersonal(tx, stepId, "job.paused", { reason });
     counts.counter("dispand.personal.pauses").add(1, { "dispand.pause.reason": reason });
     emitLog("engine", "info", "personal action paused", { "dispand.step.id": stepId, "dispand.pause.reason": reason });

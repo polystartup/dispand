@@ -462,6 +462,48 @@ describe("a grant that ends mid-turn", () => {
     expect(await s.context.db.select().from(personalGrants)).toEqual([]);
   });
 
+  test("each reconnect of its runner checks a paused action again, and its pause is audited once", async () => {
+    const s = await setup();
+    const runId = await s.job("mia");
+    const starts = s.adapter.starts.length;
+    await call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: s.mia });
+    await stopped(s, runId);
+    await gone(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }]));
+    for (let i = 0; i < 3; i++) await s.engine.reconcile(s.runnerId, []);
+    expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }]);
+    expect(await s.step(runId)).toMatchObject({ working: false, pendingAction: { kind: "resume", paused: "enrollment" } });
+    expect(s.adapter.starts).toHaveLength(starts);
+    // Paused for another reason now: that one is told.
+    await s.context.db.update(runs).set({ ownerId: null }).where(eq(runs.id, runId));
+    await s.engine.reconcile(s.runnerId, []);
+    expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }, { reason: "actor" }]);
+    expect(await s.step(runId)).toMatchObject({ working: false, pendingAction: { kind: "resume", paused: "actor" } });
+  });
+
+  test("a paused action that queues on a reconnect, its harness full, is still paused once handed a slot: audited once", async () => {
+    const s = await setup(1);
+    const runId = await s.job("mia");
+    const other = await s.job("mia");
+    expect(await s.step(other)).toMatchObject({ status: "pending", working: false });
+    // Its run loses its person: it pauses, and its slot goes to the other.
+    await s.context.db.update(runs).set({ ownerId: null }).where(eq(runs.id, runId));
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "actor" }]));
+    await gone(s, runId);
+    await vi.waitFor(() => expect(s.startOf(other)).toBeDefined());
+    await s.engine.reconcile(s.runnerId, [s.startOf(other)!.start.sessionId]);
+    expect(await s.step(runId)).toMatchObject({ working: false, queuedAt: expect.any(Date), pendingAction: { kind: "resume" } });
+    const starts = s.adapter.starts.length;
+    await s.finish(other);
+    // Handed the slot, it is checked again and pauses, for the same reason.
+    await vi.waitFor(async () =>
+      expect(await s.step(runId)).toMatchObject({ working: false, queuedAt: null, pendingAction: { kind: "resume", paused: "actor" } }),
+    );
+    expect(await s.paused(runId)).toEqual([{ reason: "actor" }]);
+    expect(s.adapter.starts).toHaveLength(starts);
+  });
+
   test("a grant whose deadline passed (Dispand unreachable meanwhile) pauses its action until its worker is gone, then it goes on on a fresh grant", async () => {
     const s = await setup();
     const runId = await s.job("mia");
@@ -484,10 +526,16 @@ describe("a grant that ends mid-turn", () => {
     expect(next.grant!.id).not.toBe(first.grant!.id);
     expect(await s.step(runId)).toMatchObject({ status: "running", error: null, working: true });
     expect((await call(router.runs.get, { runId }, { context: s.mia })).steps.find((x) => x.nodeId === JOB_STEP)).not.toHaveProperty("paused");
+    // Its fresh grant's deadline passing too pauses it again, for the same reason: a pause of its own, told.
+    await s.context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }, { reason: "grant" }]));
+    await gone(s, runId);
+    await vi.waitFor(() => expect(s.adapter.starts).toHaveLength(starts + 2));
     // That grant ending in turn pauses it again, for its own reason.
     await call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: s.mia });
     await stopped(s, runId);
-    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }, { reason: "enrollment" }]));
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }, { reason: "grant" }, { reason: "enrollment" }]));
     expect(await s.step(runId)).toMatchObject({ status: "running", working: false, pendingAction: { kind: "resume", paused: "enrollment" } });
   });
 
