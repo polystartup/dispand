@@ -111,6 +111,8 @@ export function queuedView(q: QueuedRow) {
 /**
  * `step`: its step's row, when the reader has it. `recovery`: its answer is recorded but its personal
  * action paused before taking it (`Engine.personalAnswer`), so it waits for that action's recovery.
+ * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
+ * `ended` once its step ended before they consented, so nothing continues with it.
  */
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
@@ -129,7 +131,7 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     proposalId,
     rootId,
     ...(recovery ? { recovery } : {}),
-    ...(q.consent ? { consent: q.consent.state } : {}),
+    ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
     ...(q.remember
       ? {

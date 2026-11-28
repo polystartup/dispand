@@ -521,6 +521,39 @@ describe("personal-approvals", () => {
     expect((await inbox(max, "all")).map((q) => q.id)).toContain(questionId);
   });
 
+  test("her Inbox count counts the answers awaiting her consent; once her Job stops, it drops, and everyone reads that it ended", async () => {
+    const { context, max, engine, answeredByManager, ...s } = await approvals();
+    // Her procedures hear the engine under test.
+    const mia = { ...s.mia, engine };
+    const abort = new AbortController();
+    onTestFinished(() => abort.abort());
+    const stream = await call(router.questions.stream, undefined, { context: mia, signal: abort.signal });
+    expect((await stream.next()).value).toEqual({ count: 0 });
+    const { runId, questionId } = await answeredByManager("rq_1");
+    await vi.waitFor(async () => expect((await stream.next()).value).toEqual({ count: 1 }));
+    const count = (as: typeof mia) => call(router.questions.count, undefined, { context: as });
+    expect(await count(mia)).toEqual({ count: 1 });
+    // Nobody else counts it: the manager answered it, the owner never had it.
+    expect(await count(max)).toEqual({ count: 0 });
+    expect(await count(context)).toEqual({ count: 0 });
+    const consentOf = (questions: { id: string; consent?: string }[]) => questions.find((q) => q.id === questionId)?.consent;
+    expect(consentOf(await call(router.questions.list, { status: "all" }, { context: max }))).toBe("awaiting");
+    // Her Job stops before she consents: the answer is told again, ended, so her count drops as it happens
+    // and nobody reads it as waiting any more.
+    const told: unknown[] = [];
+    onTestFinished(engine.events.subscribe(runId, (e) => told.push(e)));
+    await engine.stopRun(runId);
+    expect(told).toContainEqual({ type: "question", question: expect.objectContaining({ id: questionId, consent: "ended" }) });
+    await vi.waitFor(async () => expect((await stream.next()).value).toEqual({ count: 0 }));
+    expect(await count(mia)).toEqual({ count: 0 });
+    expect(consentOf(await call(router.questions.list, { status: "all" }, { context: max }))).toBe("ended");
+    for (const as of [mia, context]) {
+      const job = await call(router.runs.get, { runId }, { context: as });
+      expect(job.questions).toMatchObject([{ id: questionId, consent: "ended" }]);
+      expect(job.questions[0]).not.toHaveProperty("yoursToConsent");
+    }
+  });
+
   test("a paused action shows why, and the answer it couldn't take waits for its recovery", async () => {
     const { context, mia, answeredByManager, consent, step } = await approvals();
     const jobStep = async (runId: string) => (await call(router.runs.get, { runId }, { context: mia })).steps.find((x) => x.nodeId === JOB_STEP);

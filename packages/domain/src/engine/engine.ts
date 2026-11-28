@@ -4096,10 +4096,25 @@ export class Engine {
     }
   }
 
+  /**
+   * A personal step ended with answers still awaiting its subscriber's consent: each is told again
+   * with the step ended (`questionView`), so nobody reads it as waiting any more, and the
+   * subscriber's Inbox count drops (`questions.stream`).
+   */
+  private async consentsEnded(tx: Tx, step: StepRow, out: Out[]) {
+    if (step.placement?.kind !== "personal") return;
+    const awaiting = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.stepRunId, step.id), sql`${questions.consent}->>'state' = 'awaiting'`, isNull(questions.deliveredAt)));
+    for (const q of awaiting) out.push({ type: "question", question: questionView(q, step) });
+  }
+
   /** Completes the step; its questions still pending (orphaned ones included) expire. */
   private async complete(tx: Tx, step: StepRow, outputs: Record<string, string>, out: Out[]): Promise<boolean> {
     const row = await endStep(tx, step, { status: "succeeded", outputs }, out);
     if (!row) return false;
+    await this.consentsEnded(tx, row, out);
     await release(tx, row, out, this.refused);
     // A checkpoint's Approval asked in a chat is the root's, not the step's: it stays.
     await this.expire(tx, eq(questions.stepRunId, step.id), out);
@@ -4167,6 +4182,7 @@ export class Engine {
   private async fail(tx: Tx, step: StepRow, error: string, out: Out[], stop?: StopReason) {
     const row = await endStep(tx, step, { status: "failed", error }, out);
     if (!row) return;
+    await this.consentsEnded(tx, row, out);
     // A failed iteration fails its loop too: nothing else would close the loop's row.
     if (step.iteration > 0) {
       const [run] = await tx.select({ workflowId: runs.workflowId, version: runs.version, def: runs.def }).from(runs).where(eq(runs.id, step.runId));
