@@ -43,6 +43,12 @@
   config paths. The runner installation directory, including bundled executables, is excluded
   from session roots. Complete plugin sources are credential-free HTTPS Git URLs, pinned to the
   workspace source commit and entry identity; no server-selected local paths or other transports.
+  An install carries the native source key its manager reviewed (the harness list's, the install's
+  or the update's commit; a standalone package's content digest): the server refuses it as changed
+  when the plugin or package no longer gives that key, and otherwise sends the commit it checked,
+  read with the key. Another manager's update between the review and the install never lands on a
+  runner whose manager didn't see it; an update's move refused this way has removed the old copy
+  and leaves the harness on its workspace skills.
   Protocol 24 carries the imported repository-relative folder for subdirectory plugins. The
   runner verifies Skillshare selects that folder for every requested harness before preview
   or apply. Source matching includes subdirectories and uses Skillshare discovery of the

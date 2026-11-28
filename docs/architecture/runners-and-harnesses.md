@@ -113,7 +113,9 @@
   operator-configured accounts. The owner-only
   `runners.workspacePlugin` resolves a workspace plugin or
   standalone skill package and one or two CLI harness ids on the same runner, previews through
-  Skillshare, then applies only the reviewed revision. Uninstall selects one harness. Complete plugins use their stored repository/commit/entry; standalone
+  Skillshare, then applies only the reviewed revision. An install carries the `sourceKey` its
+  screen showed (from `runners.workspaceSkills`, the install or the update) and is refused as
+  changed when the plugin or package no longer gives it. Uninstall selects one harness. Complete plugins use their stored repository/commit/entry; standalone
   packages use a persistent content-addressed skills-only plugin written by the session writer.
   `runners.workspaceSkills` groups plugin skills together in the Harness inventory. Neither
   procedure is exposed to agents. The install sheet’s initial Install click approves its selected

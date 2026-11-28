@@ -64,8 +64,11 @@ export const workspacePlugin = managerProcedure
         action: z.enum(["add", "remove"]),
         dryRun: z.boolean(),
         revision: z.string().min(1).max(200).optional(),
+        /** The native source the person reviewed (`workspaceSkills`' `sourceKey`, or the install's or update's): an install that no longer gives it is refused. */
+        sourceKey: z.string().min(1).max(200).optional(),
       })
       .refine((input) => input.dryRun || input.revision !== undefined, "Apply requires a native preview revision")
+      .refine((input) => input.dryRun || input.action !== "add" || input.sourceKey !== undefined, "Install requires the reviewed native source")
       .refine((input) => input.action === "add" || input.harnessIds.length === 1, "Uninstall one harness at a time"),
   )
   .handler(async ({ input, context }) => {
@@ -92,12 +95,14 @@ export const workspacePlugin = managerProcedure
     const common = { name: `dispand-${input.resource.id}`, targets, dryRun: input.dryRun, revision: input.revision };
     let operation: PluginOperation;
     let sourceKey: string | undefined;
+    let name: string;
     if (input.resource.kind === "plugin") {
       const [plugin] = await context.db
         .select()
         .from(plugins)
         .where(and(eq(plugins.id, input.resource.id), eq(plugins.workspaceId, context.access.workspaceId)));
       if (!plugin) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
+      name = plugin.name;
       sourceKey = pluginNativeKey(plugin);
       if (input.action === "add") {
         if (!sourceKey || !PluginSource.safeParse(plugin.url).success || !plugin.sha || !plugin.entryName)
@@ -118,6 +123,7 @@ export const workspacePlugin = managerProcedure
         .where(and(eq(skillPackages.id, input.resource.id), eq(skillPackages.workspaceId, context.access.workspaceId)));
       if (!pkg) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
       if (pkg.pluginId) throw new ORPCError("BAD_REQUEST", message("runners.wholePlugin"));
+      name = pkg.name;
       const files = await context.db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
       sourceKey = workspaceNativeKey(files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })));
       operation = PluginOperation.parse(
@@ -126,6 +132,9 @@ export const workspacePlugin = managerProcedure
           : { action: "remove", ...common },
       );
     }
+    // What is sent was read here, with the key: another manager's update since the review installs nothing the person didn't see.
+    if (input.action === "add" && input.sourceKey !== undefined && input.sourceKey !== sourceKey)
+      throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: name }));
     try {
       const inventory = (await context.hub.plugins(runnerId, { type: "plugin.request", requestId: newId("req"), operation: { action: "list" } })).report;
       if (inventory.error) throw new ORPCError("CONFLICT", message("runners.refreshInventory"));

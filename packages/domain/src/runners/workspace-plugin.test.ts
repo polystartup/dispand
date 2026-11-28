@@ -67,7 +67,11 @@ async function pluginFixture(context: Awaited<ReturnType<typeof ownerContext>>) 
   });
 }
 
-const base = { harnessIds: ["harness_1"], resource: { kind: "plugin" as const, id: "plugin_1" }, action: "add" as const, dryRun: true };
+/** The fixture plugin's native source, as `workspaceSkills` lists it: what an install carries. */
+const listed = createHash("sha256")
+  .update(JSON.stringify(["https://example.com/review", "a".repeat(40), "review-tools"]))
+  .digest("hex");
+const base = { harnessIds: ["harness_1"], resource: { kind: "plugin" as const, id: "plugin_1" }, action: "add" as const, dryRun: true, sourceKey: listed };
 
 test("workspace native installation derives pinned source and stable identity from owned records", async () => {
   const { context, request } = await setup();
@@ -117,20 +121,26 @@ test("standalone skills can install before an agent uses them; session fallback 
     { context },
   );
   const resource = { kind: "skill" as const, id: packageId };
-  await call(router.runners.workspacePlugin, { ...base, resource }, { context });
+  const [before] = await call(router.runners.workspaceSkills, undefined, { context });
+  await call(router.runners.workspacePlugin, { ...base, resource, sourceKey: before!.sourceKey }, { context });
   expect(request.mock.calls[1]![1].operation).toMatchObject({
     action: "add-workspace",
     name: `dispand-${packageId}`,
     targets: ["codex"],
     files: expect.arrayContaining([{ path: "writing/notes.txt", base64: Buffer.from("Notes").toString("base64") }]),
   });
-  const [before] = await call(router.runners.workspaceSkills, undefined, { context });
   await call(router.agents.create, { name: "Writer", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
   expect(await packageForRunner(context.db, "runner_1", packageId)).toMatchObject({ nativePlugin: before!.nativeName, nativeKey: before!.sourceKey });
   await call(router.skills.update, { ...fields, packageId, instructions: "Updated instructions" }, { context });
   const [after] = await call(router.runners.workspaceSkills, undefined, { context });
   expect(after!.nativeName).toBe(before!.nativeName);
   expect(after!.sourceKey).not.toBe(before!.sourceKey);
+  // Edited since it was listed: installing what was listed is refused, and reaches no runner.
+  const sent = request.mock.calls.length;
+  await expect(
+    call(router.runners.workspacePlugin, { ...base, resource, sourceKey: before!.sourceKey, dryRun: false, revision: "preview123" }, { context }),
+  ).rejects.toMatchObject({ code: "CONFLICT", data: { key: "plugins.install.changed" } });
+  expect(request).toHaveBeenCalledTimes(sent);
   await call(router.runners.workspacePlugin, { ...base, resource, action: "remove" }, { context });
   expect(request.mock.calls.at(-1)![1].operation).toEqual({ action: "remove", name: `dispand-${packageId}`, targets: ["codex"], dryRun: true });
   expect((await call(router.skills.get, { packageId }, { context })).instructions).toBe("Updated instructions\n");
@@ -170,6 +180,37 @@ test("native workspace APIs reject foreign records, unreviewed apply, jobs and u
   });
   await context.db.update(plugins).set({ url: "file:///private/source" }).where(eq(plugins.id, "plugin_1"));
   await expect(call(router.runners.workspacePlugin, base, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("an install whose plugin moved since its review is refused as changed, and the runner gets no add", async () => {
+  const { context, request } = await setup();
+  await pluginFixture(context);
+  const [item] = await call(router.runners.workspaceSkills, undefined, { context });
+  const preview = await call(router.runners.workspacePlugin, { ...base, sourceKey: item!.sourceKey }, { context });
+  // Another manager updates the plugin between the preview and the confirmation.
+  await context.db
+    .update(plugins)
+    .set({ sha: "b".repeat(40) })
+    .where(eq(plugins.id, "plugin_1"));
+  request.mockClear();
+  const confirm = { ...base, sourceKey: item!.sourceKey, dryRun: false, revision: preview.revision! };
+  await expect(call(router.runners.workspacePlugin, confirm, { context })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "plugins.install.changed" },
+  });
+  await expect(call(router.runners.workspacePlugin, { ...base, sourceKey: item!.sourceKey }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(request).not.toHaveBeenCalled();
+  // Unchanged, the same confirmation installs the commit reviewed.
+  await context.db
+    .update(plugins)
+    .set({ sha: "a".repeat(40) })
+    .where(eq(plugins.id, "plugin_1"));
+  await call(router.runners.workspacePlugin, confirm, { context });
+  expect(request.mock.calls.at(-1)![1].operation).toMatchObject({ action: "add", sourceRef: "a".repeat(40), revision: "preview123", dryRun: false });
+  // An install that doesn't say what was reviewed applies nothing.
+  request.mockClear();
+  await expect(call(router.runners.workspacePlugin, { ...confirm, sourceKey: undefined }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -356,9 +397,9 @@ test("subfolder workspace plugins send their imported folder and retain distinct
   const { context, request } = await setup();
   await pluginFixture(context);
   await context.db.update(plugins).set({ nativeRoot: "plugin" }).where(eq(plugins.id, "plugin_1"));
-  await call(router.runners.workspacePlugin, base, { context });
-  expect(request.mock.calls[1]![1].operation).toMatchObject({ action: "add", sourcePath: "plugin", sourceRef: "a".repeat(40), plugin: "review-tools" });
   const inventory = await call(router.runners.workspaceSkills, undefined, { context });
+  await call(router.runners.workspacePlugin, { ...base, sourceKey: inventory[0]!.sourceKey }, { context });
+  expect(request.mock.calls[1]![1].operation).toMatchObject({ action: "add", sourcePath: "plugin", sourceRef: "a".repeat(40), plugin: "review-tools" });
   expect(inventory[0]).toMatchObject({
     unavailable: null,
     sourceKey: createHash("sha256")

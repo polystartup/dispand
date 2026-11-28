@@ -139,7 +139,8 @@ the update on its screen; an install disabled or mid-change there, and a runner 
 asked, are named as staying as they are. `update` moves only the harnesses the screen named
 (`native`, which requires the screen's `reviewed` token and so its commit) that still hold it,
 through `runners.workspacePlugin`: remove then add at the new commit, each previewed then
-applied. A disabled install is never moved, so it stays disabled. Nothing of the owner's is kept
+applied. The add carries that commit's source key: a plugin another update moved meanwhile is
+refused as changed, removed there and not added. A disabled install is never moved, so it stays disabled. Nothing of the owner's is kept
 there: the native copy is never overridden. A shown harness that couldn't be moved, one holding it
 that wasn't shown, and any when a Job updated the plugin, are returned in `leftBehind`; the update
 stays applied, and the install is finished from that harness's workspace skills. An install made
