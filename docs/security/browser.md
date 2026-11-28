@@ -1,7 +1,8 @@
 # The browser and the network, to the app
 
-- **Every API procedure checks authorization**, and only the procedures meant to be public are
-  exposed through OpenAPI.
+- **Every API procedure checks authorization**: it admits its caller through a gate (`signedIn`,
+  `member`, `manager`, `orgOwner`), but the four meant to be public (`auth.setup`, `auth.status`,
+  `workspace.registerInvitation`, `workspace.registrationPreview`).
 - **A page loads from, and connects to, the app's own origin only.** Every HTML page is
   served with a Content-Security-Policy that keeps scripts and stylesheets (plus inline ones),
   images (plus inline `data:` and `blob:`), media and fonts to the app's origin, connections
@@ -15,11 +16,11 @@
   address is one of the app's own files (`/files/<id>`, nothing else: no scheme, no host, no
   `..`), and is otherwise replaced by its description; a link is never an anchor but a
   button that shows its destination and opens it in a new window on a click, and only for
-  `http(s)` and `mailto`; raw HTML in the text is not rendered. The owner's own words stay
+  `http(s)` and `mailto` (a path of the app's own, with no host and no `..`, navigates in the app instead); raw HTML in the text is not rendered. The owner's own words stay
   plain text. The page policy above stands behind it.
 - **A generated artifact's code requires access to its Job, and only `artifact_show` makes one.**
-  The code lives in `artifacts` and leaves the server only through `artifacts.get`, which checks
-  the parent Job's current workspace access and matches its owner to the artifact owner.
+  The code lives in `artifacts` and leaves the server only through `artifacts.get`, which admits
+  the reader in the Job's workspace and returns the code only when they may read that Job (`readableRun`).
   Messages, snapshots, events, Audit rows and telemetry carry a reference (ids, title
   for the card, format, size) or less. A tool message gets an artifact reference only from
   `artifact_show` run by `callPlatformTool`: an MCP or native tool's result shaped like one is
@@ -74,8 +75,8 @@
   owner only while no user exists, and only with the one-time code from the server's settings
   (`DISPAND_SETUP_CODE`, random: `deploy/README.md`), so the first-run window can't be claimed from the network.
   Wrong codes are counted per client address (`X-Real-IP`, read as the sign-in throttle reads it)
-  and in all: after 5 from one address, or 20 in all, every code is refused for 15 minutes from the
-  first, the right one too, so changing address doesn't buy more guesses. The counts are each
+  and in all: after 5 from one address, that address is refused, and after 20 in all, everyone is, for 15
+  minutes from the first wrong code, the right one too, so changing address buys at most 20 guesses a window. The counts are each
   process's own, in memory, and a restart clears them, like the sign-in throttle's default store.
   **Accepted:** anyone who reaches the app can delay first-run setup by sending wrong codes; they
   can't guess a random code that way, and the owner can restart the app or close it to the network.
@@ -92,8 +93,8 @@
   carried in the structured files of a committed user message in that Job's transcript.
   A queued message publishes its attachments when dispatch or steering writes that transcript
   entry, independent of subsequent runner execution. Held drafts belong to the uploader;
-  raw tool-result bytes remain available only to the Job's authorized owner. Table files require the parent
-  table’s single-workspace owner access, including after a table adopts a Job file. Downloads use no-store. A file
+  raw tool-result bytes remain available only to the Job's authorized owner. A table's files, a Job file it adopted
+  included, are any member's of the table's workspace. Downloads use no-store. A file
   is an image only if its first bytes are PNG, JPEG, GIF or WebP; only those are served inline,
   with that type. Everything else, SVG and HTML included whatever their name or declared type,
   is a download (`application/octet-stream`). Every file gets `X-Content-Type-Options: nosniff`
@@ -109,10 +110,10 @@
   a stdio server can't put a file in another Job, and the key stays the server's own
   (`<ownerId>/<attachmentId>`). A result is kept or refused whole, with the reason in its text
   (what the agent sees, and the Job's transcript): a file over 10 MiB, more than 20 files, the
-  Job's totals (200 MiB and 100 files over every file it keeps, from any tool, a file a table took
-  included) or the install's (its owner's setting, 10 GiB until set, over every attachment). The
-  check and the store run under one install-wide lock, so two results can't both fit a total only
-  one fits; the proxy checks the per-result limits before sending, and the endpoint takes one
+  Job's totals (200 MiB and 100 files over every file it keeps, whatever it came from, a file a table took
+  included) or the organization's (its owner's setting, 10 GiB until set, over every attachment of its workspaces). A Job's
+  results are checked one at a time under a lock of that Job, and the organization's total in the same transaction, under
+  the organization's row, so two results can't both fit a total only one fits; the proxy checks the per-result limits before sending, and the endpoint takes one
   result's worth of body (about 268 MiB) and no more.
   A Job can write in a cell only its own such files that no table has
   yet, which then become that table's for good (`writeRow` takes the writer from the call, never

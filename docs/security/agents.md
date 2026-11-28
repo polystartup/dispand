@@ -3,8 +3,8 @@
 - **An agent's Job reaches the workspace's data only through declared tools, within what its
   agent was given.** A procedure is a tool only when the registry names it under a bundle
   (`data` or `configure`), or declares it a Job's own tool (its own inbox, memory); every other procedure is declared "not a tool", and a test fails on
-  one that is in neither list. No tool exposes secrets, runner pairing, user or session
-  management, or anything that deletes a table or a field. Every call is authorized in one
+  one that is in neither list. No tool exposes secrets, runner pairing, or user or session
+  management. Deleting a table or a field is a grant (below). Every call is authorized in one
   place: the Job must still be going, and the tool's bundle (for the memory tools, its own
   rule: `allowed` in `platform/tools.ts`) and every table the call touches must be in the
   Job's snapshot and still on the agent, so a right taken back applies at once
@@ -14,14 +14,17 @@
   nothing else (no other table, no bundle); a refused create adds nothing, and both rows are
   locked so concurrent creates each keep theirs. A call then runs in its run's workspace, with a
   member's role at most; that identity is set only by the authorizing function, never from a
-  request. A procedure only a workspace's manager may call (a harness's settings or limit, so
-  far) a Job reaches only to make an item of a proposal, and only while the person who approved
-  it still manages the workspace, read when the item is made. These calls ask the
+  request. A procedure only a workspace's manager may call (the Audit, the checkpoint, a harness's
+  limit, adding or deleting a tool, a marketplace or a plugin) a Job passes only while the person
+  it acts for (who started it by hand, or its Assistant's person) or the person who approved the
+  proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
+  Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
+  an approved proposal. The calls of the bundles ask the
   owner no question: the bundles are the permission. `configure` changes fields, not the rows
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them. A poll item's id (what the tool read) is never shown to a Job. Deleting an agent keeps
+  them. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
   its Jobs, their transcripts, Questions and Approvals (only its configuration goes): a Job still
   going is stopped first, and a Job whose agent is gone has no agent to authorize it, so its token
   is refused and it never runs again; it is read under the same rules as any other Job.
@@ -29,10 +32,10 @@
   `callPlatformTool` after the call: the tool's name, the reason code of a refusal, and only ids
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
-  call's result. `configure` reads the Audit (`audit_list`), without the rows naming a table
+  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the rows naming a table
   outside the Job's (left out in the query, so a page and its cursor say nothing of them); the
-  trace link's address (`audit.traceUrl`) is the owner's only. How long Audit keeps its rows is the owner's
-  only too: shortening it erases the trail of what agents did, so its procedures are no tool
+  trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
+  only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
 - **Someone else's text goes into a prompt as data, in a block it can't close.** Wherever Dispand
   writes text another party wrote into what a model reads as its prompt, the text goes in a block
@@ -59,8 +62,8 @@
   holds and the agent still has; for a workflow run, the agent's as they are. A tool reached by
   URL is called on the server only, for cloud sessions, with its sealed headers opened for that
   call: a session start never carries a tool's address or headers, only the names of the
-  runner's own MCP servers the agent was given (and only those of the harness's runner). Every
-  call of such a tool asks the owner first, in a cloud session as on a runner. A cloud session's
+  runner's own MCP servers the agent was given (and only those of the harness's runner), and the plugin servers that runner allowed. Every
+  call of such a tool asks first, in a cloud session as on a runner, unless its action runs unasked for that agent (below). A cloud session's
   `read_skill` reads only a file of a skill in those packages, checked again at each call, by
   its exact stored path inside the skill's folder (an unsafe path is refused, nothing is
   decoded): it reaches no other package and no file on the server.
@@ -85,7 +88,7 @@
   and a poll of an agent it makes waits. A `plugins_install` item carries the `reviewed` token
   of the plugin as `plugins_preview` read it (its commit, servers and definitions), so a commit
   pushed meanwhile is refused; it picks skills and definitions only: MCP servers (their
-  addresses and settings), agent files and native installs stay the owner's to add. When it is
+  addresses and settings), agent files and native installs stay a manager's to add. When it is
   proposed, the server reads the plugin again, refuses a token that isn't that read's, and keeps
   the picked agents' rights with the item (`shown`): the owner reads those, never a page fetched
   on its own, and the token makes them what is made. Only a Job on every table proposes it, as
@@ -225,7 +228,7 @@
   without an item, checked on its parsed input against the trigger's stored agent, and leaves
   the same Audit row as any call; turning a trigger on stays a grant. A field's dry run
   (`fields_retype` with `dryRun: true`) only counts and changes nothing, so it runs without an
-  item too, and can't be proposed. Deleting an agent runs the owner's own `agents.delete` (its
+  item too, and can't be proposed. Deleting an agent runs a member's `agents.delete` (its
   Jobs still going stop, its triggers go), and is refused when proposed for the built-in agent
   (`assistantGuard`) and for the Job's own agent. Accepted: a consulted Job may propose deleting
   its asker's agent; applied, that stops the asker and so, down the consult chain, the
@@ -298,7 +301,7 @@
   results) never reaches telemetry.
 - **No agent makes, unmakes or strips the Assistant.** The workspace's Assistant is the agent
   marked `built_in = 'assistant'`, one per person and workspace (a unique index). That mark is in no
-  procedure's input: only `agents.ensureAssistant`, the owner's and not a tool, makes it. One
+  procedure's input: only `agents.ensureAssistant`, a person's for their own Assistant and not a tool, makes it. One
   check (`assistantGuard`, `agents/builtin.ts`) refuses deleting it, taking `data` or
   `configure` from it, limiting it to some tables, and deleting, turning off or changing the
   kind of its chat, or dropping its platform skill, in the owner's procedures and in a
@@ -313,9 +316,9 @@
   the entry's own address, with no header value; a runner entry is refused when proposed).
   Making the proposal fetches nothing: the address is first contacted, to list its actions,
   when the approved call runs. The owner reads the address whole with the host set apart (a
-  catalog entry by its name and address), and enters the server's headers afterwards on the
+  catalog entry by its name and address), and a manager enters the server's headers afterwards on the
   tool's page (a catalog entry's settings, `tools.fillSettings`, sealed in the headers its entry
-  names, or its OAuth sign-in). A catalog tool added this way starts with the actions its entry
+  names), or any member connects its OAuth sign-in. A catalog tool added this way starts with the actions its entry
   declares, so their flags and poll triggers can be approved with it; until its settings are
   filled (or, for OAuth, it is connected) it "needs sign-in": nothing calls it, lists it or
   polls it (`connectionTarget` and the scheduler refuse before any request), since some servers
@@ -338,9 +341,9 @@
   naming a proposal that isn't attached (another run's, one already asked, none) is words only,
   and says so. A `proposal` argument that isn't an id is refused as a bad call by the runner
   and by cloud sessions, so it never becomes a request in words in its place.
-- **Workspace-wide availability is the owner's choice.** `tools.disabled` masks action names
-  before agent permissions are listed or exposed to a session. Only the owner's tool-settings
-  API can change it; it is unavailable to Jobs and setup proposals. Disabled actions are
+- **Workspace-wide availability is a person's choice, never an agent's.** `tools.disabled` masks action names
+  before agent permissions are listed or exposed to a session. Only a member's `tools.setActionEnabled`,
+  which is no tool, can change it; it is unavailable to Jobs and setup proposals. Disabled actions are
   refused by current tool calls and workflow steps; polls skip them with a reason. Disabling
   narrows live runner sessions, including tools inherited through skills. Re-enabling restores
   saved per-agent Run/Ask/Off settings; a running native session only narrows, so it needs a new
@@ -364,7 +367,7 @@
   Allow + future-run selects Run; Deny + future-run selects Off. Agent answers cannot remember.
   Legacy Always is refused for MCP tool questions. Undelivered positive answers are checked
   again before they may populate a runner's local cache.
-- **Which actions of a tool run without asking is the owner's choice, per agent, and only a
+- **Which actions of a tool run without asking is a person's choice, per agent, and only a
   person changes it.** Each agent keeps, for each tool it chose, the actions that run unasked
   (`agent_tools.unasked`) and those that are off (`agent_tools.denied`). An Off action is
   excluded from cloud specs and the Job tools endpoint, and refused at call time; every other
@@ -393,7 +396,7 @@
   save that keeps the package keeps them. The write locks the package and its `agent_skills` row. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
-  off until the owner turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered
+  off until a manager turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered
   choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
   its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
   only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions
@@ -415,8 +418,8 @@
   written only while that target is still current, otherwise a tool the agent had keeps its stale list (so it asks), and a tool it gains asks for
   everything rather than taking its current defaults. A run's own
   remembered decisions (`runs.remembered`) end with the run and carry no version. Tools reached by URL and runner tools
-  have this list; runner tools use it in Job sessions only. The list changes in three ways, each a person's: the owner on the
-  agent's page; an item of a proposal the owner approved (the write is a grant: an agent
+  have this list; runner tools use it in Job sessions only. The list changes in three ways, each a person's: a member on the
+  agent's page; an item of a proposal a person approved (the write is a grant: an agent
   can list it, never make it on its own); and the answer "always allow" to an approval of
   that action, in a cloud session or a Job's CLI session. For a CLI session the server resolves
   the name the question was asked under (which stands for one tool and action for good) on
@@ -469,8 +472,8 @@ the same owner and step, and every unanswered inherited call is marked interrupt
 of executed. A revoked historical runner is refused before the Job becomes active. Failed
 or stopped Jobs and workflow runs cannot be reopened.
 
-A person may explicitly invoke an installed skill from the Assistant composer. Its owner-scoped
-skill id is resolved server-side and extends only that conversation's snapshot (`invokedSkills`)
+A person may explicitly invoke an installed skill from the Assistant composer. Its
+skill id is resolved server-side, within the workspace, and extends only that conversation's snapshot (`invokedSkills`)
 with the package and its required tools. Agent-originated RPC calls cannot make this choice.
 This is an explicit exception to the ordinary snapshot/agent intersection: currently installed,
 selected packages remain available to that conversation, without editing permanent agent

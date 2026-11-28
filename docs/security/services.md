@@ -1,11 +1,11 @@
 # The server, to tool servers, model providers and push services
 
-- **An agent's tool reached by URL is called on the server, and on a runner only after the
-  owner approved that exact call.** A Job's CLI session gets these tools from a second
+- **An agent's tool reached by URL is called on the server only, and only after the
+  owner approved that exact call, unless the agent lets that action run unasked.** A Job's CLI session gets these tools from a second
   endpoint, `/mcp/job/tools` (same Job token, address built by the runner like the Job
   endpoint's, under the reserved name `job_tools`); it sees each action's name, description and
-  schema, never the tool's headers or full address (a failed call may name the tool's host). The CLI asks the owner before each call, like
-  for any MCP tool, and that question and its answer are recorded on the server. The endpoint
+  schema, never the tool's headers or full address (a failed call may name the tool's host). The CLI asks the owner before each call of an action that asks, like
+  for any MCP tool, and that question and its answer are recorded on the server. For such an action the endpoint
   runs a call only when it finds, in its own records, an approval of that Job for that tool and
   those arguments (key order aside), answered with an allowance and not used yet, and uses it
   up: it never takes the runner's word that the owner said yes, an approval allows one call,
@@ -37,20 +37,20 @@
   server they were first used with: another one the server names later never gets them. A flow
   or refresh still under way when the tool is pointed elsewhere saves nothing and connects
   nothing. Only
-  the owner's session finishes a flow it started, with the `state` it sealed, once and within
+  the session of the person who started a flow finishes it, with the `state` it sealed, once and within
   10 minutes. A tool whose refresh is refused is marked "re-authorize": its calls fail before
-  any request until the owner signs in again; a call never starts a flow. The client metadata
+  any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
-- **A Web Push carries an agent's name, the item's kind and its random id, nothing else.** What
-  agents wait on reaches the browsers the owner allowed (`push_subscriptions`, from the Inbox) through
+- **A Web Push carries the name of an agent or workflow, the item's kind, a count and the newest item's random id, nothing else.** What
+  agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
-  sentence naming the agent and the kind ("Drafting needs your decision."), `itemId` the newest
-  item's opaque id, never a question's text, an answer or a proposal's items. We decided an agent's
+  sentence naming the agent or workflow and the kind ("Drafting needs your decision."), `itemId` the newest
+  item's opaque id, never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
   name, which the owner may make business-specific, may pass through that service. The payload is
   encrypted to the browser's keys (RFC 8291) and signed with the install's VAPID key, generated
   once and sealed like the other secrets; a subscription's keys are sealed too, and `push.list`
   returns neither them nor its endpoint. The server posts only to an `https://` endpoint the
-  signed-in owner subscribed, in production never to its own addresses (the tools' guarded
+  addressee subscribed, in production never to its own addresses (the tools' guarded
   fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows), and one the push
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
   (`worker-src 'self'`, `/sw.js`), which shows every push and opens `/inbox?item=<id>` on a
