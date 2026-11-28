@@ -71,11 +71,13 @@ async function escalationOf(db: Db, q: typeof questionsTable.$inferSelect) {
  */
 const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, userId, workspaceId), eq(questionsTable.status, "pending"));
 
+/** What waits for the person, as the Inbox lists it: their pending items, and the answers awaiting their consent. */
 async function pendingCount(db: Db, userId: string, workspaceId: string) {
   const [row] = await db
     .select({ n: count() })
     .from(questionsTable)
-    .where(waiting(db, userId, workspaceId));
+    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
+    .where(or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId)));
   return { count: row!.n };
 }
 

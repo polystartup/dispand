@@ -62,6 +62,13 @@ test("anyone else sees it wait for the subscriber, with no button", () => {
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+test("once the Job ended without the subscriber's consent, everyone reads that, with no button", () => {
+  mount({ consent: "ended" });
+  expect(screen.getByText("Answered. The Job ended before the subscriber continued with this answer.")).toBeTruthy();
+  expect(screen.queryByText(/Waiting for the subscriber/)).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
 test("an answer whose action paused waits for its recovery", () => {
   mount({ consent: "given", recovery: true });
   expect(screen.getByText(/needs recovery before it can continue/)).toBeTruthy();

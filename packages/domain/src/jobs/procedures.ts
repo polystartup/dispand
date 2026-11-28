@@ -152,16 +152,29 @@ const get = signedInProcedure
       const [job] = await selectJobs(context.db).where(and(eq(runs.id, input.id), readableRun(context), eq(runs.source, "agent")));
       if (!job) throw jobNotFound();
       const { run } = job;
-      const [transcript, [total], asked] = await Promise.all([
+      const [transcript, [total], asked, steps] = await Promise.all([
         context.db.select(messageRow).from(messages).where(eq(messages.runId, run.id)).orderBy(asc(messages.position)).offset(input.offset).limit(input.limit),
         context.db.select({ n: count() }).from(messages).where(eq(messages.runId, run.id)),
         context.db.select().from(questions).where(eq(questions.runId, run.id)).orderBy(asc(questions.createdAt)),
+        context.db.select().from(stepRuns).where(eq(stepRuns.runId, run.id)),
       ]);
       return {
         ...jobView(job),
         messages: transcript.map(messageView),
         totalMessages: total?.n ?? 0,
-        questions: await Promise.all(asked.map((q) => runQuestion(context.db, context.ownerId, questionView(q)))),
+        // Each with its step, as `runs.get` reads it: an answer's consent says whether its Job ended.
+        questions: await Promise.all(
+          asked.map((q) =>
+            runQuestion(
+              context.db,
+              context.ownerId,
+              questionView(
+                q,
+                steps.find((s) => s.id === q.stepRunId),
+              ),
+            ),
+          ),
+        ),
       };
     }),
   );
