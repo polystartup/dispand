@@ -11,6 +11,8 @@ import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "../components/shell/UserMenu.tsx";
 import { WorkspaceSwitcherSlot } from "../components/shell/WorkspaceSwitcher.tsx";
+import { forgetHandover } from "../lib/handover-notice.ts";
+import { useSignedOutElsewhere } from "../lib/sign-out-signal.ts";
 import { forgetRefusals, safeLink, useOrganizationRefusal, type OrganizationRefusal } from "../lib/organization-refusal.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
@@ -36,6 +38,12 @@ function AppShell() {
   // Another organization, or this one again later, asks the server anew.
   useEffect(() => forgetRefusals, [organizationId]);
   const { user } = Route.useRouteContext();
+  // Signed out in another tab: this one leaves its screen (who to contact, say) before anyone else reads it.
+  useSignedOutElsewhere();
+  // Handed ownership over and left with no workspace: said once, until the person has one again.
+  useEffect(() => {
+    if (workspaces.length) forgetHandover();
+  }, [workspaces.length]);
   if (!workspaces.length) return <NoWorkspace user={user} />;
   return refusal ? <Refused refusal={refusal} /> : <Shell />;
 }

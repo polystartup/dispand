@@ -96,7 +96,21 @@ test("handing ownership over says what the owner keeps, and tells the page once 
   expect(within(dialog).getByText(/Pat \(pat@example\.com\) gets every right/)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Make owner" }));
   expect(fake.organization.transferOwnership.mock.calls[0]![0]).toEqual({ userId: "pat" });
-  await waitFor(() => expect(transferred).toHaveBeenCalledWith("Pat"));
+  await waitFor(() => expect(transferred).toHaveBeenCalledWith("Pat", true));
+});
+
+test("a transfer that leaves the owner a role in a workspace doesn't say they have none", async () => {
+  const keeps = {
+    ...directory,
+    people: directory.people.map((p) => (p.role === "owner" ? { ...p, workspaces: [{ workspaceId: "ops", role: "member" as const }] } : p)),
+  };
+  fake.organization.directory.mockResolvedValue(keeps);
+  fake.organization.transferOwnership.mockResolvedValue({ transferred: true });
+  mount();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Make owner: Pat" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make owner" }));
+  await waitFor(() => expect(transferred).toHaveBeenCalledWith("Pat", false));
 });
 
 test("a transfer that ends after the page was left still tells it, so it reads its rights again", async () => {
@@ -115,7 +129,7 @@ test("a transfer that ends after the page was left still tells it, so it reads i
   await waitFor(() => expect(fake.organization.transferOwnership).toHaveBeenCalled());
   unmount();
   done();
-  await waitFor(() => expect(transferred).toHaveBeenCalledWith("Pat"));
+  await waitFor(() => expect(transferred).toHaveBeenCalledWith("Pat", true));
 });
 
 test("an owner with roles of their own keeps only those", async () => {

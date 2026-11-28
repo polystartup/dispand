@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../lib/query-client.ts";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ invalidate }),
 }));
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
+const { forgetHandover, useHandover } = await import("../lib/handover-notice.ts");
 const { Route } = await import("./_app.settings.people.tsx");
 const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
@@ -24,6 +25,7 @@ const member = { userId: "member", name: "Sam", email: "sam@example.com", role: 
 
 afterEach(() => {
   cleanup();
+  forgetHandover();
   vi.resetAllMocks();
 });
 
@@ -195,6 +197,8 @@ test("handing ownership over reads the person's roles again, then says who owns 
   const said = await screen.findByText("Sam now owns the organization.");
   expect(said).toBe(document.activeElement);
   expect(invalidate).toHaveBeenCalledOnce();
+  // With no role left, the no-workspace screen that replaces this page says it too.
+  expect(renderHook(useHandover).result.current).toBe("Sam");
   // The owner's reads, which would now be refused, aren't made again.
   expect(organization.directory).toHaveBeenCalledOnce();
 });

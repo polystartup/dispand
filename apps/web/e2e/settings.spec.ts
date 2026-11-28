@@ -26,6 +26,10 @@ test("an owner revokes an invitation, then hands off a fresh link and sees the r
   const [{ workspaceName, organizationName }] = (await scopes.json()).json;
   await expect(dialog).toContainText(`${workspaceName} in ${organizationName}`);
   await dialog.getByLabel("Email address").fill("teammate@example.com");
+  // A dialog never outgrows the screen: it scrolls instead, so a long text can't push its buttons out of reach.
+  await page.setViewportSize({ width: 1280, height: 240 });
+  expect((await dialog.boundingBox())!.height).toBeLessThanOrEqual(240);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await test.info().attach("invite-person", { body: await page.screenshot({ animations: "disabled" }), contentType: "image/png" });
   await dialog.getByRole("button", { name: "Create link" }).click();
   await expect(dialog.getByLabel("Invitation link")).toHaveValue(new RegExp(`^${test.info().project.use.baseURL}/invitation#[a-zA-Z0-9_-]{43}$`));

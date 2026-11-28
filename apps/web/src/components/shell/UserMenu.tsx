@@ -13,6 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "../../lib/auth-call.ts";
+import { forgetHandover } from "../../lib/handover-notice.ts";
+import { announceSignOut } from "../../lib/sign-out-signal.ts";
 import { unsubscribeDevice } from "../../lib/push.ts";
 import type { Language } from "../../lib/i18n.ts";
 import type { ShellWorkspace } from "../../shell/contract.ts";
@@ -89,8 +91,10 @@ export function UserMenu({ user, workspace }: { user: { name: string; email: str
                 setError(true);
                 return;
               }
-              // The next person to sign in on this page must not read this one's cached answers.
+              // The next person to sign in on this page must not read this one's cached answers, here or in another tab.
+              announceSignOut();
               queryClient.clear();
+              forgetHandover();
               await navigate({ to: "/login" });
             }}
           >
