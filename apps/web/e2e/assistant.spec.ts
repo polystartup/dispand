@@ -51,7 +51,7 @@ async function visit(page: Page, url: string) {
     try {
       return await page.goto(url);
     } catch (error) {
-      if (attempt === 3 || !/interrupted by another navigation|NS_BINDING_ABORTED/.test(String(error))) throw error;
+      if (attempt === 3 || !/interrupted|NS_BINDING_ABORTED/.test(String(error))) throw error;
     }
   }
 }
