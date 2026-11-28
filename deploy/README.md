@@ -161,6 +161,11 @@ SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND c
   AND objid = 1885433444 AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
 ```
 
+That lock, and the statements the app runs most (named prepared statements, which PostgreSQL
+keeps per connection), need the app's connections to be its own: connect it to PostgreSQL
+directly, as the reference deployment does, or through a pooler in session mode, never in
+transaction mode.
+
 ## Upgrades
 
 Dispand is a prototype with no production data, so upgrades are plain rewrites: a migration

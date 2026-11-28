@@ -1,6 +1,7 @@
-import { eq, getTableColumns, sql } from "drizzle-orm";
+import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
-import { messages } from "../db/schema.ts";
+import { prepared } from "../db/prepared.ts";
+import { messageParts, messages } from "../db/schema.ts";
 
 // An assistant message streams as parts (`message_parts`), so each text event writes only its delta;
 // the event that ends the message folds them into `messages.text`. A finished message is one row,
@@ -85,6 +86,24 @@ export class StreamedCopies {
     while (this.copies.size > STREAMED_COPIES || this.held > STREAMED_BUDGET) this.delete(this.copies.keys().next().value!);
   }
 }
+
+/** The step's last message, as a text event reads it (`lastMessage`). */
+export const lastOfStep = prepared("engine.last_message", (db) =>
+  db
+    .select(lastMessage)
+    .from(messages)
+    .where(eq(messages.stepRunId, sql.placeholder("stepId")))
+    .orderBy(desc(messages.position))
+    .limit(1),
+);
+
+/** One more part of a message under way, its delta alone: gives the part's id, as text. */
+export const addPart = prepared("engine.add_part", (db) =>
+  db
+    .insert(messageParts)
+    .values({ messageId: sql.placeholder("messageId"), text: sql.placeholder("text") })
+    .returning({ id: sql<string>`${messageParts.id}::text` }),
+);
 
 /** The message's whole text, as `messageText` reads it. */
 export async function wholeText(tx: Tx, messageId: string): Promise<string> {

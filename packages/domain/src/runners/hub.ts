@@ -2,9 +2,10 @@ import { RunnerUpdates, type UpdateStates } from "./updates.ts";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
+import { prepared } from "../db/prepared.ts";
 import { detached, inScope, type Scope } from "../db/scope.ts";
 import { runners } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
@@ -36,6 +37,14 @@ type CaughtUpHandler = (runnerId: string, liveSessions: string[], connection: st
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
 const MAX_PENDING_MESSAGES = 1000;
 const MAX_PENDING_BYTES = 8 * 1024 * 1024;
+
+/** The runner's last event handled, written after each one. */
+const handled = prepared("runners.handled", (db) =>
+  db
+    .update(runners)
+    .set({ lastSeq: sql`${sql.placeholder("seq")}` })
+    .where(eq(runners.id, sql.placeholder("runnerId"))),
+);
 
 type CliReply = Extract<RunnerToServer, { type: "clis.replied" }>;
 type Reply = Extract<RunnerToServer, { requestId: string }>;
@@ -624,7 +633,7 @@ export class RunnerHub {
         if (!isDataError(err)) throw err;
         logError("runner event not storable, dropped", err, { runnerId: conn.runnerId });
       }
-      await this.db.update(runners).set({ lastSeq: msg.seq }).where(eq(runners.id, conn.runnerId));
+      await handled(this.db, { seq: msg.seq, runnerId: conn.runnerId });
       state.lastSeq = msg.seq;
     }
     if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, { type: "ack", seq: msg.seq });
