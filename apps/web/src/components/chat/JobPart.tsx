@@ -48,8 +48,10 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
       {unavailable ? (
         <p className="text-muted">{t("jobUnavailable")}</p>
       ) : !state || !run ? (
-        // Nothing read yet: say so while it retries, never a status.
-        <p className="text-muted">{t(interrupted ? "reconnecting" : "jobLoading")}</p>
+        // Nothing read yet: say so while it retries, never a status. Made with its first words, so only a failed read is announced.
+        <p role="status" className="text-muted">
+          {t(interrupted ? "reconnecting" : "jobLoading")}
+        </p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

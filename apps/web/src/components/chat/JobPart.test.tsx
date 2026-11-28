@@ -101,10 +101,9 @@ test("a lost connection keeps the last state and labels it stale, with the time 
     // Reconnecting gets nothing yet.
     .mockImplementation(async (_input, options) => new Promise((_, reject) => options!.signal!.addEventListener("abort", () => reject(new Error("aborted")))));
   mount("run_j");
-  const status = await screen.findByRole("status");
-  await waitFor(() => expect(status.textContent).toMatch(/Not up to date: last received at /));
-  expect(status.textContent).toContain("running");
-  expect(screen.getByRole("region", { name: "Job by Clerk" })).toBeTruthy();
+  const card = await screen.findByRole("region", { name: "Job by Clerk" });
+  await waitFor(() => expect(within(card).getByRole("status").textContent).toMatch(/Not up to date: last received at /));
+  expect(within(card).getByRole("status").textContent).toContain("running");
 });
 
 test("a Job its reader may not read shows one line and nothing of it, whether it was shown before or never", async () => {
@@ -136,7 +135,7 @@ test("while it loads, the card holds its place and invents no status", async () 
   );
   mount("run_j");
   expect(await screen.findByText("Loading details…")).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("Loading details…");
   expect(screen.getByRole("region", { name: "Job" })).toBeTruthy();
 });
 
@@ -144,8 +143,8 @@ test("a first read that fails says it is reconnecting, and never invents a statu
   fake.runs.stream.mockRejectedValue(new Error("offline"));
   fake.runs.get.mockRejectedValue(new Error("offline"));
   mount("run_j");
-  expect(await screen.findByText("Reconnecting to live updates…")).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
+  // The loading line says it, as a status: a screen reader hears that the read failed, and no Job status.
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Reconnecting to live updates…"));
 });
 
 test("the last activity is the latest thing recorded, a question asked after the last message included", async () => {
