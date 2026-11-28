@@ -3599,13 +3599,15 @@ export class Engine {
       for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
     }
     // Told once per pause: a re-check (each reconnect resumes it) that finds it paused for the same reason since
-    // its last grant pauses nothing new. Read from its trail, not its row, whose reason outlives a resume.
-    // By id: assigned once the step's row is locked, as a grant's row is (`issueGrant`).
+    // its last grant, or its reopening (a new action), pauses nothing new. Read from its trail, not its row, whose
+    // reason outlives a resume. By id: assigned once the step's row is locked, as those rows' are.
     const [last] = run
       ? await tx
           .select({ action: audit.action, details: audit.details })
           .from(audit)
-          .where(and(eq(audit.workspaceId, run.workspaceId), eq(audit.jobId, step.runId), inArray(audit.action, ["job.paused", "job.grantIssued"])))
+          .where(
+            and(eq(audit.workspaceId, run.workspaceId), eq(audit.jobId, step.runId), inArray(audit.action, ["job.paused", "job.grantIssued", "job.reopened"])),
+          )
           .orderBy(desc(audit.id))
           .limit(1)
       : [];

@@ -504,6 +504,36 @@ describe("a grant that ends mid-turn", () => {
     expect(s.adapter.starts).toHaveLength(starts);
   });
 
+  test("a chat reopened after its pause is a new action: its own pause is told, for the same reason too", async () => {
+    const s = await setup(1);
+    const as = { context: { ...s.mia, engine: s.engine } };
+    const agentId = (await s.context.db.select({ id: agents.id }).from(agents))[0]!.id;
+    const talk = await call(
+      router.triggers.create,
+      { agentId, name: "Talk", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+      { context: s.context },
+    );
+    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, as);
+    await vi.waitFor(() => expect(s.startOf(runId)?.grant).toBeDefined());
+    await call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: s.mia });
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }]));
+    await call(router.runs.stop, { runId }, as);
+    // She enrolls again and reopens it while another Job of hers holds the slot; that enrollment ends before it gets one.
+    await s.enroll("enr_2");
+    const blocker = await s.job("mia");
+    await vi.waitFor(() => expect(s.startOf(blocker)).toBeDefined());
+    await s.engine.sendChat(runId, "Again.", undefined, [], true);
+    // Its former worker gone, it resumes: it queues for the slot.
+    await gone(s, runId);
+    const chat = async () => (await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    await vi.waitFor(async () => expect(await chat()).toMatchObject({ placement: { enrollmentId: "enr_2" }, queuedAt: expect.any(Date) }));
+    await call(router.runners.endSubscription, { enrollmentId: "enr_2" }, { context: s.mia });
+    await s.finish(blocker);
+    await vi.waitFor(async () => expect(await chat()).toMatchObject({ working: false, queuedAt: null, pendingAction: { paused: "enrollment" } }));
+    expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }, { reason: "enrollment" }]);
+  });
+
   test("a grant whose deadline passed (Dispand unreachable meanwhile) pauses its action until its worker is gone, then it goes on on a fresh grant", async () => {
     const s = await setup();
     const runId = await s.job("mia");
