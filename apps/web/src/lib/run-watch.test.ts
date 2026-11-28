@@ -395,3 +395,31 @@ test("a run left to references alone gives the last stream back for the next con
   await waitFor(() => expect(chat.result.current.state?.run.id).toBe("run_chat"));
   expect(fake.runs.stream).toHaveBeenLastCalledWith({ runId: "run_chat" }, expect.anything());
 });
+
+test("an event already on its way when the run is refused shows nothing of it again", async () => {
+  const q = question({ runId: "run_c", stepRunId: "s1", status: "answered", consent: "awaiting" });
+  let next!: () => void;
+  let refuseRead!: () => void;
+  fake.runs.get.mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        refuseRead = () => reject(new ORPCError("NOT_FOUND"));
+      }),
+  );
+  fake.runs.stream.mockImplementation(async () =>
+    (async function* () {
+      yield { type: "snapshot" as const, ...snap("run_c") };
+      yield { type: "question" as const, question: q };
+      await new Promise<void>((resolve) => {
+        next = resolve;
+      });
+      yield { type: "run" as const, run: { ...snap("run_c").run, version: 2 } };
+    })(),
+  );
+  const hook = renderHook(() => useRunWatch("run_c"));
+  await waitFor(() => expect(hook.result.current.state?.questions).toHaveLength(1));
+  await act(async () => refuseRead());
+  expect(hook.result.current.unavailable).toBe(true);
+  await act(async () => next());
+  expect(hook.result.current).toEqual({ state: null, interrupted: false, syncedAt: null, unavailable: true });
+});

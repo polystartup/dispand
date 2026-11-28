@@ -28,6 +28,8 @@ type Entry = { value: WatchedRun; listeners: Set<() => void>; stop: AbortControl
 
 function publish(entry: Entry, value: WatchedRun) {
   const now = entry.value;
+  // A refusal is final: an event or a read already on its way changes nothing after it.
+  if (now.unavailable) return;
   if (now.state === value.state && now.interrupted === value.interrupted && now.syncedAt === value.syncedAt && now.unavailable === value.unavailable) return;
   entry.value = value;
   for (const listener of entry.listeners) listener();
