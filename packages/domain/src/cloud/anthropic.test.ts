@@ -64,29 +64,29 @@ describe("anthropic client", () => {
     });
   });
 
-  it("replays no thinking block once earlier messages are left out, and no message left empty", async () => {
-    const { fetch, sent } = fakeFetch("anthropic-tool-use.sse", "anthropic-end.sse");
+  it("once earlier messages are left out, asks the API to drop the thinking blocks that no longer hold", async () => {
+    const { fetch, sent } = fakeFetch("anthropic-tool-use.sse", "anthropic-end.sse", "anthropic-end.sse");
     const client = createModelClient(harness, { fetch });
     const first = await client.turn({ system: "", items: [user], tools, ...collect() });
-    const items: ChatItem[] = [
-      user,
-      { role: "user", text: OMITTED_TEXT, omission: true },
-      { role: "assistant", text: "", toolCalls: [], raw: [{ type: "thinking", thinking: "", signature: "EqQB" }] },
-      { role: "user", text: "Go on" },
+    const tail: ChatItem[] = [
       { role: "assistant", text: first.text, toolCalls: first.toolCalls, raw: first.raw },
       { role: "tool", callId: "toolu_01", name: "web_search", result: "3 results", isError: false },
     ];
-    await client.turn({ system: "", items, tools, ...collect() });
-    const messages = sent[1]!.body.messages as { role: string; content: { type: string }[] }[];
-    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    await client.turn({ system: "", items: [user, { role: "user", text: OMITTED_TEXT, omission: true }, ...tail], tools, ...collect() });
+    const trimmed = sent[1]!;
+    expect(trimmed.headers.get("anthropic-beta")).toBe("thinking-binding-controls-2026-08-01");
+    expect(trimmed.body.thinking).toEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+    // The answer goes back as it is, thinking included, after the line saying what is left out.
+    const messages = trimmed.body.messages as { role: string; content: unknown }[];
     expect(messages[0]!.content).toEqual([
       { type: "text", text: "Find dispand" },
       { type: "text", text: OMITTED_TEXT },
-      { type: "text", text: "Go on" },
     ]);
-    expect(messages[1]!.content).toEqual((first.raw as { type: string }[]).filter((b) => b.type !== "thinking"));
-    expect(messages[1]!.content.map((b) => b.type)).toContain("tool_use");
-    expect(sent[1]!.text).not.toContain('"type":"thinking"');
+    expect(messages[1]).toEqual({ role: "assistant", content: first.raw });
+    // Nothing left out: nothing asked.
+    await client.turn({ system: "", items: [user, ...tail], tools, ...collect() });
+    expect(sent[2]!.headers.get("anthropic-beta")).toBeNull();
+    expect(sent[2]!.body.thinking).toEqual({ type: "adaptive" });
   });
 
   it("maps a refusal to stop refusal", async () => {

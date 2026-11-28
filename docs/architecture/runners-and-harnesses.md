@@ -186,10 +186,10 @@
   saying so, never the first user message, the latest one, nor the latest message with its tool
   results; a tool call and its results go or stay together. The cut moves in steps of a quarter
   of the budget, so the provider's prompt cache holds between steps. What is always kept is sent
-  as it is even past the budget. Once anything is left out, Anthropic thinking blocks are left
-  out of every replayed answer: a block holds only after the exact messages it was written
-  after, and the API may refuse one replayed after others were removed. The stored history stays
-  whole. A provider refusing a call as too long for the model (`contextTooLong`,
+  as it is even past the budget. Once anything is left out, an Anthropic call asks the API to drop
+  the thinking blocks that no longer hold (`prefix_mismatch_behavior: "drop_block"`, beta
+  `thinking-binding-controls-2026-08-01`) instead of refusing the call: a block holds only after
+  the exact messages it was written after. The stored history stays whole. A provider refusing a call as too long for the model (`contextTooLong`,
   `cloud/clients.ts`: OpenAI's `context_length_exceeded`, Anthropic's "prompt is too long", the
   words of OpenAI-compatible servers) has it made again at once, once, with half of what was
   sent, a cap kept for the rest of the session's loop in this process; refused again, the step

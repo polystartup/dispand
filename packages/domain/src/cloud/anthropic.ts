@@ -12,6 +12,7 @@ import {
 } from "./model-client.ts";
 
 const DEFAULT_MAX_TOKENS = 64_000;
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 // Messages API. No `temperature`: API version 2026-10-21 refuses sampling parameters; `effort`
 // takes its place. Thinking is adaptive and its blocks go back unchanged in `raw`.
@@ -29,6 +30,10 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
   });
   return {
     async turn({ system, items, tools, signal, onText }) {
+      // A thinking block holds only after the very messages it was written after: once some are left
+      // out (`budgetContext`), the API is asked to drop the blocks that no longer hold, rather than
+      // refuse the call. Only then: it costs the model's thinking again.
+      const trimmed = items.some((x) => x.role === "user" && x.omission);
       const stream = client.messages.stream(
         {
           model: h.model,
@@ -46,11 +51,14 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
                 tool_choice: { type: "auto" as const },
               }
             : {}),
-          thinking: { type: "adaptive" },
+          // `block_binding` is in the SDK's beta types only.
+          thinking: trimmed
+            ? ({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } as Anthropic.ThinkingConfigAdaptive)
+            : { type: "adaptive" },
           ...(h.effort ? { output_config: { effort: h.effort } } : {}),
           cache_control: { type: "ephemeral" },
         },
-        { signal },
+        { signal, ...(trimmed ? { headers: { "anthropic-beta": BINDING_BETA } } : {}) },
       );
       // Tool input as the model wrote it, so a cut or malformed one is seen as such (the SDK's
       // own parse is tolerant and would hand back a partial object).
@@ -105,10 +113,6 @@ function fileBlock(file: ChatFile): Anthropic.ContentBlockParam {
 // Tool results and the user text that follows them share one user message, as the API expects.
 function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
   const messages: Anthropic.MessageParam[] = [];
-  // A thinking block is valid only after the very messages it was written after: once some are left
-  // out (`budgetContext`), every one is dropped, which the API accepts, rather than refused.
-  const trimmed = items.some((x) => x.role === "user" && x.omission);
-  const replayed = (raw: Anthropic.ContentBlockParam[]) => (trimmed ? raw.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking") : raw);
   const userBlocks = (): Anthropic.ContentBlockParam[] => {
     const last = messages.at(-1);
     if (last?.role === "user" && Array.isArray(last.content)) return last.content;
@@ -117,11 +121,9 @@ function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
     return content;
   };
   for (const item of items) {
-    if (item.role === "assistant") {
-      const content = item.raw === undefined ? [{ type: "text" as const, text: item.text }] : replayed(item.raw as Anthropic.ContentBlockParam[]);
-      // Nothing left but its thinking: no message (the API refuses an empty one).
-      if (content.length > 0) messages.push({ role: "assistant", content });
-    } else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
+    if (item.role === "assistant")
+      messages.push({ role: "assistant", content: item.raw === undefined ? [{ type: "text", text: item.text }] : (item.raw as Anthropic.ContentBlockParam[]) });
+    else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
     else userBlocks().push({ type: "tool_result", tool_use_id: item.callId, content: item.result, is_error: item.isError });
   }
   return messages;
