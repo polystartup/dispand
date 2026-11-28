@@ -297,14 +297,19 @@ export class Subscriptions {
     return out;
   }
 
+  /** A credential source of `harness` stopped serving: says so here, and tells Dispand at once (`report`). */
+  async signInNeeded(harness: Harness, send: (msg: CliReply) => boolean): Promise<void> {
+    console.error(`dispand-runner: the personal ${harness} subscription can't serve its enrollment: sign in again with \`dispand-runner sign-in ${harness}\``);
+    await this.report(send);
+  }
+
   /**
-   * A credential source of `harness` stopped serving: says so here, and tells Dispand at once (an
-   * unasked `clis.replied` with the statuses alone) instead of at the next report. Only with every
+   * Tells Dispand the statuses now (an unasked `clis.replied` with them alone) instead of at the
+   * next report: when a credential source stops serving, and when it serves again. Only with every
    * subscription enrolled here in it: a report without one (its read failed, or it signed out)
    * would end its enrollment, which the next `hello` or refresh settles instead.
    */
-  async signInNeeded(harness: Harness, send: (msg: CliReply) => boolean): Promise<void> {
-    console.error(`dispand-runner: the personal ${harness} subscription can't serve its enrollment: sign in again with \`dispand-runner sign-in ${harness}\``);
+  async report(send: (msg: CliReply) => boolean): Promise<void> {
     const status = await this.status();
     const enrolled = (["codex", "claude-code"] as const).filter((h) => readEnrollment(this.options.configDir, h));
     if (enrolled.every((h) => status.some((s) => s.harness === h))) send({ type: "clis.replied", requestId: randomUUID(), clis: { subscriptions: status } });

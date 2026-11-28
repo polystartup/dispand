@@ -20,6 +20,8 @@ export type CodexSubscriptionOptions = {
   identity: string;
   /** Called once each time the login stops serving (renewal denied, or another identity signed in), until it serves again. */
   onSignInNeeded: () => void;
+  /** Called once each time the login serves again after `onSignInNeeded`. */
+  onServesAgain: () => void;
   timeoutMs?: number;
 };
 
@@ -106,6 +108,7 @@ export class CodexSubscription {
     if (auth.authMethod !== "chatgpt" || !auth.authToken || !active?.userId || !active.selectedWorkspaceAccountId) return this.deny();
     // The user and the account both: a renewal or a sign-in that changed either serves nothing.
     if (identityDigest(active.userId, active.selectedWorkspaceAccountId) !== this.o.identity) return this.deny();
+    if (this.told) this.o.onServesAgain();
     this.told = false;
     return { authorization: `Bearer ${auth.authToken}`, "chatgpt-account-id": active.selectedWorkspaceAccountId };
   }
