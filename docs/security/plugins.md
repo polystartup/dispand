@@ -142,8 +142,9 @@
   Claude-format agents (`agents/*.md`) don't run on Codex. A restricted
   session gets no plugin on either CLI. In the image the grant alone is enough, with
   no local opt-in: the plugin's hooks and servers run inside the conversation's worker, which
-  holds none of the runner's credentials, tools or other conversations. On the bare install, a
-  complete native plugin runs only where the runner's own config opted in to native plugins; the
+  holds none of the runner's credentials, tools or other conversations. On the bare install, Dispand installs a
+  native plugin only where the runner's own config opted in to native plugins (a plugin the
+  machine user's own CLI profile already enables is that profile's); the
   record below governs a plugin's stdio server delivered as a runner tool.
 - **A runner runs a plugin's stdio server only when its own record matches.** `allowedPlugins` in the
   runner's config, written on the machine only (`dispand-runner allow-plugin`, or by hand) and

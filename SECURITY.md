@@ -128,7 +128,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **A runner runs a plugin's stdio server only when its own record matches.**
   [`plugin-servers.test.ts`](apps/runner/src/plugin-servers.test.ts): "a plugin reference the record doesn't hold is refused before anything is fetched; files under another name are refused".
-  On the bare install, a native plugin runs only where the runner's own config opted in. In the container runner, it runs instead on its agent's grant:
+  On the bare install, Dispand installs a native plugin only where the runner's own config opted in. In the container runner, it runs instead on its agent's grant:
   [`native-plugins.test.ts`](packages/domain/src/agents/native-plugins.test.ts): "a member, a Job, another workspace's or a generated plugin can't be granted; nothing is saved".
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";

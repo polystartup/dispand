@@ -17,7 +17,9 @@
   request. A procedure only a workspace's manager may call (the Audit, the checkpoint, a harness's
   limit, adding or deleting a tool, a marketplace or a plugin) a Job passes only while the person
   it acts for (who started it by hand, or its Assistant's person) or the person who approved the
-  proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`). These calls ask the
+  proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
+  Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
+  an approved proposal. The calls of the bundles ask the
   owner no question: the bundles are the permission. `configure` changes fields, not the rows
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
