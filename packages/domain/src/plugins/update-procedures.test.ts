@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { say } from "../messages/index.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -362,6 +363,7 @@ test("the update's screen gives the new version's changelog section when it has 
 });
 
 const MATTERS = "com.dispand/primitives/matters.json";
+const CLIENTS = "com.dispand/primitives/clients.json";
 
 test("a table's changes are listed with their ticks, only the ticked ones apply, and a declined one isn't offered again", async () => {
   const { ctx, pluginId, files, preview, publish, remove } = await setUp();
@@ -397,6 +399,70 @@ test("a table's changes are listed with their ticks, only the ticked ones apply,
     ]);
     // The removal was declined: the table keeps the field, and the next update doesn't ask again.
     expect((await preview()).tables).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
+/**
+ * Rewrites each row of `table` in place, last first, then analyzes it as autovacuum would: a read
+ * with no order then scans the table rather than an index, and returns its rows the other way round.
+ */
+async function reverseRows(db: Db, table: string, column: string) {
+  const { rows } = (await db.execute(sql.raw(`select ctid::text as at from ${table} order by ctid desc`))) as unknown as { rows: { at: string }[] };
+  for (const { at } of rows) await db.execute(sql`update ${sql.raw(table)} set ${sql.raw(column)} = ${sql.raw(column)} where ctid = ${at}::tid`);
+  await db.execute(sql.raw(`analyze ${table}`));
+}
+
+test("the update's and the uninstall's tokens don't depend on the order the database returns rows in", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    // Two files of the owner's in the plugin's skill.
+    const [pkg] = await ctx.db.select().from(schema.skillPackages).where(eq(schema.skillPackages.pluginId, pluginId));
+    for (const name of ["cases", "notes"])
+      await call(
+        router.skills.setFile,
+        { packageId: pkg!.id, path: `legal-research/${name}.md`, base64: Buffer.from(name).toString("base64") },
+        { context: ctx },
+      );
+    const add = (file: string, name: string) => {
+      const definition = JSON.parse(files[file]!) as { fields: { name: string; type: string }[] };
+      return JSON.stringify({ ...definition, fields: [...definition.fields, { name, type: "text" }] });
+    };
+    // Two tables and three agents changed; two triggers dropped while their agents stay.
+    publish(
+      {
+        [CLIENTS]: add(CLIENTS, "Phone"),
+        [MATTERS]: add(MATTERS, "Fee"),
+        [DRAFTING]: `${files[DRAFTING]!}\nBriefly.\n`,
+        [UPKEEP]: `${files[UPKEEP]!}\nBriefly.\n`,
+        [INTAKE]: edited(files[INTAKE]!, 'tools: ["catalog:gmail", case-law]', "tools: [case-law]"),
+      },
+      [CHANGED, "com.dispand/triggers/research-recorded.json"],
+    );
+    const shown = await preview();
+    expect(shown.tables).toHaveLength(2);
+    expect(shown.removals.map((r) => r.kind)).toEqual(["trigger", "trigger"]);
+    expect(shown.changes.find((c) => c.name === "Intake and research" && c.field === "toolIds")!.before).toHaveLength(2);
+    const uninstall = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
+    const read = async () => (await ctx.db.select({ id: schema.tables.id }).from(schema.tables).where(eq(schema.tables.pluginId, pluginId))).map((t) => t.id);
+    const before = await read();
+    for (const [table, column] of [
+      ["tables", "id"],
+      ["fields", "id"],
+      ["agents", "id"],
+      ["tools", "id"],
+      ["triggers", "id"],
+      ["skill_files", "path"],
+      ["agent_skills", "package_id"],
+      ["agent_tools", "tool_id"],
+      ["agent_consults", "consulted_id"],
+    ] as const)
+      await reverseRows(ctx.db, table, column);
+    expect(await read()).not.toEqual(before);
+    expect((await preview()).reviewed).toBe(shown.reviewed);
+    expect((await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx })).reviewed).toBe(uninstall.reviewed);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
   } finally {
     remove();
   }

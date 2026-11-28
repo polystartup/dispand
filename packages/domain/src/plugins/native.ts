@@ -45,7 +45,7 @@ export async function nativeInstalls(context: Context, pluginId: string): Promis
         inArray(harnesses.kind, ["claude-code", "codex"]),
       ),
     )
-    .orderBy(asc(harnesses.name));
+    .orderBy(asc(harnesses.name), asc(harnesses.id));
   const found: NativeInstalls = { harnesses: [], unchecked: [] };
   for (const runnerId of [...new Set(cli.map((h) => h.runnerId))]) {
     const mine = cli.filter((h) => h.runnerId === runnerId);

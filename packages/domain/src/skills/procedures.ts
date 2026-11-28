@@ -65,7 +65,9 @@ function nameTaken(name: string) {
 export async function store(tx: Tx, packageId: string, files: SkillFile[], skills: { name: string; description: string }[]) {
   // What strict permissions bind a choice that came with the package to (`agents/tool-ask.ts`).
   const hash = createHash("sha256");
-  for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path))) hash.update(`${f.path}\0${f.content.length}\0`).update(f.content);
+  // Two paths `localeCompare` calls equal (NFC and NFD, say) by code unit, so the fingerprint doesn't follow their read order.
+  for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)))
+    hash.update(`${f.path}\0${f.content.length}\0`).update(f.content);
   await tx
     .update(skillPackages)
     .set({ fingerprint: hash.digest("hex") })

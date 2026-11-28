@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -97,6 +97,47 @@ export type Element = {
 
 const key = (kind: ElementKind, id: string) => `${kind}:${id}`;
 
+/** The plugin's elements of each kind that leave (`leaving`, else all but its triggers), each kind by id. */
+function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
+  // A plugin is one workspace's: its elements are the rows that name it.
+  const mine = (t: { pluginId: AnyPgColumn }) => eq(t.pluginId, pluginId);
+  const goes = (kind: ElementKind) => (r: { id: string }) => !leaving || leaving.has(key(kind, r.id));
+  return Promise.all([
+    db
+      .select()
+      .from(agents)
+      .where(mine(agents))
+      .orderBy(asc(agents.id))
+      .then((rows) => rows.filter(goes("agent"))),
+    db
+      .select()
+      .from(skillPackages)
+      .where(mine(skillPackages))
+      .orderBy(asc(skillPackages.id))
+      .then((rows) => rows.filter(goes("skill"))),
+    db
+      .select()
+      .from(tools)
+      .where(mine(tools))
+      .orderBy(asc(tools.id))
+      .then((rows) => rows.filter(goes("tool"))),
+    db
+      .select()
+      .from(tables)
+      .where(mine(tables))
+      .orderBy(asc(tables.id))
+      .then((rows) => rows.filter(goes("table"))),
+    leaving
+      ? db
+          .select()
+          .from(triggers)
+          .where(mine(triggers))
+          .orderBy(asc(triggers.id))
+          .then((rows) => rows.filter(goes("trigger")))
+      : Promise.resolve([]),
+  ]);
+}
+
 /**
  * A plugin's elements that leave, each with why their removal asks about it and what it needs.
  * An uninstall: all of them (`leaving` left out). An update: the ones its new version drops,
@@ -110,38 +151,8 @@ export async function inUse(
   leaving?: Set<string>,
   after: Map<string, After> = new Map(),
 ): Promise<Element[]> {
-  // A plugin is one workspace's: its elements are the rows that name it.
-  const mine = (t: { pluginId: AnyPgColumn }) => eq(t.pluginId, pluginId);
-  const goes = (kind: ElementKind) => (r: { id: string }) => !leaving || leaving.has(key(kind, r.id));
-  const [agentRows, skillRows, toolRows, tableRows, triggerRows] = await Promise.all([
-    db
-      .select()
-      .from(agents)
-      .where(mine(agents))
-      .then((rows) => rows.filter(goes("agent"))),
-    db
-      .select()
-      .from(skillPackages)
-      .where(mine(skillPackages))
-      .then((rows) => rows.filter(goes("skill"))),
-    db
-      .select()
-      .from(tools)
-      .where(mine(tools))
-      .then((rows) => rows.filter(goes("tool"))),
-    db
-      .select()
-      .from(tables)
-      .where(mine(tables))
-      .then((rows) => rows.filter(goes("table"))),
-    leaving
-      ? db
-          .select()
-          .from(triggers)
-          .where(mine(triggers))
-          .then((rows) => rows.filter(goes("trigger")))
-      : Promise.resolve([]),
-  ]);
+  // Each read in a fixed order: the update's and the uninstall's tokens hash what this returns.
+  const [agentRows, skillRows, toolRows, tableRows, triggerRows] = await leavingRows(db, pluginId, leaving);
   const ids = {
     agent: new Set(agentRows.map((r) => r.id)),
     skill: new Set(skillRows.map((r) => r.id)),
@@ -152,7 +163,11 @@ export async function inUse(
 
   // What stays whatever is chosen: every agent that isn't leaving (the owner's own, other plugins', and this one's the update keeps).
   const others = (
-    await db.select({ id: agents.id, name: agents.name, dataTables: agents.dataTables }).from(agents).where(eq(agents.workspaceId, workspaceId))
+    await db
+      .select({ id: agents.id, name: agents.name, dataTables: agents.dataTables })
+      .from(agents)
+      .where(eq(agents.workspaceId, workspaceId))
+      .orderBy(asc(agents.id))
   ).filter((a) => !ids.agent.has(a.id));
   const otherIds = others.map((a) => a.id);
   /** The staying agents among `rows` that use something, corrected by what the update writes over `field`. */
@@ -166,7 +181,8 @@ export async function inUse(
   const allTriggers = await db
     .select()
     .from(triggers)
-    .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))));
+    .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))))
+    .orderBy(asc(triggers.id));
   const widgetRows = await db
     .select({ triggerId: widgets.triggerId, tableId: widgets.tableId })
     .from(widgets)
@@ -198,6 +214,7 @@ export async function inUse(
           .select({ agentId: agentConsults.agentId })
           .from(agentConsults)
           .where(and(eq(agentConsults.consultedId, a.id), inArray(agentConsults.agentId, otherIds)))
+          .orderBy(asc(agentConsults.agentId))
       : [];
     for (const c of usersAfter(consulting, "consults", (v) => listed(v, a.id)))
       reasons.push(say("plugins.reason.consulted", { agent: nameOf.get(c.agentId)! }));
@@ -205,9 +222,17 @@ export async function inUse(
       keepOnly = say("plugins.reason.workflowAgent");
       reasons.push(keepOnly);
     }
-    const skillsUsed = await db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, a.id));
-    const toolsUsed = await db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, a.id));
-    const consulted = await db.select({ id: agentConsults.consultedId }).from(agentConsults).where(eq(agentConsults.agentId, a.id));
+    const skillsUsed = await db
+      .select({ id: agentSkills.packageId })
+      .from(agentSkills)
+      .where(eq(agentSkills.agentId, a.id))
+      .orderBy(asc(agentSkills.packageId));
+    const toolsUsed = await db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, a.id)).orderBy(asc(agentTools.toolId));
+    const consulted = await db
+      .select({ id: agentConsults.consultedId })
+      .from(agentConsults)
+      .where(eq(agentConsults.agentId, a.id))
+      .orderBy(asc(agentConsults.consultedId));
     const needs = [
       ...skillsUsed.filter((s) => ids.skill.has(s.id)).map((s) => key("skill", s.id)),
       ...[...toolsUsed.map((t) => t.id), ...own.flatMap((t) => pollTool(t) ?? [])].filter((id) => ids.tool.has(id)).map((id) => key("tool", id)),
@@ -227,6 +252,7 @@ export async function inUse(
           .select({ agentId: agentSkills.agentId })
           .from(agentSkills)
           .where(and(eq(agentSkills.packageId, s.id), inArray(agentSkills.agentId, otherIds)))
+          .orderBy(asc(agentSkills.agentId))
       : [];
     for (const u of usersAfter(users, "skillPackageIds", (v) => listed(v, s.id)))
       reasons.push(say("plugins.reason.agentUses", { agent: nameOf.get(u.agentId)! }));
@@ -246,6 +272,7 @@ export async function inUse(
       .select({ id: skillPackages.id, name: skillPackages.name, requiredToolIds: skillPackages.requiredToolIds })
       .from(skillPackages)
       .where(eq(skillPackages.workspaceId, workspaceId))
+      .orderBy(asc(skillPackages.id))
   ).filter((p) => !ids.skill.has(p.id));
   for (const t of toolRows) {
     const reasons: Message[] = [];
@@ -256,6 +283,7 @@ export async function inUse(
           .select({ agentId: agentTools.agentId })
           .from(agentTools)
           .where(and(eq(agentTools.toolId, t.id), inArray(agentTools.agentId, otherIds)))
+          .orderBy(asc(agentTools.agentId))
       : [];
     for (const u of usersAfter(users, "toolIds", (v) => listed(v, t.id))) reasons.push(say("plugins.reason.agentUses", { agent: nameOf.get(u.agentId)! }));
     for (const s of otherSkills.filter((s) => s.requiredToolIds.includes(t.id))) reasons.push(say("plugins.reason.skillRequires", { skill: s.name }));
@@ -283,6 +311,7 @@ export async function inUse(
         .from(fields)
         .innerJoin(tables, eq(tables.id, fields.tableId))
         .where(inArray(fields.referencesTableId, tableIds))
+        .orderBy(asc(fields.id))
     : [];
   for (const t of tableRows) {
     const reasons: Message[] = [];
