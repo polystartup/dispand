@@ -48,7 +48,10 @@
   when the plugin or package no longer gives that key, and otherwise sends the commit it checked,
   read with the key. Another manager's update between the review and the install never lands on a
   runner whose manager didn't see it; an update's move refused this way has removed the old copy
-  and leaves the harness on its workspace skills.
+  and leaves the harness on its workspace skills. A plugin's commit enters the workspace only
+  through an install or update screen that showed what it runs natively (or a proposal a person
+  approved); the harness list installs that commit, as listed, with the whole-plugin warning, and
+  doesn't show its native code again.
   Protocol 24 carries the imported repository-relative folder for subdirectory plugins. The
   runner verifies Skillshare selects that folder for every requested harness before preview
   or apply. Source matching includes subdirectories and uses Skillshare discovery of the

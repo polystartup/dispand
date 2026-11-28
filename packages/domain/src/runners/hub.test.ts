@@ -1137,10 +1137,19 @@ test("an owner can preview and apply an unused workspace skill through the runne
   await runner.opened;
   runner.send(hello);
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // The package as the harness list shows it: an install carries its key.
+  const [listed] = await call(router.runners.workspaceSkills, undefined, { context });
   for (const dryRun of [true, false]) {
     const pending = call(
       router.runners.workspacePlugin,
-      { harnessIds: ["h_native"], resource: { kind: "skill", id: packageId }, action: "add", dryRun, ...(!dryRun ? { revision: "reviewed-native" } : {}) },
+      {
+        harnessIds: ["h_native"],
+        resource: { kind: "skill", id: packageId },
+        action: "add",
+        dryRun,
+        sourceKey: listed!.sourceKey,
+        ...(!dryRun ? { revision: "reviewed-native" } : {}),
+      },
       { context },
     );
     const inventory = await runner.next();
