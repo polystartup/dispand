@@ -115,10 +115,13 @@ test("a manager answers a question of the subscriber's personal Job, and the sub
   await expect(card.getByText("Answered by someone else")).toBeVisible();
   await expect(card.getByRole("button", { name: "Send answer" })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("subscription-consent-waiting.png") });
+  const answers = () => runner!.received.filter((m) => m.type === "session.answer");
+  // Until she continues, nothing reaches her worker.
+  expect(answers()).toEqual([]);
   await card.getByRole("button", { name: "Continue with this answer" }).click();
   await expect(waiting.getByRole("article")).toHaveCount(0);
   // Max's answer reaches the worker that asked, once.
-  const delivered = await runner.waitFor("session.answer");
-  expect(delivered).toMatchObject({ sessionId: start.sessionId, questionId: "rq_region", answer: { kind: "choice", answers: { "Which region?": "EU" } } });
+  await expect.poll(() => answers().length).toBe(1);
+  expect(answers()[0]).toMatchObject({ sessionId: start.sessionId, questionId: "rq_region", answer: { kind: "choice", answers: { "Which region?": "EU" } } });
   await elsewhere.close();
 });
