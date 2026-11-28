@@ -448,3 +448,24 @@
   (`harnesses_set_limit`, a grant; `harnesses_limits` reads them). Raising a limit hands the
   freed slots out at once, in the same transaction (`Engine.setLimit`); lowering it stops nothing, and new turns wait
   until fewer work.
+- **Why the engine is not built on a durable-execution library.** Its state is rows in the
+  app's own database, advanced in transactions, and none of the libraries that do this fits
+  that (checked against their docs on 2026-11-28):
+  - DBOS keeps its state in a PostgreSQL system database, and its docs name no embedded option:
+    Dispand also runs on PGlite (`DATABASE_URL=pglite:///<directory>`), and its tests run on both.
+  - Temporal and Restate each need a server of their own beside the app; Dispand deploys the app and its database
+    (`deploy/compose.yaml`) and nothing else.
+  - Recovery is tied to the code that started the work. DBOS resumes a workflow only on a
+    process running the same application version, Temporal replays deterministic workflow code
+    (changing it needs patching or worker versioning), and Restate keeps a call on the
+    deployment it began on. A Job that waits days for an answer outlives several deploys.
+  - Steps are at least once in DBOS and Temporal: after a crash a step may run again, and the
+    library asks for idempotent steps. The engine promises less to repeat: a Tool step cut by a
+    restart fails and is never called again (`docs/PRODUCT.md`).
+  - graphile-worker backfills missed cron fires by a time window it can't limit otherwise, and
+    only for tasks it already knew; the engine fires a schedule once, for the latest time
+    missed.
+
+  pg-boss (PostgreSQL only, and PGlite works with it) is the one slice worth reconsidering:
+  timers, cron, sweeps and the daily purge, if the scheduler is reworked anyway. Not before,
+  and not for the engine's steps.
