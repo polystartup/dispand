@@ -7,6 +7,7 @@ import type { Message, Router } from "@dispand/domain";
 import type { i18n } from "i18next";
 import { createI18n, type Language } from "./i18n.ts";
 import { messageText } from "./message.ts";
+import { buildWatch } from "./build-watch.ts";
 import { noteRefusal } from "./organization-refusal.ts";
 
 const translators = new Map<Language, i18n>();
@@ -75,6 +76,11 @@ export const api: RouterClient<Router> = createORPCClient(
   new RPCLink({
     url: () => `${window.location.origin}/api/rpc`,
     headers: workspaceHeaders,
+    fetch: async (request, init) => {
+      const response = await fetch(request, init);
+      buildWatch.seen(response.headers.get("dispand-build"));
+      return response;
+    },
     plugins: [new SimpleCsrfProtectionLinkPlugin()],
     interceptors: [translateErrors()],
   }),
