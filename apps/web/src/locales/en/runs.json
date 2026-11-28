@@ -60,6 +60,7 @@
     "access": "Paused: its subscriber no longer has access",
     "ended": "Paused: its action ended",
     "approver": "Paused: the person who answered can no longer answer",
-    "worker": "Paused: its worker is gone"
+    "worker": "Paused: its worker is gone",
+    "grant": "Paused: its grant ended mid-turn; it goes on once its worker is gone"
   }
 }

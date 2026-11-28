@@ -2,7 +2,7 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, type AskTarget, type Grant, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
+import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -2121,7 +2121,9 @@ export class Engine {
     // The runner lost the session: answers and chat messages wait until the resume has carried
     // what it missed, as during a reconcile, or they would go to the lost session (which the runner
     // reports only once) and be marked delivered.
-    if (event.type === "error" && event.kind === "not-running") await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
+    // So did one stopped as its grant ended (`GRANT_ENDED`).
+    const lost = event.type === "error" && (event.kind === "not-running" || event.message === GRANT_ENDED);
+    if (lost) await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
     else await this.handleEvent(sessionId, event, from);
     // The chat may be idle now (a replay too, if the process stopped before): its next queued message goes.
     if (SETTLING.has(event.type)) {
@@ -3027,6 +3029,9 @@ export class Engine {
         return null;
       }
       case "session-ended":
+        // The worker its grant's end stopped mid-turn is gone: its action goes on, every check run again (`resumeClaimed`).
+        // Not a chat whose resumed turn has ended since (idle): the reason stays on its row after a resume, as every pause's does.
+        if (step.placement?.kind === "personal" && step.pendingAction?.paused === "grant" && !step.working && step.turnStatus !== "idle") return "resume";
         // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
         // next input starts a fresh worker (`chatInput`).
         if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
@@ -3187,6 +3192,18 @@ export class Engine {
         }
         return (await this.complete(tx, step, { result: event.text }, out)) ? "advance" : null;
       case "error":
+        // Its runner stopped this personal worker because its grant ended (`GRANT_ENDED`, whatever kind marks it):
+        // its enrollment ended, a check denied it, or its deadline passed while Dispand couldn't renew it. The
+        // engine's own pause ended it, or it was between turns: nothing more, as at its retirement. Mid-turn,
+        // its session is lost and it pauses for why; when its checks still pass, until its worker is gone
+        // (`grant`, `session-ended`). It goes on only on a fresh grant, every check run again.
+        if (step.placement?.kind === "personal" && event.message === GRANT_ENDED && ACTIVE_STEP.includes(step.status)) {
+          if (!step.working && (step.pendingAction?.paused || step.turnStatus === "idle")) return null;
+          const checked = await checkPlacement(tx, step.id);
+          await this.unconfirm(tx, step, out);
+          await this.pauseIn(tx, step.id, { kind: "resume" }, checked.kind === "paused" ? checked.reason : "grant", out);
+          return null;
+        }
         // A personal step this engine paused had its grant, and so its worker, ended by that pause: whatever that
         // worker reports fails nothing and resumes nothing; the step waits for its recovery. A replacement holds a
         // grant of its own, and its errors count.
@@ -3540,32 +3557,35 @@ export class Engine {
    */
   private async pausePersonal(stepId: string, action: PendingAction, reason: Paused) {
     const out: Out[] = [];
-    await this.db.transaction(async (tx) => {
-      // The step's row first, then its grants, as a turn's end does.
-      const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
-      if (!step) return;
-      // Its slot goes back even mid-turn: nothing it waits for was sent.
-      await release(tx, step, out, this.refused);
-      await endStepGrants(tx, stepId, "paused");
-      await this.hold(tx, stepId, action, out);
-      // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
-      const [held] = await tx
-        .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
-        .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
-        .returning();
-      if (held) {
-        out.push({ type: "step", step: stepView(held) });
-        // Answers it had taken in but not yet delivered now wait for its recovery.
-        const recorded = await tx
-          .select()
-          .from(questions)
-          .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
-        for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
-      }
-      await this.auditPersonal(tx, stepId, "job.paused", { reason });
-    });
+    await this.db.transaction((tx) => this.pauseIn(tx, stepId, action, reason, out));
     this.publish(out);
+  }
+
+  /** `pausePersonal` inside `tx`, what it tells left in `out`. */
+  private async pauseIn(tx: Tx, stepId: string, action: PendingAction, reason: Paused, out: Out[]) {
+    // The step's row first, then its grants, as a turn's end does.
+    const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+    if (!step) return;
+    // Its slot goes back even mid-turn: nothing it waits for was sent.
+    await release(tx, step, out, this.refused);
+    await endStepGrants(tx, stepId, "paused");
+    await this.hold(tx, stepId, action, out);
+    // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
+    const [held] = await tx
+      .update(stepRuns)
+      .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
+      .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
+      .returning();
+    if (held) {
+      out.push({ type: "step", step: stepView(held) });
+      // Answers it had taken in but not yet delivered now wait for its recovery.
+      const recorded = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
+      for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
+    }
+    await this.auditPersonal(tx, stepId, "job.paused", { reason });
     counts.counter("dispand.personal.pauses").add(1, { "dispand.pause.reason": reason });
     emitLog("engine", "info", "personal action paused", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
   }
