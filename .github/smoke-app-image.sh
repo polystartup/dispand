@@ -146,12 +146,12 @@ seed() {
   jq -e '.run.status == "failed" and (.steps | length) > 0' <<<"${before[-1]}" >/dev/null || fail "the Job did not stop with its steps: ${before[-1]}"
 }
 
-# Whether every value of the old read is still in the new one (a view may gain fields). A schedule's
-# next and last fires move with the clock, and a run's steps come in no set order.
+# Whether every key of the old read is still in the new one with its value (a view may gain fields).
+# A disabled schedule's next fire means nothing, and a run's steps come in no set order.
 kept='
-  def norm: del(.nextFireAt, .lastFires) | if .steps then .steps |= sort_by(.id) else . end;
+  def norm: del(.nextFireAt) | if .steps then .steps |= sort_by(.id) else . end;
   def kept($new):
-    if type == "object" then ($new | type) == "object" and all(to_entries[]; .key as $k | .value | kept($new[$k]))
+    if type == "object" then ($new | type) == "object" and all(to_entries[]; .key as $k | ($new | has($k)) and (.value | kept($new[$k])))
     elif type == "array" then . as $a | ($new | type) == "array" and length == ($new | length) and all(range(length); . as $i | $a[$i] | kept($new[$i]))
     else . == $new end;
   ($new | norm) as $n | $old | norm | kept($n)'
