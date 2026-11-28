@@ -12,8 +12,8 @@
   Revoking a runner clears its token
   and closes its connection, and an upgrade still in flight is refused. A runner's
   frames are capped at 1 MiB, and its connection is closed past 1000 messages or 8 MiB waiting
-  to be handled; every protocol string, list and record has a maximum. A paired runner is its
-  manager's own machine: these limits contain its mistakes, not a hostile runner, which a workspace manager
+  to be handled; every protocol string, list and record has a maximum. A paired runner is the
+  owner's own machine: these limits contain its mistakes, not a hostile runner, which a workspace manager
   revokes. A runner older than the server's protocol is refused (426) only once its token is
   known, and a `tool.discovered` reply only answers a request sent to the runner that replies. A runner's events only reach the sessions the engine started on that runner; events
   for any other session are ignored. The pairing code travels in the environment
