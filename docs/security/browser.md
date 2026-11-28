@@ -24,6 +24,15 @@
   for the card, format, size) or less. A tool message gets an artifact reference only from
   `artifact_show` run by `callPlatformTool`: an MCP or native tool's result shaped like one is
   never stored as one. No route serves artifact code as a page.
+- **A Job shown in a chat shows each reader only what they may read, and only `jobs_show` makes
+  one.** Its tool message holds the Job's id and nothing read from it, so no status, name or
+  transcript outlives a reader's access in the message, its events or its snapshot. `jobs_show`
+  takes only a Job its own Job may read (`readableRun`), so a chat never names another person's
+  Job, another workspace's, or another Assistant's chat. Each reader reads the Job through
+  `runs.get` and `runs.stream` with their own access; a run gone, never there or not theirs
+  answers one `NOT_FOUND`, so the chat can't tell them apart. A tool message gets a Job
+  reference only from `jobs_show` run by `callPlatformTool`: an MCP or native tool's result
+  shaped like one is never stored as one.
 - **An artifact runs only when its viewer clicks Run, alone in an opaque frame.** Before Run,
   the chat shows a card (title, format, size) and, on "Show code", the code as plain text:
   nothing of it is rendered as HTML, so no frame, script or request exists
