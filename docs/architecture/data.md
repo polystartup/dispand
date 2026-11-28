@@ -25,9 +25,9 @@
   `step_runs`' slot invariants, `NOT VALID` (validating them: #658). Until then, a later migration
   adds a check `NOT VALID` by hand (`db:generate` re-adds a column's check when its list changes),
   and `db/value-checks.test.ts` fails on one that doesn't.
-- **Tables (Data):** `tables`, `fields` and `rows` are owner-scoped rows; tables, and the roots,
-  events, attachments and memories, also belong to a workspace (`workspace_id`, from the table,
-  run or agent they come from), and a primitive trigger fires only on its agent's workspace's
+- **Tables (Data):** `tables`, `fields` and `rows` record who made them (`owner_id`); tables, and the roots,
+  events, attachments and memories, belong to a workspace (`workspace_id`, from the table,
+  run or agent they come from; a field's and a row's is its table's), and a primitive trigger fires only on its agent's workspace's
   events and tables. A row's values are one
   `jsonb` object keyed by field id, so renaming a field touches no row. Field types, cell
   validation, text parsing and the retype rule live in one pure module,

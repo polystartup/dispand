@@ -112,7 +112,7 @@
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a
   write that didn't go through). Retention: `sweepAudit` (`sweep.ts`, span `audit.sweep`,
   counted in `dispand.audit.swept`) runs beside `sweepAttachments`, on boot and hourly, and
-  deletes each workspace's rows older than its `workspace_settings.audit_retention_days` (1 to
-  3650, 90 without a settings row), per workspace (`eachScope` over `auditSweepScopes`), in batches of 1,000 until none is left; events and memory are not
-  swept. `workspace.auditRetention` and `workspace.setAuditRetention` are the owner's only, in
-  `NOT_TOOLS`.
+  deletes each workspace's rows older than its organization's `organizations.audit_retention_days` (1 to
+  3650, 730 by default), per workspace (`eachScope` over `auditSweepScopes`), in batches of 1,000 until none is left; events and memory are not
+  swept. `organization.retention` and `organization.setRetention` (which also set how long an archived person is kept) are the
+  organization owner's only, in `NOT_TOOLS`.

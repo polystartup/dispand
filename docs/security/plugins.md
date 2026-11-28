@@ -110,7 +110,7 @@
   those servers' declarations left out (`.mcp.json`, `mcp.json`, a manifest's `mcpServers` and the
   files it names), and a manifest references only files the filter wrote. That filter is a first
   layer; the guarantee is the check at use (`managedLoaded`): once a CLI has started a session
-  (Claude Code's init message, Codex's `mcpServerStatus/list`, before its first turn), a server
+  (Claude Code's `mcpServerStatus` over the SDK's control channel, Codex's `mcpServerStatus/list`, before its first turn), a server
   it reports loaded from a native plugin that is one of that plugin's managed servers stops the
   session before any turn, so only the relayed copy of such a server is ever used. Codex's copy,
   with its paths filled in, is held to the store's own size cap. The view also leaves out every hook that
@@ -128,9 +128,9 @@
   "prompt"`), with Codex's copy of each server declaration reduced to how it starts, so no
   approval setting of the plugin's overrides it. Claude Code loads each view
   whole through the Agent SDK's per-session plugins. Codex installs each view, before the first
-  turn, from a marketplace the supervisor writes read-only beside them (`codexMarketplace`,
-  `codex/native-plugins.ts`). Codex runs no hook from that install or from its home: the
-  supervisor writes the conversation's Codex requirements (`writeCodexRequirements`), mounted
+  turn, from a marketplace the supervisor writes read-only beside them (`codexMarketplace` in
+  `sandbox/native-plugins.ts`; the install is in `codex/native-plugins.ts`). Codex runs no hook from that install or from its home: the
+  supervisor writes the conversation's Codex requirements (`managedRequirements`, written by `installNativePlugins` in `codex/native-plugins.ts`), mounted
   read-only as Codex's system configuration (`/etc/codex/requirements.toml`), which allow managed
   hooks only and list exactly the plugins' command hooks, never one of an event that can answer
   for a permission (`PermissionRequest`, `PreToolUse`): approving the CLI's actions stays the
