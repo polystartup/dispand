@@ -189,8 +189,10 @@
   as it is even past the budget. Once anything is left out, an Anthropic call asks the API to drop
   the thinking blocks that no longer hold (`prefix_mismatch_behavior: "drop_block"`, beta
   `thinking-binding-controls-2026-08-01`) instead of refusing the call: a block holds only after
-  the exact messages it was written after. The stored history stays whole. A provider refusing a call as too long for the model (`contextTooLong`,
-  `cloud/clients.ts`: OpenAI's `context_length_exceeded`, Anthropic's "prompt is too long", the
-  words of OpenAI-compatible servers) has it made again at once, once, with half of what was
-  sent, a cap kept for the rest of the session's loop in this process; refused again, the step
-  fails saying the conversation no longer fits.
+  the exact messages it was written after (out of scope: an Anthropic-compatible gateway that
+  refuses that beta fails such a call). The stored history stays whole. A provider refusing a
+  call as too long for the model (`contextTooLong`, `cloud/clients.ts`: OpenAI's
+  `context_length_exceeded`, Anthropic's "prompt is too long", the words of OpenAI-compatible
+  servers) has it made again at once, once, with half of what was sent, a cap kept for the rest
+  of the session's loop in this process; refused again, the step fails saying the conversation
+  no longer fits.
