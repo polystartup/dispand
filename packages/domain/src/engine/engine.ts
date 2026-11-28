@@ -72,7 +72,7 @@ import { CLOUD_SOURCE, type Harness, type HarnessAdapter, type InterruptOutcome,
 import type { PlaceGate, PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling } from "./tooling.ts";
-import { runnerGrantCurrent, stopAsking } from "../platform/exposed.ts";
+import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal, settleProposal, withdrawProposal } from "../platform/proposals.ts";
@@ -1543,30 +1543,8 @@ export class Engine {
     return { q, actor };
   }
 
-  /** What a session's answer grants, in `tx`, before it goes to the session: an action that stops asking, or a proposal's items. */
+  /** What a session's answer grants, in `tx`, before it goes to the session: a proposal's items. */
   private async grantFromAnswer(tx: Tx, q: QuestionRow, answer: Answer, by?: AnsweredBy) {
-    // A person's "always allow" to a CLI session's approval of one of its agent's tools: that
-    // action stops asking on the agent, with the answer that was just taken (an answer that
-    // came second grants nothing). The answer is used up as it is given: the call it is for
-    // needs no approval any more, and it must not stay for a later one. When the name stands
-    // for nothing the agent chose, nothing is granted and the answer allows this call only:
-    // the runner must not stop prompting for a call the endpoint would still refuse, nor for
-    // an action of a runner tool the agent doesn't let run unasked.
-    if (
-      by?.type === "user" &&
-      answer.kind === "permission" &&
-      answer.decision === "allow-always" &&
-      q.payload.kind === "permission" &&
-      q.payload.toolName.startsWith("mcp__")
-    ) {
-      const stopped = await stopAsking(tx, q.runId, q.payload.toolName, q.about);
-      const [settled] = await tx
-        .update(questions)
-        .set(stopped ? { consumedAt: new Date() } : { answer: { ...answer, decision: "allow" } })
-        .where(eq(questions.id, q.id))
-        .returning();
-      Object.assign(q, settled);
-    }
     // The Approval of a proposal: a person's yes approves its items, a no declines it, once.
     if (q.proposalId && answer.kind === "permission" && (answer.decision === "deny" || by?.type === "user")) {
       await settleProposal(tx, q.id, answer.decision !== "deny");
@@ -2888,6 +2866,7 @@ export class Engine {
         return { ...q, answer };
       }
     }
+    // Only an "always allow" stored before `recordAnswer` refused it on these questions gets here.
     if (
       q.about?.toolId &&
       q.payload.kind === "permission" &&
