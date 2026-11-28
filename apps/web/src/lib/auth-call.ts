@@ -3,6 +3,7 @@ import type { Auth } from "@dispand/domain";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import type { Language } from "./i18n.ts";
+import { announceSignOut } from "./sign-out-channel.ts";
 
 // The only place the Better Auth client is used (`auth-call.test.ts` enforces it): its calls
 // resolve with `{ error }` on HTTP failures instead of rejecting, which is easy to ignore.
@@ -39,7 +40,11 @@ export function authErrorMessage(t: TFunction<"auth">, error: unknown): string {
 
 export const signIn = (email: string, password: string) => authCall(() => authClient.signIn.email({ email, password }));
 
-export const signOut = () => authCall(() => authClient.signOut());
+/** Ends the session, then tells the other tabs of this browser (`useSignedOutElsewhere`), whichever page signed out. */
+export const signOut = async () => {
+  await authCall(() => authClient.signOut());
+  announceSignOut();
+};
 
 /** Saves the user's page language; null follows the browser's. */
 export const saveLanguage = (language: Language | null) => authCall(() => authClient.updateUser({ language }));

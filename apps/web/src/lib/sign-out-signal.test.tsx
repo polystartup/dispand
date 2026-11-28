@@ -6,7 +6,8 @@ import { afterEach, expect, test, vi } from "vitest";
 const navigate = vi.fn(async () => undefined);
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 const { forgetHandover, noteHandover, useHandover } = await import("./handover-notice.ts");
-const { announceSignOut, useSignedOutElsewhere } = await import("./sign-out-signal.ts");
+const { useSignedOutElsewhere } = await import("./sign-out-signal.ts");
+const { announceSignOut } = await import("./sign-out-channel.ts");
 
 afterEach(() => {
   cleanup();
