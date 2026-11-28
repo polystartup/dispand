@@ -1,6 +1,7 @@
 import { router, type InitialContext } from "@dispand/domain";
 import { RPCHandler } from "@orpc/server/fetch";
 import { SimpleCsrfProtectionHandlerPlugin } from "@orpc/server/plugins";
+import { BUILD_HEADER, BUILD_ID } from "./build-id.ts";
 
 /**
  * Streams (`runs.stream`, `questions.stream`) send an SSE comment after this long without an
@@ -27,6 +28,7 @@ export async function handleRpc(request: Request, app: Omit<InitialContext, "hea
     context: { ...app, headers: request.headers, resHeaders },
   });
   if (!response) return new Response("Not found", { status: 404 });
+  response.headers.set(BUILD_HEADER, BUILD_ID);
   for (const cookie of resHeaders.getSetCookie()) response.headers.append("set-cookie", cookie);
   // Streams reach the browser as they come, even through a proxy that buffers by default.
   if (response.headers.get("content-type")?.startsWith("text/event-stream")) response.headers.set("x-accel-buffering", "no");

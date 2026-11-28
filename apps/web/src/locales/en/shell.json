@@ -71,5 +71,9 @@
     "noOrganization": "You don't belong to any organization. Ask the person who invited you for a new invitation.",
     "madeOwner": "{{name}} now owns the organization.",
     "failed": "Could not load who to contact."
+  },
+  "newVersion": {
+    "message": "A new version is available.",
+    "reload": "Reload"
   }
 }
