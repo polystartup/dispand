@@ -8,7 +8,7 @@
   function again before it writes anything.
 - **Skill files reach a session readable, never editable, and outside every work folder.** A
   runner gets a package from `GET /runner/packages/<id>` with its own token, and only one an agent
-  on that runner uses (an agent whose harness is on that runner has it; 404 otherwise). It fetches before
+  on that runner uses, or that an Assistant conversation on that runner invoked (an agent whose harness is on that runner has it; 404 otherwise). It fetches before
   making the run folder, over the server URL its config allows, with no redirects and a capped
   body. It writes only `<plugin>/.claude-plugin/plugin.json` (its own `{ "name" }`) and
   `<plugin>/skills/<path>`, never a package's hooks, commands or MCP servers. Every skill folder, and the
@@ -19,7 +19,7 @@
   allowed-tools, model...) reaches the CLI, however the original is written: what the runner
   can't read stays as body text under its frontmatter, which can't end early (the description is
   one line with no `---`). Every `@` in the file becomes `＠` (U+FF20), so no file mention is
-  expanded outside the read checks, whatever surrounds it. Every session runs
+  expanded outside the read checks, whatever surrounds it. Every Claude Code session runs
   with `disableSkillShellExecution`, so no skill or command runs a shell command as it loads. The files go under
   its state dir (`$XDG_STATE_HOME/dispand-runner`, else `~/.local/state/dispand-runner`,
   which may neither overlap a root nor the machine's config: checked when the config loads), in
@@ -28,9 +28,9 @@
   directory); reads are allowed. The SDK loads them with `skipMcpDiscovery`. They are written
   again at every start or resume and removed when the session ends and when the runner starts,
   so a changed copy never outlives its session.
-- **Native plugins are an explicit runner-local opt-in.** The owner-authenticated `runners.plugins`
-  and `runners.workspacePlugin` procedures check runner ownership and CLI harness membership. They
-  reject Job contexts and are absent from management tools. Protocol 15's native requests run only
+- **Native plugins are an explicit runner-local opt-in.** `runners.plugins`
+  and `runners.workspacePlugin` admit only the manager who registered the runner, and check CLI harness
+  membership. Neither is a Job tool. Protocol 15's native requests run only
   the runner's bundled Skillshare executable by absolute path, from its home directory, with
   explicit global scope. Runner builds pin the upstream version and SHA-256 of each Linux release
   archive and ship its MIT license; dependency changes alter the runner build identity. Runtime
@@ -62,8 +62,8 @@
   rewrites frontmatter, producing only a skills directory and its own manifest. The staged source
   persists for Skillshare's reinstall lifecycle; it stays outside roots and cannot change CLI
   settings. Mutations select explicit targets and require a preview revision. Complete native
-  plugins may execute their native hooks, commands and MCP integrations: the owner approves that
-  native lifecycle by selecting its targets and clicking Install after the whole-plugin warning.
+  plugins may execute their native hooks, commands and MCP integrations: the manager who registered the
+  runner approves that native lifecycle by selecting its targets and clicking Install after the whole-plugin warning.
   The sheet then previews and applies that selected scope without reconfirmation; Skillshare’s
   revision check still rejects changed state. Workspace imports and native execution remain separate.
   Skillshare config, data and state directories join the machine paths excluded from roots and session access. Custom
@@ -142,9 +142,10 @@
   Claude-format agents (`agents/*.md`) don't run on Codex. A restricted
   session gets no plugin on either CLI. In the image the grant alone is enough, with
   no local opt-in: the plugin's hooks and servers run inside the conversation's worker, which
-  holds none of the runner's credentials, tools or other conversations. The bare install keeps
-  the record below.
-- **A runner runs a plugin's code only when its own record matches.** `allowedPlugins` in the
+  holds none of the runner's credentials, tools or other conversations. On the bare install, a
+  complete native plugin runs only where the runner's own config opted in to native plugins; the
+  record below governs a plugin's stdio server delivered as a runner tool.
+- **A runner runs a plugin's stdio server only when its own record matches.** `allowedPlugins` in the
   runner's config, written on the machine only (`dispand-runner allow-plugin`, or by hand) and
   out of the server's reach like `mcpServers`, holds per plugin name the content digest and the
   launch entry. `allow-plugin` doesn't take the tool's page on trust: it fetches the files over
@@ -183,9 +184,9 @@
   servers are added from a runner's own `mcpServers`, as today. Its `com.dispand`
   definitions (tables, agents, triggers) are data and grant nothing: install only stores them,
   each read as a regular file within the same budget and checked alone. What is made from one is
-  made by the procedure a direct call uses, by the owner or through an approved proposal, with
-  that procedure's checks. The owner's setup (`plugins.setUp`) makes the items a proposal would
-  list, each through its procedure with the owner's own session, and binds to what an earlier
+  made by the procedure a direct call uses, by a manager or through an approved proposal, with
+  that procedure's checks. A manager's setup (`plugins.setUp`) makes the items a proposal would
+  list, each through its procedure with that manager's own session, and binds to what an earlier
   setup made only by the id it recorded, never to a table by its name. An agent made from a
   definition is the plugin's element, made by `agents.create` with the bundles, tables and
   self-learning the owner reads in the item, so its consults pass the same pair check as any
@@ -197,12 +198,12 @@
   an existing agent starts with every action on Ask, whatever its server calls read-only. What a
   new version adds is made by no update: only by a setup, whose items show each grant. A plugin's HTTP server becomes a tool only through `plugins.addServer` (or its setup
   item), with no credentials and only at the URL and transport the owner reviewed in the item; a
-  stdio server only as a runner tool on one of the owner's runners, with the digest the owner
+  stdio server only as a runner tool on one of the workspace's runners, with the digest the manager
   reviewed in the item, and it runs nothing until that machine's record allows it. Links are checked out
   as plain files (`core.symlinks=false`), then removed from the checkout and listed as not
   imported: nothing is ever written or read through one, and a file name that isn't UTF-8 refuses
   the fetch. Every file is read with `lstat`, any other non-regular file is skipped, and a plugin or skill folder whose real path leaves the
-  repository is refused. An install imports only the components the owner ticks: skills, each
+  repository is refused. An install imports only the components the manager ticks: skills, each
   through `validatePackage` (so `isSafeRelativePath`); agents, as a system prompt on the harness
   the owner picks (the agent file's `tools` and `model` are ignored); and HTTP MCP servers, as
   HTTP tools. An imported agent or tool is the plugin's element: an owner's change of one of its
@@ -211,8 +212,8 @@
   same procedure, so a tool sent to another origin, by an override or by a reset, loses its saved
   headers and sign-in. An uninstall applies only what its preview showed (`reviewed`) and the
   choices the owner made, checked as a whole on the server: nothing a kept element uses is
-  removed without a stated choice, and both procedures need an owner session. A file of a
-  plugin's skill the owner writes goes through `validatePackage`
+  removed without a stated choice, and both refuse a Job, and the uninstall needs a manager. A file of a
+  plugin's skill a member writes goes through `validatePackage`
   with the whole package, as an upload does: no path leaves the package, and the caps hold. A server is unticked until the owner ticks it with its URL shown, and is imported
   only as reviewed (its definitions at that commit, marketplace manifest included, else
   `CONFLICT`). Its `${VAR}` placeholders are filled from the owner's settings at install, then
@@ -221,9 +222,8 @@
   rewrites) and hold only letters, digits and `. _ ~ -`, so the server sees it exactly as typed
   and it is redacted from what the server sends back like a header value. Settings elsewhere in
   a URL are out of scope: such a server is refused. Every insert path checks a tool against the
-  same rules as the form (`insertTool`). Hooks, commands, `bin/`, MCP servers that run the
-  plugin's own files (`${CLAUDE_PLUGIN_ROOT}`) and, until runner tools exist, MCP servers that
-  run a command are never stored or run; all but the last are listed as not imported. A
+  same rules as the form (`insertTool`). A workspace import makes no skill, agent or tool from
+  hooks, commands or `bin/`, and lists them as not imported; they run only as a native plugin, as above. A
   plugin's foreign keys never cascade into the owner's data. The owner's explicit removal
   checklist can delete only packages, tools and agents currently owned by that plugin. Selected
   skills and tools are unlinked from kept agents and skill requirements; workflow tool references
@@ -237,7 +237,7 @@
   URL only within the same origin, so saved headers never go
   to a host the owner didn't pick. Reading a plugin has one budget that every listing, read, MCP server and not-imported note
   is charged to (20,000 items, 64 MiB read; at most 200 skills, 100 MCP servers and 100 agents),
-  so no shape of repository or manifest makes it do more. A plugin's skill package is read-only while the plugin is installed. Errors name what failed
+  so no shape of repository or manifest makes it do more. A plugin's skill package changes only file by file, as an override its updates keep. Errors name what failed
   in a few words, never git's output.
 - **Skill sites are read over https only.** A `.well-known` skill site's index and files are
   fetched with no credentials, redirects followed only to the same origin, within 1 MiB for the
@@ -245,9 +245,8 @@
   whose files include a path `isSafeRelativePath` refuses, is listed as not imported, and its
   files are never requested. Every other skill goes through `validatePackage`.
 
-Native installation identity records the resolved Git root at import and update. Only verified
-root plugins currently support native installation; older imports must be updated, and nested
-plugin imports keep their workspace skills. An explicit native-install intent requires the
+Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
+import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the
 preview review token even when workspace components are also selected. Codex's local plugin
 cache, marketplace code and skills directories are readable in its sandbox; its parent config
 directory, settings and credentials remain denied, and native code is never writable by the session.
