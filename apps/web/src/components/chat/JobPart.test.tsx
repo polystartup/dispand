@@ -139,3 +139,41 @@ test("while it loads, the card holds its place and invents no status", async () 
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("region", { name: "Job" })).toBeTruthy();
 });
+
+test("a first read that fails says it is reconnecting, and never invents a status", async () => {
+  fake.runs.stream.mockRejectedValue(new Error("offline"));
+  fake.runs.get.mockRejectedValue(new Error("offline"));
+  mount("run_j");
+  expect(await screen.findByText("Reconnecting to live updates…")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("the last activity is the latest thing recorded, a question asked after the last message included", async () => {
+  const asked = new Date("2026-11-28T09:30:00Z");
+  const run = snap();
+  run.questions = [
+    {
+      id: "q1",
+      runId: "run_j",
+      stepRunId: "s_chat",
+      placement: "chat",
+      status: "pending",
+      payload: { kind: "confirm-outputs", values: {} },
+      answer: null,
+      proposal: null,
+      about: null,
+      proposalId: null,
+      rootId: null,
+      createdAt: asked,
+    },
+  ];
+  fake.runs.stream.mockImplementation(async (_input, options) =>
+    (async function* () {
+      yield { type: "snapshot" as const, ...run };
+      await new Promise((resolve) => options!.signal!.addEventListener("abort", resolve));
+    })(),
+  );
+  mount("run_j");
+  const when = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(asked);
+  expect(await screen.findByText(`Last activity ${when}`)).toBeTruthy();
+});

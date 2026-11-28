@@ -28,7 +28,19 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
   const agent = run && agents.data?.find((a) => a.id === run.agentId);
   const name = agent ? agentName(agent) : (run?.deletedAgentName ?? null);
   // Its last recorded change, never the time it was last heard from: a quiet Job isn't a stalled one.
-  const last = state && (run?.finishedAt ?? Math.max(...[run!.createdAt, ...state.messages.map((m) => m.createdAt)].map((d) => new Date(d).getTime())));
+  const last =
+    state &&
+    (run?.finishedAt ??
+      Math.max(
+        ...[
+          run!.createdAt,
+          ...state.messages.map((m) => m.createdAt),
+          ...state.questions.map((q) => q.createdAt),
+          ...state.steps.flatMap((s) => [s.startedAt, s.queuedAt]),
+        ]
+          .filter((d) => d !== null)
+          .map((d) => new Date(d).getTime()),
+      ));
   const queued = run?.status === "running" && state?.steps.some((s) => s.queuedAt);
   // What it is for: a conversation's first message.
   const purpose = state?.messages.find((m) => m.role === "user")?.text;
@@ -41,7 +53,8 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
       {unavailable ? (
         <p className="text-muted">{t("jobUnavailable")}</p>
       ) : !state || !run ? (
-        <p className="text-muted">{t("jobLoading")}</p>
+        // Nothing read yet: say so while it retries, never a status.
+        <p className="text-muted">{t(interrupted ? "reconnecting" : "jobLoading")}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

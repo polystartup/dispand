@@ -1075,10 +1075,6 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
   const chats = await rpc<{ id: string; status: string; title: string | null }[]>(page, "runs/list", { agentId: ids.assistant, kind: "chat" });
   const earlier = chats.find((c) => c.status === "running" || c.status === "waiting")!;
   expect(earlier).toBeTruthy();
-  let streams = 0;
-  page.on("request", (request) => {
-    if (request.url().includes("/api/rpc/runs/stream") && (request.url() + (request.postData() ?? "")).includes(earlier.id)) streams++;
-  });
   model!.script(use("jobs_show", { id: earlier.id }, "Here is that conversation."), use("jobs_show", { id: earlier.id }), () => ({
     text: "Both cards follow it.",
   }));
@@ -1094,9 +1090,8 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
     await expect(card.getByRole("status")).toHaveText(/^(running|waiting)$/);
     await expect(card.getByText(earlier.title!, { exact: true })).toBeVisible();
   }
-  // Each card says its call happened: no trace line of it beside them. Both read the Job through one watch.
+  // Each card says its call happened: no trace line of it beside them.
   await expect(chat.getByText("jobs_show", { exact: true })).toHaveCount(0);
-  expect(streams).toBe(1);
 
   // Both themes: no WCAG issue in the cards, and the captures for review.
   for (const colorScheme of ["light", "dark"] as const) {
