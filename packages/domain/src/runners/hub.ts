@@ -592,7 +592,8 @@ export class RunnerHub {
   /**
    * A reply resolves only a request of its kind sent to the runner that answers it. Unasked, a
    * `clis.replied` that carries subscriptions (the runner sends one when a subscription stops
-   * serving) updates only them, as its `hello` would: never the inventory, and it resolves nothing.
+   * serving, and when it serves again) updates only them, as its `hello` would: never the
+   * inventory, and it resolves nothing.
    */
   private async reply(conn: Connection, msg: Reply) {
     const w = this.waiting.get(msg.requestId);
