@@ -5,6 +5,7 @@ import { EventPublisher } from "@orpc/server";
 import { type Answer, type AskTarget, type Grant, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import {
@@ -34,7 +35,6 @@ import {
   events,
   harnesses,
   runners,
-  messageParts,
   messages,
   questions,
   roots,
@@ -134,7 +134,7 @@ import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.t
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, answererHolds, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
 import { ACTIVE_STEP, endStep, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
-import { foldParts, lastMessage, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
+import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -156,6 +156,19 @@ function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): Au
   return { type: "agent", agentId };
 }
 
+/**
+ * A runner's event on its step's session, but an error or the session's end: the step takes its
+ * seq and its time, once both rows are the event's source's (`sessionSource`) and the event is new.
+ */
+const activeEvent = prepared("engine.active_event", (db) =>
+  db
+    .update(stepRuns)
+    .set({ eventSeq: sql`${sql.placeholder("seq")}`, lastActivityAt: sql`${sql.placeholder("at")}` })
+    .where(
+      and(eq(stepRuns.sessionId, sql.placeholder("sessionId")), sessionSource(db, sql.placeholder("runnerId")), lt(stepRuns.eventSeq, sql.placeholder("seq"))),
+    )
+    .returning(),
+);
 /** Events after which a chat may be idle, its queue to drain. */
 const SETTLING = new Set<HarnessEvent["type"]>(["turn-end", "steer-result", "interrupt-result", "session-ended", "result", "outputs-accepted", "error"]);
 
@@ -2182,11 +2195,15 @@ export class Engine {
           .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
         if (session) await lockRun(tx, session.runId);
       }
-      const [step] = await tx
-        .update(stepRuns)
-        .set({ eventSeq: from.seq, ...(event.type === "error" || event.type === "session-ended" ? {} : { lastActivityAt: new Date() }) })
-        .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
-        .returning();
+      const active = event.type !== "error" && event.type !== "session-ended";
+      const [step] =
+        active && from.runnerId !== CLOUD_SOURCE
+          ? await activeEvent(tx, { sessionId, runnerId: from.runnerId, seq: from.seq, at: new Date().toISOString() })
+          : await tx
+              .update(stepRuns)
+              .set({ eventSeq: from.seq, ...(active ? { lastActivityAt: new Date() } : {}) })
+              .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
+              .returning();
       if (!step) return null;
       annotate({ "dispand.job.id": step.runId, "dispand.step.id": step.id });
       // Any event but words ends the step's messages: their parts fold into their text, under the step's row written above.
@@ -2933,17 +2950,14 @@ export class Engine {
 
   /** Words: a part of the step's message under way, or the first of a new message (the ones before it ended). */
   private async text(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "text" }>, out: Out[]): Promise<void> {
-    const [last] = await tx.select(lastMessage).from(messages).where(eq(messages.stepRunId, step.id)).orderBy(desc(messages.position)).limit(1);
+    const [last] = await lastOfStep(tx, { stepId: step.id });
     // Words of the message under way are one more part of it: a part writes only its delta.
     if (last?.role === "assistant" && !event.newMessage) {
       const held = this.streamed.get(step.id);
       const before = held?.messageId === last.id && held.part === last.latestPart ? held.text : await wholeText(tx, last.id);
       // Once at its bound, a message takes no more: what it holds stays one contiguous prefix of the reply.
       if (before.length >= MAX_MESSAGE_TEXT) return;
-      const [part] = await tx
-        .insert(messageParts)
-        .values({ messageId: last.id, text: event.delta })
-        .returning({ id: sql<string>`${messageParts.id}::text` });
+      const [part] = await addPart(tx, { messageId: last.id, text: event.delta });
       const text = before + event.delta;
       this.streamed.set(step.id, { messageId: last.id, text, part: part!.id });
       out.push({ type: "message", message: messageView({ ...last, text }) });

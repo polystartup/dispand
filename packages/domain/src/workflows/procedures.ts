@@ -27,6 +27,7 @@ import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
+import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
@@ -469,19 +470,26 @@ const getRun = signedInProcedure
   .input(runInput)
   .handler(({ input, context }) => inRunPlace(context, input.runId, async () => snapshot(context, await readRun(context, input.runId))));
 
+/** A placeholder where a condition takes an id: the prepared statement fills it in at each call. */
+const slot = (name: string) => sql.placeholder(name) as unknown as string;
 /**
  * In one statement, in the run's place: whether its reader still holds a role there (`authorize`),
- * and whether `readableRun` still lets them read the run. No row: the run is no longer there.
+ * and whether `readableRun` still lets them read the run. No row: the run is no longer there. A
+ * Job's reads are another shape (`readableRun`), so another statement.
  */
-const readerOfRun = (context: RunReader, runId: string, place: { organizationId: string; workspaceId: string }) =>
-  context.db
+const viewOf = (db: Db | Tx, job: boolean) =>
+  db
     .select({
-      admitted: sql<boolean>`${hasRole(context.db, context.ownerId, place.organizationId, place.workspaceId)}`,
-      readable: sql<boolean>`(${readableRun(context)}) is true`,
+      admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("organizationId"), slot("workspaceId"))}`,
+      readable: sql<boolean>`(${readableRun({ db: db as Db, ownerId: slot("ownerId"), job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("workspaceId") } : undefined })}) is true`,
       ownerId: runsTable.ownerId,
     })
     .from(runsTable)
-    .where(and(eq(runsTable.id, runId), eq(runsTable.workspaceId, place.workspaceId)));
+    .where(and(eq(runsTable.id, slot("runId")), eq(runsTable.workspaceId, slot("workspaceId"))));
+const personView = prepared("runs.view", (db) => viewOf(db, false));
+const jobView = prepared("runs.view.job", (db) => viewOf(db, true));
+const readerOfRun = ({ db, ownerId, job }: RunReader, runId: string, place: { organizationId: string; workspaceId: string }) =>
+  job ? jobView(db, { runId, ownerId, ...place, jobId: job.runId, agentId: job.agentId }) : personView(db, { runId, ownerId, ...place });
 
 /** The run as it is, then every change to it while the client listens. */
 const stream = signedInProcedure.input(runInput).handler(async function* ({ input, context, signal }) {

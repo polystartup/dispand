@@ -84,22 +84,23 @@ test("deltas of one message still join its row", async () => {
 // boundary, and `foldParts` moves a message's own parts into its text. A new one fails here until it does too.
 test("the only appends to a message's text honor newMessage", () => {
   const src = join(import.meta.dirname, "..");
-  const appends = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-    .flatMap((f) => {
-      const text = readFileSync(join(src, f), "utf8");
-      return [...text.matchAll(/\$\{messages\.text\}\s*\|\||insert\(messageParts\)|"text"\s*=\s*\w+\."text"\s*\|\|/g)].map((m) => ({
-        f,
-        what: m[0],
-        at: m.index,
-        text,
-      }));
-    });
+  const found = (re: RegExp) =>
+    readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+      .flatMap((f) => {
+        const text = readFileSync(join(src, f), "utf8");
+        return [...text.matchAll(re)].map((m) => ({ f, what: m[0], at: m.index, text }));
+      });
+  const appends = found(/\$\{messages\.text\}\s*\|\||insert\(messageParts\)|"text"\s*=\s*\w+\."text"\s*\|\|/g);
   expect(appends.map((a) => [a.f, a.what])).toEqual([
-    [join("engine", "engine.ts"), "insert(messageParts)"],
+    [join("engine", "message-parts.ts"), "insert(messageParts)"],
     [join("engine", "message-parts.ts"), '"text" = m."text" ||'],
   ]);
   const [part, fold] = appends;
-  expect(part!.text.slice(part!.text.lastIndexOf("private async text(", part!.at), part!.at)).toContain("!event.newMessage");
+  // The part's insert is `addPart`'s, which only the `text` event runs.
+  expect(part!.text.slice(part!.text.lastIndexOf("export const ", part!.at), part!.at)).toMatch(/^export const addPart = /);
+  const adds = found(/\baddPart\(/g);
+  expect(adds.map((a) => a.f)).toEqual([join("engine", "engine.ts")]);
+  expect(adds[0]!.text.slice(adds[0]!.text.lastIndexOf("private async text(", adds[0]!.at), adds[0]!.at)).toContain("!event.newMessage");
   expect(fold!.text.slice(fold!.at)).toMatch(/^[^;]*where m\."id" = folded\."message_id"/);
 });
