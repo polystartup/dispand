@@ -16,7 +16,11 @@ import {
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { checkGrant, GRANT_TTL_MS, onGrantEnd, personalSwitch } from "../runners/grants.ts";
+import { GRANT_ENDED } from "@dispand/runner-protocol";
+import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { endEnrollments } from "../runners/subscriptions.ts";
+import { removeAssignments } from "../workspace/people.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
@@ -49,7 +53,8 @@ async function setup(limit = 2) {
   };
   await enroll("enr_1");
   const adapter = new FakeAdapter();
-  const engine = new Engine(context.db, adapter);
+  // With the workspace's secrets: its Jobs get their token.
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   /** A Job of `ownerId`, started by hand unless `firing` says otherwise; its run id once it went as far as it could. */
   const job = async (ownerId: string | null, firing: RunTrigger = { type: "manual" }) => {
@@ -409,6 +414,198 @@ test("another person's answer doesn't continue the subscriber's action: it pause
       .from(personalGrants)
       .where(eq(personalGrants.stepRunId, (await step(other)).id)),
   ).toEqual([]);
+});
+
+describe("a grant that ends mid-turn", () => {
+  // What the runner sends once a grant ended while its turn runs: its CLI stopped with these words (`GRANT_ENDED`),
+  // then, its worker gone, `session-ended`.
+  let seq = 500;
+  const on = (s: Awaited<ReturnType<typeof setup>>, runId: string, event: Parameters<Engine["onHarnessEvent"]>[1]) =>
+    s.engine.onHarnessEvent(s.startOf(runId)!.start.sessionId, event, { runnerId: s.runnerId, seq: ++seq });
+  const stopped = (s: Awaited<ReturnType<typeof setup>>, runId: string, kind?: "cannot-resume") =>
+    on(s, runId, { type: "error", message: GRANT_ENDED, ...(kind ? { kind } : {}) });
+  const gone = (s: Awaited<ReturnType<typeof setup>>, runId: string) => on(s, runId, { type: "session-ended" });
+
+  test.each([
+    [
+      "the subscriber ends her enrollment",
+      (s: Awaited<ReturnType<typeof setup>>) => call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: s.mia }),
+    ],
+    [
+      "her enrollment is replaced by a new one",
+      async (s: Awaited<ReturnType<typeof setup>>) => {
+        await s.context.db.transaction((tx) => endEnrollments(tx, eq(subscriptionEnrollments.id, "enr_1"), "replaced", "mia"));
+        await s.enroll("enr_2");
+      },
+    ],
+    [
+      "she loses her access to the workspace",
+      (s: Awaited<ReturnType<typeof setup>>) =>
+        s.context.db.transaction((tx) => removeAssignments(tx, s.context.organizationId, [s.context.workspaceId], "mia", s.context.ownerId)),
+    ],
+  ])("%s: her action pauses, holding no slot, instead of failing, and moves to no other credential", async (_, end) => {
+    const s = await setup();
+    const runId = await s.job("mia");
+    expect(await s.step(runId)).toMatchObject({ status: "running", working: true });
+    const starts = s.adapter.starts.length;
+    await end(s);
+    expect(await s.context.db.select().from(personalGrants)).toEqual([]);
+    // A resumed CLI's stop is marked as one that couldn't take its transcript: its words still say why.
+    await stopped(s, runId, "cannot-resume");
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }]));
+    expect(await s.step(runId)).toMatchObject({ status: "running", error: null, working: false, pendingAction: { kind: "resume", paused: "enrollment" } });
+    expect((await s.context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]).toEqual({ status: "running" });
+    // Its worker gone, it stays paused: no start goes out for it, on any credential.
+    await gone(s, runId);
+    expect(await s.paused(runId)).toEqual([{ reason: "enrollment" }]);
+    expect(s.adapter.starts).toHaveLength(starts);
+    expect(await s.context.db.select().from(personalGrants)).toEqual([]);
+  });
+
+  test("a grant whose deadline passed (Dispand unreachable meanwhile) pauses its action until its worker is gone, then it goes on on a fresh grant", async () => {
+    const s = await setup();
+    const runId = await s.job("mia");
+    const first = s.startOf(runId)!;
+    await s.context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+    const starts = s.adapter.starts.length;
+    await stopped(s, runId);
+    // Its checks still pass: it waits for its worker to be gone, holding no slot.
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }]));
+    expect(await s.step(runId)).toMatchObject({ status: "running", error: null, working: false, pendingAction: { kind: "resume", paused: "grant" } });
+    // Its runner reconnects still tearing it down: nothing starts beside it.
+    await s.engine.reconcile(s.runnerId, [first.start.sessionId]);
+    expect(s.adapter.starts).toHaveLength(starts);
+    // Gone: it resumes, on a grant of its own.
+    await gone(s, runId);
+    await vi.waitFor(() => expect(s.adapter.starts).toHaveLength(starts + 1));
+    const next = s.adapter.starts.at(-1)!;
+    expect(next.start.sessionId).toBe(first.start.sessionId);
+    expect(next.grant).toMatchObject({ enrollmentId: "enr_1" });
+    expect(next.grant!.id).not.toBe(first.grant!.id);
+    expect(await s.step(runId)).toMatchObject({ status: "running", error: null, working: true });
+    expect((await call(router.runs.get, { runId }, { context: s.mia })).steps.find((x) => x.nodeId === JOB_STEP)).not.toHaveProperty("paused");
+    // That grant ending in turn pauses it again, for its own reason.
+    await call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: s.mia });
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }, { reason: "enrollment" }]));
+    expect(await s.step(runId)).toMatchObject({ status: "running", working: false, pendingAction: { kind: "resume", paused: "enrollment" } });
+  });
+
+  test("a grant whose deadline passed, its worker's end never heard: its runner's next report without it resumes it", async () => {
+    const s = await setup();
+    const runId = await s.job("mia");
+    const first = s.startOf(runId)!;
+    await s.context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }]));
+    const starts = s.adapter.starts.length;
+    await s.engine.reconcile(s.runnerId, []);
+    await vi.waitFor(() => expect(s.adapter.starts).toHaveLength(starts + 1));
+    expect(s.adapter.starts.at(-1)!.grant!.id).not.toBe(first.grant!.id);
+  });
+
+  test("a grant that lapses on a turn her message started: once its worker is gone, a fresh worker takes that message", async () => {
+    const { context, mia, runnerId, engine, adapter, paused } = await setup();
+    const talk = await call(
+      router.triggers.create,
+      {
+        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
+        name: "Talk",
+        instructions: "Help.",
+        config: { kind: "manual", placement: "chat" },
+      },
+      { context },
+    );
+    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
+    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    await vi.waitFor(async () => expect((await chat())?.sessionId).toBeTruthy());
+    const sessionId = (await chat()).sessionId!;
+    let n = 0;
+    const event = (e: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, e, { runnerId, seq: ++n });
+    await event({ type: "turn-start", turnId: "t1", interruptible: true });
+    await event({ type: "turn-end", turnId: "t1" });
+    await event({ type: "session-ended" });
+    // Her message starts a fresh worker, whose turn the grant's deadline cuts.
+    await call(router.runs.sendChat, { runId, text: "Sort the rest" }, { context: { ...mia, engine } });
+    await vi.waitFor(() => expect(adapter.starts.at(-1)!.start.prompt).toContain("Sort the rest"));
+    const cut = adapter.starts.at(-1)!;
+    await event({ type: "turn-start", turnId: "t2", interruptible: true });
+    await context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+    await event({ type: "error", message: GRANT_ENDED });
+    await vi.waitFor(async () => expect(await paused(runId)).toEqual([{ reason: "grant" }]));
+    const starts = adapter.starts.length;
+    await event({ type: "session-ended" });
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    const next = adapter.starts.at(-1)!;
+    expect(next.grant!.id).not.toBe(cut.grant!.id);
+    expect(next.start.prompt).toContain("Sort the rest");
+    expect(await chat()).toMatchObject({ status: "running", error: null });
+    // Her next message waits for that turn, then goes to a fresh worker; the one that turn ends with retires, as any.
+    await call(router.runs.sendChat, { runId, text: "And then?" }, { context: { ...mia, engine } });
+    await event({ type: "turn-start", turnId: "t3", interruptible: true });
+    await event({ type: "turn-end", turnId: "t3" });
+    await vi.waitFor(() => expect(adapter.starts.at(-1)!.start.prompt).toContain("And then?"));
+    const after = adapter.starts.length;
+    await event({ type: "session-ended" });
+    expect(adapter.starts).toHaveLength(after);
+  });
+
+  test("a chat's next message, its fresh worker starting, pauses too when its grant ends", async () => {
+    const { context, mia, runnerId, engine, adapter, paused } = await setup();
+    const talk = await call(
+      router.triggers.create,
+      {
+        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
+        name: "Talk",
+        instructions: "Help.",
+        config: { kind: "manual", placement: "chat" },
+      },
+      { context },
+    );
+    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
+    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    await vi.waitFor(async () => expect((await chat())?.sessionId).toBeTruthy());
+    const sessionId = (await chat()).sessionId!;
+    let n = 0;
+    const event = (e: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, e, { runnerId, seq: ++n });
+    await event({ type: "turn-end" });
+    await event({ type: "session-ended" });
+    const starts = adapter.starts.length;
+    await call(router.runs.sendChat, { runId, text: "And the rest?" }, { context: { ...mia, engine } });
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    // Still idle until its turn starts, but at work: its enrollment ends.
+    expect(await chat()).toMatchObject({ turnStatus: "idle", working: true });
+    await call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: mia });
+    await event({ type: "error", message: GRANT_ENDED });
+    await vi.waitFor(async () => expect(await paused(runId)).toEqual([{ reason: "enrollment" }]));
+    expect(await chat()).toMatchObject({ status: "running", error: null, working: false });
+  });
+
+  test("the Job's token its stopped worker held dies with the pause; a resume's start gets a new one", async () => {
+    const s = await setup();
+    const runId = await s.job("mia");
+    const tokenOf = async () => jobTokenOf(s.context.secrets, (await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!);
+    const held = (await tokenOf())!;
+    expect(await jobOfToken(s.context.db, held)).toMatchObject({ runId });
+    await s.context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }]));
+    expect(await jobOfToken(s.context.db, held)).toBeNull();
+    const next = (await tokenOf())!;
+    expect(next).not.toBe(held);
+    expect(await jobOfToken(s.context.db, next)).toMatchObject({ runId });
+  });
+
+  test("a worker's own failure fails the action, its grant in force or past its deadline", async () => {
+    const s = await setup();
+    for (const lapsed of [false, true]) {
+      const runId = await s.job("mia");
+      if (lapsed) await s.context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+      await on(s, runId, { type: "error", message: "Codex stopped with an error: the runner's log says why" });
+      expect(await s.step(runId)).toMatchObject({ status: "failed" });
+      expect(await s.paused(runId)).toEqual([]);
+    }
+  });
 });
 
 describe("personal-approvals", () => {
