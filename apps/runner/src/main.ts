@@ -46,7 +46,15 @@ import { sweepNativePlugins } from "./sandbox/native-plugins.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
-import { CODEX_STORE_CONFIG, readEnrollment, subscriptionEnv, subscriptionLogins, Subscriptions, writeClaudeLogin } from "./subscriptions/supervisor.ts";
+import {
+  CODEX_STORE_CONFIG,
+  markCodexSignIn,
+  readEnrollment,
+  subscriptionEnv,
+  subscriptionLogins,
+  Subscriptions,
+  writeClaudeLogin,
+} from "./subscriptions/supervisor.ts";
 import { askControl, controlSocket, serveControl } from "./subscriptions/control.ts";
 import { GrantChecks, type SubscriptionHarness } from "./subscriptions/relay.ts";
 import { CodexSubscription } from "./codex/personal.ts";
@@ -288,6 +296,8 @@ async function signIn(args: string[]) {
       .once("error", () => done(1)),
   );
   if (code !== 0) fail("the sign-in didn't complete");
+  // Marked once signed in, which a renewal never does: the runner's kept Codex identity stops here (`Subscriptions.keepOver`).
+  if (harness === "codex") markCodexSignIn(dir);
   console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll codex`.");
 }
 

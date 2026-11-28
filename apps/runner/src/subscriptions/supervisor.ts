@@ -80,6 +80,13 @@ export function claudeIdentity(login: ClaudeLogin): SubscriptionStatus["identity
   return identityDigest("claude-code-sign-in", login.login);
 }
 
+const codexSignedIn = (configDir: string) => join(subscriptionsDir(configDir), "codex.signed-in");
+
+/** Marks a completed `dispand-runner sign-in codex`, which a renewal never does: part of the Codex stamp (`Subscriptions.keepOver`). */
+export function markCodexSignIn(configDir: string): void {
+  writeDurable(codexSignedIn(configDir), `${randomUUID()}\n`, 0o600);
+}
+
 /** Kept in the Codex login home: the login is a file there, never the OS keyring the machine's own Codex may share. */
 export const CODEX_STORE_CONFIG = 'cli_auth_credentials_store = "file"\n';
 
@@ -122,21 +129,38 @@ async function codexIdentity(codexPath: string, env: NodeJS.ProcessEnv, timeoutM
   const rpc = await storeServer(codexPath, env, timeoutMs);
   try {
     const { account } = await rpc.request("account/read", { refreshToken: false });
-    if (account?.type !== "chatgpt") return undefined;
-    const { activeSessionId, sessions } = await rpc.request("accountSession/list", {});
-    const active = sessions.find((s) => s.sessionId === activeSessionId);
-    return active?.userId && active.selectedWorkspaceAccountId ? identityDigest(active.userId, active.selectedWorkspaceAccountId) : undefined;
+    return account?.type === "chatgpt" ? await signedInAs(rpc) : undefined;
   } finally {
     await rpc.close();
   }
 }
 
-/** Codex's managed renewal in its own store: the reply says who is signed in, never with a token. */
-async function codexRenew(codexPath: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<void> {
+/** The ChatGPT user and account of the store's active session, as a digest. */
+async function signedInAs(rpc: CodexRpc): Promise<string | undefined> {
+  const { activeSessionId, sessions } = await rpc.request("accountSession/list", {});
+  const active = sessions.find((s) => s.sessionId === activeSessionId);
+  return active?.userId && active.selectedWorkspaceAccountId ? identityDigest(active.userId, active.selectedWorkspaceAccountId) : undefined;
+}
+
+/**
+ * Codex's managed renewal in its own store: the reply says who is signed in, never with a token.
+ * Returns who is signed in after it, with the login file's `stamp` then, when that stamp didn't move
+ * while it was read: a write by anyone else in between makes it undefined, as a failed read does.
+ */
+async function codexRenew(
+  codexPath: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  stamp: () => Promise<string>,
+): Promise<{ stamp: string; identity: string } | undefined> {
   const rpc = await storeServer(codexPath, env, timeoutMs);
   try {
     const { account } = await rpc.request("account/read", { refreshToken: true });
     if (account?.type !== "chatgpt") throw new Error("not signed in to ChatGPT");
+    const written = await stamp();
+    // The renewal stands even when this read fails: it only decides whether the kept identity survives it.
+    const identity = await signedInAs(rpc).catch(() => undefined);
+    return identity && (await stamp()) === written ? { stamp: written, identity } : undefined;
   } finally {
     await rpc.close();
   }
@@ -209,8 +233,16 @@ export class Subscriptions {
 
   private async stamp(harness: Harness = "codex"): Promise<string> {
     const s = await stat(loginFile(this.options.configDir, harness)).catch(() => undefined);
+    if (!s) return "none";
     // shortcut: no ctime-level precision; a rewrite in the same millisecond with the same size looks unchanged (a sign-in is a person typing).
-    return s ? `${s.mtimeMs}:${s.size}` : "none";
+    const login = `${s.mtimeMs}:${s.size}`;
+    return harness === "codex" ? `${login}|${await this.signInMark()}` : login;
+  }
+
+  /** The mark of the last completed `dispand-runner sign-in codex` (`markCodexSignIn`), which no renewal changes. */
+  private async signInMark(): Promise<string> {
+    const m = await stat(codexSignedIn(this.options.configDir)).catch(() => undefined);
+    return m ? `${m.ino}:${m.mtimeMs}` : "none";
   }
 
   /** Whether the login there is now stopped serving (renewal gave up, or the provider refused Claude's token); a new login clears it. */
@@ -296,7 +328,10 @@ export class Subscriptions {
     const codex = this.codex;
     if (!codex || (await this.givenUp())) return false;
     if (
-      await this.codexStore(() => codexRenew(codex.path, codex.env, codex.timeoutMs))
+      await this.codexStore(async () => {
+        const before = await this.stamp();
+        this.keepOver(before, await codexRenew(codex.path, codex.env, codex.timeoutMs, () => this.stamp()));
+      })
         .then(served)
         .catch(() => false)
     ) {
@@ -309,6 +344,21 @@ export class Subscriptions {
       console.error("dispand-runner: the Codex subscription can't renew: sign in again with `dispand-runner sign-in codex`");
     }
     return false;
+  }
+
+  /**
+   * The runner's own renewal rewrote the login file: the kept identity moves to its new stamp when
+   * the renewal read the same one, and the file was the kept one's when the renewal started. Any
+   * other write (a person's `sign-in`, or one that raced the renewal) leaves it on the old stamp,
+   * where the next status no longer finds it. A sign-in to the same account that completes during the
+   * renewal, or after it, still drops it: it moves the sign-in mark in the stamp (`markCodexSignIn`).
+   */
+  private keepOver(before: string, renewed: { stamp: string; identity: string } | undefined): void {
+    const last = this.lastCodex;
+    // The sign-in mark, which no renewal writes, the same before and after it: a sign-in that completed meanwhile drops it.
+    const mark = (stamp: string) => stamp.split("|")[1];
+    if (last && renewed && last.stamp === before && mark(before) === mark(renewed.stamp) && last.identity === renewed.identity)
+      this.lastCodex = { stamp: renewed.stamp, identity: last.identity };
   }
 
   /**

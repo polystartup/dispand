@@ -259,7 +259,8 @@ test("reads and renewals of the store never overlap", async () => {
     "accountSession/list",
     "accountSession/list",
     "accountSession/list",
-    "account/read",
+    // The renewal, then who it left signed in, in the same app-server.
+    "account/read accountSession/list",
     "accountSession/list",
     "accountSession/list",
     "accountSession/list",
