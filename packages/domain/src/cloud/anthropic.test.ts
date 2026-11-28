@@ -188,6 +188,7 @@ describe("anthropic client", () => {
   it("returns the provider's token counts", async () => {
     const { fetch } = fakeFetch("anthropic-end.sse");
     const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
-    expect(turn.usage).toEqual({ input: 30, output: 3 });
+    // Input counts the cached tokens too; those read from and written to the cache come apart.
+    expect(turn.usage).toEqual({ input: 55, output: 3, cacheRead: 20, cacheWrite: 5 });
   });
 });

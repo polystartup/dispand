@@ -195,4 +195,9 @@
   `context_length_exceeded`, Anthropic's "prompt is too long", the words of OpenAI-compatible
   servers) has it made again at once, once, with half of what was sent, a cap kept for the rest
   of the session's loop in this process; refused again, the step fails saying the conversation
-  no longer fits.
+  no longer fits. Each call's tokens, as the provider counts them, add up on its step
+  (`step_runs.input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`: input
+  includes the cached part, read from or written to the cache, the latter Anthropic's only),
+  shown on the run page's step; counts no provider could mean (negative, fractional) are left
+  out, as are the calls a stop cut before they answered. A runner session's step has none: its
+  usage needs a protocol change.

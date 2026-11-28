@@ -3,6 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, eq, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { cloudSessions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
@@ -699,6 +700,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     await text.done();
     execution.retries = 0;
     execution.shrunk = false;
+    await this.countUsage(row.stepRunId, turn.usage);
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
@@ -716,6 +718,26 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (now.reminded) return this.emit(id, { items: after, status: "done" }, { type: "error", message: stored("engine.fail.noOutputs") });
       return this.write(id, { items: [...after, { role: "user", text: TEXTS.reminder(fields) }], reminded: true });
     });
+  }
+
+  /**
+   * Adds a model call's tokens to its step, outside the session's lock: the call was made, whatever
+   * the session does next. Only counts that can be (an endpoint of the owner's can send anything).
+   */
+  private async countUsage(stepRunId: string, usage: ModelTurn["usage"]) {
+    if (!usage) return;
+    const { input, output, cacheRead = 0, cacheWrite = 0 } = usage;
+    if (![input, output, cacheRead, cacheWrite].every((n) => Number.isSafeInteger(n) && n >= 0)) return;
+    const add = (column: AnyPgColumn, n: number) => sql`coalesce(${column}, 0) + ${n}`;
+    await this.db
+      .update(stepRuns)
+      .set({
+        inputTokens: add(stepRuns.inputTokens, input),
+        outputTokens: add(stepRuns.outputTokens, output),
+        cacheReadTokens: add(stepRuns.cacheReadTokens, cacheRead),
+        cacheWriteTokens: add(stepRuns.cacheWriteTokens, cacheWrite),
+      })
+      .where(eq(stepRuns.id, stepRunId));
   }
 
   /** One tool call of the model's last answer: answered at once, asked about, or run. */

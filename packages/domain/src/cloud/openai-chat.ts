@@ -45,7 +45,8 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       const calls: { id: string; name: string; arguments: string }[] = [];
       for await (const chunk of stream) {
         // The last chunk, with no choice, carries the counts.
-        if (chunk.usage) usage = { input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens };
+        if (chunk.usage)
+          usage = { input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens, cacheRead: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0 };
         const choice = chunk.choices[0];
         if (!choice) continue;
         const { delta } = choice;

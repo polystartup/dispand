@@ -26,8 +26,12 @@ export type ModelTurn = {
   toolCalls: ToolCall[];
   raw: unknown;
   stop: "end" | "tool_use" | "max_tokens" | "refusal";
-  /** The tokens the provider counted for this call (cached input included); absent when it sent none. */
-  usage?: { input: number; output: number };
+  /**
+   * The tokens the provider counted for this call, absent when it sent none: `input` includes the
+   * cached input, of which `cacheRead` was read from the cache and `cacheWrite` written to it
+   * (Anthropic's alone; OpenAI reports none).
+   */
+  usage?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 };
 
 export type TurnInput = {

@@ -49,6 +49,7 @@
   "formerMember": "a former member",
   "askedStarter": "Asked of {{name}}, who started it",
   "nativePlugins": "Native plugins: {{names}}",
+  "usage": "Model tokens: {{input}} in, {{output}} out · cache: {{read}} read, {{written}} written",
   "credential": {
     "personal": "Personal subscription",
     "workspace": "Workspace credential"

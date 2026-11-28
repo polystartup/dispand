@@ -153,6 +153,16 @@ function StepCard({
           )}
         </p>
       )}
+      {step.usage && (
+        <p className="mt-1 text-[13px] text-muted">
+          {t("usage", {
+            input: format.number(step.usage.input),
+            output: format.number(step.usage.output),
+            read: format.number(step.usage.cacheRead),
+            written: format.number(step.usage.cacheWrite),
+          })}
+        </p>
+      )}
       {step.error && <p className="mt-2 whitespace-pre-wrap text-[14px] text-danger">{stored(step.error)}</p>}
       <div className="mt-3 flex flex-col gap-2">
         {step.outputs && (

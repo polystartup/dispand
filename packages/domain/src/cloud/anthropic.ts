@@ -82,6 +82,8 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
         usage: {
           input: message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0),
           output: message.usage.output_tokens,
+          cacheRead: message.usage.cache_read_input_tokens ?? 0,
+          cacheWrite: message.usage.cache_creation_input_tokens ?? 0,
         },
       };
     },

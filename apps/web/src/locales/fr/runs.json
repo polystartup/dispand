@@ -49,6 +49,7 @@
   "formerMember": "un ancien membre",
   "askedStarter": "Posée à {{name}}, qui l’a lancée",
   "nativePlugins": "Plugins natifs : {{names}}",
+  "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {
     "personal": "Abonnement personnel",
     "workspace": "Identifiant de l’espace de travail"

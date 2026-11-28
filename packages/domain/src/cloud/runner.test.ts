@@ -11,6 +11,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, pendingQuestion, runEnded, whenRun } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -1109,6 +1110,26 @@ test("a model call counts the provider's input and output tokens, by direction, 
       { "dispand.harness.kind": "openai-compatible", "dispand.token.direction": "output" },
     ]),
   );
+});
+
+test("a step adds up its model calls' tokens, cache reads and writes apart, and skips counts no provider could mean", async () => {
+  const tools: ToolCaller = {
+    specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+    call: async () => ({ text: "ok", isError: false }),
+  };
+  const model = fakeModel(
+    () => ({ toolCalls: [{ id: "c1", name: "Tool", args: {} }], usage: { input: 100, output: 10, cacheRead: 60, cacheWrite: 5 } }),
+    () => ({ toolCalls: [{ id: "c2", name: "Tool", args: {} }], usage: { input: -1, output: 2.5 } }),
+    () => ({ text: "Done.", usage: { input: 50, output: 5 } }),
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  const step = await stepOf(engine, runId, "n_note");
+  expect(step).toMatchObject({ inputTokens: 150, outputTokens: 15, cacheReadTokens: 60, cacheWriteTokens: 5 });
+  expect(stepView(step).usage).toEqual({ input: 150, output: 15, cacheRead: 60, cacheWrite: 5 });
+  // The button's own step made no model call: no usage.
+  expect(stepView(await stepOf(engine, runId, "n_go"))).not.toHaveProperty("usage");
 });
 
 test("a cloud Job's model turns and tool calls are in its trace, after a restart too", async () => {

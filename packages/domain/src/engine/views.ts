@@ -75,6 +75,7 @@ export function stepView(s: StepRow) {
   const { id, runId, nodeId, iteration, status, outputs, error, startedAt, finishedAt, queuedAt, turnStatus, turnId, interruptible } = s;
   // prompt: as the step got it, values filled in (for the owner to debug a run); null until started.
   // `credential`: the kind of its placement only, never whose subscription.
+  // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
   return {
     id,
@@ -94,6 +95,9 @@ export function stepView(s: StepRow) {
     prompt: s.start?.prompt ?? null,
     ...(s.placement ? { credential: s.placement.kind } : {}),
     ...(s.nativePlugins?.length ? { nativePlugins: s.nativePlugins.map((p) => p.name) } : {}),
+    ...(s.inputTokens !== null
+      ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
+      : {}),
     ...(paused ? { paused } : {}),
     ...(s.cliSessionId ? { resumable: true as const } : {}),
     ...(s.start?.interactive && s.harness ? { steering: steering(s.harness) } : {}),
