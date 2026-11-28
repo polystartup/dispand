@@ -9,6 +9,7 @@ import { askControl, controlSocket, serveControl } from "./control.ts";
 import {
   claudeIdentity,
   identityDigest,
+  markCodexSignIn,
   readClaudeLogin,
   readEnrollment,
   RENEWAL_ATTEMPTS,
@@ -140,16 +141,35 @@ describe("a Codex status read that fails", () => {
   });
 
   test.each([
-    ["the login file", "auth.json"],
-    // What `dispand-runner sign-in codex` rewrites once signed in: a sign-in to the same account that raced the renewal.
-    ["the store's config, as a sign-in that raced it", "config.toml"],
-  ])("after the runner's own renewal, then an outside change of %s, reports nothing", async (_, file) => {
-    const { subs, codex, home } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    ["the login file", (configDir: string) => writeFile(join(subscriptionsDir(configDir), "codex", "auth.json"), "rewritten")],
+    ["a completed sign-in", (configDir: string) => Promise.resolve(markCodexSignIn(configDir))],
+  ])("after the runner's own renewal, then a change of %s, reports nothing", async (_, change) => {
+    const { subs, codex, configDir } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
     expect(await subs.status()).toEqual(reported);
     expect(await subs.renew()).toBe(true);
-    await writeFile(join(home, file), "rewritten");
+    await change(configDir);
     failing(codex.env);
     expect(await subs.status()).toEqual([]);
+  });
+
+  test("after a renewal that a sign-in completed during reports nothing", async () => {
+    const { subs, codex, configDir } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    const env: NodeJS.ProcessEnv = codex.env;
+    expect(await subs.status()).toEqual(reported);
+    // The sign-in's mark lands while the refresh runs, before the renewal reads who is signed in.
+    env.FAKE_CODEX_REFRESH_ALSO_WRITES = join(subscriptionsDir(configDir), "codex.signed-in");
+    expect(await subs.renew()).toBe(true);
+    failing(env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("is not set back by a sign-in that never completed", async () => {
+    const { subs, codex, configDir } = await setup();
+    expect(await subs.status()).toEqual(reported);
+    // What `sign-in` writes before the CLI's login starts: no mark until it completes.
+    await writeFile(join(subscriptionsDir(configDir), "codex", "config.toml"), "rewritten");
+    failing(codex.env);
+    expect(await subs.status()).toEqual(reported);
   });
 
   test("confirms no enrollment with the identity it kept", async () => {

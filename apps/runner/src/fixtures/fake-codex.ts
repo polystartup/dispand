@@ -9,6 +9,7 @@
 // - FAKE_CODEX_SESSIONS_RENEWED: what a successful refresh writes to FAKE_CODEX_SESSIONS's file.
 // - FAKE_CODEX_REFRESH: "fail" makes `account/read` with `refreshToken: true` fail.
 // - FAKE_CODEX_REFRESH_WRITES_LOGIN: when set, every refresh, failed or not, also rewrites `$CODEX_HOME/auth.json`.
+// - FAKE_CODEX_REFRESH_ALSO_WRITES: a file every refresh also rewrites, as a write by someone else during it.
 // - FAKE_CODEX_CONFIG: the effective config `config/read` returns, as JSON (default {}).
 // - FAKE_CODEX_MCP_STATUS: the `mcpServerStatus/list` result, as JSON (default no server).
 // - FAKE_CODEX_MCP_STATUS_DELAY: milliseconds `mcpServerStatus/list` waits before its reply.
@@ -124,6 +125,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.id === undefined) return;
   const reply = (result: unknown) => send({ id: msg.id, result });
   if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_WRITES_LOGIN) appendFileSync(`${env.CODEX_HOME}/auth.json`, " ");
+  if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_ALSO_WRITES) writeFileSync(env.FAKE_CODEX_REFRESH_ALSO_WRITES, `${Math.random()}`);
   if (msg.method === "initialize") {
     initialized = true;
     const init = { userAgent: "fake", codexHome: "/nonexistent", platformFamily: "unix", platformOs: "linux" };

@@ -80,6 +80,13 @@ export function claudeIdentity(login: ClaudeLogin): SubscriptionStatus["identity
   return identityDigest("claude-code-sign-in", login.login);
 }
 
+const codexSignedIn = (configDir: string) => join(subscriptionsDir(configDir), "codex.signed-in");
+
+/** Marks a completed `dispand-runner sign-in codex`, which a renewal never does: part of the Codex stamp (`Subscriptions.keepOver`). */
+export function markCodexSignIn(configDir: string): void {
+  writeDurable(codexSignedIn(configDir), `${randomUUID()}\n`, 0o600);
+}
+
 /** Kept in the Codex login home: the login is a file there, never the OS keyring the machine's own Codex may share. */
 export const CODEX_STORE_CONFIG = 'cli_auth_credentials_store = "file"\n';
 
@@ -227,10 +234,15 @@ export class Subscriptions {
   private async stamp(harness: Harness = "codex"): Promise<string> {
     const s = await stat(loginFile(this.options.configDir, harness)).catch(() => undefined);
     if (!s) return "none";
-    // Codex's with its store's config, which `dispand-runner sign-in codex` rewrites once signed in and a renewal never does.
-    const config = harness === "codex" ? await stat(join(subscriptionsDir(this.options.configDir), "codex", "config.toml")).catch(() => undefined) : undefined;
     // shortcut: no ctime-level precision; a rewrite in the same millisecond with the same size looks unchanged (a sign-in is a person typing).
-    return `${s.mtimeMs}:${s.size}${config ? `:${config.ino}:${config.mtimeMs}` : ""}`;
+    const login = `${s.mtimeMs}:${s.size}`;
+    return harness === "codex" ? `${login}|${await this.signInMark()}` : login;
+  }
+
+  /** The mark of the last completed `dispand-runner sign-in codex` (`markCodexSignIn`), which no renewal changes. */
+  private async signInMark(): Promise<string> {
+    const m = await stat(codexSignedIn(this.options.configDir)).catch(() => undefined);
+    return m ? `${m.ino}:${m.mtimeMs}` : "none";
   }
 
   /** Whether the login there is now stopped serving (renewal gave up, or the provider refused Claude's token); a new login clears it. */
@@ -338,12 +350,15 @@ export class Subscriptions {
    * The runner's own renewal rewrote the login file: the kept identity moves to its new stamp when
    * the renewal read the same one, and the file was the kept one's when the renewal started. Any
    * other write (a person's `sign-in`, or one that raced the renewal) leaves it on the old stamp,
-   * where the next status no longer finds it. A sign-in that lands during the renewal, as the same
-   * account, still moves the stamp once it is done: it rewrites the store's config (`stamp`).
+   * where the next status no longer finds it. A sign-in to the same account that completes during the
+   * renewal, or after it, still drops it: it moves the sign-in mark in the stamp (`markCodexSignIn`).
    */
   private keepOver(before: string, renewed: { stamp: string; identity: string } | undefined): void {
     const last = this.lastCodex;
-    if (last && renewed && last.stamp === before && last.identity === renewed.identity) this.lastCodex = { stamp: renewed.stamp, identity: last.identity };
+    // The sign-in mark, which no renewal writes, the same before and after it: a sign-in that completed meanwhile drops it.
+    const mark = (stamp: string) => stamp.split("|")[1];
+    if (last && renewed && last.stamp === before && mark(before) === mark(renewed.stamp) && last.identity === renewed.identity)
+      this.lastCodex = { stamp: renewed.stamp, identity: last.identity };
   }
 
   /**
