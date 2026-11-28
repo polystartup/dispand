@@ -17,6 +17,7 @@ import {
 import { router } from "../rpc/router.ts";
 import { checkGrant, GRANT_TTL_MS, onGrantEnd, personalSwitch } from "../runners/grants.ts";
 import { GRANT_ENDED } from "@dispand/runner-protocol";
+import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { endEnrollments } from "../runners/subscriptions.ts";
 import { removeAssignments } from "../workspace/people.ts";
@@ -52,7 +53,8 @@ async function setup(limit = 2) {
   };
   await enroll("enr_1");
   const adapter = new FakeAdapter();
-  const engine = new Engine(context.db, adapter);
+  // With the workspace's secrets: its Jobs get their token.
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   /** A Job of `ownerId`, started by hand unless `firing` says otherwise; its run id once it went as far as it could. */
   const job = async (ownerId: string | null, firing: RunTrigger = { type: "manual" }) => {
@@ -577,6 +579,21 @@ describe("a grant that ends mid-turn", () => {
     await event({ type: "error", message: GRANT_ENDED });
     await vi.waitFor(async () => expect(await paused(runId)).toEqual([{ reason: "enrollment" }]));
     expect(await chat()).toMatchObject({ status: "running", error: null, working: false });
+  });
+
+  test("the Job's token its stopped worker held dies with the pause; a resume's start gets a new one", async () => {
+    const s = await setup();
+    const runId = await s.job("mia");
+    const tokenOf = async () => jobTokenOf(s.context.secrets, (await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!);
+    const held = (await tokenOf())!;
+    expect(await jobOfToken(s.context.db, held)).toMatchObject({ runId });
+    await s.context.db.update(personalGrants).set({ expiresAt: new Date(Date.now() - 1) });
+    await stopped(s, runId);
+    await vi.waitFor(async () => expect(await s.paused(runId)).toEqual([{ reason: "grant" }]));
+    expect(await jobOfToken(s.context.db, held)).toBeNull();
+    const next = (await tokenOf())!;
+    expect(next).not.toBe(held);
+    expect(await jobOfToken(s.context.db, next)).toMatchObject({ runId });
   });
 
   test("a worker's own failure fails the action, its grant in force or past its deadline", async () => {

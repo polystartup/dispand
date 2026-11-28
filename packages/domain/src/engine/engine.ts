@@ -3569,6 +3569,12 @@ export class Engine {
     // Its slot goes back even mid-turn: nothing it waits for was sent.
     await release(tx, step, out, this.refused);
     await endStepGrants(tx, stepId, "paused");
+    // The Job's token its stopped worker held dies with the pause: a resume's start reads the new one (`jobTokenOf`), as a reopened chat's does.
+    const [run] = await tx.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, step.runId));
+    if (this.secrets && run?.tokenHash) {
+      const token = issueJobToken(this.secrets, step.runId);
+      await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+    }
     await this.hold(tx, stepId, action, out);
     // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
     const [held] = await tx
