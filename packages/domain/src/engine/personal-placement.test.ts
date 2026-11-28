@@ -551,6 +551,7 @@ describe("personal-approvals", () => {
       const job = await call(router.runs.get, { runId }, { context: as });
       expect(job.questions).toMatchObject([{ id: questionId, consent: "ended" }]);
       expect(job.questions[0]).not.toHaveProperty("yoursToConsent");
+      expect((await call(router.jobs.get, { id: runId }, { context: as })).questions).toMatchObject([{ id: questionId, consent: "ended" }]);
     }
   });
 

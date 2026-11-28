@@ -3627,7 +3627,8 @@ export class Engine {
         .returning();
       if (!step || !row) return null;
       await this.auditPersonal(tx, step.id, "question.awaitingConsent", { enrollmentId }, undefined, row.id);
-      out.push({ type: "question", question: questionView(row) });
+      // With the step as locked: one that ended meanwhile is told as ended, as `consentsEnded` would.
+      out.push({ type: "question", question: questionView(row, step) });
       return row;
     });
     this.publish(out);
