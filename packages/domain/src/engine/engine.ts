@@ -3557,11 +3557,17 @@ export class Engine {
    */
   private async pausePersonal(stepId: string, action: PendingAction, reason: Paused) {
     const out: Out[] = [];
-    await this.db.transaction((tx) => this.pauseIn(tx, stepId, action, reason, out));
+    await this.db.transaction(async (tx) => {
+      // Its run first, as every path that changes a run's row and its steps (the token below; `lockRun`).
+      const [step] = await tx.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, stepId));
+      if (!step) return;
+      await lockRun(tx, step.runId);
+      await this.pauseIn(tx, stepId, action, reason, out);
+    });
     this.publish(out);
   }
 
-  /** `pausePersonal` inside `tx`, what it tells left in `out`. */
+  /** `pausePersonal` inside `tx`, its run locked, what it tells left in `out`. */
   private async pauseIn(tx: Tx, stepId: string, action: PendingAction, reason: Paused, out: Out[]) {
     // The step's row first, then its grants, as a turn's end does.
     const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
