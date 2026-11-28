@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { RunSnapshot } from "./run-state.ts";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { applyRunEvent } from "./run-state.ts";
-import { ARTIFACT_TOOL, CONSULT_TOOL, QUESTION_TOOL, RECORD_TOOL, threadMessages, TRACE_TOOL } from "./assistant-runtime.ts";
+import { ARTIFACT_TOOL, CONSULT_TOOL, JOB_TOOL, QUESTION_TOOL, RECORD_TOOL, threadMessages, TRACE_TOOL } from "./assistant-runtime.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
 const message = (id: string, role: "assistant" | "user" | "tool", text: string, s: number, stepRunId = "s_chat") => ({
@@ -161,6 +161,28 @@ test("an artifact call's own trace line is left out of the thread, in the cloud 
   expect(ids(message("t1", "tool", "Read", 1), card("a1", 2), message("t2", "tool", "mcp__other__artifact_show", 3))).toEqual(["t1", "a1", "t2"]);
   // Two calls of one turn, their lines first.
   expect(ids(message("t1", "tool", "artifact_show", 1), message("t2", "tool", "artifact_show", 2), card("a1", 3), card("a2", 4))).toEqual(["a1", "a2"]);
+});
+
+test("a Job's reference becomes its own finished tool call per message, so one Job shown twice is two cards", () => {
+  const job = (id: string, s: number) => ({ ...message(id, "tool", "jobs_show", s), result: { kind: "job" as const, runId: "run_9" } });
+  const thread = threadMessages(snapshot([job("j1", 1), message("m2", "assistant", "Still going.", 2), job("j2", 3)], []), "s_chat");
+  expect(thread.map((item) => item.id)).toEqual(["j1", "m2", "j2"]);
+  expect(thread[0]!.content).toEqual([{ type: "tool-call", toolCallId: "j1", toolName: JOB_TOOL, args: {}, result: { kind: "job", runId: "run_9" } }]);
+  expect(thread[2]!.content).toEqual([{ type: "tool-call", toolCallId: "j2", toolName: JOB_TOOL, args: {}, result: { kind: "job", runId: "run_9" } }]);
+});
+
+test("a jobs_show call's own trace line is left out like an artifact's, each card taking a line of its own tool", () => {
+  const job = (id: string, s: number) => ({ ...message(id, "tool", "jobs_show", s), result: { kind: "job" as const, runId: "run_9" } });
+  const artifact = (id: string, s: number) => ({
+    ...message(id, "tool", "artifact_show", s),
+    result: { kind: "artifact" as const, artifactId: `art_${id}`, title: "Chart", format: "html" as const, size: 42 },
+  });
+  const ids = (...messages: unknown[]) => threadMessages(snapshot(messages, []), "s_chat").map((item) => item.id);
+  expect(ids(message("t1", "tool", "jobs_show", 1), job("j1", 2))).toEqual(["j1"]);
+  expect(ids(job("j1", 1), message("t1", "tool", "mcp__job__jobs_show", 2))).toEqual(["j1"]);
+  // A Job's card never takes an artifact call's line, nor the reverse.
+  expect(ids(message("t1", "tool", "artifact_show", 1), job("j1", 2))).toEqual(["t1", "j1"]);
+  expect(ids(message("t1", "tool", "jobs_show", 1), message("t2", "tool", "artifact_show", 2), artifact("a1", 3), job("j1", 4))).toEqual(["a1", "j1"]);
 });
 
 test("provider call ids reused in later turns retain separate record identities", () => {
