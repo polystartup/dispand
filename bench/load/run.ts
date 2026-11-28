@@ -93,7 +93,13 @@ const cleanUp = async () => {
 process.once("SIGINT", () => void cleanUp().then(() => process.exit(130)));
 
 try {
-  results.image = await docker("image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}} {{.Id}}', args.image).catch(() => {
+  results.image = await docker(
+    "image",
+    "inspect",
+    "--format",
+    '{{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}} {{.Id}}',
+    args.image,
+  ).catch(() => {
     throw new Error(`no image ${args.image}: build it with \`pnpm build:image\`, or pass --image`);
   });
   console.log(`image ${args.image} (${results.image}); results in ${outDir}`);
