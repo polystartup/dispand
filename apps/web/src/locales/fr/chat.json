@@ -137,6 +137,7 @@
   "artifactCollapse": "Réduire",
   "artifactOpen": "Ouvrir",
   "job": "Job",
+  "jobBy": "Job de {{agent}}",
   "jobLoading": "Chargement des détails…",
   "jobUnavailable": "Les détails de ce Job ne sont pas disponibles.",
   "jobOpen": "Ouvrir",

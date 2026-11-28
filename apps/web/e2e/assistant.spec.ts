@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { lastResult, startFakeModel, type FakeModel } from "./fake-model.ts";
@@ -1064,6 +1065,65 @@ test("a running artifact expands to most of the window, follows the theme, and c
   await expanded.getByRole("button", { name: "Collapse", exact: true }).click();
   await expect(expanded).toHaveCount(0);
   await expect(expand).toBeFocused();
+});
+
+test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await signIn(page);
+  // An earlier conversation of the Assistant: a Job still going, as a chat stays open until it is stopped.
+  const chats = await rpc<{ id: string; status: string; title: string | null }[]>(page, "runs/list", { agentId: ids.assistant, kind: "chat" });
+  const earlier = chats.find((c) => c.status === "running" || c.status === "waiting")!;
+  expect(earlier).toBeTruthy();
+  let streams = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/api/rpc/runs/stream") && (request.url() + (request.postData() ?? "")).includes(earlier.id)) streams++;
+  });
+  model!.script(use("jobs_show", { id: earlier.id }, "Here is that conversation."), use("jobs_show", { id: earlier.id }), () => ({
+    text: "Both cards follow it.",
+  }));
+  await visit(page, "/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  const box = chat.getByLabel("Message", { exact: true });
+  await box.fill("Where is my chart conversation?");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat.getByText("Both cards follow it.", { exact: true })).toBeVisible();
+  const cards = chat.getByRole("region", { name: "Job by Stem", exact: true });
+  await expect(cards).toHaveCount(2);
+  for (const card of await cards.all()) {
+    await expect(card.getByRole("status")).toHaveText(/^(running|waiting)$/);
+    await expect(card.getByText(earlier.title!, { exact: true })).toBeVisible();
+  }
+  // Each card says its call happened: no trace line of it beside them. Both read the Job through one watch.
+  await expect(chat.getByText("jobs_show", { exact: true })).toHaveCount(0);
+  expect(streams).toBe(1);
+
+  // Both themes: no WCAG issue in the cards, and the captures for review.
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+    const scan = await new AxeBuilder({ page })
+      .include('section[aria-label="Job by Stem"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(scan.violations).toEqual([]);
+    await cards.first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`chat-job-cards-${colorScheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // The Job is stopped elsewhere: both cards follow, and the draft keeps the focus.
+  await box.fill("A draft I am still writing");
+  await box.focus();
+  await rpc(page, "runs/stop", { runId: earlier.id });
+  for (const card of await cards.all()) await expect(card.getByRole("status")).toContainText("failed");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("A draft I am still writing");
+  await page.screenshot({ path: testInfo.outputPath("chat-job-cards-stopped.png"), animations: "disabled" });
+
+  // Open goes to the Job's page.
+  await cards.first().getByRole("link", { name: "Open", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/settings/workflows/runs/${earlier.id}$`));
 });
 
 test.describe("French browser", () => {

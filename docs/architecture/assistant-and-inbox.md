@@ -201,6 +201,14 @@
   and `runs.stream`, whose one `NOT_FOUND` answers a run gone, never there or not theirs. Its
   Audit row names the Job (`job`), and its `jobs.show` span and `dispand.jobs.shown` count hold
   the result only.
+  The chat shows the reference as a card (`components/chat/JobPart.tsx`, the `jobs_show` tool of
+  the thread's toolkit, one part per message, so a Job shown twice is two cards): the Job's agent,
+  a conversation's first message, its status, its last recorded activity and Open (its run page).
+  The card reads the Job through the shared run watch in the background, so every card of one Job
+  shows one state and none takes the conversation's stream. While the watch is interrupted the
+  card says it isn't up to date, with the time the Job last came; a refused Job shows one line and
+  nothing of it. Only the status, an error and that label are announced, in place: an update moves
+  no focus and scrolls nothing. The call's own trace line is left out, as an artifact's is.
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.

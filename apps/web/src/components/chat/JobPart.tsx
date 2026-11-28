@@ -30,8 +30,13 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
   // Its last recorded change, never the time it was last heard from: a quiet Job isn't a stalled one.
   const last = state && (run?.finishedAt ?? Math.max(...[run!.createdAt, ...state.messages.map((m) => m.createdAt)].map((d) => new Date(d).getTime())));
   const queued = run?.status === "running" && state?.steps.some((s) => s.queuedAt);
+  // What it is for: a conversation's first message.
+  const purpose = state?.messages.find((m) => m.role === "user")?.text;
   return (
-    <section aria-label={name ?? t("job")} className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-3 text-[13px]">
+    <section
+      aria-label={name ? t("jobBy", { agent: name }) : t("job")}
+      className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-3 text-[13px]"
+    >
       <p className="text-[12px] text-muted">{t("job")}</p>
       {unavailable ? (
         <p className="text-muted">{t("jobUnavailable")}</p>
@@ -40,7 +45,10 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p className="min-w-0 flex-1 break-words text-[15px] font-medium">{name ?? t("job")}</p>
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-[15px] font-medium">{name ?? t("job")}</p>
+              {purpose && <p className="truncate text-muted">{purpose}</p>}
+            </div>
             <Button asChild size="sm" variant="outline">
               <Link to="/settings/workflows/runs/$runId" params={{ runId: run.id }}>
                 {t("jobOpen")}

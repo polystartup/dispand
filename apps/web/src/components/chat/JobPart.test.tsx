@@ -40,7 +40,7 @@ const snap = (status: RunSnapshot["run"]["status"] = "running"): RunSnapshot => 
     finishedAt: status === "succeeded" ? new Date("2026-11-28T09:05:00Z") : null,
   },
   steps: [],
-  messages: [],
+  messages: [{ id: "msg_1", runId: "run_j", stepRunId: "s_chat", role: "user", text: "Sort today's mail", createdAt: at }],
   questions: [],
   queue: [],
 });
@@ -77,11 +77,12 @@ test("every card of one Job shows the same live state from one watch, and an upd
   mount("run_j", "run_j");
   const box = screen.getByLabelText("Message");
   box.focus();
-  await waitFor(() => expect(screen.getAllByRole("region", { name: "Clerk" })).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("region", { name: "Job by Clerk" })).toHaveLength(2));
   for (const card of cards()) {
     expect(within(card).getByRole("status").textContent).toContain("running");
     expect(within(card).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/settings/workflows/runs/run_j");
     expect(within(card).getByText(/^Last activity /)).toBeTruthy();
+    expect(within(card).getByText("Sort today's mail")).toBeTruthy();
   }
   expect(fake.runs.stream).toHaveBeenCalledTimes(1);
   await act(async () => finish());
@@ -103,7 +104,7 @@ test("a lost connection keeps the last state and labels it stale, with the time 
   const status = await screen.findByRole("status");
   await waitFor(() => expect(status.textContent).toMatch(/Not up to date: last received at /));
   expect(status.textContent).toContain("running");
-  expect(screen.getByRole("region", { name: "Clerk" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Job by Clerk" })).toBeTruthy();
 });
 
 test("a Job its reader may not read shows one line and nothing of it, whether it was shown before or never", async () => {
@@ -119,10 +120,11 @@ test("a Job its reader may not read shows one line and nothing of it, whether it
     })(),
   );
   mount("run_j", "run_gone");
-  await screen.findByRole("region", { name: "Clerk" });
+  await screen.findByRole("region", { name: "Job by Clerk" });
   await act(async () => revoke());
   await waitFor(() => expect(screen.getAllByText("This Job's details aren't available.")).toHaveLength(2));
   expect(screen.queryByText("Clerk")).toBeNull();
+  expect(screen.queryByText("Sort today's mail")).toBeNull();
   expect(screen.queryByText("running")).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
   expect(cards().map((card) => card.getAttribute("aria-label"))).toEqual(["Job", "Job"]);
