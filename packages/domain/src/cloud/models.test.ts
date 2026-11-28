@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { listModels, ModelListError } from "./models.ts";
+import { contextBudget, listModels, ModelListError } from "./models.ts";
 
 const KEY = "sk-secret-0123456789";
 
@@ -55,4 +55,17 @@ test("models maps a provider 401 to a clean error", async () => {
   }) as typeof fetch;
   const error = (await listModels("anthropic", "https://llm.test", KEY, down).catch((e: unknown) => e)) as Error;
   expect(error.message).toBe("Couldn't reach llm.test.");
+});
+
+test("a call's context budget follows the model's limit, less the answer's room and a fifth to spare", () => {
+  expect(contextBudget({ model: "claude-opus-5-5" })).toBe(700_000);
+  expect(contextBudget({ model: "claude-haiku-4-5-20251001" })).toBe(140_000);
+  expect(contextBudget({ model: "claude-sonnet-4-5", maxTokens: 64_000 })).toBe(108_800);
+  expect(contextBudget({ model: "anthropic.claude-sonnet-4-6" })).toBe(700_000);
+  expect(contextBudget({ model: "gpt-5.4-mini" })).toBe(190_400);
+  expect(contextBudget({ model: "gpt-5.6-sol" })).toBe(645_400);
+  expect(contextBudget({ model: "o3" })).toBe(140_000);
+  // Unknown (`gpt-4o` is 128k too): the default; an answer's room past half the limit counts as half.
+  expect(contextBudget({ model: "llama-3.3-70b" })).toBe(89_600);
+  expect(contextBudget({ model: "gpt-4o", maxTokens: 500_000 })).toBe(51_200);
 });

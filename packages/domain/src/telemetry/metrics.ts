@@ -115,6 +115,10 @@ export const METRICS = {
   "dispand.model.duration": ["dispand.harness.kind", "dispand.result"],
   // A model call made again after a transient error (`cloud/clients.ts` `retryDelay`).
   "dispand.model.retries": ["dispand.harness.kind"],
+  // A model call sent with earlier history left out (`cloud/model-client.ts` `budgetContext`).
+  "dispand.model.trimmed_calls": ["dispand.harness.kind"],
+  // A model call made again with less history after the provider found it too long (`contextTooLong`).
+  "dispand.model.context_retries": ["dispand.harness.kind"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
   // The instrumentations' own (`apps/web/telemetry-preload.mjs`): methods, codes and peers, never a path or a query.

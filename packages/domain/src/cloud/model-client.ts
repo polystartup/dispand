@@ -13,7 +13,8 @@ export type ToolCall = { id: string; name: string; args: unknown };
 export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number };
 
 export type ChatItem =
-  | { role: "user"; text: string; files?: ChatFile[] }
+  // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored).
+  | { role: "user"; text: string; files?: ChatFile[]; omission?: true }
   // Completed provider-native output is replayed unchanged.
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; raw: unknown }
   // An interrupted stream has text, but no completed provider output or executable tool calls.
@@ -184,6 +185,82 @@ export async function budgetFiles(items: ChatItem[], options: { pdf: boolean } =
     out[i] = { ...item, files };
   }
   return out;
+}
+
+/** Tokens are estimated, not counted: a token per 3 bytes of UTF-8, which no language or JSON undercounts by much. */
+const BYTES_PER_TOKEN = 3;
+const IMAGE_TOKENS = 6_000;
+const PDF_PAGE_TOKENS = 3_000;
+/** A message's own framing, and a file's line when it isn't sent. */
+const ITEM_TOKENS = 10;
+
+const textTokens = (text: string) => Math.ceil(Buffer.byteLength(text) / BYTES_PER_TOKEN);
+
+/** A file as `fileInput` will send it, after `budgetFiles`. */
+function fileTokens(file: ChatFile, pdf: boolean): number {
+  if (file.omitted || !file.bytes) return ITEM_TOKENS;
+  const m = measure(file.bytes);
+  if (m.kind === "image") return file.bytes.length <= MAX_IMAGE_INPUT_BYTES ? IMAGE_TOKENS : ITEM_TOKENS;
+  if (m.kind === "pdf") return pdf && file.pages !== undefined && file.pages <= MAX_PDF_PAGES ? file.pages * PDF_PAGE_TOKENS : ITEM_TOKENS;
+  if (m.kind === "text") return textTokens(m.text.slice(0, MAX_TEXT_INPUT_CHARS));
+  return ITEM_TOKENS;
+}
+
+function itemTokens(item: ChatItem, pdf: boolean): number {
+  if (item.role === "user") return ITEM_TOKENS + textTokens(item.text) + (item.files ?? []).reduce((n, f) => n + fileTokens(f, pdf), 0);
+  // Its raw content is what is sent: thinking and tool calls included.
+  if (item.role === "assistant") return ITEM_TOKENS + textTokens(item.raw === undefined ? item.text : JSON.stringify(item.raw));
+  return ITEM_TOKENS + textTokens(item.result);
+}
+
+export const OMITTED_TEXT = "[Earlier messages of this conversation are left out here: with them, it would no longer fit what the model takes in one call.]";
+
+/**
+ * The items to send within `budget` estimated tokens, with the system prompt and the tools: the
+ * whole history when it fits. Otherwise the oldest messages are left out, each run of them
+ * replaced by an `omission` line, never:
+ * - the first user message (the task) or the latest one (what is being done now);
+ * - the latest message and the tool results after it;
+ * - a tool call without its results, nor a result without its call (an assistant message and the
+ *   results after it go or stay together).
+ * When even those pass the budget, they are sent as they are. What is left out comes in steps of a
+ * quarter of the budget, counted from the oldest: the cut stays where it is from one call to the
+ * next until the history grows by another step, so the provider's prompt cache keeps working.
+ */
+export function budgetContext(
+  items: ChatItem[],
+  options: { budget: number; system: string; tools: ToolSpec[]; pdf: boolean },
+): { items: ChatItem[]; tokens: number; omitted: number } {
+  // An assistant message and the tool results after it; any other item alone.
+  const units: ChatItem[][] = [];
+  for (const item of items) {
+    if (item.role === "tool" && units.length > 0) units.at(-1)!.push(item);
+    else units.push([item]);
+  }
+  const sizes = units.map((unit) => unit.reduce((n, item) => n + itemTokens(item, options.pdf), 0));
+  const fixed = textTokens(options.system) + textTokens(JSON.stringify(options.tools));
+  let tokens = sizes.reduce((a, b) => a + b, fixed);
+  if (tokens <= options.budget) return { items, tokens, omitted: 0 };
+  const first = items.find((x) => x.role === "user");
+  const latest = items.findLast((x) => x.role === "user");
+  const kept = (i: number) => i === units.length - 1 || units[i]![0] === first || units[i]![0] === latest;
+  const step = Math.max(1, Math.floor(options.budget / 4));
+  const goal = Math.ceil((tokens - options.budget) / step) * step;
+  const left = new Set<number>();
+  let dropped = 0;
+  for (let i = 0; i < units.length && dropped < goal; i++) {
+    if (kept(i)) continue;
+    left.add(i);
+    dropped += sizes[i]!;
+  }
+  const out: ChatItem[] = [];
+  units.forEach((unit, i) => {
+    if (!left.has(i)) out.push(...unit);
+    else if (!left.has(i - 1)) out.push({ role: "user", text: OMITTED_TEXT, omission: true });
+  });
+  const omitted = [...left].reduce((n, i) => n + units[i]!.length, 0);
+  tokens += out.filter((x) => x.role === "user" && x.omission).length * (ITEM_TOKENS + textTokens(OMITTED_TEXT)) - dropped;
+  return { items: out, tokens, omitted };
 }
 
 /**

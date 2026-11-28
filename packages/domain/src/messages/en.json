@@ -796,6 +796,7 @@
       "harnessGone": "The agent's harness no longer exists.",
       "refused": "The model refused to answer.",
       "tokenLimit": "The model's answer reached its token limit.",
+      "contextTooLong": "The conversation no longer fits in what the model takes in, even with earlier messages left out.",
       "keyNotOpened": "The harness's API key couldn't be opened.",
       "keyRefused": "The provider refused the key.",
       "rateLimited": "The provider is limiting requests for this key: try again later.",

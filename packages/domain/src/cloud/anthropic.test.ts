@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { collect, fakeFetch, fixture } from "./fake-fetch.ts";
 import { createModelClient } from "./clients.ts";
-import type { ChatItem, ToolSpec } from "./model-client.ts";
+import { OMITTED_TEXT, type ChatItem, type ToolSpec } from "./model-client.ts";
 
 const harness = { kind: "anthropic" as const, model: "claude-opus-5-5", systemPrompt: "", apiKey: "sk-ant-test", effort: "high" as const };
 const tools: ToolSpec[] = [
@@ -62,6 +62,31 @@ describe("anthropic client", () => {
       role: "user",
       content: [{ type: "tool_result", tool_use_id: "toolu_01", content: "3 results", is_error: false }],
     });
+  });
+
+  it("replays no thinking block once earlier messages are left out, and no message left empty", async () => {
+    const { fetch, sent } = fakeFetch("anthropic-tool-use.sse", "anthropic-end.sse");
+    const client = createModelClient(harness, { fetch });
+    const first = await client.turn({ system: "", items: [user], tools, ...collect() });
+    const items: ChatItem[] = [
+      user,
+      { role: "user", text: OMITTED_TEXT, omission: true },
+      { role: "assistant", text: "", toolCalls: [], raw: [{ type: "thinking", thinking: "", signature: "EqQB" }] },
+      { role: "user", text: "Go on" },
+      { role: "assistant", text: first.text, toolCalls: first.toolCalls, raw: first.raw },
+      { role: "tool", callId: "toolu_01", name: "web_search", result: "3 results", isError: false },
+    ];
+    await client.turn({ system: "", items, tools, ...collect() });
+    const messages = sent[1]!.body.messages as { role: string; content: { type: string }[] }[];
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(messages[0]!.content).toEqual([
+      { type: "text", text: "Find dispand" },
+      { type: "text", text: OMITTED_TEXT },
+      { type: "text", text: "Go on" },
+    ]);
+    expect(messages[1]!.content).toEqual((first.raw as { type: string }[]).filter((b) => b.type !== "thinking"));
+    expect(messages[1]!.content.map((b) => b.type)).toContain("tool_use");
+    expect(sent[1]!.text).not.toContain('"type":"thinking"');
   });
 
   it("maps a refusal to stop refusal", async () => {

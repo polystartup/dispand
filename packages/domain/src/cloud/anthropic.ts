@@ -105,6 +105,10 @@ function fileBlock(file: ChatFile): Anthropic.ContentBlockParam {
 // Tool results and the user text that follows them share one user message, as the API expects.
 function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
   const messages: Anthropic.MessageParam[] = [];
+  // A thinking block is valid only after the very messages it was written after: once some are left
+  // out (`budgetContext`), every one is dropped, which the API accepts, rather than refused.
+  const trimmed = items.some((x) => x.role === "user" && x.omission);
+  const replayed = (raw: Anthropic.ContentBlockParam[]) => (trimmed ? raw.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking") : raw);
   const userBlocks = (): Anthropic.ContentBlockParam[] => {
     const last = messages.at(-1);
     if (last?.role === "user" && Array.isArray(last.content)) return last.content;
@@ -113,9 +117,11 @@ function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
     return content;
   };
   for (const item of items) {
-    if (item.role === "assistant")
-      messages.push({ role: "assistant", content: item.raw === undefined ? [{ type: "text", text: item.text }] : (item.raw as Anthropic.ContentBlockParam[]) });
-    else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
+    if (item.role === "assistant") {
+      const content = item.raw === undefined ? [{ type: "text" as const, text: item.text }] : replayed(item.raw as Anthropic.ContentBlockParam[]);
+      // Nothing left but its thinking: no message (the API refuses an empty one).
+      if (content.length > 0) messages.push({ role: "assistant", content });
+    } else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
     else userBlocks().push({ type: "tool_result", tool_use_id: item.callId, content: item.result, is_error: item.isError });
   }
   return messages;

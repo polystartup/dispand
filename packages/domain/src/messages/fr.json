@@ -796,6 +796,7 @@
       "harnessGone": "Le harnais de l’agent n’existe plus.",
       "refused": "Le modèle a refusé de répondre.",
       "tokenLimit": "La réponse du modèle a atteint sa limite de jetons.",
+      "contextTooLong": "La conversation ne tient plus dans ce que le modèle peut lire, même sans ses messages les plus anciens.",
       "keyNotOpened": "La clé d’API du harnais n’a pas pu être ouverte.",
       "keyRefused": "Le fournisseur a refusé la clé.",
       "rateLimited": "Le fournisseur limite les requêtes de cette clé : réessayez plus tard.",
