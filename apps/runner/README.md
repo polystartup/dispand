@@ -334,7 +334,8 @@ tool's page.
   last identity read from the same login file, never a sign-out, so it doesn't end the enrollment;
   with none yet (after a start or a new sign-in), Codex is left out until a read succeeds. The
   runner's own renewal rewrites the login file too: it keeps that identity when it reads the same
-  account back, and any other change to the file drops it. Codex's identity is a SHA-256
+  account back. Any other change to the file drops it, and so does a `sign-in`, which rewrites the
+  store's `config.toml` once it is done. Codex's identity is a SHA-256
   digest of its ChatGPT user and account; its renewal runs in the supervisor, one at a time, and
   stops asking the provider after 3 failures in a row until you sign in again. Claude Code's
   identity is a SHA-256 digest of the sign-in's own random id, not of the token and not of a

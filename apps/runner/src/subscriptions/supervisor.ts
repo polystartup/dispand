@@ -226,8 +226,11 @@ export class Subscriptions {
 
   private async stamp(harness: Harness = "codex"): Promise<string> {
     const s = await stat(loginFile(this.options.configDir, harness)).catch(() => undefined);
+    if (!s) return "none";
+    // Codex's with its store's config, which `dispand-runner sign-in codex` rewrites once signed in and a renewal never does.
+    const config = harness === "codex" ? await stat(join(subscriptionsDir(this.options.configDir), "codex", "config.toml")).catch(() => undefined) : undefined;
     // shortcut: no ctime-level precision; a rewrite in the same millisecond with the same size looks unchanged (a sign-in is a person typing).
-    return s ? `${s.mtimeMs}:${s.size}` : "none";
+    return `${s.mtimeMs}:${s.size}${config ? `:${config.ino}:${config.mtimeMs}` : ""}`;
   }
 
   /** Whether the login there is now stopped serving (renewal gave up, or the provider refused Claude's token); a new login clears it. */
@@ -335,7 +338,8 @@ export class Subscriptions {
    * The runner's own renewal rewrote the login file: the kept identity moves to its new stamp when
    * the renewal read the same one, and the file was the kept one's when the renewal started. Any
    * other write (a person's `sign-in`, or one that raced the renewal) leaves it on the old stamp,
-   * where the next status no longer finds it.
+   * where the next status no longer finds it. A sign-in that lands during the renewal, as the same
+   * account, still moves the stamp once it is done: it rewrites the store's config (`stamp`).
    */
   private keepOver(before: string, renewed: { stamp: string; identity: string } | undefined): void {
     const last = this.lastCodex;

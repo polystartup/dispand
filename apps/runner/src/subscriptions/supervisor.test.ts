@@ -139,11 +139,15 @@ describe("a Codex status read that fails", () => {
     expect(await subs.status()).toEqual([]);
   });
 
-  test("after the runner's own renewal, then an outside change of the login file, reports nothing", async () => {
+  test.each([
+    ["the login file", "auth.json"],
+    // What `dispand-runner sign-in codex` rewrites once signed in: a sign-in to the same account that raced the renewal.
+    ["the store's config, as a sign-in that raced it", "config.toml"],
+  ])("after the runner's own renewal, then an outside change of %s, reports nothing", async (_, file) => {
     const { subs, codex, home } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
     expect(await subs.status()).toEqual(reported);
     expect(await subs.renew()).toBe(true);
-    await writeFile(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "another sign-in" } }));
+    await writeFile(join(home, file), "rewritten");
     failing(codex.env);
     expect(await subs.status()).toEqual([]);
   });

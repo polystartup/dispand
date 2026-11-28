@@ -288,6 +288,8 @@ async function signIn(args: string[]) {
       .once("error", () => done(1)),
   );
   if (code !== 0) fail("the sign-in didn't complete");
+  // Rewritten once signed in, which a renewal never does: the runner's kept Codex identity stops here (`Subscriptions.keepOver`).
+  if (harness === "codex") writeDurable(join(env.CODEX_HOME!, "config.toml"), CODEX_STORE_CONFIG, 0o600);
   console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll codex`.");
 }
 
