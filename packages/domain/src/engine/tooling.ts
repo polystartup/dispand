@@ -89,7 +89,8 @@ export async function toolingOf(
         .from(tools)
         .where(and(inArray(tools.id, toolIds), eq(tools.workspaceId, run.workspaceId)))
     : [];
-  rows.sort((a, b) => a.name.localeCompare(b.name));
+  // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
+  rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const chosen = await db
     .select({ toolId: agentTools.toolId, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
     .from(agentTools)

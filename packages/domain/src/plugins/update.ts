@@ -119,9 +119,10 @@ export type ElementPlan = {
 /** An agent's values as `agents.update` takes them, read now. */
 export async function agentValues(db: Db | Tx, agent: typeof agents.$inferSelect) {
   const [skillIds, toolIds, consults] = await Promise.all([
-    db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, agent.id)),
-    db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agent.id)),
-    db.select({ agentId: agentConsults.consultedId }).from(agentConsults).where(eq(agentConsults.agentId, agent.id)),
+    // In a fixed order: an update's token and a conflict's hash these lists as read.
+    db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, agent.id)).orderBy(asc(agentSkills.packageId)),
+    db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agent.id)).orderBy(asc(agentTools.toolId)),
+    db.select({ agentId: agentConsults.consultedId }).from(agentConsults).where(eq(agentConsults.agentId, agent.id)).orderBy(asc(agentConsults.consultedId)),
   ]);
   return {
     name: agent.name,
@@ -161,10 +162,11 @@ export async function elementPlans(
   // A plugin is one workspace's: its elements are the rows that name it.
   const mine = (t: { pluginId: AnyPgColumn }) => eq(t.pluginId, plugin.id);
   const [agentRows, toolRows, tableRows, triggerRows, [pkg]] = await Promise.all([
-    db.select().from(agents).where(mine(agents)),
-    db.select().from(tools).where(mine(tools)),
+    // In a fixed order: the plans follow it into the update's token.
+    db.select().from(agents).where(mine(agents)).orderBy(asc(agents.id)),
+    db.select().from(tools).where(mine(tools)).orderBy(asc(tools.id)),
     db.select({ id: tables.id, component: tables.pluginComponent }).from(tables).where(mine(tables)),
-    db.select().from(triggers).where(mine(triggers)),
+    db.select().from(triggers).where(mine(triggers)).orderBy(asc(triggers.id)),
     db.select({ id: skillPackages.id }).from(skillPackages).where(mine(skillPackages)),
   ]);
   const taken = (kind: UpdatableKind, id: string) => take.filter((k) => k.startsWith(`${kind}:${id}:`)).map((k) => k.slice(`${kind}:${id}:`.length));

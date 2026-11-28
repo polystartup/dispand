@@ -270,7 +270,10 @@ async function updatePlan(context: { db: Db; access: { workspaceId: string }; gi
   const tables = await tablePlans(context.db, context.access.workspaceId, row, read.contents, leaving);
   const shownTables = tables.filter((t) => t.changes.length).map(({ tableId, name, changes }) => ({ tableId, name, changes }));
   // The screen cuts a long file: the token also covers every skill file in full, those the update writes and those an agent gains.
-  const fullFiles = [skill?.files ?? [], ...reached].map((files) => files.map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")]));
+  // By path: the package's files come in the order they were read.
+  const fullFiles = [skill?.files ?? [], ...reached].map((files) =>
+    [...files].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")]),
+  );
   // What runs natively, against the pinned revision (not the current commit): the token covers the new one whole.
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
   const reviewed = canonicalHash({
