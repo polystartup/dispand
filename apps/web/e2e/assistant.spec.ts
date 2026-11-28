@@ -1097,6 +1097,8 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+    // Buttons fade to the new theme (`transition-all`): read their colors once the fade is over.
+    await page.evaluate(() => Promise.all(document.getAnimations().flatMap((animation) => (animation instanceof CSSTransition ? [animation.finished] : []))));
     const scan = await new AxeBuilder({ page })
       .include('section[aria-label="Job by Stem"]')
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
