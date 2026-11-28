@@ -754,6 +754,12 @@ export const stepRuns = pgTable(
     placement: jsonb("placement").$type<Placement>(),
     // The native plugins its last start or resume named (`cli-harness.ts`), by id and their name then: ids and names only.
     nativePlugins: jsonb("native_plugins").$type<{ pluginId: string; name: string }[]>(),
+    // The tokens its cloud session's model calls used, summed as the provider counted them (`cloud/runner.ts`):
+    // input includes the cached part, read from or written to the cache. Null: no call reported any (a runner session).
+    inputTokens: bigint("input_tokens", { mode: "number" }),
+    outputTokens: bigint("output_tokens", { mode: "number" }),
+    cacheReadTokens: bigint("cache_read_tokens", { mode: "number" }),
+    cacheWriteTokens: bigint("cache_write_tokens", { mode: "number" }),
   },
   (t) => [
     unique().on(t.runId, t.nodeId, t.iteration),
