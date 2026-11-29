@@ -48,7 +48,7 @@ test("MoveRunner › a manager moves the harnesses to another runner, asked once
     bypass: ["Codex"],
     codex: true,
     tools: {
-      moved: [{ id: "t1", name: "Local mail", polls: ["New mail"], otherPolls: true }],
+      moved: [{ id: "t1", name: "Local mail", polls: ["New mail"], otherPolls: true, abandoned: false }],
       left: [{ id: "t2", name: "Files", reasons: ["session", "poll"] }],
     },
   });
@@ -105,4 +105,6 @@ test("MoveRunner › a tool its stuck poll holds can be moved anyway, its walk a
   await user.click(await screen.findByRole("button", { name: "Move Local mail anyway, dropping its poll's walk and waiting items" }));
   expect(fake.runners.move.mock.calls[1]![0]).toEqual({ runnerId: "r_old", targetId: "r_new", abandon: ["t1"] });
   expect(await screen.findByText(/The walk of Local mail's poll and its waiting items were dropped\./)).toBeTruthy();
+  // The harnesses' receipt stays.
+  expect(screen.getByText("1 harness moved to New box.")).toBeTruthy();
 });

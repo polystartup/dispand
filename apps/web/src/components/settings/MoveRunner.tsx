@@ -56,12 +56,17 @@ export function MoveRunner({ runner }: { runner: Runner }) {
   const target = others.find((r) => r.id === targetId);
   // The runner moved to, kept for a second move of tools left behind (`abandon`: their stuck walks dropped).
   const [movedToId, setMovedToId] = useState("");
+  // What the move did: a second move of tools left behind keeps the harnesses' receipt, and adds its tools.
+  const [receipt, setReceipt] = useState<Awaited<ReturnType<typeof move.mutateAsync>> | null>(null);
   if (!others.length) return null;
 
   async function run(to = targetId, abandon: string[] = []) {
     setError(null);
     try {
-      await move.mutateAsync({ runnerId: runner.id, targetId: to, abandon });
+      const result = await move.mutateAsync({ runnerId: runner.id, targetId: to, abandon });
+      setReceipt((before) =>
+        abandon.length && before ? { ...before, tools: { moved: [...before.tools.moved, ...result.tools.moved], left: result.tools.left } } : result,
+      );
       setMovedTo(others.find((r) => r.id === to)?.name ?? "");
       setMovedToId(to);
     } catch (e) {
@@ -70,7 +75,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
     setConfirming(false);
   }
 
-  const done = move.data;
+  const done = receipt;
   return (
     <section aria-labelledby="runner-move" className="space-y-3 text-[14px]">
       <h3 id="runner-move" className="text-[13px] font-medium text-muted">

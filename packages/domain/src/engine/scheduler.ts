@@ -602,10 +602,15 @@ export class Scheduler {
             // they are now: a poll may have waited for others of its runner's tool meanwhile.
             const [trigger] = await this.db.select().from(triggers).where(eq(triggers.id, c.trigger.id));
             const [tool] = await this.db.select().from(tools).where(eq(tools.id, toolId));
+            // The tool re-pointed since the claim (moved to another runner, `runners.move`): its cursor and
+            // watermark were its former server's, and never go to the new one.
+            const repointed = !!tool && (tool.runnerId !== c.tool.runnerId || tool.permissionRevision !== c.tool.permissionRevision);
             const problem =
               !trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config)
                 ? "The trigger changed before its poll"
-                : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool && signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null));
+                : repointed
+                  ? stored("engine.poll.changed")
+                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool && signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null));
             if (problem || !tool) {
               result = "skipped";
               await this.db
@@ -621,7 +626,7 @@ export class Scheduler {
             const more = called.ok && called.hasMore;
             const last = !("token" in next) || next.token === null || pages >= MAX_WALK_PAGES;
             const page = await this.db.transaction((tx) =>
-              this.recordPoll(tx, c, items, "token" in next ? next.token : null, { last, more, pages, totals, tool }, now),
+              this.recordPoll(tx, c, items, "token" in next ? next.token : null, { last, more, pages, totals, tool: c.tool }, now),
             );
             result = page.status;
             runIds.push(...page.runIds);

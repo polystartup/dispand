@@ -888,3 +888,25 @@ test("a runner tool moved while its poll's call was under way records nothing of
   expect((await s.pollsOf(t.id)).map((p) => [p.status, p.message])).toEqual([["skipped", stored("engine.poll.changed")]]);
   expect(await s.itemsOf(t.id)).toEqual([]);
 });
+
+test("a poll claimed before its tool was re-pointed calls nothing: its cursor and watermark were the former server's", async () => {
+  const s = await setup();
+  await onRunner(s);
+  const a = await s.watch({ toolId: "tool_runner_mail", action: "list-mail-messages", arguments: { top: 10 } });
+  const b = await s.watch({ toolId: "tool_runner_mail", action: "list-mail-messages", arguments: { top: 5 } });
+  // While the first poll's call is under way, the tool is re-pointed (as `runners.move` does): the second, claimed with it, waits behind.
+  s.during.call = async () => {
+    s.during.call = undefined;
+    await s.context.db
+      .update(tools)
+      .set({ permissionRevision: sql`${tools.permissionRevision} + 1` })
+      .where(eq(tools.id, "tool_runner_mail"));
+  };
+  await s.scheduler().tick();
+  expect(s.runnerCalls).toHaveLength(1);
+  const messages = [...(await s.pollsOf(a.id)), ...(await s.pollsOf(b.id))].map((p) => [p.status, p.message]);
+  expect(messages).toEqual([
+    ["skipped", stored("engine.poll.changed")],
+    ["skipped", stored("engine.poll.changed")],
+  ]);
+});
