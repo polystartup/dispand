@@ -25,8 +25,10 @@ function People() {
   const { t } = useTranslation("settings");
   const managed = useQuery(orpc.workspace.managed.queryOptions({ gcTime: 0 }));
   // Only the tab's workspace: another one the person manages is managed from its own tab.
-  const { current } = useWorkspaces();
+  const { current, workspaces } = useWorkspaces();
   const scope = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
+  // The organization's owner invites to several of its workspaces at once, when it has several.
+  const owned = current?.role === "owner" ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
   const router = useRouter();
   const [newOwner, setNewOwner] = useState<string>();
   // The root's guard holds the person's roles: read again, as their ownership is gone.
@@ -49,7 +51,11 @@ function People() {
       ) : !managed.data ? (
         <p role="status">{t("loading")}</p>
       ) : scope ? (
-        <WorkspacePeople key={scope.workspaceId} scope={scope} />
+        <WorkspacePeople
+          key={scope.workspaceId}
+          scope={scope}
+          choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
+        />
       ) : (
         <p>{t("people.unavailable")}</p>
       )}
@@ -71,12 +77,18 @@ function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWork
   );
 }
 
-function WorkspacePeople({ scope: workspace }: { scope: Awaited<ReturnType<typeof api.workspace.managed>>[number] }) {
+function WorkspacePeople({
+  scope: workspace,
+  choices,
+}: {
+  scope: Awaited<ReturnType<typeof api.workspace.managed>>[number];
+  choices?: { workspaceId: string; name: string }[];
+}) {
   const scope = { workspaceId: workspace.workspaceId, organizationId: workspace.organizationId };
   return (
     <>
       <Directory scope={scope} />
-      <WorkspaceInvitations scope={scope} names={workspace} />
+      <WorkspaceInvitations scope={scope} names={workspace} choices={choices} />
     </>
   );
 }
