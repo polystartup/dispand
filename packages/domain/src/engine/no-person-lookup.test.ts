@@ -183,7 +183,15 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "acknowledgeFailure",
-    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "user", userId: reader.ownerId }, agentId: run.agentId, jobId: runId, action: "job.failureAcknowledged", resource: { type: "job", id: runId } });',
+    'for (const { id, agentId } of seen) await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "user", userId: reader.ownerId }, agentId, jobId: id, action: "job.failureAcknowledged", resource: { type: "job", id } });',
+    1,
+    "identity",
+  ],
+  // An Inbox item is one person's failures from one source, in the run's own workspace: whose item it is, as Needs you is each person's.
+  [
+    "jobs/failures.ts",
+    "acknowledgeFailure",
+    "const theItem = and(eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), finishedAt ? or(lt(runs.finishedAt, finishedAt), and(eq(runs.finishedAt, finishedAt), lte(runs.id, runId))) : eq(runs.id, runId));",
     1,
     "identity",
   ],

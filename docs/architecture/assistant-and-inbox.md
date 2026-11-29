@@ -330,10 +330,19 @@
   runs of the workspace that failed by themselves (not with `STOPPED`, which every stop gives: by
   hand, a declined checkpoint, a revoked consult, a deleted agent), not a consult's Job (the Job
   that asked gets its failure), until acknowledged. `runs.failures` lists them in a Failed group,
-  and the bell counts each failed run once beside what waits; completed runs never count, and no
-  push goes for a failure. `runs.acknowledge` records who and when on the run
-  (`failure_acknowledged_at`, `failure_acknowledged_by`), with a `job.failureAcknowledged` Audit
-  row, and never changes its status. Its person may acknowledge it, or a manager of its workspace
+  one item per source: repeated failures of a Job's trigger fired by a schedule, an event or a
+  poll, or of a workflow its schedule started, are one item with how many and the latest's
+  details. A run started by hand (a chat, a Job's button, a workflow's Start), a Stem Job, and a
+  Job whose trigger was deleted since (its runs lose the link) are one item each. The bell counts
+  each item once beside what waits, with the same predicate and the same source key
+  (`failureItemsOf`); completed runs never count, and no push goes for a failure.
+  `runs.acknowledge` records who and when on the run (`failure_acknowledged_at`,
+  `failure_acknowledged_by`), with a `job.failureAcknowledged` Audit row, and never changes its
+  status. The Inbox's item sends its latest run with `earlier`: every failure of that run's
+  person from the same source still open and finished no later than it is acknowledged too, each
+  with its own Audit row, as each run's Audit lists them; a failure that came after the item was
+  shown stays, and a source's next failure starts a new item. The run page acknowledges that run
+  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
   who may read it (`readableRun`, so never another person's Assistant chat or workflow run),
   checked at use on the locked run, in the run's own workspace whichever one the request names.
   The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
