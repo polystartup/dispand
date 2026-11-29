@@ -56,7 +56,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
   const target = others.find((r) => r.id === targetId);
   // The runner moved to, kept for a second move of tools left behind (`abandon`: their stuck walks dropped).
   const [movedToId, setMovedToId] = useState("");
-  // What the move did: a second move of tools left behind keeps the harnesses' receipt, and adds its tools.
+  // What the move did: a second move of tools left behind adds what it moved to the first one's receipt.
   const [receipt, setReceipt] = useState<Awaited<ReturnType<typeof move.mutateAsync>> | null>(null);
   if (!others.length) return null;
 
@@ -65,7 +65,14 @@ export function MoveRunner({ runner }: { runner: Runner }) {
     try {
       const result = await move.mutateAsync({ runnerId: runner.id, targetId: to, abandon });
       setReceipt((before) =>
-        abandon.length && before ? { ...before, tools: { moved: [...before.tools.moved, ...result.tools.moved], left: result.tools.left } } : result,
+        abandon.length && before
+          ? {
+              harnesses: [...before.harnesses, ...result.harnesses],
+              bypass: [...new Set([...before.bypass, ...result.bypass])],
+              codex: before.codex || result.codex,
+              tools: { moved: [...before.tools.moved, ...result.tools.moved], left: result.tools.left },
+            }
+          : result,
       );
       setMovedTo(others.find((r) => r.id === to)?.name ?? "");
       setMovedToId(to);
