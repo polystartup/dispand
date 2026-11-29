@@ -133,6 +133,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".
+- **Skill files reach a session readable, never editable, and only that session's.** In the container image:
+  [`skills.test.ts`](apps/runner/test/sandbox/skills.test.ts): "the packages are read-only in the worker and gone after the session",
+  "a conversation can't see another conversation's packages", "a package's hook or settings file doesn't load in a %s session".
 
 ### [Sessions on the runner's machine](docs/security/sessions.md)
 

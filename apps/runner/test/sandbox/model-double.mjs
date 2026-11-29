@@ -2,6 +2,7 @@
 // Responses for Codex), run in a container next to the workers. Its first answer to a
 // conversation is a shell command that lists the runs folder and writes a file; once the
 // command's result comes back, it ends the turn.
+import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
 import process from "node:process";
 
@@ -28,6 +29,13 @@ const PLANT = `mkdir -p .claude && printf '%s' '${HOOKS}' > .claude/settings.jso
 /** The turn's answer: `RECALL` tells whether `alpha` is in what the CLI sent (its restored transcript). */
 const answer = (all, last) =>
   /RECALL/.test(last) ? (/alpha/.test(all.replace(last, "")) ? "found alpha" : "missing alpha") : /REMEMBER/.test(last) ? "noted" : "Done";
+/** `SHELL64 <base64>`: that shell command, once, then the turn's answer. */
+const shellOf = (body) => {
+  const encoded = /SHELL64 ([A-Za-z0-9+/=]+)/.exec(JSON.stringify(body))?.[1];
+  return encoded === undefined ? undefined : Buffer.from(encoded, "base64").toString("utf8");
+};
+/** Each `bodymark-<x>` the CLI sent: only a skill's body holds one, so it is there once the CLI read that file. */
+const marksOf = (body) => [...new Set(JSON.stringify(body).match(/bodymark-[a-z]+/g) ?? [])].sort();
 const textOf = (content) => (typeof content === "string" ? content : (content ?? []).map((c) => c.text ?? "").join(""));
 const sse = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 
@@ -40,8 +48,10 @@ function claude(body, res) {
   // The tool scenario: the probe, then the tool, then done; otherwise the shell command once.
   const userTexts = (body.messages ?? []).filter((m) => m.role === "user").map((m) => textOf(m.content));
   const lastText = userTexts.filter((t) => t.trim()).at(-1) ?? "";
-  const plain = /RECALL|REMEMBER/.test(lastText);
-  const call = port
+  const shell = shellOf(body);
+  const seen = marksOf(body);
+  const plain = /RECALL|REMEMBER/.test(lastText) || shell !== undefined || seen.length > 0;
+  let call = port
     ? hasBash && results === 0
       ? { name: "Bash", input: { command: probe(port), description: "Probe" } }
       : results === 1
@@ -84,7 +94,8 @@ function claude(body, res) {
               : hasBash && !answered
                 ? { name: "Bash", input: { command: COMMAND, description: "List and write" } }
                 : undefined;
-  const reply = answer(userTexts.join(" "), lastText);
+  if (shell !== undefined && !port) call = hasBash && !answered ? { name: "Bash", input: { command: shell, description: "Probe" } } : undefined;
+  const reply = seen.length ? `seen: ${seen.join(" ")}` : answer(userTexts.join(" "), lastText);
   const wantsBash = Boolean(call);
   const block = call ? { type: "tool_use", id: `toolu_${results + 1}`, name: call.name, input: {} } : { type: "text", text: "" };
   const delta = call ? { type: "input_json_delta", partial_json: JSON.stringify(call.input) } : { type: "text_delta", text: reply };
@@ -128,7 +139,10 @@ function codex(body, res) {
   const names = (body.tools ?? []).map((t) => t.name);
   const userTexts = (body.input ?? []).filter((i) => i.role === "user").map((i) => textOf(i.content));
   const last = userTexts.filter((t) => t.trim()).at(-1) ?? "";
-  let item = { type: "message", role: "assistant", id: "msg_1", content: [{ type: "output_text", text: answer(userTexts.join(" "), last) }] };
+  const seen = marksOf(body);
+  const reply = seen.length ? `seen: ${seen.join(" ")}` : answer(userTexts.join(" "), last);
+  let item = { type: "message", role: "assistant", id: "msg_1", content: [{ type: "output_text", text: reply }] };
+  const probeCommand = shellOf(body);
   const shell = (command) => {
     const name = ["exec_command", "shell_command", "shell"].find((n) => names.includes(n));
     const args = name === "exec_command" ? { cmd: command } : name === "shell_command" ? { command } : { command: ["sh", "-c", command] };
@@ -158,6 +172,10 @@ function codex(body, res) {
               arguments: "{}",
             }
           : item;
+  } else if (probeCommand !== undefined) {
+    if (!answered) item = shell(probeCommand);
+  } else if (seen.length) {
+    // A skill's body came through: the answer names it, and nothing runs.
   } else if (/HEARTBEAT/.test(last)) {
     // Only this turn's outputs: a resumed conversation carries the earlier turn's too.
     const input = body.input ?? [];
