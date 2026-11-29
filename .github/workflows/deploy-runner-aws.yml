@@ -1,6 +1,7 @@
 name: Deploy runner (AWS)
 
-# deploy/runner/aws/runner.yaml: cfn-lint passes, and its user data is cloud-init.sh byte for byte.
+# deploy/runner/aws/runner.yaml: cfn-lint passes, and its user data is the RunnerImage parameter,
+# then cloud-init.sh byte for byte.
 on:
   pull_request:
     paths:
@@ -20,7 +21,12 @@ jobs:
       - run: cfn-lint deploy/runner/aws/runner.yaml
       - name: The embedded script equals cloud-init.sh
         run: |
-          # cfn-lint's own Python, which has PyYAML.
-          "$(pipx environment --value PIPX_LOCAL_VENVS)/cfn-lint/bin/python" -c 'import sys, yaml; t = yaml.safe_load(open(sys.argv[1])); sys.stdout.write(t["Resources"]["Instance"]["Properties"]["UserData"]["Fn::Base64"])' \
+          # cfn-lint's own Python, which has PyYAML. The parameter is CloudFormation's, not the shell's:
+          # shellcheck disable=SC2016
+          "$(pipx environment --value PIPX_LOCAL_VENVS)/cfn-lint/bin/python" -c '
+          import sys, yaml
+          parts = yaml.safe_load(open(sys.argv[1]))["Resources"]["Instance"]["Properties"]["UserData"]["Fn::Base64"]["Fn::Join"][1]
+          assert parts[0] == {"Fn::Sub": "#!/usr/bin/env bash\nexport DISPAND_RUNNER_IMAGE=${RunnerImage}\n"}, parts[0]
+          sys.stdout.write(parts[1])' \
             deploy/runner/aws/runner.yaml | diff - deploy/runner/cloud-init.sh \
-            || { echo "Regenerate the UserData block from cloud-init.sh (indented 10 spaces)." >&2; exit 1; }
+            || { echo "Regenerate the UserData script from cloud-init.sh (indented 16 spaces)." >&2; exit 1; }

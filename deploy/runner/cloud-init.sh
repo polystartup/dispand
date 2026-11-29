@@ -5,7 +5,11 @@
 # server address: you pair the runner afterwards, in an SSH or console session.
 set -euo pipefail
 
-image=ghcr.io/polystartup/dispand-runner:latest
+# The runner image: the one Dispand names when you add a runner, built from its own commit
+# (DISPAND_RUNNER_IMAGE, or the file /etc/dispand-runner/image, which a cloud-init seed can write),
+# or `latest`.
+image="${DISPAND_RUNNER_IMAGE:-$(cat /etc/dispand-runner/image 2>/dev/null || true)}"
+image="${image:-ghcr.io/polystartup/dispand-runner:latest}"
 export DEBIAN_FRONTEND=noninteractive
 
 if [ "$(id -u)" != 0 ]; then echo "cloud-init.sh: run it as root" >&2; exit 1; fi

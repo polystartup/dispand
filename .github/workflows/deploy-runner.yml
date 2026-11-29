@@ -2,7 +2,8 @@ name: Deploy runner
 
 # deploy/runner/cloud-init.sh, run on the job's VM with the supervisor image built from this
 # commit (tagged as the name the script runs, so it isn't pulled): gVisor is registered, the
-# supervisor waits for pairing with the Docker socket, and a second run changes nothing.
+# supervisor waits for pairing with the Docker socket, a second run changes nothing, and it runs the
+# image it is given (DISPAND_RUNNER_IMAGE, or /etc/dispand-runner/image).
 on:
   pull_request:
     paths:
@@ -50,3 +51,17 @@ jobs:
           before="$(state)"
           sudo deploy/runner/cloud-init.sh
           [ "$(state)" = "$before" ]
+      - name: It runs the image it is given
+        run: |
+          image() { docker inspect -f '{{.Config.Image}}' dispand-runner; }
+          for given in env file; do
+            docker tag ghcr.io/polystartup/dispand-runner:latest "ghcr.io/polystartup/dispand-runner:sha-$given"
+            docker rm -f dispand-runner
+            if [ "$given" = env ]; then
+              sudo env DISPAND_RUNNER_IMAGE=ghcr.io/polystartup/dispand-runner:sha-env deploy/runner/cloud-init.sh
+            else
+              sudo install -D -m 0644 /dev/stdin /etc/dispand-runner/image <<<"ghcr.io/polystartup/dispand-runner:sha-file"
+              sudo deploy/runner/cloud-init.sh
+            fi
+            [ "$(image)" = "ghcr.io/polystartup/dispand-runner:sha-$given" ]
+          done

@@ -18,6 +18,11 @@ param sshPublicKey string
 @description('The addresses allowed to reach SSH (yours, such as 203.0.113.7/32).')
 param sshSourceAddress string
 
+@description('The runner image to run, the one Dispand names when you add a runner (built from its own commit).')
+@minLength(1)
+@maxLength(200)
+param runnerImage string = 'ghcr.io/polystartup/dispand-runner:latest'
+
 var name = 'dispand-runner'
 
 resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
@@ -103,8 +108,9 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
     osProfile: {
       computerName: name
       adminUsername: adminUsername
-      // deploy/runner/cloud-init.sh, inlined at build: CI checks it byte for byte.
-      customData: loadFileAsBase64('../cloud-init.sh')
+      // The runner image, then deploy/runner/cloud-init.sh, inlined at build (CI checks it byte for
+      // byte): its own first line is then a comment. Quoted: the image is a value, never shell.
+      customData: base64('#!/usr/bin/env bash\nexport DISPAND_RUNNER_IMAGE=\'${replace(runnerImage, '\'', '')}\'\n${base64ToString(loadFileAsBase64('../cloud-init.sh'))}')
       linuxConfiguration: {
         disablePasswordAuthentication: true
         ssh: {
