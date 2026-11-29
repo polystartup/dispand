@@ -3053,7 +3053,10 @@ export class Engine {
       case "turn-start":
         // Provider activity proves the admitted input arrived, even if its socket write is still settling.
         if (step.harness?.kind === "codex" && step.codexInputId) {
-          await tx.update(messages).set({ deliveredAt: new Date() }).where(eq(messages.id, step.codexInputId));
+          await tx
+            .update(messages)
+            .set({ deliveredAt: new Date(), writtenAt: sql`coalesce(${messages.writtenAt}, now())` })
+            .where(eq(messages.id, step.codexInputId));
           await tx.update(questions).set({ deliveredAt: new Date() }).where(eq(questions.id, step.codexInputId));
         }
         if (step.turnId && step.turnId !== event.turnId) {
@@ -4084,7 +4087,13 @@ export class Engine {
 
   /** A claim's rows reached the session: delivered, unless another claim took them since. */
   private async delivered(table: typeof messages | typeof questions, token: string) {
-    await this.db.update(table).set({ deliveredAt: new Date(), delivering: null }).where(eq(table.delivering, token));
+    const at = new Date();
+    // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
+    const written = table === messages ? { writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` } : {};
+    await this.db
+      .update(table as typeof messages)
+      .set({ deliveredAt: at, delivering: null, ...written })
+      .where(eq(table.delivering, token));
   }
 
   /** A claim's rows (or those of `rows`) go back, unless another claim took them since. */

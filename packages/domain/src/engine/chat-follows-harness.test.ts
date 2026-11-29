@@ -2,7 +2,7 @@ import { type HarnessEvent, PROTOCOL_VERSION, SESSION_NOT_RUNNING } from "@dispa
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
+import { messages, questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
@@ -179,4 +179,59 @@ test("a lost chat whose question is still pending resumes where it ran, though i
   expect(runnerId).toBe(c.oldRunner);
   expect(start.resumeCliSessionId).toBe("history");
   expect((await c.context.db.select().from(questions).where(eq(questions.runId, c.runId)))[0]).toMatchObject({ status: "pending", orphaned: true });
+});
+
+/**
+ * A message the old session never answered, though it sits before the agent's last answer: held
+ * while that session started (never written), or written once that answer had begun. The harness
+ * moves, then the session is lost: the chat starts fresh on the harness's runner.
+ */
+async function unansweredBeforeTheAnswer(writtenDuringTheAnswer: boolean) {
+  const c = await chat();
+  const step = await c.chatStep();
+  // Inserted while the agent's next answer was on its way: it gets the earlier position.
+  await c.context.db
+    .insert(messages)
+    .values({ id: "msg_held", ownerId: c.context.ownerId, runId: c.runId, stepRunId: step.id, role: "user", text: "Held question" });
+  await c.emit(c.old, { type: "turn-start", turnId: "third", interruptible: true });
+  await c.emit(c.old, { type: "text", delta: "Third answer." });
+  if (writtenDuringTheAnswer) {
+    // Written to the old session once the answer had begun (then forgotten with it, when it is lost).
+    const at = new Date(Date.now() + 1000);
+    await c.context.db.update(messages).set({ deliveredAt: at, writtenAt: at }).where(eq(messages.id, "msg_held"));
+  }
+  await c.emit(c.old, { type: "turn-end", turnId: "third" });
+  // The session took it as its next input and was lost before answering it.
+  if (writtenDuringTheAnswer) await c.emit(c.old, { type: "turn-start", turnId: "fourth", interruptible: true });
+  await c.move(c.newRunner);
+  await c.engine.reconcile(c.oldRunner, []);
+  const { runnerId, start } = await second(c);
+  expect(runnerId).toBe(c.newRunner);
+  // Told the turns it had, never the question it didn't: that one is sent.
+  for (const line of ["The owner wrote: Second question", "You answered: Second answer.", "You answered: Third answer."]) expect(start.prompt).toContain(line);
+  expect(start.prompt).not.toContain("Held question");
+  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual(["Held question"]));
+}
+
+test("a message held while the session started sits before the agent's last answer: a fresh session is sent it, never told it as answered", () =>
+  unansweredBeforeTheAnswer(false));
+
+test("a message written to the old session once the agent's last answer had begun: a fresh session is sent it, never told it as answered", () =>
+  unansweredBeforeTheAnswer(true));
+
+test("a message a resume carried again keeps its first write: a fresh session is told it as answered, not sent it twice", async () => {
+  const c = await chat();
+  // Lost: the resume on the same runner carries "Second question" again, written anew.
+  await c.engine.reconcile(c.oldRunner, []);
+  await c.engine.sendChat(c.runId, "Third");
+  await vi.waitFor(() => expect(c.adapter.sent).toContainEqual([c.old, "Third"]));
+  await c.emit(c.old, SESSION_NOT_RUNNING);
+  await vi.waitFor(() => expect(c.adapter.starts).toHaveLength(2));
+  await c.move(c.newRunner);
+  await c.engine.reconcile(c.oldRunner, []);
+  await vi.waitFor(() => expect(c.adapter.starts).toHaveLength(3));
+  const { start } = c.adapter.starts[2]!;
+  expect((c.adapter.starts[2]!.harness as CliHarness).runnerId).toBe(c.newRunner);
+  expect(start.prompt).toContain("The owner wrote: Second question");
+  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual(["Third"]));
 });

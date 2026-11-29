@@ -1,5 +1,5 @@
 import { endStepGrants } from "../runners/grants.ts";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { harnesses, messages, questions, runners, runs, stepRuns } from "../db/schema.ts";
@@ -79,12 +79,14 @@ const freshSession = (runnerId: string | null) => ({
 
 /**
  * A fresh session is told the conversation through the agent's last answer (`deliveredTranscript`):
- * the owner's messages before it count as delivered, even those a lost session's resume would have
- * carried again (`unconfirm`); those after it go to the new session as messages again, with their files.
+ * the owner's messages written to the old session before that answer began count as delivered, even
+ * those a lost session's resume would have carried again (`unconfirm`). Any other goes to the new
+ * session as a message again, with its files: one written later, or never (held while the session
+ * started), though it sits before the answer, which it never had.
  */
 async function retell(tx: Tx, stepId: string) {
   const [answer] = await tx
-    .select({ position: messages.position })
+    .select({ position: messages.position, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "assistant")))
     .orderBy(desc(messages.position))
@@ -93,7 +95,21 @@ async function retell(tx: Tx, stepId: string) {
     await tx
       .update(messages)
       .set({ deliveredAt: new Date() })
-      .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));
+      .where(
+        and(
+          eq(messages.stepRunId, stepId),
+          eq(messages.role, "user"),
+          isNull(messages.deliveredAt),
+          sql`${messages.position} < ${answer.position}`,
+          lt(messages.writtenAt, answer.createdAt),
+        ),
+      );
+  // A message delivered (not forgotten) yet written after the answer began is not one it answered either.
+  if (answer)
+    await tx
+      .update(messages)
+      .set({ deliveredAt: null })
+      .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), gte(messages.writtenAt, answer.createdAt)));
   await tx
     .update(messages)
     .set({ deliveredAt: null })
