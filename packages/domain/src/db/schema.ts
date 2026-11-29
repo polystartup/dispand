@@ -592,6 +592,8 @@ export const runs = pgTable(
     index("runs_agent_idx").on(t.agentId, t.createdAt),
     index("runs_status_idx").on(t.status),
     index("runs_root_idx").on(t.rootId),
+    // A person's runs in a workspace, newest first (`runs.list`, read backwards, and its cursor).
+    index("runs_owner_idx").on(t.ownerId, t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
   ],
