@@ -371,22 +371,26 @@ test("an invitation to several workspaces stands only while its inviter owns the
       { workspaceId: scope.workspaceId, role: "member" },
     ].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)),
   );
-  // The owner hands the organization over (and still manages Design): their invitation to several no longer stands,
-  // even once Design is all that is left of it, nor says anything of an organization the install refuses.
+  // The owner hands the organization over (and still manages both workspaces): their invitation to several no longer
+  // stands, even once Design is all that is left of it, nor says anything of an organization the install refuses.
   const { token } = await inviteTo(picked);
   const pruned = await inviteTo(picked, "sam@example.test");
   await call(api.revokeInvitation, { ...scope, workspaceId: "finance", id: pruned.invitations.find((r) => r.workspaceId === "finance")!.id }, { context });
   const later = await inviteTo(picked, "later@example.test");
   await db.update(organizationMembers).set({ role: "member" }).where(eq(organizationMembers.userId, ownerId));
-  await db.insert(workspaceMembers).values({ workspaceId: scope.workspaceId, userId: ownerId, role: "manager" });
+  await db.insert(workspaceMembers).values([
+    { workspaceId: scope.workspaceId, userId: ownerId, role: "manager" },
+    { workspaceId: "finance", userId: ownerId, role: "manager" },
+  ]);
+  const sam = await signedIn(context, "sam", "Sam", "sam@example.test");
   const lift = refusing(db, scope.organizationId, { key: "organization.refused", link: "/billing" });
   await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(api.invitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
   lift();
   await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(accept(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await rolesOf("pat")).toEqual([]);
   // Sam's, down to Design alone, still needs the organization's owner.
-  const sam = await signedIn(context, "sam", "Sam", "sam@example.test");
   await expect(call(api.invitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(api.acceptInvitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await rolesOf("sam")).toEqual([]);
