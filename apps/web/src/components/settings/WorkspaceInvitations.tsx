@@ -12,8 +12,11 @@ import { FormField, List } from "./parts.tsx";
 type Scope = Parameters<typeof api.workspace.invitations>[0];
 type Names = { workspaceName: string; organizationName: string };
 type Invitation = Awaited<ReturnType<typeof api.workspace.invitations>>[number];
+type Role = Invitation["role"];
+/** The organization's workspaces its owner may invite to at once: only an owner's, and only with more than one. */
+type Choices = { workspaceId: string; name: string }[];
 
-export function WorkspaceInvitations({ scope, names }: { scope: Scope; names: Names }) {
+export function WorkspaceInvitations({ scope, names, choices }: { scope: Scope; names: Names; choices?: Choices }) {
   const { t } = useTranslation("settings");
   const format = useFormat();
   const client = useQueryClient();
@@ -40,7 +43,7 @@ export function WorkspaceInvitations({ scope, names }: { scope: Scope; names: Na
         <h2 id="invitations-title" className="text-lg font-semibold">
           {t("invitations.title")}
         </h2>
-        <CreateInvitation scope={scope} names={names} pending={pending.isSuccess ? pending.data : undefined} onCreated={rememberInvitation} />
+        <CreateInvitation scope={scope} names={names} choices={choices} pending={pending.isSuccess ? pending.data : undefined} onCreated={rememberInvitation} />
       </div>
       {pending.isError ? (
         <p role="alert">{t("invitations.loadFailed")}</p>
@@ -84,7 +87,7 @@ export function WorkspaceInvitations({ scope, names }: { scope: Scope; names: Na
   );
 }
 
-type InviteProps = { scope: Scope; names: Names; pending?: Invitation[]; onCreated: (row: Invitation) => Promise<void> };
+type InviteProps = { scope: Scope; names: Names; choices?: Choices; pending?: Invitation[]; onCreated: (row: Invitation) => Promise<void> };
 
 function CreateInvitation(props: InviteProps) {
   const { t } = useTranslation("settings");
@@ -99,25 +102,39 @@ function CreateInvitation(props: InviteProps) {
   );
 }
 
-function InviteForm({ scope, names, pending, onCreated }: InviteProps) {
+const selectClass = "min-h-11 w-full rounded-md border border-input bg-surface px-3 text-sm";
+const roleOf = (value: string): Role => (value === "manager" ? "manager" : "member");
+
+function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) {
   const { t } = useTranslation(["settings", "common"]);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Invitation["role"]>("member");
-  const [issued, setIssued] = useState<{ id: string; link: string; email: string }>();
+  const [role, setRole] = useState<Role>("member");
+  // With several workspaces to choose from: each one's role, or none; this one's preselected.
+  const [roles, setRoles] = useState<Record<string, Role | undefined>>({ [scope.workspaceId]: "member" });
+  const picked = (choices ?? []).flatMap(({ workspaceId }) => (roles[workspaceId] ? [{ workspaceId, role: roles[workspaceId] }] : []));
+  // `id`: this workspace's part, which its pending list shows; none when it isn't one of the picked.
+  const [issued, setIssued] = useState<{ id?: string; link: string; email: string }>();
   const [copied, setCopied] = useState<"copied" | "manual">();
   const field = useRef<HTMLInputElement>(null);
   const invite = useMutation({
     mutationFn: async () => {
       // The token lives only in this open dialog. The mutation cache receives no invitation link.
-      const { id, token, expiresAt } = await api.workspace.invite({ ...scope, email, role });
       const address = email.trim().toLowerCase();
-      await onCreated({ id, expiresAt, email: address, role });
-      setIssued({ id, email: address, link: window.location.origin + "/invitation#" + token });
+      const link = (token: string) => window.location.origin + "/invitation#" + token;
+      if (!choices) {
+        const { id, token, expiresAt } = await api.workspace.invite({ ...scope, email, role });
+        await onCreated({ id, expiresAt, email: address, role });
+        return setIssued({ id, email: address, link: link(token) });
+      }
+      const { token, expiresAt, invitations } = await api.organization.invite({ email, workspaces: picked });
+      const here = invitations.find((row) => row.workspaceId === scope.workspaceId);
+      if (here) await onCreated({ id: here.id, expiresAt, email: address, role: roles[scope.workspaceId]! });
+      setIssued({ id: here?.id, email: address, link: link(token) });
     },
   });
 
   if (issued) {
-    const available = !pending || pending.some((row) => row.id === issued.id);
+    const available = !pending || !issued.id || pending.some((row) => row.id === issued.id);
     return (
       <DialogContent>
         <DialogTitle>{t("invitations.linkTitle")}</DialogTitle>
@@ -169,7 +186,7 @@ function InviteForm({ scope, names, pending, onCreated }: InviteProps) {
       }}
     >
       <DialogTitle>{t("invitations.invite")}</DialogTitle>
-      <DialogDescription className="wrap-anywhere">{t("invitations.instructions", names)}</DialogDescription>
+      <DialogDescription className="wrap-anywhere">{t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}</DialogDescription>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -189,18 +206,34 @@ function InviteForm({ scope, names, pending, onCreated }: InviteProps) {
             onChange={(event) => setEmail(event.target.value)}
           />
         </FormField>
-        <FormField htmlFor="invite-role" label={t("invitations.role")}>
-          <select
-            id="invite-role"
-            className="min-h-11 w-full rounded-md border border-input bg-surface px-3 text-sm"
-            value={role}
-            disabled={invite.isPending}
-            onChange={(event) => setRole(event.target.value === "manager" ? "manager" : "member")}
-          >
-            <option value="member">{t("people.role.member")}</option>
-            <option value="manager">{t("people.role.manager")}</option>
-          </select>
-        </FormField>
+        {choices ? (
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-sm font-medium">{t("invitations.workspaces")}</legend>
+            {choices.map(({ workspaceId, name }) => (
+              <FormField key={workspaceId} htmlFor={`invite-role-${workspaceId}`} label={name}>
+                <select
+                  id={`invite-role-${workspaceId}`}
+                  className={selectClass}
+                  value={roles[workspaceId] ?? ""}
+                  disabled={invite.isPending}
+                  onChange={(event) => setRoles({ ...roles, [workspaceId]: event.target.value ? roleOf(event.target.value) : undefined })}
+                >
+                  <option value="">{t("invitations.notInvited")}</option>
+                  <option value="member">{t("people.role.member")}</option>
+                  <option value="manager">{t("people.role.manager")}</option>
+                </select>
+              </FormField>
+            ))}
+            {!picked.length && <p className="text-sm text-muted">{t("invitations.pickOne")}</p>}
+          </fieldset>
+        ) : (
+          <FormField htmlFor="invite-role" label={t("invitations.role")}>
+            <select id="invite-role" className={selectClass} value={role} disabled={invite.isPending} onChange={(event) => setRole(roleOf(event.target.value))}>
+              <option value="member">{t("people.role.member")}</option>
+              <option value="manager">{t("people.role.manager")}</option>
+            </select>
+          </FormField>
+        )}
         {invite.error && (
           <p role="alert" className="text-sm text-danger">
             {refusal(invite.error, t("invitations.createFailed"))}
@@ -212,7 +245,7 @@ function InviteForm({ scope, names, pending, onCreated }: InviteProps) {
               {t(invite.isPending ? "invitations.discard" : "common:actions.cancel")}
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={invite.isPending}>
+          <Button type="submit" disabled={invite.isPending || (choices && !picked.length)}>
             {t("invitations.create")}
           </Button>
         </div>

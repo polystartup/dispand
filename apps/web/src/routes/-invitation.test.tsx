@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createI18n } from "../lib/i18n.ts";
 
 const auth = vi.hoisted(() => ({ signIn: vi.fn(), signOut: vi.fn(), authErrorMessage: () => "Sign-in failed" }));
@@ -23,9 +23,14 @@ const summary = {
   workspaces: [{ workspaceId: "ws_private", workspaceName: "Engineering", role: "manager" as const, currentRole: null }],
   deleted: [],
 };
+const joined = { organizationId: "org_private", workspaceId: "ws_private", workspaces: [{ workspaceId: "ws_private", role: "manager" as const }], deleted: [] };
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+beforeEach(() => {
+  rpc.acceptInvitation.mockResolvedValue(joined);
+  rpc.registerInvitation.mockResolvedValue(joined);
 });
 
 async function submit(name: string) {
@@ -118,4 +123,33 @@ test("where the server makes no accounts, a signed-out recipient is offered sign
   mount(null, false);
   expect(screen.getByLabelText("Password")).toBeTruthy();
   expect(screen.queryByText("Create an account")).toBeNull();
+});
+
+test("an invitation to several workspaces lists each with its role, the role already held, and those deleted since", async () => {
+  rpc.invitation.mockResolvedValue({
+    ...summary,
+    workspaces: [
+      { workspaceId: "ws_private", workspaceName: "Engineering", role: "manager", currentRole: null },
+      { workspaceId: "ws_finance", workspaceName: "Finance", role: "member", currentRole: "manager" },
+    ],
+    deleted: [{ workspaceId: "ws_ops", workspaceName: "Ops", role: "member" }],
+  });
+  rpc.acceptInvitation.mockResolvedValue({ ...joined, deleted: [{ workspaceId: "ws_sales", workspaceName: "Sales", role: "member" }] });
+  mount("pat@example.test");
+  const items = await screen.findAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual(["Engineering · Manager", "Finance · MemberYou already have the Manager role here and keep it."]);
+  // Not one workspace on its own, as for an invitation to one.
+  expect(screen.queryByText("Workspace role")).toBeNull();
+  expect(screen.getByText("Deleted since the invitation was made, so not part of it: Ops")).toBeTruthy();
+  await submit("Accept invitation");
+  expect(await screen.findByText("Invitation accepted")).toBeTruthy();
+  // Deleted between the review and the acceptance: named, not joined.
+  expect(screen.getByText("Not joined, deleted since the invitation was made: Sales")).toBeTruthy();
+});
+
+test("an invitation to one workspace the person already has a role in says that role stays", async () => {
+  rpc.invitation.mockResolvedValue({ ...summary, workspaces: [{ ...summary.workspaces[0]!, currentRole: "member" }] });
+  mount("pat@example.test");
+  expect(await screen.findByText("You already have the Member role here and keep it.")).toBeTruthy();
+  expect(screen.getByText("Engineering")).toBeTruthy();
 });
