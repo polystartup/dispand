@@ -26,7 +26,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { acknowledgeFailure, failuresOf } from "../jobs/failures.ts";
+import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -455,17 +455,30 @@ const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFo
 /** `read` in the run's workspace, once the caller may open it there (`inPlacedScope`). */
 const inRunPlace = async <T>(context: RunReader & Parameters<typeof inPlacedScope>[0], runId: string, read: () => Promise<T>) =>
   inPlacedScope(context, await placeOfRun(context.db, runId), runNotFound, read);
-const access = signedInProcedure.input(runInput).handler(({ input, context }) =>
-  inRunPlace(context, input.runId, async () => {
+/**
+ * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
+ * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
+ * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
+ * run page, so an acknowledgement made elsewhere shows there.
+ */
+const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
+  const placed = await placeOfRun(context.db, input.runId);
+  return inPlacedScope(context, placed, runNotFound, async () => {
     const [row] = await context.db
       .select({ ownerId: runsTable.ownerId })
       .from(runsTable)
       .where(and(eq(runsTable.id, input.runId), readableRun(context)));
     if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-    // Its own person manages the run (stop, consults, its Audit), as `stop` checks.
-    return { canManage: row.ownerId === context.ownerId };
-  }),
-);
+    const failure = await failureOf(context.db, input.runId);
+    // A Job never acknowledges (`runs.acknowledge` refuses it).
+    const role = failure?.open && !context.job ? await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId) : null;
+    return {
+      canManage: row.ownerId === context.ownerId,
+      acknowledged: failure?.at ? { at: failure.at, by: failure.by } : null,
+      canAcknowledge: !!failure?.open && !context.job && mayAcknowledge(row, context.ownerId, role),
+    };
+  });
+});
 
 const getRun = signedInProcedure
   .input(runInput)

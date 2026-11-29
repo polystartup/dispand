@@ -71,5 +71,12 @@
     "emptyTitle": "Rien n’a encore été lancé",
     "emptyText": "Vos exécutions de workflows, vos Jobs et vos conversations apparaissent ici dès qu’ils démarrent.",
     "link": "Toutes vos exécutions, vos Jobs et vos conversations sont dans Votre travail."
+  },
+  "failure": {
+    "acknowledgedBy": "Échec pris en compte par {{name}} le {{when}}.",
+    "acknowledged": "Échec pris en compte le {{when}}.",
+    "acknowledge": "Prendre en compte",
+    "hint": "Il quitte la boîte de réception de sa personne ; l’exécution reste en échec.",
+    "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez."
   }
 }

@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
+import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
@@ -115,6 +116,7 @@ function RunPage() {
             {stored(run.error)}
           </p>
         )}
+        {check.data && <RunFailure runId={run.id} access={check.data} />}
       </header>
       {canManage && run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       <RunSteps state={state} def={workflow.data?.def ?? job.data} agentNames={agentNames} peopleNames={peopleNames} />

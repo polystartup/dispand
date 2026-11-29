@@ -71,5 +71,12 @@
     "emptyTitle": "Nothing has run yet",
     "emptyText": "Your workflow runs, your Jobs and your chats show up here once they start.",
     "link": "All your runs, Jobs and chats are in Your work."
+  },
+  "failure": {
+    "acknowledgedBy": "Failure acknowledged by {{name}} on {{when}}.",
+    "acknowledged": "Failure acknowledged on {{when}}.",
+    "acknowledge": "Acknowledge",
+    "hint": "It leaves its person's Inbox; the run stays failed.",
+    "acknowledgeFailed": "Could not acknowledge it. Try again."
   }
 }

@@ -188,3 +188,21 @@ test("an aborted bell stream stops hearing at once, even left at a yield", async
   abort.abort();
   expect(s.context.engine.questionChanges.size).toBe(0);
 });
+
+test("a run's page reads who acknowledged its failure, and whether the reader may acknowledge it", async () => {
+  const s = await setup();
+  const job = await s.run({ ownerId: "user_mia" });
+  const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
+  expect(await access(s.mia)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.max)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
+  await s.acknowledge(s.max, job);
+  for (const as of [s.mia, s.max, s.bob])
+    expect(await access(as)).toMatchObject({ acknowledged: { at: expect.any(Date), by: "user_max" }, canAcknowledge: false });
+  // Acknowledged on upgrade, or by a person deleted since: by nobody.
+  const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
+  expect(await access(s.context, old)).toEqual({ canManage: true, acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null }, canAcknowledge: false });
+  // Nothing to see to on a run that didn't fail by itself.
+  const stopped = await s.run({ error: STOPPED });
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false });
+});
