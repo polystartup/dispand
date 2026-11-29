@@ -28,7 +28,7 @@ export const GRANT_TTL_MS = Math.min(5 * 60_000, MAX_GRANT_TTL_MS);
 
 const WORKSPACE: Placement = { kind: "workspace" };
 /** The provider whose workspace model key (`clis.modelKeys`) serves each CLI. */
-const PROVIDER = { "claude-code": "anthropic", codex: "openai" } as const;
+export const PROVIDER = { "claude-code": "anthropic", codex: "openai" } as const;
 type Kind = keyof typeof PROVIDER;
 const ACTIVE = ["running", "waiting"] as const;
 
