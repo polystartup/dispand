@@ -537,6 +537,7 @@
     "rootNotFound": "This root cause doesn't exist.",
     "runOver": "This run is over.",
     "chatOver": "The chat is over.",
+    "chatRemoved": "Retention removed this chat's content: start a new chat.",
     "queuedGone": "This queued message was already sent or removed.",
     "steerUnavailable": "This message can't join the agent's turn now: it goes when the turn ends.",
     "chatRunnerGone": "The chat's runner is no longer available.",

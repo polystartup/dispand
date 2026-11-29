@@ -537,6 +537,7 @@
     "rootNotFound": "Cette cause racine n’existe pas.",
     "runOver": "Cette exécution est terminée.",
     "chatOver": "La conversation est terminée.",
+    "chatRemoved": "La conservation des données a effacé le contenu de cette conversation : commencez-en une nouvelle.",
     "queuedGone": "Ce message en attente a déjà été envoyé ou retiré.",
     "steerUnavailable": "Ce message ne peut pas rejoindre le tour de l’agent maintenant : il partira à la fin du tour.",
     "chatRunnerGone": "Le runner de la conversation n’est plus disponible.",

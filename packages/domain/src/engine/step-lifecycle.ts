@@ -224,6 +224,8 @@ export async function reopen(
   const def = run && (await defOf(run, tx));
   if (!run || !def || continuationNode(run, def) !== step.nodeId || step.status !== run.status || (run.tokenSealed && !secrets))
     throw new EngineError("CLOSED", message("engine.chatOver"));
+  // Retention emptied it (`retention/runs.ts`, under this run's lock): it stays over for good.
+  if (run.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
   // Retain automatic continuation for a successful chat with history. A failure racing an
   // initial send needs a new submission from the owner before starting work again.
   if (!continueChat && !(run.status === "succeeded" && step.cliSessionId)) throw new EngineError("CLOSED", message("engine.chatOver"));

@@ -1,5 +1,7 @@
-import { and, eq, inArray, lt, or, isNull, sql, type Table } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, notExists, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
+import { STOPPED } from "../engine/errors.ts";
+import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
 
@@ -14,7 +16,8 @@ const rows = <T extends Table>(table: T, removed: Columns<T>, kept: Columns<T>) 
 export const RUN_ROWS = [
   rows(
     runs,
-    // `trigger` keeps its type and ids, and loses its outputs (the change, the item, the question).
+    // `trigger` keeps its type and ids, and loses its outputs (the change, the item, the question);
+    // `error` keeps only a stop's marker, a message key that says who needs to see to it (`jobs/failures.ts`).
     ["trigger", "error"],
     [
       "id",
@@ -92,8 +95,9 @@ export const RUN_ROWS = [
   rows(artifacts, ["title", "code"], ["id", "runId", "stepRunId", "messageId", "format", "replaces", "createdAt"]),
   rows(
     questions,
-    // Each keeps its kind, and a permission its tool's name, a consult its agent; an answer keeps its decision or outcome.
-    ["payload", "answer"],
+    // Each keeps its kind, and a permission its tool's name, a consult its agent; an answer keeps its
+    // decision or outcome. What it offered to remember may hold a command's words.
+    ["payload", "answer", "remember"],
     [
       "id",
       "ownerId",
@@ -103,12 +107,11 @@ export const RUN_ROWS = [
       "runnerQuestionId",
       "placement",
       "kind",
-      // What may be remembered, and the tool and action asked about: names and rules, configuration.
-      "remember",
       "status",
       "createdAt",
       "answeredAt",
       "answeredBy",
+      // The tool and action asked about, as configured: names and the action's description.
       "about",
       "proposalId",
       "consumedAt",
@@ -133,13 +136,18 @@ export const RUN_ROWS = [
  */
 export const RUN_ROWS_DELETED = [messageParts, cloudSessions] as const;
 
-/** A run whose content its organization's period has passed: over, ended before it, and not emptied since it last ended. */
+/**
+ * A run whose content its organization's period has passed: not emptied yet, over (no step of it
+ * still open either: a failed run's other branch may go on), and ended before the period. Once
+ * emptied, it is never reopened (`reopen`), so it is emptied once.
+ */
 export const runContentDue = (now: Date) => {
   const days = sql`(select ${organizations.contentRetentionDays} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${runs.workspaceId})`;
   return and(
+    isNull(runs.contentRemovedAt),
     inArray(runs.status, ["succeeded", "failed"]),
     lt(runs.finishedAt, sql`${now.toISOString()}::timestamptz - make_interval(days => ${days})`),
-    or(isNull(runs.contentRemovedAt), lt(runs.contentRemovedAt, runs.finishedAt)),
+    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, OPEN_STEP)})`),
   );
 };
 
@@ -180,7 +188,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
     await tx
       .update(questions)
-      .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end` })
+      .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
       .where(eq(questions.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
@@ -188,7 +196,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx
       .update(runs)
       .set({
-        error: null,
+        error: sql`case when ${runs.error} = ${STOPPED} then ${runs.error} else null end`,
         trigger: sql`case when ${runs.trigger} -> 'outputs' is null then ${runs.trigger} else jsonb_set(${runs.trigger}, '{outputs}', '{}'::jsonb) end`,
         contentRemovedAt: now,
       })

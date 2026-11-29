@@ -32,7 +32,8 @@
   words, its steps' prompts, outputs and errors, its error and what its trigger gave it, and deletes
   its cloud sessions' history, in one transaction with its Audit row; its record (ids, statuses,
   times, token counts, who or what started it) and its configuration stay
-  ([Retention](../architecture/retention.md) lists every column). The sweep runs in each workspace's
+  ([Retention](../architecture/retention.md) lists every column). An emptied run is over for good:
+  its chat can't be continued, so no answer, approval or message of it is delivered or used again. The sweep runs in each workspace's
   scope, from a list read under SYSTEM of ids, statuses and times only, and writes nothing else.
   What a runner's CLI keeps on its own machine is outside its reach.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered.

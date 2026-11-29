@@ -30,9 +30,12 @@ by any of this.
 
 `sweepContent` (`retention/sweep.ts`, span `retention.sweep`, counted in `dispand.retention.removed`
 by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once the run
-has ended (succeeded or failed) longer ago than its organization's content period, and retention
-hasn't emptied it since it last ended (`runs.content_removed_at`, null until then, with a partial
-index on the runs still holding theirs). The sweep lists the workspaces with a due run under SYSTEM,
+has ended (succeeded or failed) longer ago than its organization's content period, no step of it
+is still open (a failed run's other branch may still go on), and retention hasn't emptied it
+(`runs.content_removed_at`, null until then, with a partial index on the runs still holding theirs).
+An emptied run is over for good: continuing its chat is refused (`reopen`, under the run's lock,
+which the sweep takes too), so nothing is sent again, delivered, approved or written into it, and
+it is emptied once. The sweep lists the workspaces with a due run under SYSTEM,
 from ids, statuses and times only, and works in each workspace's scope (`eachScope`): through the
 due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run
 first and skips it while another transaction holds it (a chat reopening), for a later sweep. Each
@@ -44,19 +47,18 @@ column it doesn't list, or on a table pointing at a run's rows that isn't listed
 
 | Rows | Removed | Kept |
 | --- | --- | --- |
-| `runs` | `error`; `trigger`'s outputs (the change, the polled item or the question it was started with) | Every id; `source`, `version`, `agent_name`, `status`; `trigger`'s type and ids; `cause`, `root_id`; `def`, `snapshot` and `remembered` (the definition, the agent and the remembered permissions as they were: configuration); its token's hash and sealed form; trace and span ids; every time, the failure's acknowledgement included |
+| `runs` | `error`, but a stop's marker (a message key: a stopped run needs nobody); `trigger`'s outputs (the change, the polled item or the question it was started with) | Every id; `source`, `version`, `agent_name`, `status`; `trigger`'s type and ids; `cause`, `root_id`; `def`, `snapshot` and `remembered` (the definition, the agent and the remembered permissions as they were: configuration); its token's hash and sealed form; trace and span ids; every time, the failure's acknowledgement included |
 | `step_runs` | `start` (its prompt), `outputs`, `error` | Every id, the session's and the CLI's included; status, harness, placement, native plugins (ids and names), slot and queue state; every time; the token counts |
 | `messages` | `text`, `files`, `tool_call`, `result` | The row: id, position, role, author, run and step, its times |
 | `message_parts` | The rows | |
 | `chat_queue` | `text`, `files`, `error` | The row: id, position, state, skill id, its times |
 | `artifacts` | `title`, `code` | The row: id, format, the artifact it replaces, its message, its time |
-| `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text) | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; what may be remembered and the tool and action asked about (`remember`, `about`: names and rules) |
+| `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text); what it offered to remember (`remember`, which may hold a command's words; a rule someone chose to remember is kept where it was saved) | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; the tool and action asked about as configured (`about`) |
 | `cloud_sessions` | The rows: a cloud session's history as its model saw it, its start and queued messages | The step keeps the session's id and token counts |
 
 Kept as they are: proposals (the configuration a Job proposed, which is the workspace's once
 made), memory, and rows of tables (data, not a run's content). A Job's files no table took go with
 the messages that carried them: once a message's `files` are emptied, the attachment sweep deletes
-them an hour after the Job ended, as it does any Job file no message carries. A runner keeps its
-CLI's own transcript files on its machine, outside the database: retention doesn't reach them. A
-reopened chat has no start to resume, so it starts a fresh session, told only the messages that
-still hold words.
+them at its next pass, as it does any Job file no message carries an hour after its Job ended. A
+runner keeps its CLI's own transcript files on its machine, outside the database: retention
+doesn't reach them.

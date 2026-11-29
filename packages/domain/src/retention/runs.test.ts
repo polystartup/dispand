@@ -9,6 +9,7 @@ import { inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, recordScopes } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
+import { STOPPED } from "../engine/errors.ts";
 import { RUN_ROWS, RUN_ROWS_DELETED } from "./runs.ts";
 import { contentSweepScopes, RUN_BATCH, sweepContent } from "./sweep.ts";
 
@@ -100,7 +101,7 @@ async function pastRun(
   await db
     .insert(artifacts)
     .values({ id: `${id}_art`, runId: id, stepRunId: `${id}_step`, messageId: `${id}_m3`, title: "Salaries", format: "html", code: "<p>3000</p>" });
-  const question = (suffix: string, kind: "question" | "approval" | "consult", payload: unknown, answer: unknown) => ({
+  const question = (suffix: string, kind: "question" | "approval" | "consult", payload: unknown, answer: unknown, remember: unknown = null) => ({
     id: `${id}_${suffix}`,
     runId: id,
     stepRunId: `${id}_step`,
@@ -109,6 +110,7 @@ async function pastRun(
     kind,
     payload: payload as never,
     answer: answer as never,
+    remember: remember as never,
     status: "answered" as const,
   });
   await db
@@ -125,6 +127,7 @@ async function pastRun(
         "approval",
         { kind: "permission", toolName: "bank_pay", input: { amount: 3000 }, canAlwaysAllow: true },
         { kind: "permission", decision: "deny", message: "Not this month", remember: "run" },
+        { scopes: ["run"], subject: { kind: "cli", rule: "Bash(pay --amount 3000)" } },
       ),
       question(
         "outputs",
@@ -224,19 +227,22 @@ test("a run's content goes once it has been over for its organization's content 
   expect(await sweepContent(db, new Date(now.getTime() + 2 * DAY))).toEqual({ runs: 1 });
 });
 
-test("a chat that went on after its content was removed is emptied again once it has been over for the period since", async () => {
+test("a failed run keeps its content while a step of it still goes on, and a stop keeps its marker", async () => {
   const { db, ownerId, workspaceId } = await ownerContext();
-  await pastRun(db, "run_chat", { workspaceId: workspaceId, ownerId }, daysAgo(91));
+  await pastRun(db, "run_branch", { workspaceId, ownerId }, daysAgo(91));
+  // Its other branch is still running.
+  await db.insert(stepRuns).values({ id: "run_branch_other", runId: "run_branch", nodeId: "other", status: "running" });
+  await pastRun(db, "run_stopped", { workspaceId, ownerId }, daysAgo(91));
+  await db.update(runs).set({ error: STOPPED }).where(eq(runs.id, "run_stopped"));
   expect(await sweepContent(db, now)).toEqual({ runs: 1 });
-  // Reopened, it said more, and ended a day later.
-  const ended = new Date(now.getTime() + DAY);
-  await db.update(runs).set({ status: "succeeded", finishedAt: ended }).where(eq(runs.id, "run_chat"));
-  await db.insert(messages).values({ id: "run_chat_m4", runId: "run_chat", stepRunId: "run_chat_step", role: "user", text: "One more thing" });
-  expect(await sweepContent(db, new Date(ended.getTime() + 89 * DAY))).toEqual({ runs: 0 });
-  const later = new Date(ended.getTime() + 91 * DAY);
-  expect(await sweepContent(db, later)).toEqual({ runs: 1 });
-  expect(await db.select({ text: messages.text }).from(messages).where(eq(messages.id, "run_chat_m4"))).toEqual([{ text: "" }]);
-  expect((await db.select({ at: runs.contentRemovedAt }).from(runs))[0]!.at).toEqual(later);
+  expect(
+    (await db.select({ id: runs.id, error: runs.error, at: runs.contentRemovedAt }).from(runs).orderBy(runs.id)).map((r) => [r.id, r.error, r.at]),
+  ).toEqual([
+    ["run_branch", "The tool said: account 42 is overdrawn", null],
+    ["run_stopped", STOPPED, now],
+  ]);
+  await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, "run_branch_other"));
+  expect(await sweepContent(db, now)).toEqual({ runs: 1 });
 });
 
 test("each organization's runs keep their content for its own period, which its owner sets", async () => {

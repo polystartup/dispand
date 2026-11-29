@@ -122,6 +122,17 @@ test("a chat whose transcript is gone continues in a fresh session, its unanswer
   expect(rows.filter((m) => m.role === "user").map((m) => [m.text, m.deliveredAt])).toEqual([["Next", null]]);
 });
 
+test("a chat whose content retention removed stays closed for good", async () => {
+  const { context, runId, emit, within } = await chat();
+  await emit({ type: "error", message: "Disconnected" });
+  await context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, runId));
+  await expect(within((tx, out, now) => reopen(tx, now, out, { continueChat: true }))).rejects.toMatchObject({
+    code: "CLOSED",
+    message: expect.stringContaining("Retention removed"),
+  });
+  expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]).toMatchObject({ status: "failed" });
+});
+
 test("a chat that isn't where its run ended stays closed, as does a failed one nobody asked to continue", async () => {
   const { context, runId, emit, within } = await chat();
   await expect(within((tx, out, now) => reopen(tx, now, out, { continueChat: true }))).rejects.toMatchObject({ code: "CLOSED" });
