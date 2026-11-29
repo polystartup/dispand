@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { signIn } from "./session.ts";
@@ -14,6 +14,15 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const owner = { name: "Ada", email: "ada@example.com", password: "correct horse battery" };
 const recipient = { name: "Kim", email: "kim@example.test", password: "kim's own password" };
 type Workspace = { organizationId: string; workspaceId: string; name: string };
+
+/** The page in light then dark, kept with the test's output. */
+async function shot(page: Page, name: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: test.info().outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
 
 test("the owner invites a new person to two workspaces with a role in each, and they join both at once", async ({ page, browser }) => {
   await signIn(page, owner);
@@ -35,6 +44,7 @@ test("the owner invites a new person to two workspaces with a role in each, and 
   await expect(dialog.getByLabel("Engineering")).toHaveValue("member");
   await dialog.getByLabel("Finance").selectOption("manager");
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+  await shot(page, "invite-several");
   await dialog.getByRole("button", { name: "Create link" }).click();
   const link = await page.getByRole("textbox", { name: "Invitation link" }).inputValue();
   expect(link).toMatch(/\/invitation#[A-Za-z0-9_-]{43}$/);
@@ -54,6 +64,7 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     await expect(workspaces.getByRole("listitem")).toHaveText(["Engineering · Member", "Finance · Manager"]);
     await expect(kim.getByText("Ada", { exact: true })).toBeVisible();
     expect((await new AxeBuilder({ page: kim }).withTags(WCAG).analyze()).violations).toEqual([]);
+    await shot(kim, "invitation-several");
     await kim.getByLabel("Name").fill(recipient.name);
     await kim.getByLabel("Password").fill(recipient.password);
     await kim.getByRole("button", { name: "Create account and accept" }).click();
