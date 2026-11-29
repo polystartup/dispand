@@ -88,3 +88,13 @@ test("a page that fails to load keeps the runs already shown, and â€œLoad moreâ€
   expect(screen.getByText("Clerk")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("a refresh that fails says the runs could not load, as before", async () => {
+  fake.runs.list.mockRejectedValue(new Error("offline"));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList workflowId="wf_1" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("alert")).toBeTruthy();
+});
