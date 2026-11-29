@@ -248,12 +248,13 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  // Only while the tool still stands for what was asked: a reply from a runner it has left (moved,
+  // Only while the tool still stands for the server asked: a reply from a runner it has left (moved,
   // re-pointed since) never overwrites what its new runner listed.
+  const sameServer = row.runnerTool === null ? isNull(toolsTable.runnerTool) : eq(toolsTable.runnerTool, row.runnerTool);
   const [updated] = await db
     .update(toolsTable)
     .set(values)
-    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.runnerId, row.runnerId!), eq(toolsTable.permissionRevision, row.permissionRevision)))
+    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.runnerId, row.runnerId!), sameServer))
     .returning();
   if (updated) return updated;
   const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));

@@ -61,20 +61,21 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
   for (const candidate of candidates) {
     const outcome = await context.db.transaction(
       async (tx): Promise<{ reasons: ToolLeft[] } | { row: typeof tools.$inferSelect; polls: string[]; otherPolls: boolean } | null> => {
-        // The tool row first, then its triggers: an agent save shares it, a poll's record locks its trigger.
+        // Its poll triggers first (as a poll that starts a Job locks its trigger, then its agent, and an
+        // agent save its agent, then the tool), then the tool row; both before anything is read. A page
+        // being recorded waits (no Job, item or walk lands between this check and the reset), while a
+        // failed poll Job's retry, which only shares its trigger's key, does not.
+        await tx
+          .select({ id: triggers.id })
+          .from(triggers)
+          .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${candidate.id}`))
+          .for("no key update");
         const [tool] = await tx
           .select()
           .from(tools)
           .where(and(eq(tools.id, candidate.id), eq(tools.runnerId, source.id)))
           .for("update");
         if (!tool) return null;
-        // Its poll triggers locked before their state is read: a poll recording a page (which locks its
-        // trigger) waits, so no Job, deferred item or walk lands between this check and the reset.
-        await tx
-          .select({ id: triggers.id })
-          .from(triggers)
-          .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${tool.id}`))
-          .for("update");
         const reasons = await holds(tx, tool.id, workspaceId, target.id, live.has(tool.id));
         if (reasons.length) return { reasons };
         const [row] = await tx
