@@ -11,7 +11,8 @@ through cloud-init when you create the VM:
 
 - **KVM hypervisors with a cloud-init drive**: import `runner.qcow2` as the VM's disk, add a
   cloud-init drive, and set a user and your SSH public key on it. To run the image Dispand names
-  rather than `latest`, give the drive the `write_files` entry below as custom user data.
+  rather than `latest`, give the drive the whole `user-data` below as custom user data instead:
+  custom user data replaces the user and key the drive would set.
 - **ESXi, Synology Virtual Machine Manager and others**: deploy `runner.ova` (or import
   `runner.qcow2`), then attach a seed ISO as the CD-ROM. Make it from a `user-data` file:
 

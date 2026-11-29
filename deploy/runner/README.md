@@ -119,9 +119,9 @@ update Dispand: a runner older than personal subscriptions refuses the Jobs plac
 ## Update or remove it
 
 Update to the image Dispand names (Settings shows it, with the commands, once the runner is out of
-date): `sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner`, then run
-`cloud-init.sh` again with that image as `DISPAND_RUNNER_IMAGE`. The volume keeps the pairing and
-the model keys.
+date): `sudo docker pull <image> && sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner`,
+then run `cloud-init.sh` again with that image as `DISPAND_RUNNER_IMAGE`. The volume keeps the
+pairing and the model keys.
 
 Remove it: `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner`, then
 revoke the runner in Dispand.
