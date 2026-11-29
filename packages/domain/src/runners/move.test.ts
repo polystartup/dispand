@@ -301,6 +301,30 @@ test("runners.move › leaves a runner tool whose poll has a walk under way or a
   expect((await moveTo(s)).tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
 });
 
+test("runners.move › leaves a runner tool a live session on the source has, and moves it when run again after that session ends", async () => {
+  const s = await setup();
+  const { agent, trigger } = await withTool(s);
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  // The tool's own agent has a session on the source: its start was written, so it stays there with the tool.
+  const { id: chatId } = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const runId = await s.context.engine.startJob(chatId, s.context.ownerId);
+  await vi.waitFor(async () => {
+    const [step] = await s.context.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
+    expect(step?.runnerId).toBe(s.source);
+  });
+  expect((await moveTo(s)).tools).toEqual({ moved: [], left: [{ id: "tool_mail", name: "Local mail", reasons: ["session"] }] });
+  expect((await s.context.db.select({ runnerId: tools.runnerId }).from(tools).where(eq(tools.id, "tool_mail")))[0]!.runnerId).toBe(s.source);
+  await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, runId));
+  expect((await moveTo(s)).tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
+});
+
 test("runners.move › a tool whose agents run elsewhere stays: it moves only to the runner its agents' harnesses name", async () => {
   const s = await setup();
   const { agent, trigger } = await withTool(s);
