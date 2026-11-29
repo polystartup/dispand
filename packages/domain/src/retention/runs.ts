@@ -1,6 +1,5 @@
-import { and, eq, inArray, isNull, lt, ne, notExists, sql, type Table } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, lt, ne, notExists, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
-import { answerWithoutWords, payloadWithoutWords } from "./words.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
@@ -153,6 +152,22 @@ export const runContentDue = (now: Date) => {
   );
 };
 
+/** `payloadWithoutWords` (`words.ts`), in the database, so a run's questions are rewritten in one statement; `runs.test.ts` holds the two to the same result. */
+const payloadKept = sql`case ${questions.payload}->>'kind'
+  when 'choice' then jsonb_build_object('kind', 'choice', 'questions', '[]'::jsonb)
+  when 'permission' then jsonb_build_object('kind', 'permission', 'toolName', ${questions.payload}->'toolName', 'input', '{}'::jsonb, 'canAlwaysAllow', ${questions.payload}->'canAlwaysAllow')
+  when 'confirm-outputs' then jsonb_build_object('kind', 'confirm-outputs', 'values', '{}'::jsonb)
+  when 'consult' then jsonb_build_object('kind', 'consult', 'agentId', ${questions.payload}->'agentId', 'question', '')
+  else jsonb_build_object('kind', ${questions.payload}->'kind') end`;
+
+/** `answerWithoutWords`, in the database. */
+const answerKept = sql`case ${questions.answer}->>'kind'
+  when 'choice' then jsonb_build_object('kind', 'choice', 'answers', '{}'::jsonb)
+  when 'permission' then ${questions.answer} - 'message'
+  when 'confirm-outputs' then ${questions.answer} - 'feedback'
+  when 'consult' then jsonb_build_object('kind', 'consult', 'outcome', ${questions.answer}->'outcome', 'text', '')
+  else jsonb_build_object('kind', ${questions.answer}->'kind') end`;
+
 /**
  * Empties the run's content, as `RUN_ROWS` and `RUN_ROWS_DELETED` say, with its Audit row (what the
  * run's page lists), in one transaction, while it is still due: the run locked first, as the engine
@@ -167,6 +182,12 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .where(and(eq(runs.id, runId), runContentDue(now)))
       .for("no key update", { skipLocked: true });
     if (!run) return false;
+    // Its questions still to answer, locked: an answer under way holds one, and the run waits for a
+    // later sweep; once locked here, an answer waits for this one and finds the marker (`recordAnswer`).
+    const pending = and(eq(questions.runId, runId), eq(questions.status, "pending"));
+    const locked = await tx.select({ id: questions.id }).from(questions).where(pending).for("update", { skipLocked: true });
+    const [all] = await tx.select({ n: count() }).from(questions).where(pending);
+    if (all!.n > locked.length) return false;
     const steps = tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
     await tx.delete(messageParts).where(inArray(messageParts.messageId, tx.select({ id: messages.id }).from(messages).where(eq(messages.runId, runId))));
     await tx.update(messages).set({ text: "", files: null, toolCall: null, result: null }).where(eq(messages.runId, runId));
@@ -181,17 +202,12 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .where(eq(chatQueue.runId, runId));
     await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
     // A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and
-    // it holds the root's kind, agents' names and counts (`roots.ts`); its answer keeps no words either
-    // (`Engine.recordAnswer`). A run has few questions: each is rewritten from what it parsed.
-    const asked = await tx
-      .select({ id: questions.id, payload: questions.payload, answer: questions.answer })
-      .from(questions)
+    // it holds the root's kind, agents' names and counts (`roots.ts`); answered later, it keeps no
+    // words either (`Engine.recordAnswer`).
+    await tx
+      .update(questions)
+      .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
-    for (const q of asked)
-      await tx
-        .update(questions)
-        .set({ payload: payloadWithoutWords(q.payload), answer: q.answer && answerWithoutWords(q.answer), remember: null })
-        .where(eq(questions.id, q.id));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

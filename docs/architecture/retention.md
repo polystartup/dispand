@@ -40,8 +40,10 @@ still had queued is closed (`removed`), so nothing is sent, edited, delivered, a
 into it again, and it is emptied once. Its view carries
 `contentRemovedAt`. The sweep lists the workspaces with a due run under SYSTEM,
 from ids, statuses and times only, and works in each workspace's scope (`eachScope`): through the
-due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run
-first and skips it while another transaction holds it (a chat reopening), for a later sweep. Each
+due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run,
+then its questions still to answer, and skips it while another transaction holds either (a chat
+reopening, an answer under way), for a later sweep: an answer either commits first, and the sweep
+empties it with the rest, or waits for the sweep and finds the run emptied. Each
 emptied run gets an Audit row in the same transaction (`workspace.contentRemoved`, about the Job,
 by the scheduler, no details): the run's Audit says when its content went.
 
