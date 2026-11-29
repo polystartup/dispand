@@ -81,7 +81,7 @@ function Inbox() {
           </ul>
         </section>
       )}
-      {failures.error && !failures.data && (
+      {!actor && failures.error && !failures.data && (
         <p role="alert" className="mt-6 text-[14px] text-danger">
           {t("failure.loadFailed")}
         </p>
