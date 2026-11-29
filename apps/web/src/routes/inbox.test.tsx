@@ -112,3 +112,36 @@ test("an agent's inbox shows read-only, filtered by actor, and the actor stays i
   await userEvent.selectOptions(select, "");
   expect(navigate).toHaveBeenLastCalledWith({ search: {} });
 });
+
+test("your runs that failed by themselves wait with what you are asked, until you acknowledge them; nothing else waits then", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures
+    .mockResolvedValueOnce([
+      {
+        id: "run_f",
+        source: "agent",
+        error: "Something broke.",
+        createdAt: new Date("2026-11-16T09:00:00Z"),
+        finishedAt: new Date("2026-11-16T09:01:00Z"),
+        workflow: null,
+        agent: { id: "agent_clerk", name: "Clerk", builtIn: null },
+      },
+    ])
+    .mockResolvedValue([]);
+  fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const failed = await screen.findByRole("region", { name: "Failed" });
+  const item = within(failed).getByRole("article", { name: "Failure of Clerk" });
+  expect(within(item).getByText("Something broke.")).toBeTruthy();
+  expect(screen.queryByText("Nothing waits for you")).toBeNull();
+  await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
+  expect(fake.runs.acknowledge.mock.calls[0]![0]).toEqual({ runId: "run_f" });
+  expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
+});
