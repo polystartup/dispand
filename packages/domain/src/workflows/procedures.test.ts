@@ -1,11 +1,11 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
-import { eq } from "drizzle-orm";
-import { account, organizationMembers, organizations, agents, schedules, tools, user, workflowVersions, workspaces } from "../db/schema.ts";
+import { eq, sql } from "drizzle-orm";
+import { account, organizationMembers, organizations, agents, runs, schedules, tools, user, workflowVersions, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, harnessIn, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { addStep, type AgentStep, type WorkflowDef } from "./model.ts";
-import { STREAM_BUFFER } from "./procedures.ts";
+import { RUNS_PAGE, STREAM_BUFFER } from "./procedures.ts";
 import type { RunEvent } from "../engine/views.ts";
 import { stored } from "../messages/index.ts";
 
@@ -146,6 +146,37 @@ test("cannot reference another workspace's agent, workflow or workflow run", asy
   // Every run of the owner's workflows, and none of them for Eve.
   expect((await call(router.runs.list, {}, { context })).map((r) => r.id)).toEqual([runId]);
   expect(await call(router.runs.list, {}, { context: other })).toEqual([]);
+});
+
+/** A finished run of the owner's, stored at `at` (PostgreSQL's own text, to the microsecond). */
+const storedRun = (context: Awaited<ReturnType<typeof ownerContext>>, id: string, at: string, workspaceId = context.workspaceId) =>
+  context.db
+    .insert(runs)
+    .values({ id, workspaceId, ownerId: context.ownerId, source: "agent", version: 1, status: "succeeded", createdAt: sql`${at}::timestamptz` as never });
+
+test("runs.list lists the caller's runs of the workspace it is called in, not of their other workspaces", async () => {
+  const context = await ownerContext();
+  const { a, b } = await secondWorkspace(context);
+  await storedRun(context, "run_here", "2026-11-29 10:00:00+00");
+  await storedRun(context, "run_there", "2026-11-29 10:00:01+00", "ws_b");
+  expect((await call(router.runs.list, {}, { context: a })).map((r) => r.id)).toEqual(["run_here"]);
+  expect((await call(router.runs.list, {}, { context: b })).map((r) => r.id)).toEqual(["run_there"]);
+});
+
+test("runs.list pages newest first: the last run of a full page carries the next cursor, which keeps its stored microseconds", async () => {
+  const context = await ownerContext();
+  for (let i = 0; i < RUNS_PAGE - 1; i++) await storedRun(context, `run_${String(i).padStart(2, "0")}`, `2026-11-29 10:01:${String(i).padStart(2, "0")}+00`);
+  // The page ends between two runs of one millisecond: a cursor cut to milliseconds would skip the older one.
+  await storedRun(context, "run_edge_b", "2026-11-29 10:00:00.000200+00");
+  await storedRun(context, "run_edge_a", "2026-11-29 10:00:00.000100+00");
+  const first = await call(router.runs.list, {}, { context });
+  expect(first).toHaveLength(RUNS_PAGE);
+  expect(first.at(-1)).toMatchObject({ id: "run_edge_b", next: expect.any(String) });
+  expect(first.slice(0, -1).every((r) => !("next" in r))).toBe(true);
+  const second = await call(router.runs.list, { cursor: first.at(-1)!.next }, { context });
+  expect(second.map((r) => r.id)).toEqual(["run_edge_a"]);
+  expect(second[0]).not.toHaveProperty("next");
+  await expect(call(router.runs.list, { cursor: "not a cursor" }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
 test("an invalid definition is refused", async () => {

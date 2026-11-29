@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -55,4 +55,21 @@ test("the runs list is in French, and shows the built-in agent as Stem", async (
   expect(screen.getByText("échoué")).toBeTruthy();
   expect(screen.getByText("Manuel")).toBeTruthy();
   expect(screen.getByText(/1 janv\. 2026.* · 1 min 0 s/)).toBeTruthy();
+});
+
+test("“Load more” reads the next page from the cursor its last run carries, and goes once no run carries one", async () => {
+  fake.runs.list
+    .mockResolvedValueOnce([job("run_1", "agent_1", null), { ...job("run_2", "agent_1", null), next: "cursor_2" }])
+    .mockResolvedValueOnce([job("run_3", null, "Order drafter (Deleted)")]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  expect(await screen.findByText("Order drafter (Deleted)")).toBeTruthy();
+  expect(fake.runs.list).toHaveBeenLastCalledWith({ cursor: "cursor_2" }, expect.anything());
+  expect(screen.getAllByText("Clerk")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });
