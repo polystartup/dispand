@@ -111,6 +111,6 @@
   `dispand-runner.tgz` and copies it with `install/install.sh` into
   `apps/web/public/runner/` (gitignored), so the web app serves `/runner/install.sh` and
   `/runner/dispand-runner.tgz`. `apps/web` lists `@dispand/runner` as a dev
-  dependency only so that the runner builds first. The install command `runners.create` shows
-  passes `--server` to `install.sh` and the pairing code in `DISPAND_PAIRING_CODE`, never
-  in argv.
+  dependency only so that the runner builds first. `install.sh` takes `--server` and the
+  pairing code in `DISPAND_PAIRING_CODE`, never in argv. Add Runner no longer shows it:
+  `runners.create` gives the container runner's `pair` command, which asks for the code.

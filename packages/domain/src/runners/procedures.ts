@@ -8,7 +8,7 @@ import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
-import { imageUpdate } from "./image.ts";
+import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
 import { createRunner, revokeRunner } from "./pairing.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { workspacePlugin, workspaceSkills } from "./workspace-plugin.ts";
@@ -16,13 +16,25 @@ import { message } from "../messages/index.ts";
 
 const Name = z.string().trim().min(1).max(100);
 
+/**
+ * A new runner: its pairing code (only in this answer, to the manager who created it), the command
+ * that pairs the container runner with this server on the machine (it asks for the code, which
+ * never goes in a command line), and the runner image to run there, built from this server's commit.
+ */
 const create = managerProcedure.input(z.object({ name: Name })).handler(async ({ input, context }) => {
   const { runnerId, pairingCode } = await createRunner(context.db, context.actorId, input.name, context.access);
-  const server = context.auth.options.baseURL;
-  // The code goes in the environment, never in an argv another local user could read in `ps`.
-  const installCommand = `curl -fsSL ${server}/runner/install.sh | DISPAND_PAIRING_CODE=${pairingCode} sh -s -- --server ${server}`;
-  return { runnerId, pairingCode, installCommand };
+  return { runnerId, pairingCode, pairCommand: pairCommand(context.auth.options.baseURL), image: runnerImage(context.commit) };
 });
+
+/**
+ * A runner's kind, from its stored row: the container runner reports `sandboxed` at each hello. A
+ * runner without it is the bare install only if its last hello was at this protocol (older ones
+ * never reported it); any other (never connected, or older) is of unknown kind, never taken as bare.
+ */
+export function runnerKind(row: { clis: { sandboxed?: boolean }; protocolVersion: number | null }): "container" | "bare" | "unknown" {
+  if (row.clis.sandboxed) return "container";
+  return row.protocolVersion === PROTOCOL_VERSION ? "bare" : "unknown";
+}
 
 /**
  * The workspace's live runners, each with its status as this process's hub sees it: online,
@@ -50,7 +62,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
   const updateCommand = `curl -fsSL ${context.auth.options.baseURL}/runner/install.sh | sh -s -- --update`;
   return Promise.all(
     rows.map(async ({ protocolVersion, ...row }) => {
-      const r = { ...row, runnerUpdate: await context.hub.updates.status(row.id) };
+      const r = { ...row, kind: runnerKind({ clis: row.clis, protocolVersion }), runnerUpdate: await context.hub.updates.status(row.id) };
       const runner = context.hub.isOnline(r.id)
         ? { ...r, status: "online" as const }
         : protocolVersion !== null && protocolVersion !== PROTOCOL_VERSION
@@ -59,9 +71,9 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
               status: "outdated" as const,
               ahead: protocolVersion > PROTOCOL_VERSION,
               imageUpdate: update,
-              // `sandboxed` at its last hello: the container runner. Any other may be either, since only
-              // a hello at this protocol tells the bare install apart: it gets both ways.
-              ...(r.clis.sandboxed ? {} : { updateCommand }),
+              // An outdated runner is never known to be bare (that takes a hello at this protocol): one
+              // of unknown kind gets both ways.
+              ...(r.kind === "container" ? {} : { updateCommand }),
             }
           : { ...r, status: "offline" as const };
       return { runner, protocolVersion };

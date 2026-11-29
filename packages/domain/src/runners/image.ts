@@ -10,24 +10,36 @@ export function runnerImage(commit: string | undefined): string {
   return `${RUNNER_IMAGE}:${commit ? `sha-${commit.slice(0, 7)}` : "latest"}`;
 }
 
+/** Where every setup target runs the supervisor, in the container they all name `dispand-runner`. */
+const CONTAINER = "docker exec -it dispand-runner dispand-runner";
+
+/**
+ * The command that pairs a container runner with `server`, in its container on any setup target
+ * (prefixed with `sudo` where the login user isn't in the docker group). It asks for the code.
+ */
+export const pairCommand = (server: string) => `${CONTAINER} pair --server ${server} --root /var/lib/dispand-runner/work`;
+
 /**
  * The commands that make a container runner run the image built from `commit`, on each setup
- * target. The targets run `latest`, so the image is pulled and tagged `latest` there, then the
- * container is recreated with the same volume: its pairing, sign-ins and model keys stay.
+ * target, then recreate its container with the same volume: its pairing, sign-ins and model keys
+ * stay. The image is given the way the target takes it (`DISPAND_RUNNER_IMAGE`) and also tagged
+ * `latest`, which a target set up before it took one runs.
  */
 export function imageUpdate(commit: string | undefined) {
   const image = runnerImage(commit);
   const latest = `${RUNNER_IMAGE}:latest`;
-  // The script of the server's own commit: it starts the container again on the retagged image.
+  // The script of the server's own commit: it starts the container again on that image.
   const script = `https://raw.githubusercontent.com/polystartup/dispand/${commit ?? "main"}/deploy/runner/cloud-init.sh`;
   return {
     image,
-    // In the folder of its compose.yaml: `up` recreates the container on the retagged image, never pulling `latest` over it.
-    compose: `docker pull ${image} && docker tag ${image} ${latest} && docker compose up -d --pull never -t 30`,
+    // In the folder of its compose.yaml: the last `DISPAND_RUNNER_IMAGE` line of `.env` wins (on a line
+    // of its own, whether or not the file ends with one), and `up`
+    // recreates the container on it, never pulling `latest` over the retagged image.
+    compose: `docker pull ${image} && docker tag ${image} ${latest} && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${image} >> .env && docker compose up -d --pull never -t 30`,
     // A machine set up by cloud-init.sh (any cloud, the AWS and Azure templates, the VM images). The
     // script is fetched first, into a file of the operator's own (a failed download changes nothing);
     // then the runner is stopped and removed (forced, should it have restarted meanwhile), and a
     // removal that finds no container goes on, so a run cut short is safe to run again.
-    vm: `f="$(mktemp)" && curl -fsSL ${script} -o "$f" && sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo bash "$f"; }; rm -f "$f"`,
+    vm: `f="$(mktemp)" && curl -fsSL ${script} -o "$f" && sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo env DISPAND_RUNNER_IMAGE=${image} bash "$f"; }; rm -f "$f"`,
   };
 }

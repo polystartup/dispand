@@ -32,7 +32,16 @@ const harness = {
   kind: "codex" as const,
   permissionMode: "default" as const,
 };
-const runner = { id: "r1", name: "Workstation", status: "online" as const, runnerUpdate: "unavailable" as const, clis: {}, tools: [], lastSeenAt: null };
+const runner = {
+  id: "r1",
+  name: "Workstation",
+  status: "online" as const,
+  kind: "bare" as const,
+  runnerUpdate: "unavailable" as const,
+  clis: {},
+  tools: [],
+  lastSeenAt: null,
+};
 const target: NonNullable<Native["targets"]>[number] = { harness: "codex", available: true, add: true, remove: true };
 const plugin: Source = {
   resource: { kind: "plugin", id: "plugin_1" },

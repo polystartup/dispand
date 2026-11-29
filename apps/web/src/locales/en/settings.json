@@ -18,6 +18,11 @@
     "bare": "If it was installed with install.sh, run this on its machine:",
     "command": "Update command for {{name}}"
   },
+  "runnerCommand": {
+    "container": "In a container:",
+    "bare": "Installed with install.sh:",
+    "compose": "Set up with Docker Compose before its container was named dispand-runner? In its folder, run <0>docker compose exec runner dispand-runner …</0> instead."
+  },
   "memory": {
     "title": "Memory",
     "subtitle": "What every agent of the workspace reads when its Jobs start."

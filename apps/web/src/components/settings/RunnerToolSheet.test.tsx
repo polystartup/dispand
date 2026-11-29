@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -28,8 +28,8 @@ const tool = {
   pluginServer: { plugin: "law-firm", entry: { command: "npx", args: ["-y", "notes-mcp"] }, digest, commandIsFile: false },
 } as unknown as Tool;
 
-function sheet(shown: Tool) {
-  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation" })]);
+function sheet(shown: Tool, kind: "container" | "bare" | "unknown" = "container") {
+  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation", kind })]);
   fake.tools.pollable.mockResolvedValue([]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -38,11 +38,11 @@ function sheet(shown: Tool) {
   );
 }
 
-test("a plugin's stdio server shows its command, its digest, the allow-plugin line to copy and the runner's last refusal", () => {
+test("a plugin's stdio server shows its command, its digest, the allow-plugin line to copy and the runner's last refusal", async () => {
   sheet(tool);
   expect(screen.getByText("npx -y notes-mcp")).toBeTruthy();
   expect(screen.getByText(digest)).toBeTruthy();
-  expect(screen.getByText(`dispand-runner allow-plugin tool_notes law-firm@${digest}`)).toBeTruthy();
+  expect(await screen.findByText(`sudo docker exec -it dispand-runner dispand-runner allow-plugin tool_notes law-firm@${digest}`)).toBeTruthy();
   expect(screen.getByRole("note").textContent).toBe(
     "Its command isn't one of the plugin's files: allowing it covers the command line, not what that command runs or downloads.",
   );
@@ -66,4 +66,18 @@ test("a tool whose plugin no longer offers its server says so, and can be pointe
   ).toBeTruthy();
   expect(screen.getByLabelText("MCP server")).toBeTruthy();
   expect(screen.queryByText(/dispand-runner allow-plugin/)).toBeNull();
+});
+
+test("RunnerToolSheet › the allow-plugin line follows the runner's kind: in its container, on the bare install, or both", async () => {
+  const line = `allow-plugin tool_notes law-firm@${digest}`;
+  for (const [kind, shown] of [
+    ["container", [`sudo docker exec -it dispand-runner dispand-runner ${line}`]],
+    ["bare", [`dispand-runner ${line}`]],
+    ["unknown", [`sudo docker exec -it dispand-runner dispand-runner ${line}`, `dispand-runner ${line}`]],
+  ] as const) {
+    sheet(tool, kind);
+    // Until the runners load, its kind is unknown: both ways.
+    await waitFor(() => expect(screen.getAllByText(/allow-plugin tool_notes/).map((e) => e.textContent)).toEqual(shown));
+    cleanup();
+  }
 });

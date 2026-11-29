@@ -73,15 +73,18 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
   await sheet.getByLabel("Runner name").fill("Workstation");
-  await sheet.getByRole("button", { name: "Get the install command" }).click();
+  await sheet.getByRole("button", { name: "Add the runner" }).click();
 
-  const command = await sheet.getByLabel("Install command").innerText();
-  expect(command).toContain("/runner/install.sh");
-  const code = /DISPAND_PAIRING_CODE=([A-Z0-9]{8})/.exec(command)?.[1];
-  expect(code).toBeTruthy();
+  // The code is in its own field, never in a command: the pair command asks for it on the machine.
+  const code = (await sheet.getByLabel("Pairing code").innerText()).trim();
+  expect(code).toMatch(/^[A-Z0-9]{8}$/);
+  await expect(sheet.getByLabel("Pair command")).toHaveText(
+    /^sudo docker exec -it dispand-runner dispand-runner pair --server \S+ --root \/var\/lib\/dispand-runner\/work$/,
+  );
+  await expect(sheet.getByLabel("Pair command")).not.toContainText(code);
   await expect(sheet.getByText("Waiting for the runner to come online")).toBeVisible();
 
-  runner = await FakeRunner.pair(page, code!.toLowerCase());
+  runner = await FakeRunner.pair(page, code.toLowerCase());
 
   // The sheet notices the runner (polling every 2 s) and goes back to the form with it selected.
   await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });

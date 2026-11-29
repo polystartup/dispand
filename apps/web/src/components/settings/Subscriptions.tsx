@@ -1,11 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { cliLabels, type Runner } from "./HarnessSheet.tsx";
+import { CopyField, RunnerCommand } from "./parts.tsx";
 
 export type Enrollment = Awaited<ReturnType<typeof api.runners.subscriptions>>[number];
 
@@ -101,7 +101,7 @@ function CliSubscription({ runner, harness, enrollment }: { runner: Runner; harn
       {enrolled ? (
         <>
           <p role="status">{t("subscription.enrolled")}</p>
-          {enrollment.signInNeeded && <SignIn text={t("subscription.signInNeeded")} command={`dispand-runner sign-in ${harness}`} />}
+          {enrollment.signInNeeded && <SignIn text={t("subscription.signInNeeded")} command={`sign-in ${harness}`} />}
           <Button type="button" variant="outline" disabled={revoke.isPending} onClick={() => void end()}>
             {t("subscription.revoke")}
           </Button>
@@ -111,6 +111,8 @@ function CliSubscription({ runner, harness, enrollment }: { runner: Runner; harn
       ) : (
         <>
           <p className="text-muted">{t("subscription.hint", { cli })}</p>
+          {/* A runner tool's command runs in the supervisor, next to the logins it keeps. */}
+          {runner.tools.length > 0 && <p className="text-muted">{t("subscription.runnerTools", { tools: runner.tools.join(", ") })}</p>}
           {enrollment ? (
             <p role="status">{t("subscription.other")}</p>
           ) : (
@@ -139,7 +141,7 @@ function Waiting({ harness, cli, pending, onHide }: { harness: Harness; cli: str
       <p role="status">{t("subscription.waiting")}</p>
       <p className="text-muted">{t("subscription.steps", { cli })}</p>
       {/* The command carries no secret: the challenge is typed or pasted when it asks. */}
-      <CopyField label={t("subscription.command")} value={`dispand-runner enroll ${harness}`} />
+      <RunnerCommand kind="container" label={t("subscription.command")} command={`enroll ${harness}`} />
       <CopyField label={t("subscription.challenge")} value={pending.challenge} />
       <p className="text-[13px] text-muted">{t("subscription.expires", { when: format.dateTimeSeconds(pending.expiresAt) })}</p>
       <Button type="button" variant="ghost" onClick={onHide}>
@@ -155,48 +157,7 @@ function SignIn({ text, command }: { text: string; command: string }) {
   return (
     <div role="status" className="space-y-2">
       <p>{text}</p>
-      <CopyField label={t("subscription.command")} value={command} />
-    </div>
-  );
-}
-
-function CopyField({ label, value }: { label: string; value: string }) {
-  const { t } = useTranslation("harnesses");
-  const [state, setState] = useState<"copied" | "failed" | null>(null);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setState("copied");
-      setTimeout(() => setState(null), 2000);
-    } catch {
-      setState("failed");
-    }
-  }
-  return (
-    <div className="space-y-1">
-      <div className="relative">
-        <pre
-          aria-label={label}
-          className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-bg p-3 pr-12 font-mono text-[12.5px] leading-relaxed"
-        >
-          {value}
-        </pre>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`${t("subscription.copy")} ${label}`}
-          className="absolute right-2 top-2"
-          onClick={() => void copy()}
-        >
-          {state === "copied" ? <Check /> : <Copy />}
-        </Button>
-      </div>
-      {state === "failed" && (
-        <p role="alert" className="text-[13px] text-danger">
-          {t("subscription.copyFailed")}
-        </p>
-      )}
+      <RunnerCommand kind="container" label={t("subscription.command")} command={command} />
     </div>
   );
 }

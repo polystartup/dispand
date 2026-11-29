@@ -17,7 +17,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const runner = { id: "r1", name: "Workstation", status: "online", lastSeenAt: new Date(), clis: { codex: { version: "0.169.0", signedIn: true } } };
+const runner = { id: "r1", name: "Workstation", status: "online", lastSeenAt: new Date(), clis: { codex: { version: "0.169.0", signedIn: true } }, tools: [] };
 const row = (over: Partial<Subscription> = {}): Subscription => ({
   id: "enr_1",
   runnerId: "r1",
@@ -63,7 +63,7 @@ test("a runner with Claude Code offers its own enrollment, with its own command"
     </QueryClientProvider>,
   );
   const card = await screen.findByLabelText("Claude Code");
-  expect(within(card).getByLabelText("Command").textContent).toBe("dispand-runner sign-in claude-code");
+  expect(within(card).getByLabelText("Command").textContent).toBe("sudo docker exec -it dispand-runner dispand-runner sign-in claude-code");
   expect(screen.queryByLabelText("Codex")).toBeNull();
 });
 
@@ -77,13 +77,13 @@ test("waiting for confirmation: the command carries no secret, the challenge is 
   expect(fake.runners.startEnrollment).toHaveBeenCalledWith({ runnerId: "r1" });
   expect(await screen.findByText("Waiting for you to confirm it on the runner.")).toBeTruthy();
   const command = screen.getByLabelText("Command");
-  expect(command.textContent).toBe("dispand-runner enroll codex");
+  expect(command.textContent).toBe("sudo docker exec -it dispand-runner dispand-runner enroll codex");
   expect(command.textContent).not.toContain("c-h-a-l-l-e-n-g-e");
   expect(screen.getByLabelText("Challenge").textContent).toBe("c-h-a-l-l-e-n-g-e-0123456789");
   await user.click(screen.getByRole("button", { name: "Copy Challenge" }));
   await waitFor(() => expect(copy).toHaveBeenLastCalledWith("c-h-a-l-l-e-n-g-e-0123456789"));
   await user.click(screen.getByRole("button", { name: "Copy Command" }));
-  await waitFor(() => expect(copy).toHaveBeenLastCalledWith("dispand-runner enroll codex"));
+  await waitFor(() => expect(copy).toHaveBeenLastCalledWith("sudo docker exec -it dispand-runner dispand-runner enroll codex"));
   // Neither the mutation nor the query cache holds it.
   expect(
     JSON.stringify([
@@ -146,7 +146,7 @@ test("sign-in needed: the command to run on the machine, and never a link, a cod
   fake.runners.subscriptions.mockResolvedValue([row({ signInNeeded: true })]);
   mount();
   expect(await screen.findByText(/A fresh sign-in is needed/)).toBeTruthy();
-  expect(screen.getByLabelText("Command").textContent).toBe("dispand-runner sign-in codex");
+  expect(screen.getByLabelText("Command").textContent).toBe("sudo docker exec -it dispand-runner dispand-runner sign-in codex");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
 });
@@ -178,4 +178,14 @@ test("a start the server refuses says so", async () => {
   mount();
   await user.click(await screen.findByRole("button", { name: "Enroll my subscription" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
+});
+
+test("a runner with runner tools says, before enrolling, that their commands run next to the subscription's sign-in", async () => {
+  fake.runners.subscriptions.mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={client()}>
+      <Subscriptions runner={{ ...runner, tools: ["brave-search", "files"] } as never} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Runner tools of this runner \(brave-search, files\) run their commands next to the subscription's sign-in/)).toBeTruthy();
 });

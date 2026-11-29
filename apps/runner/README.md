@@ -8,7 +8,8 @@ servers. The runner holds no API key and never touches the CLI's credentials.
 
 ## Install
 
-In Dispand, add a runner: it shows a one-line command with a single-use pairing code.
+Dispand's Add Runner sets up the container runner ([`deploy/runner/`](../../deploy/runner/README.md)).
+The bare install below takes a single-use pairing code from the API (`runners.create`):
 
 ```sh
 curl -fsSL https://<server>/runner/install.sh | DISPAND_PAIRING_CODE=<code> sh -s -- --server https://<server> [--root <dir>]

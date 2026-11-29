@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 // Signs in itself, and its runner requests carry no owner cookies: the project's shared session is not used.
@@ -24,18 +25,8 @@ test("an incompatible runner can update from Settings using its separate authent
     await page.getByRole("button", { name: "Sign in" }).click();
   }
   await expect(page).toHaveURL(/\/(assistant)?$/);
-  await page.goto("/settings/harnesses/runners");
-  await page.getByRole("button", { name: "Add runner" }).click();
-  await page.getByLabel("Runner name").fill("Update test machine");
-  await page.getByRole("button", { name: "Get the install command" }).click();
-  const nativePlugins = page.getByRole("checkbox", { name: /Enable native plugin installation/ });
-  await expect(nativePlugins).not.toBeChecked();
-  await expect(page.getByLabel("Install command")).not.toContainText("--native-plugins");
-  await nativePlugins.check();
-  await expect(page.getByLabel("Install command")).toContainText("--native-plugins");
-  await page.screenshot({ path: "/tmp/dispand-runner-native-plugins.png" });
-  const command = await page.getByLabel("Install command").innerText();
-  const code = /DISPAND_PAIRING_CODE=([A-Z0-9]{8})/.exec(command)![1];
+  // Add Runner offers the container runner only: a bare install pairs with a code from the API, as install.sh would.
+  const { pairingCode: code } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: "Update test machine" });
   const paired = await request.post("/runner/pair", { data: { code } });
   const { token } = await paired.json();
   const headers = { authorization: `Bearer ${token}`, "dispand-runner-build": "0".repeat(64) };
