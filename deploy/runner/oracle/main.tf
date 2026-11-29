@@ -68,7 +68,9 @@ data "oci_identity_availability_domains" "all" {
   compartment_id = var.tenancy_ocid
 }
 
-# Canonical's newest Ubuntu 24.04 build for the shape (x86 or aarch64).
+# Canonical's newest Ubuntu 24.04 build for the shape (x86 or aarch64). The list also holds the
+# compartment's custom images, which can carry the same OS fields: only Oracle's platform images, which
+# belong to no compartment, are taken (none found fails the plan).
 data "oci_core_images" "ubuntu" {
   compartment_id           = var.compartment_ocid
   operating_system         = "Canonical Ubuntu"
@@ -150,7 +152,7 @@ resource "oci_core_instance" "runner" {
   }
   source_details {
     source_type             = "image"
-    source_id               = data.oci_core_images.ubuntu.images[0].id
+    source_id               = [for image in data.oci_core_images.ubuntu.images : image.id if image.compartment_id == null || image.compartment_id == ""][0]
     boot_volume_size_in_gbs = 50
   }
   create_vnic_details {

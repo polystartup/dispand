@@ -153,7 +153,7 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
         { text: t("addRunner.gcp.text") },
         {
           label: t("addRunner.gcp.commands"),
-          value: `cat > user-data.sh <<'EOF'\n${userData(RAW, image)}\nEOF\ngcloud compute networks create dispand-runner --subnet-mode=auto\ngcloud compute firewall-rules create dispand-runner-ssh --network=dispand-runner --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges=<address>/32 --target-tags=dispand-runner\ngcloud compute instances create dispand-runner --zone=<zone> --machine-type=e2-medium --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud --network=dispand-runner --tags=dispand-runner --no-service-account --no-scopes --shielded-secure-boot --metadata=block-project-ssh-keys=TRUE,ssh-keys='dispand:<your SSH public key>' --metadata-from-file=user-data=user-data.sh`,
+          value: `cat > user-data.sh <<'EOF'\n${userData(RAW, image)}\nEOF\ngcloud compute networks create dispand-runner --subnet-mode=auto &&\ngcloud compute firewall-rules create dispand-runner-ssh --network=dispand-runner --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges=<address>/32 --target-tags=dispand-runner &&\ngcloud compute instances create dispand-runner --zone=<zone> --machine-type=e2-medium --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud --network=dispand-runner --tags=dispand-runner --no-service-account --no-scopes --shielded-secure-boot --metadata=block-project-ssh-keys=TRUE,ssh-keys='dispand:<your SSH public key>' --metadata-from-file=user-data=user-data.sh`,
         },
         { note: t("addRunner.gcp.noButton") },
       ];
@@ -192,7 +192,7 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
         { label: t("addRunner.linode.userData"), value: userData(RAW, image, "/bin/bash") },
         {
           label: t("addRunner.linode.cli"),
-          value: `fw="$(linode-cli firewalls create --label dispand-runner --rules.inbound_policy DROP --rules.outbound_policy ACCEPT --rules.inbound '[{"label":"ssh","protocol":"TCP","ports":"22","addresses":{"ipv4":["<address>/32"]},"action":"ACCEPT"}]' --text --no-headers --format id)" && linode-cli linodes create --label dispand-runner --region <region> --type g6-standard-2 --image linode/ubuntu24.04 --authorized_keys "$(cat ~/.ssh/id_ed25519.pub)" --interface_generation linode --interfaces "[{\\"public\\":{},\\"default_route\\":{\\"ipv4\\":true,\\"ipv6\\":true},\\"firewall_id\\":$fw}]" --metadata.user_data "$(base64 -w0 user-data.sh)"`,
+          value: `fw="$(linode-cli firewalls create --label dispand-runner --rules.inbound_policy DROP --rules.outbound_policy ACCEPT --rules.inbound '[{"label":"ssh","protocol":"TCP","ports":"22","addresses":{"ipv4":["<address>/32"]},"action":"ACCEPT"}]' --text --no-headers --format id)" && linode-cli linodes create --label dispand-runner --region <region> --type g6-standard-2 --image linode/ubuntu24.04 --authorized_keys "$(cat ~/.ssh/id_ed25519.pub)" --interface_generation linode --interfaces "[{\\"public\\":{},\\"default_route\\":{\\"ipv4\\":true,\\"ipv6\\":true},\\"firewall_id\\":$fw}]" --metadata.user_data "$(base64 < user-data.sh | tr -d '\\n')"`,
         },
         { note: t("addRunner.linode.noButton") },
       ];

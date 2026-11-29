@@ -25,9 +25,9 @@ image Dispand names when you add a runner (built from its own commit):
 ```sh
 printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
   'curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash' > user-data.sh
-gcloud compute networks create dispand-runner --subnet-mode=auto
+gcloud compute networks create dispand-runner --subnet-mode=auto &&
 gcloud compute firewall-rules create dispand-runner-ssh --network=dispand-runner --direction=INGRESS \
-  --action=ALLOW --rules=tcp:22 --source-ranges=<address>/32 --target-tags=dispand-runner
+  --action=ALLOW --rules=tcp:22 --source-ranges=<address>/32 --target-tags=dispand-runner &&
 gcloud compute instances create dispand-runner --zone=<zone> --machine-type=e2-medium \
   --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
   --network=dispand-runner --tags=dispand-runner --no-service-account --no-scopes --shielded-secure-boot \
@@ -35,7 +35,8 @@ gcloud compute instances create dispand-runner --zone=<zone> --machine-type=e2-m
   --metadata-from-file=user-data=user-data.sh
 ```
 
-The user data holds no secret and no server address: anything on the VM can read it from the
+The VM is created only once its network and SSH rule are: a rule left from an earlier run could let
+in other addresses. The user data holds no secret and no server address: anything on the VM can read it from the
 metadata server. Cloud Shell asks once to authorize `gcloud`; run
 `gcloud services enable compute.googleapis.com` first in a project that never used Compute Engine.
 

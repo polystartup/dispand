@@ -49,7 +49,7 @@ fw="$(linode-cli firewalls create --label dispand-runner --rules.inbound_policy 
 linode-cli linodes create --label dispand-runner --region <region> --type g6-standard-2 --image linode/ubuntu24.04 \
   --authorized_keys "$(cat ~/.ssh/id_ed25519.pub)" --interface_generation linode \
   --interfaces "[{\"public\":{},\"default_route\":{\"ipv4\":true,\"ipv6\":true},\"firewall_id\":$fw}]" \
-  --metadata.user_data "$(base64 -w0 user-data.sh)"
+  --metadata.user_data "$(base64 < user-data.sh | tr -d '\n')"
 ```
 
 ## Pair it
