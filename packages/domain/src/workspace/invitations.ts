@@ -179,10 +179,18 @@ function inPlace<T>(userId: string, parts: Part[], work: () => Promise<T>): Prom
   return parts.length === 1 ? inScope({ userId, ...first }, work) : inScope({ userId, organizationId: first.organizationId }, work);
 }
 
-/** The inviter's authority now: their role in the one workspace, or over the organization for several (only its owner invites to several). */
-function authority(db: Db | Tx, inviterId: string, parts: Part[]) {
-  const [first] = parts as [Part];
-  return parts.length === 1 ? authorize(db, inviterId, first.organizationId, first.workspaceId) : authorizeOrganization(db, inviterId, first.organizationId);
+/**
+ * The inviter's authority now: their role in the workspace an invitation to one was issued for, or
+ * over the organization for one issued to several (only its owner issues one), however few of its
+ * workspaces are left.
+ */
+function authority(db: Db | Tx, inviterId: string, part: Part, several: boolean) {
+  return several ? authorizeOrganization(db, inviterId, part.organizationId) : authorize(db, inviterId, part.organizationId, part.workspaceId);
+}
+
+/** Whether the inviter may still grant the invitation (`authority`): as the workspace's manager or the organization's owner. */
+async function mayGrant(db: Db | Tx, inviterId: string, part: Part, several: boolean) {
+  return ["owner", "manager"].includes((await authority(db, inviterId, part, several)) ?? "");
 }
 
 /**
@@ -229,12 +237,12 @@ function addressOf(db: Db | Tx, userId: string) {
   );
 }
 
-/** Each workspace of the token's invitation addressed as `address` says, each read in its own scope (with the person's, when known). */
-async function eachPart(db: Db, parts: Part[], token: string, address: (db: Db) => SQL, userId?: string): Promise<Invitation[]> {
+/** Each of `parts` of the token's invitation addressed as `address` says, each read in its own scope (with the person's, when known). */
+async function eachPart(db: Db, parts: Part[], token: string, address: (db: Db) => SQL, userId?: string): Promise<[Invitation, ...Invitation[]]> {
   const rows: Invitation[] = [];
   for (const part of parts)
     rows.push(await inScope({ ...(userId ? { userId } : {}), ...part }, () => findInvitation(db, token, address(db), part.workspaceId)));
-  return rows;
+  return rows as [Invitation, ...Invitation[]];
 }
 
 /**
@@ -248,58 +256,43 @@ async function deletedSince(db: Db, invited: InvitedWorkspace[] | null): Promise
   return invited.filter((w) => !there.some((t) => t.id === w.workspaceId));
 }
 
-/** Whether the inviter may still grant the invitation: the one workspace as its manager or the organization's owner, several only as the owner. */
-async function mayGrant(db: Db | Tx, inviterId: string, parts: Part[]) {
-  return ["owner", "manager"].includes((await authority(db, inviterId, parts)) ?? "");
-}
-
 /**
- * What the recipient reviews while its inviter may still grant it, read in its first workspace's
- * scope: the inviter, the organization, each workspace (by name) with its role and the role the
- * person already holds there (kept: accepting never changes one), then the workspaces deleted
- * since. The first workspace's is also on its own, as when an invitation named one.
+ * What the recipient reviews: the inviter, the organization, each workspace (by name) with its role
+ * and the role the person already holds there, read in that workspace's scope (kept: accepting
+ * never changes one), then the workspaces deleted since. The first workspace's is also on its own,
+ * as when an invitation named one.
  */
 async function summary(db: Db, rows: Invitation[], parts: Part[], userId?: string) {
   const row = rows[0]!;
-  return inScope({ ...(userId ? { userId } : {}), ...parts[0]! }, async () => {
-    if (!(await mayGrant(db, row.inviterId, parts))) throw missing();
-    const [inviter] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.inviterId));
-    if (!inviter) throw missing();
-    const held = userId
-      ? await db
-          .select({ workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
-          .from(workspaceMembers)
-          .where(
-            and(
-              eq(workspaceMembers.userId, userId),
-              inArray(
-                workspaceMembers.workspaceId,
-                parts.map((p) => p.workspaceId),
-              ),
-            ),
-          )
+  const named = [];
+  for (const r of rows) {
+    const [held] = userId
+      ? await inScope({ userId, organizationId: r.organizationId, workspaceId: r.workspaceId }, () =>
+          db
+            .select({ role: workspaceMembers.role })
+            .from(workspaceMembers)
+            .where(and(eq(workspaceMembers.workspaceId, r.workspaceId), eq(workspaceMembers.userId, userId))),
+        )
       : [];
-    const named = rows
-      .map((r) => ({
-        workspaceId: r.workspaceId,
-        workspaceName: r.workspaceName,
-        role: r.role,
-        currentRole: held.find((h) => h.workspaceId === r.workspaceId)?.role ?? null,
-      }))
-      .sort((a, b) => a.workspaceName.localeCompare(b.workspaceName) || a.workspaceId.localeCompare(b.workspaceId));
-    const [first] = named as [(typeof named)[number]];
-    return {
-      organizationId: row.organizationId,
-      workspaceId: first.workspaceId,
-      organizationName: row.organizationName,
-      workspaceName: first.workspaceName,
-      role: first.role,
-      expiresAt: row.expiresAt,
-      inviterName: inviter.name,
-      workspaces: named,
-      deleted: await deletedSince(db, row.invited),
-    };
-  });
+    named.push({ workspaceId: r.workspaceId, workspaceName: r.workspaceName, role: r.role, currentRole: held?.role ?? null });
+  }
+  named.sort((a, b) => a.workspaceName.localeCompare(b.workspaceName) || a.workspaceId.localeCompare(b.workspaceId));
+  const [inviter] = await inScope({ ...(userId ? { userId } : {}), ...parts[0]! }, () =>
+    db.select({ name: user.name }).from(user).where(eq(user.id, row.inviterId)),
+  );
+  if (!inviter) throw missing();
+  const [first] = named as [(typeof named)[number]];
+  return {
+    organizationId: row.organizationId,
+    workspaceId: first.workspaceId,
+    organizationName: row.organizationName,
+    workspaceName: first.workspaceName,
+    role: first.role,
+    expiresAt: row.expiresAt,
+    inviterName: inviter.name,
+    workspaces: named,
+    deleted: await deletedSince(db, row.invited),
+  };
 }
 
 export const invitation = signedInProcedure
@@ -308,7 +301,11 @@ export const invitation = signedInProcedure
   .handler(async ({ context, input }) => {
     const parts = await partsOf(context.db, input.token);
     const rows = await eachPart(context.db, parts, input.token, (db) => addressOf(db, context.ownerId), context.ownerId);
-    refusedFor(context, rows[0]!.organizationId);
+    const [row] = rows;
+    // Before the refusal: an invitation its inviter may no longer grant says nothing of the organization.
+    const may = await inScope({ userId: context.ownerId, ...parts[0]! }, () => mayGrant(context.db, row.inviterId, parts[0]!, row.invited !== null));
+    if (!may) throw missing();
+    refusedFor(context, row.organizationId);
     return summary(context.db, rows, parts, context.ownerId);
   });
 
@@ -319,8 +316,8 @@ export const registrationPreview = base
   .handler(async ({ context, input }) => {
     const parts = await partsOf(context.db, input.token);
     const rows = await eachPart(context.db, parts, input.token, () => eq(workspaceInvitations.email, input.email));
-    await inScope(parts[0]!, () => vouched(context.db, context, rows[0]!.inviterId, parts));
-    refusedFor(context, rows[0]!.organizationId);
+    await inScope(parts[0]!, () => vouched(context.db, context, rows[0], parts[0]!));
+    refusedFor(context, rows[0].organizationId);
     // No account yet: identities live on authDb, and db may see only the workspace's people.
     const [taken] = await inScope(parts[0]!, () => context.authDb.select({ id: user.id }).from(user).where(eq(user.email, input.email)));
     if (taken) throw missing();
@@ -342,12 +339,7 @@ async function grant(tx: Tx, parts: Part[], addressed: SQL, userId: string, admi
   const claimed = await tx
     .delete(workspaceInvitations)
     .where(and(addressed, inArray(workspaceInvitations.workspaceId, ids), live()))
-    .returning({
-      workspaceId: workspaceInvitations.workspaceId,
-      role: workspaceInvitations.role,
-      inviterId: workspaceInvitations.inviterId,
-      invited: workspaceInvitations.invited,
-    });
+    .returning({ workspaceId: workspaceInvitations.workspaceId, role: workspaceInvitations.role, inviterId: workspaceInvitations.inviterId });
   if (claimed.length !== parts.length) throw missing();
   for (const inviterId of new Set(claimed.map((c) => c.inviterId))) await admit(inviterId);
   await tx.insert(organizationMembers).values({ organizationId, userId, role: "member" }).onConflictDoNothing();
@@ -356,17 +348,7 @@ async function grant(tx: Tx, parts: Part[], addressed: SQL, userId: string, admi
     .values(claimed.map((c) => ({ workspaceId: c.workspaceId, userId, role: c.role })))
     .onConflictDoNothing();
   for (const c of claimed) await auditChange(tx, userId, c.workspaceId, "workspace.invitationAccepted");
-  return {
-    organizationId,
-    workspaceId: claimed[0]!.workspaceId,
-    workspaces: claimed.map(({ workspaceId, role }) => ({ workspaceId, role })),
-    invited: claimed[0]!.invited,
-  };
-}
-
-/** What accepting answers: where the person now works, and the invitation's workspaces deleted since it was issued. */
-async function accepted(db: Db, { invited, ...granted }: Awaited<ReturnType<typeof grant>>) {
-  return { ...granted, deleted: await deletedSince(db, invited) };
+  return { organizationId, workspaceId: claimed[0]!.workspaceId, workspaces: claimed.map(({ workspaceId, role }) => ({ workspaceId, role })) };
 }
 
 export const acceptInvitation = signedInProcedure
@@ -374,15 +356,18 @@ export const acceptInvitation = signedInProcedure
   .input(Token)
   .handler(async ({ context, input }) => {
     const parts = await partsOf(context.db, input.token);
+    // The invitation as issued, and its workspaces deleted since, before anything commits: what the answer names.
+    const [row] = await eachPart(context.db, parts.slice(0, 1), input.token, (db) => addressOf(db, context.ownerId), context.ownerId);
+    const deleted = await deletedSince(context.db, row.invited);
     const granted = await inPlace(context.ownerId, parts, () =>
       context.db.transaction((tx) =>
         grant(tx, parts, ofToken(input.token, addressOf(tx, context.ownerId)), context.ownerId, async (inviterId) => {
-          if (!(await mayGrant(tx, inviterId, parts))) throw missing();
+          if (!(await mayGrant(tx, inviterId, parts[0]!, row.invited !== null))) throw missing();
           refusedFor(context, parts[0]!.organizationId);
         }),
       ),
     );
-    return accepted(context.db, granted);
+    return { ...granted, deleted };
   });
 
 /**
@@ -390,8 +375,8 @@ export const acceptInvitation = signedInProcedure
  * from an invitation of the organization's owner, checked when used: a manager or a server whose
  * people come from another flow grants access to existing accounts alone.
  */
-async function vouched(db: Db | Tx, context: Pick<InitialContext, "setup">, inviterId: string, parts: Part[]) {
-  if (context.setup === false || (await authority(db, inviterId, parts)) !== "owner") throw missing();
+async function vouched(db: Db | Tx, context: Pick<InitialContext, "setup">, row: Pick<Invitation, "inviterId" | "invited">, part: Part) {
+  if (context.setup === false || (await authority(db, row.inviterId, part, row.invited !== null)) !== "owner") throw missing();
 }
 
 /** A new account through an invitation's direct handoff, vouched for by its inviter. */
@@ -414,8 +399,9 @@ export const registerInvitation = base
     const address = eq(workspaceInvitations.email, input.email);
     const [row] = await eachPart(context.db, parts, input.token, () => address);
     // Before any identity or password hash: on a separate authDb the identity commits on its own.
-    await inScope(parts[0]!, () => vouched(context.db, context, row!.inviterId, parts));
-    refusedFor(context, row!.organizationId);
+    await inScope(parts[0]!, () => vouched(context.db, context, row, parts[0]!));
+    refusedFor(context, row.organizationId);
+    const deleted = await deletedSince(context.db, row.invited);
     const userId = newId("user");
     // As the new person where accepting writes, from the identity on.
     const granted = await inPlace(userId, parts, () =>
@@ -431,8 +417,8 @@ export const registerInvitation = base
           const password = await (await context.auth.$context).password.hash(input.password);
           await tx.insert(account).values({ id: newId("acct"), userId, accountId: userId, providerId: "credential", password });
         },
-        (tx) => grant(tx, parts, ofToken(input.token, address), userId, (inviterId) => vouched(tx, context, inviterId, parts)),
+        (tx) => grant(tx, parts, ofToken(input.token, address), userId, (inviterId) => vouched(tx, context, { inviterId, invited: row.invited }, parts[0]!)),
       ),
     );
-    return accepted(context.db, granted);
+    return { ...granted, deleted };
   });

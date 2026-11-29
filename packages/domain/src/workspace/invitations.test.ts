@@ -4,7 +4,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { closeDb, createDb } from "../db/client.ts";
 import { account, audit, organizationMembers, organizations, runs, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, recordScopes } from "../runners/test-support.ts";
+import { ownerContext, recordScopes, refusing } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "./authorize.ts";
 
@@ -365,11 +365,16 @@ test("an invitation to several workspaces stands only while its inviter owns the
       { workspaceId: scope.workspaceId, role: "member" },
     ].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)),
   );
-  // The owner hands the organization over (and still manages Design): their invitation to several no longer stands.
-  const { token } = await inviteTo(picked);
+  // The owner hands the organization over (and still manages Design): their invitation to several no longer stands,
+  // even once Design is all that is left of it, nor says anything of an organization the install refuses.
+  const { token, invitations: rows } = await inviteTo(picked);
+  await call(api.revokeInvitation, { ...scope, workspaceId: "finance", id: rows.find((r) => r.workspaceId === "finance")!.id }, { context });
   const later = await inviteTo(picked, "later@example.test");
   await db.update(organizationMembers).set({ role: "member" }).where(eq(organizationMembers.userId, ownerId));
   await db.insert(workspaceMembers).values({ workspaceId: scope.workspaceId, userId: ownerId, role: "manager" });
+  const lift = refusing(db, scope.organizationId, { key: "organization.refused", link: "/billing" });
+  await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  lift();
   await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(accept(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await rolesOf("pat")).toEqual([]);
@@ -382,7 +387,7 @@ test("an invitation to several workspaces stands only while its inviter owns the
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await db.select({ id: user.id }).from(user).where(eq(user.email, "later@example.test"))).toEqual([]);
   // Nothing was claimed: both invitations are still there.
-  expect(await db.select().from(workspaceInvitations)).toHaveLength(4);
+  expect(await db.select().from(workspaceInvitations)).toHaveLength(3);
 });
 
 test(
@@ -416,13 +421,16 @@ test(
     expect(new Set(read.slice(1, -1).map((s) => JSON.stringify(s)))).toEqual(
       new Set([JSON.stringify(patIn(scope.workspaceId)), JSON.stringify(patIn("finance"))]),
     );
-    // Recorded again with the workspace rows' policy in mind: once accepting starts, nothing reads `workspaces` but SYSTEM.
+    // The invitation as issued, read in one of its workspaces, and the deleted ones under SYSTEM, before anything is written;
+    // then the transaction in the organization's scope, where nothing reads `workspaces` (a recipient sees none there yet).
     recorder.statements.length = 0;
     await from(() => call(router.workspace.acceptInvitation, { token }, { context: guarded }));
     const accepting = recorder.statements;
-    expect(accepting[0]!.scope).toBe(SYSTEM);
-    expect(accepting.at(-1)!.scope).toBe(SYSTEM);
-    for (const s of accepting.slice(1, -1)) {
+    const claim = accepting.findIndex((s) => s.sql.startsWith('delete from "workspace_invitations"'));
+    expect(accepting.slice(0, claim).map((s) => (s.scope === SYSTEM ? "SYSTEM" : "workspace"))).toEqual(["SYSTEM", "workspace", "SYSTEM"]);
+    expect([patIn(scope.workspaceId), patIn("finance")]).toContainEqual(accepting[1]!.scope);
+    expect(accepting.length).toBeGreaterThan(claim + 3);
+    for (const s of accepting.slice(claim)) {
       expect(s.scope).toEqual({ userId: "pat", organizationId: scope.organizationId });
       expect(s.sql).not.toMatch(/"workspaces"/);
     }
