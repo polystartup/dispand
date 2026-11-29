@@ -28,7 +28,11 @@ export type ServerConfig = {
   gitFileUrls: boolean;
   /** Development only: `DISPAND_STARTER_HOP_MS`, how long the person who started a run has before its question escalates, instead of 72 h (e2e). */
   starterHopMs?: number;
-  /** Development only: `DISPAND_UNLIMITED_WORKSPACES=1` lifts the one-workspace limit (`dispand_workspace_limit()`), for e2e tests of several workspaces. */
+  /**
+   * Development only, on an in-memory database: `DISPAND_UNLIMITED_WORKSPACES=1` lifts the one-workspace
+   * limit (`dispand_workspace_limit()`) for e2e tests of several workspaces. Disabling its trigger lasts
+   * as long as the database, so a database that outlives the process never gets it.
+   */
   unlimitedWorkspaces?: boolean;
   /** Where a trace is opened (`DISPAND_TRACE_URL`, an http(s) URL with `{traceId}`): the Audit page links there. */
   traceUrl?: string;
@@ -84,7 +88,7 @@ export function loadServerConfig(
     host: env.HOST,
     filesDir: settings.DISPAND_FILES_DIR!,
     gitFileUrls: !production && env.DISPAND_GIT_FILE_URLS === "1",
-    ...(!production && env.DISPAND_UNLIMITED_WORKSPACES === "1" ? { unlimitedWorkspaces: true } : {}),
+    ...(!production && env.DISPAND_UNLIMITED_WORKSPACES === "1" && settings.DATABASE_URL === "pglite://memory" ? { unlimitedWorkspaces: true } : {}),
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
   };

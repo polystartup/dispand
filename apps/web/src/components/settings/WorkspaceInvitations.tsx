@@ -112,7 +112,7 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
   // With several workspaces to choose from: each one's role, or none; this one's preselected.
   const [roles, setRoles] = useState<Record<string, Role | undefined>>({ [scope.workspaceId]: "member" });
   const picked = (choices ?? []).flatMap(({ workspaceId }) => (roles[workspaceId] ? [{ workspaceId, role: roles[workspaceId] }] : []));
-  // `id`: this workspace's part, which its pending list shows; none when it isn't one of the picked.
+  // `id`: the invitation this workspace's pending list shows, for an invitation to it alone; one to several stays shown.
   const [issued, setIssued] = useState<{ id?: string; link: string; email: string }>();
   const [copied, setCopied] = useState<"copied" | "manual">();
   const field = useRef<HTMLInputElement>(null);
@@ -129,7 +129,7 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
       const { token, expiresAt, invitations } = await api.organization.invite({ email, workspaces: picked });
       const here = invitations.find((row) => row.workspaceId === scope.workspaceId);
       if (here) await onCreated({ id: here.id, expiresAt, email: address, role: roles[scope.workspaceId]! });
-      setIssued({ id: here?.id, email: address, link: link(token) });
+      setIssued({ id: invitations.length === 1 ? here?.id : undefined, email: address, link: link(token) });
     },
   });
 

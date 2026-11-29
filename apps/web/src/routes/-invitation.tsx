@@ -61,13 +61,13 @@ function Details({ preview }: { preview: Preview }) {
   );
 }
 
-/** Accepted: the workspaces deleted between the review and the acceptance named, and a sign-in when registration's own failed (`signInAs`). */
-function Accepted({ deleted, signInAs, onSignedIn }: { deleted: { workspaceName: string }[]; signInAs?: string; onSignedIn: () => void }) {
+/** Accepted: the reviewed workspaces not joined named, and a sign-in when registration's own failed (`signInAs`). */
+function Accepted({ notJoined, signInAs, onSignedIn }: { notJoined: { workspaceName: string }[]; signInAs?: string; onSignedIn: () => void }) {
   const { t, i18n } = useTranslation("auth");
   return (
     <>
       <p role="status">{t("invitation.accepted")}</p>
-      {deleted.length > 0 && <p className="mt-2 text-sm text-muted">{t("invitation.notJoined", { names: names(deleted, i18n.language) })}</p>}
+      {notJoined.length > 0 && <p className="mt-2 text-sm text-muted">{t("invitation.notJoined", { names: names(notJoined, i18n.language) })}</p>}
       {signInAs !== undefined ? (
         <>
           <p className="my-3 text-sm text-muted">{t("invitation.signInAgain")}</p>
@@ -95,7 +95,7 @@ export function Recipient({
   const { t } = useTranslation("auth");
   const [register, setRegister] = useState(false);
   const [address, setAddress] = useState("");
-  // Once accepted: the workspaces deleted between the review and the acceptance, not joined, to name.
+  // Once accepted: the reviewed workspaces not joined (withdrawn or deleted since the review), to name.
   const [accepted, setAccepted] = useState<{ workspaceName: string }[]>();
   const [needsLogin, setNeedsLogin] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -130,7 +130,7 @@ export function Recipient({
   function content() {
     if (token === null) return <p role="status">{t("invitation.loading")}</p>;
     if (!valid) return <FormError message={t("invitation.invalid")} />;
-    if (accepted) return <Accepted deleted={accepted} signInAs={needsLogin ? address : undefined} onSignedIn={() => setNeedsLogin(false)} />;
+    if (accepted) return <Accepted notJoined={accepted} signInAs={needsLogin ? address : undefined} onSignedIn={() => setNeedsLogin(false)} />;
     if (!email && !register)
       return (
         <>
@@ -176,7 +176,7 @@ export function Recipient({
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
                 void act(async () => {
-                  let joined: { deleted: { workspaceName: string }[] };
+                  let joined: { workspaces: { workspaceId: string }[] };
                   if (email) joined = await api.workspace.acceptInvitation({ token });
                   else {
                     const password = form.get("password") as string;
@@ -188,7 +188,7 @@ export function Recipient({
                       setNeedsLogin(true);
                     }
                   }
-                  setAccepted(joined.deleted);
+                  setAccepted(preview.data.workspaces.filter((w) => !joined.workspaces.some((j) => j.workspaceId === w.workspaceId)));
                 });
               }}
             >

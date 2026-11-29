@@ -134,7 +134,8 @@ test("an invitation to several workspaces lists each with its role, the role alr
     ],
     deleted: [{ workspaceId: "ws_ops", workspaceName: "Ops", role: "member" }],
   });
-  rpc.acceptInvitation.mockResolvedValue({ ...joined, deleted: [{ workspaceId: "ws_sales", workspaceName: "Sales", role: "member" }] });
+  // Finance is withdrawn between the review and the acceptance: Engineering alone is joined.
+  rpc.acceptInvitation.mockResolvedValue(joined);
   mount("pat@example.test");
   const items = await screen.findAllByRole("listitem");
   expect(items.map((item) => item.textContent)).toEqual(["Engineering · Manager", "Finance · MemberYou already have the Manager role here and keep it."]);
@@ -143,8 +144,7 @@ test("an invitation to several workspaces lists each with its role, the role alr
   expect(screen.getByText("Deleted since the invitation was made, so not part of it: Ops")).toBeTruthy();
   await submit("Accept invitation");
   expect(await screen.findByText("Invitation accepted")).toBeTruthy();
-  // Deleted between the review and the acceptance: named, not joined.
-  expect(screen.getByText("Not joined, deleted since the invitation was made: Sales")).toBeTruthy();
+  expect(screen.getByText("Not joined, no longer part of the invitation: Finance")).toBeTruthy();
 });
 
 test("an invitation to one workspace the person already has a role in says that role stays", async () => {
