@@ -20,6 +20,8 @@ const summary = {
   organizationId: "org_private",
   workspaceName: "Engineering",
   organizationName: "Northwind",
+  workspaces: [{ workspaceId: "ws_private", workspaceName: "Engineering", role: "manager" as const, currentRole: null }],
+  deleted: [],
 };
 afterEach(() => {
   cleanup();

@@ -1,6 +1,6 @@
 {
-  "id": "f70ab94e-4184-49c3-8b1d-cf967f4407f0",
-  "prevId": "bd3df171-ed9b-4418-b3fa-e99c753d434c",
+  "id": "af2cbfbe-07a1-4afd-9652-e33c590a2d60",
+  "prevId": "9b02013e-02f5-4a47-ad56-3e8d99a8bc6e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6643,6 +6643,30 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_read_tokens": {
+          "name": "cache_read_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_write_tokens": {
+          "name": "cache_write_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8420,6 +8444,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "invited": {
+          "name": "invited",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -8453,19 +8483,20 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "workspace_invitations_token_hash_unique": {
-          "name": "workspace_invitations_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        },
         "workspace_invitations_workspace_id_email_unique": {
           "name": "workspace_invitations_workspace_id_email_unique",
           "nullsNotDistinct": false,
           "columns": [
             "workspace_id",
             "email"
+          ]
+        },
+        "workspace_invitations_token_hash_workspace_id_unique": {
+          "name": "workspace_invitations_token_hash_workspace_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash",
+            "workspace_id"
           ]
         }
       },
