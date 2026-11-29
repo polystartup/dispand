@@ -195,7 +195,7 @@ Update the app first (Run it, above), then each runner:
 |---|---|
 | Installed with `install.sh` | Settings › Harnesses › Runners, open it, **Update runner** when offered. Or, on its machine: `curl -fsSL https://<your Dispand>/runner/install.sh \| sh -s -- --update`. Both install the build your app serves. |
 | [Docker Compose](runner/compose/README.md) | In its folder: pull the image Settings names, set it as `DISPAND_RUNNER_IMAGE` in `.env` (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for a `compose.yaml` that runs `latest`), then `docker compose up -d --pull never -t 30` (Settings shows the command) |
-| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, DigitalOcean, the VM images) | On the VM: `sudo docker pull` the image Settings names (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for an older script), `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again with the image as `DISPAND_RUNNER_IMAGE` (Settings shows the command) |
+| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, Google Cloud, Oracle Cloud, DigitalOcean, Linode, the VM images) | On the VM: `sudo docker pull` the image Settings names (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for an older script), `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again with the image as `DISPAND_RUNNER_IMAGE` (Settings shows the command) |
 | A container you started with `docker run` | Pull the image, `docker stop -t 30` the container, remove it and run it again with the same volume and options |
 | Built from source and started by hand | Build the app's commit and restart it |
 

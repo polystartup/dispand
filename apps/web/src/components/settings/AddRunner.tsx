@@ -16,11 +16,15 @@ import { CopyField, FormField } from "./parts.tsx";
  */
 const raw = (ref: string) => `https://raw.githubusercontent.com/polystartup/dispand/${ref}/deploy/runner`;
 const docs = (ref: string) => `https://github.com/polystartup/dispand/blob/${ref}/deploy/runner`;
-export const TARGETS = ["vm", "compose", "aws", "azure", "digitalocean", "images"] as const;
+export const TARGETS = ["vm", "compose", "aws", "azure", "gcp", "oracle", "digitalocean", "linode", "images"] as const;
 type Target = (typeof TARGETS)[number];
 
-/** The user data a cloud VM runs at first boot: `cloud-init.sh`, with the runner image to run. */
-const userData = (RAW: string, image: string) => `#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL ${RAW}/cloud-init.sh | DISPAND_RUNNER_IMAGE=${image} bash`;
+/**
+ * The user data a cloud VM runs at first boot: `cloud-init.sh`, with the runner image to run. Linode's
+ * form warns on a first line other than `#!/bin/…`.
+ */
+const userData = (RAW: string, image: string, bash = "/usr/bin/env bash") =>
+  `#!${bash}\nset -euo pipefail\ncurl -fsSL ${RAW}/cloud-init.sh | DISPAND_RUNNER_IMAGE=${image} bash`;
 
 /**
  * Creates a runner, shows how to set up a machine for it on each target, its single-use pairing
@@ -143,6 +147,32 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
         { text: t("addRunner.azure.text") },
         imageField,
       ];
+    case "gcp":
+      return [
+        { link: t("addRunner.gcp.open"), href: "https://console.cloud.google.com/?cloudshell=true" },
+        { text: t("addRunner.gcp.text") },
+        {
+          label: t("addRunner.gcp.commands"),
+          value: `cat > user-data.sh <<'EOF'\n${userData(RAW, image)}\nEOF\ngcloud compute networks create dispand-runner --subnet-mode=auto\ngcloud compute firewall-rules create dispand-runner-ssh --network=dispand-runner --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges=<address>/32 --target-tags=dispand-runner\ngcloud compute instances create dispand-runner --zone=<zone> --machine-type=e2-medium --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud --network=dispand-runner --tags=dispand-runner --no-service-account --no-scopes --shielded-secure-boot --metadata=block-project-ssh-keys=TRUE,ssh-keys='dispand:<your SSH public key>' --metadata-from-file=user-data=user-data.sh`,
+        },
+        { note: t("addRunner.gcp.noButton") },
+      ];
+    case "oracle":
+      return [
+        // Resource Manager takes the stack as a zip (main.tf, schema.yaml and cloud-init.sh of this commit), at a
+        // GitHub URL of the form Oracle's own buttons use.
+        {
+          link: t("addRunner.oracle.deploy"),
+          href: `https://cloud.oracle.com/resourcemanager/stacks/create?zipUrl=https://github.com/polystartup/dispand/raw/${ref}/deploy/runner/oracle/stack.zip`,
+          button: true,
+        },
+        { text: t("addRunner.oracle.text") },
+        imageField,
+        {
+          label: t("addRunner.oracle.cli"),
+          value: `curl -fsSLO ${RAW}/oracle/stack.zip && stack="$(oci resource-manager stack create --compartment-id <compartment OCID> --config-source stack.zip --terraform-version 1.5.x --display-name dispand-runner --query data.id --raw-output --variables "{\\"tenancy_ocid\\": \\"<tenancy OCID>\\", \\"compartment_ocid\\": \\"<compartment OCID>\\", \\"region\\": \\"<region>\\", \\"ssh_public_key\\": \\"$(cat ~/.ssh/id_ed25519.pub)\\", \\"ssh_source_cidr\\": \\"<address>/32\\", \\"runner_image\\": \\"${image}\\"}")" && oci resource-manager job create-apply-job --stack-id "$stack" --execution-plan-strategy AUTO_APPROVED --wait-for-state SUCCEEDED --wait-for-state FAILED`,
+        },
+      ];
     case "digitalocean":
       return [
         { link: t("addRunner.digitalocean.open"), href: "https://cloud.digitalocean.com/droplets/new" },
@@ -154,6 +184,17 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
             "doctl compute droplet create dispand-runner --image ubuntu-24-04-x64 --size s-2vcpu-4gb --region <region> --ssh-keys <key id> --user-data-file user-data.sh --wait",
         },
         { note: t("addRunner.digitalocean.noButton") },
+      ];
+    case "linode":
+      return [
+        { link: t("addRunner.linode.open"), href: "https://cloud.linode.com/linodes/create" },
+        { text: t("addRunner.linode.text") },
+        { label: t("addRunner.linode.userData"), value: userData(RAW, image, "/bin/bash") },
+        {
+          label: t("addRunner.linode.cli"),
+          value: `fw="$(linode-cli firewalls create --label dispand-runner --rules.inbound_policy DROP --rules.outbound_policy ACCEPT --rules.inbound '[{"label":"ssh","protocol":"TCP","ports":"22","addresses":{"ipv4":["<address>/32"]},"action":"ACCEPT"}]' --text --no-headers --format id)" && linode-cli linodes create --label dispand-runner --region <region> --type g6-standard-2 --image linode/ubuntu24.04 --authorized_keys "$(cat ~/.ssh/id_ed25519.pub)" --interface_generation linode --interfaces "[{\\"public\\":{},\\"default_route\\":{\\"ipv4\\":true,\\"ipv6\\":true},\\"firewall_id\\":$fw}]" --metadata.user_data "$(base64 -w0 user-data.sh)"`,
+        },
+        { note: t("addRunner.linode.noButton") },
       ];
     case "images":
       return [
@@ -173,7 +214,10 @@ const README: Record<Target, string> = {
   compose: "compose/README.md",
   aws: "aws/README.md",
   azure: "azure/README.md",
+  gcp: "gcp/README.md",
+  oracle: "oracle/README.md",
   digitalocean: "digitalocean/README.md",
+  linode: "linode/README.md",
   images: "images/README.md",
 };
 

@@ -164,6 +164,19 @@
       "deploy": "Déployer sur Azure",
       "text": "Choisissez un groupe de ressources, puis donnez votre clé publique SSH, les adresses autorisées à joindre SSH (la vôtre, en <adresse>/32) et cette image du runner comme runnerImage."
     },
+    "gcp": {
+      "label": "Google Cloud",
+      "open": "Ouvrir Cloud Shell",
+      "text": "Dans Cloud Shell, dans le projet à utiliser, lancez ces commandes avec votre zone, les adresses autorisées à joindre SSH (la vôtre, en <adresse>/32) et votre clé publique SSH. Elles créent un réseau qui ne laisse entrer que SSH depuis vos adresses, puis la VM, sans compte de service. Connectez-vous ensuite depuis votre propre machine en tant que dispand.",
+      "commands": "Commandes à lancer dans Cloud Shell",
+      "noButton": "Google Cloud n’a pas de bouton de déploiement pour cela : Open in Cloud Shell donne à un dépôt hors de la liste de Google un environnement temporaire, sans vos identifiants."
+    },
+    "oracle": {
+      "label": "Oracle Cloud",
+      "deploy": "Déployer sur Oracle Cloud",
+      "text": "Nommez la stack et choisissez son compartiment, puis donnez votre clé publique SSH, les adresses autorisées à joindre SSH (la vôtre, en <adresse>/32), cette image du runner comme Runner image, et une forme : AMD (amd64) ou Ampere (arm64, dans l’offre Always Free). Gardez Run apply.",
+      "cli": "Ou avec l’OCI CLI, dans Cloud Shell, avec les OCID et la région"
+    },
     "digitalocean": {
       "label": "DigitalOcean",
       "open": "Ouvrir le formulaire de Droplet",
@@ -171,6 +184,14 @@
       "userData": "User data",
       "cli": "Ou avec doctl, le user data enregistré dans user-data.sh",
       "noButton": "DigitalOcean n’a pas de lien qui crée un Droplet avec un user data : pas de bouton de déploiement."
+    },
+    "linode": {
+      "label": "Linode",
+      "open": "Ouvrir le formulaire de Linode",
+      "text": "Créez d’abord un Cloud Firewall : Custom Firewall, entrées en Drop, puis une règle d’entrée qui accepte TCP 22 depuis vos adresses. Créez ensuite un Linode avec Ubuntu 24.04 LTS, Linode 4 GB et votre clé SSH, collez ce user data sous Add User Data, et choisissez ce pare-feu.",
+      "userData": "User data",
+      "cli": "Ou avec linode-cli, le user data enregistré dans user-data.sh",
+      "noButton": "Linode n’a pas de lien qui crée un Linode avec un user data : pas de bouton de déploiement."
     },
     "images": {
       "label": "Image de VM",
