@@ -89,16 +89,22 @@ async function retell(tx: Tx, stepId: string) {
     .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "assistant")))
     .orderBy(desc(messages.position))
     .limit(1);
-  const owner = and(eq(messages.stepRunId, stepId), eq(messages.role, "user"));
   if (answer)
     await tx
       .update(messages)
       .set({ deliveredAt: new Date() })
-      .where(and(owner, isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));
+      .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));
   await tx
     .update(messages)
     .set({ deliveredAt: null })
-    .where(and(owner, isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));
+    .where(
+      and(
+        eq(messages.stepRunId, stepId),
+        eq(messages.role, "user"),
+        isNotNull(messages.deliveredAt),
+        answer ? sql`${messages.position} > ${answer.position}` : undefined,
+      ),
+    );
 }
 
 /**

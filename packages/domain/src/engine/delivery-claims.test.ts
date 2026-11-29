@@ -152,14 +152,14 @@ const WRITES: [string, string, string, number, string][] = [
   [
     "engine/step-lifecycle.ts",
     "retell",
-    "if (answer) await tx.update(messages).set({ deliveredAt: new Date() }).where(and(owner, isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));",
+    'if (answer) await tx.update(messages).set({ deliveredAt: new Date() }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));',
     1,
     "told in the fresh session's start prompt",
   ],
   [
     "engine/step-lifecycle.ts",
     "retell",
-    "await tx.update(messages).set({ deliveredAt: null }).where(and(owner, isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));",
+    'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));',
     1,
     "the fresh session hasn't had them",
   ],
