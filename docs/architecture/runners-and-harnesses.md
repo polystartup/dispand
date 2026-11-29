@@ -45,7 +45,16 @@
   the hub has handled events up to it, it calls the caught-up handler (`Engine.reconcile`),
   which resends what didn't arrive; if that fails the connection is dropped and the next
   `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
-  closes its socket; it is refused while a harness uses the runner. A workspace manager can call
+  closes its socket; it is refused while a harness uses the runner. A manager first moves the
+  runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
+  transaction locks both runner rows, refuses a target that never connected or can't run a moved
+  harness (its CLI, and what `cliProblem` asks of a start) and a source that holds a personal
+  enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. Then
+  `Engine.runnerMoved` frees pending steps a former session left pinned to the source, which follow
+  their harness like any step not started yet; a chat's next session follows it too. Live sessions,
+  and steps that resume one, stay where they ran until they end. `runners.work` lists what is
+  still pinned to a runner, the Jobs the person may read, and tells a manager whether others remain.
+  A workspace manager can call
   `runners.refreshClis` to send a live runner a `clis.request`. Its matching `clis.replied`
   replaces the stored CLI inventory, including when the report is empty. An unasked one is
   ignored, except that one carrying `subscriptions` (the runner sends it as soon as a personal

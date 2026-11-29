@@ -44,6 +44,7 @@ export const AUDIT_ACTIONS = [
   "workspace.renamed",
   "workspace.runnerRegistered",
   "workspace.runnerRevoked",
+  "workspace.harnessMoved",
   "workspace.subscriptionEnrolled",
   "workspace.subscriptionEnded",
   "workspace.memberRemoved",

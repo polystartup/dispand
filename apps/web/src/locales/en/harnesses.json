@@ -206,6 +206,7 @@
     "startFailed": "Could not start the update. Check that the runner is reachable and try again.",
     "name": "Runner name",
     "confirm": "Delete {{name}}? Its machine is disconnected and has to pair again to come back.",
+    "confirmWork": "Work still runs on this runner, or waits for it: deleting it fails that work. Move its harnesses first, and delete it once nothing is left.",
     "delete": "Delete runner",
     "keep": "Keep it",
     "save": "Save",
@@ -325,5 +326,25 @@
     "signInNeededShort": "Sign-in needed",
     "enrolledShort": "Subscription enrolled",
     "loadFailed": "Could not load the subscriptions."
+  },
+  "move": {
+    "work": "Still running on this runner, or waiting for it",
+    "job": "A Job",
+    "live": "running",
+    "waiting": "waiting to start here",
+    "otherWork": "Other work remains on this runner.",
+    "title": "Move to another runner",
+    "text": "Its harnesses move at once, so its agents' next sessions start on the other runner. What still runs here stays until it ends.",
+    "target": "Other runner",
+    "pick": "Choose a runner",
+    "confirm": "Move the harnesses of {{from}} to {{to}}?",
+    "button": "Move the harnesses",
+    "keep": "Keep them here",
+    "failed": "Could not move the harnesses. Try again.",
+    "moved_one": "1 harness moved to {{to}}.",
+    "moved_other": "{{count}} harnesses moved to {{to}}.",
+    "bypass": "Set allowBypass on {{to}} for what runs in bypass mode: {{names}}.",
+    "codex": "Ordinary Codex chats need gVisor on the other runner.",
+    "folders": "The run folders' files stay on this runner's machine: copy what you need."
   }
 }

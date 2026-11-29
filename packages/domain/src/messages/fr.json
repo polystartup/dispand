@@ -704,7 +704,12 @@
     "groupByRunner": "Regroupez les cibles de l’installation native par runner.",
     "noNativeSource": "Ce plugin n’a pas de source Git HTTPS prise en charge pour l’installation native.",
     "wholePlugin": "Installez ou supprimez le plugin natif en entier plutôt que d’en copier les compétences séparément.",
-    "refreshInventory": "Actualisez l’inventaire natif avant de modifier les plugins : le runner n’a pas pu vérifier ses liaisons gérées."
+    "refreshInventory": "Actualisez l’inventaire natif avant de modifier les plugins : le runner n’a pas pu vérifier ses liaisons gérées.",
+    "move": {
+      "sameRunner": "Choisissez un autre runner vers lequel déplacer.",
+      "targetUnseen": "{{runner}} ne s’est pas encore connecté : appairez-le, puis déplacez vers lui.",
+      "enrolled": "Un abonnement personnel est inscrit sur ce runner. Son abonné y met fin d’abord, puis l’inscrit à nouveau sur l’autre runner."
+    }
   },
   "pages": {
     "notFound": "Cette page n’existe pas.",

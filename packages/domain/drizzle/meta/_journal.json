@@ -981,6 +981,13 @@
       "when": 1795962792428,
       "tag": "0139_invitation_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1795973600914,
+      "tag": "0140_harness_moved",
+      "breakpoints": true
     }
   ]
 }

@@ -79,6 +79,7 @@
       "renamed": "Workspace renamed",
       "runnerRegistered": "Runner registered",
       "runnerRevoked": "Runner revoked",
+      "harnessMoved": "Harness moved to another runner",
       "subscriptionEnrolled": "Personal subscription enrolled",
       "subscriptionEnded": "Personal subscription ended",
       "invited": "Workspace invitation issued",

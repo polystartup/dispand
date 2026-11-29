@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,8 +8,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { orpc } from "../../lib/api.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import type { Runner } from "./HarnessSheet.tsx";
+import { MoveRunner, RunnerWork } from "./MoveRunner.tsx";
 import { FormField } from "./parts.tsx";
 import { Subscriptions } from "./Subscriptions.tsx";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 /** What the runner reported about its CLIs, in words. */
 export function cliSummary(t: TFunction<"harnesses">, { clis, lastSeenAt }: Runner): string {
@@ -49,6 +51,11 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
   const install = useMutation(orpc.runners.installUpdate.mutationOptions());
   const refresh = useMutation(orpc.runners.refreshClis.mutationOptions());
   const busy = refresh.isPending || update.isPending || revoke.isPending || install.isPending;
+  const role = useWorkspaces().current?.role;
+  const manages = role === "owner" || role === "manager";
+  // Revoking fails what still runs there: the confirmation says so, whoever's it is.
+  const work = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
+  const remains = !!work.data && (work.data.work.length > 0 || !!work.data.otherWork);
   const updating = runner.runnerUpdate === "updating";
 
   async function save() {
@@ -114,6 +121,8 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
         )}
       </div>
       <Subscriptions runner={runner} />
+      <RunnerWork runner={runner} />
+      {manages && <MoveRunner runner={runner} />}
       <FormField label={t("runnerSheet.name")} htmlFor="runner-name">
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
         <Input id="runner-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus />
@@ -126,6 +135,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
       {confirming ? (
         <div className="space-y-3 rounded-xl border border-line p-4">
           <p className="text-[14px]">{t("runnerSheet.confirm", { name: runner.name })}</p>
+          {remains && <p className="text-[14px] text-danger">{t("runnerSheet.confirmWork")}</p>}
           <div className="flex gap-2">
             <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>
               {t("runnerSheet.delete")}
