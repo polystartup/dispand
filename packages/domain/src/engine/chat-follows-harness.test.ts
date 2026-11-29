@@ -59,7 +59,8 @@ async function chat({ assistant = false } = {}) {
         .from(stepRuns)
         .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
     )[0]!;
-  return { context, adapter, engine, runId, old, oldRunner, newRunner, emit, move, chatStep };
+  const token = async () => (await context.db.select({ hash: runs.tokenHash }).from(runs).where(eq(runs.id, runId)))[0]!.hash;
+  return { context, adapter, engine, runId, old, oldRunner, newRunner, emit, move, chatStep, token };
 }
 
 type Chat = Awaited<ReturnType<typeof chat>>;
@@ -104,10 +105,13 @@ test("an idle chat whose session was lost, its harness moved since, starts fresh
   // Its runner came back without the session: the chat sleeps until its next message.
   await c.engine.reconcile(c.oldRunner, []);
   await c.move(c.newRunner);
+  const before = await c.token();
   await c.engine.sendChat(c.runId, "Third");
   await vi.waitFor(() => expect(c.adapter.sent).toContainEqual([c.old, "Third"]));
   await c.emit(c.old, SESSION_NOT_RUNNING);
   await freshOnNewRunner(c, "Third");
+  // The Job's token the old runner was given no longer works.
+  expect(await c.token()).not.toBe(before);
 });
 
 test("a skill invoked mid-chat, its harness moved since, ends the old session and starts the new one fresh on the harness's runner", async () => {
@@ -119,10 +123,12 @@ test("a skill invoked mid-chat, its harness moved since, ends the old session an
   );
   const [skill] = await c.context.db.select().from(skills).where(eq(skills.packageId, pkg.packageId));
   await c.move(c.newRunner);
+  const before = await c.token();
   await c.engine.sendChat(c.runId, "/tidy:tidy these rows", skill!.id);
   // Nothing waits for the old session's end: it is told to end, and the new one starts elsewhere.
   expect(c.adapter.stops).toContain(c.old);
   await freshOnNewRunner(c, "/tidy:tidy these rows");
+  expect(await c.token()).not.toBe(before);
   const [run] = await c.context.db.select().from(runs).where(eq(runs.id, c.runId));
   expect(run?.snapshot?.invokedSkills).toEqual([pkg.packageId]);
 });

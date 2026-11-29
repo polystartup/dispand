@@ -919,7 +919,7 @@ export class Engine {
       let followed = false;
       if (refresh && chat.sessionId && !chat.resumeAfterSession && chat.cliSessionId && chat.start) {
         // Moved: the old session is told to end and the new one starts elsewhere at once, with nothing to wait for.
-        const fresh = moved ? await followHarness(tx, chat, out, this.refused) : undefined;
+        const fresh = moved ? await followHarness(tx, chat, out, { refused: this.refused, secrets: this.secrets }) : undefined;
         followed = !!fresh;
         chat = fresh ?? (await replaceSession(tx, { ...chat, sessionId: chat.sessionId, start: chat.start }));
       }
@@ -2605,7 +2605,7 @@ export class Engine {
           .from(stepRuns)
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
           .for("update");
-        return now && followHarness(tx, now, moved, this.refused);
+        return now && followHarness(tx, now, moved, { refused: this.refused, secrets: this.secrets });
       });
       this.publish(moved);
       if (followed) return this.advance(step.runId);

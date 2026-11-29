@@ -116,14 +116,23 @@ export async function movedRunner(tx: Tx, step: StepRow): Promise<string | null>
 
 /**
  * An open chat whose session is gone (lost, or about to be replaced) and whose harness has moved
- * (`movedRunner`): its next session starts fresh on the harness's runner, its slot given back. Not
- * while that session still owes something: a pending question, or an answer the owner gave after the
- * agent's last message, which only that transcript can take; it resumes where it ran then, as before.
- * Undefined when it doesn't follow.
+ * (`movedRunner`): its next session starts fresh on the harness's runner, its slot given back, and a
+ * Job's token replaced, so the runner it leaves holds none that still works. Not while that session
+ * still owes something: a pending question, or an answer the owner gave after the agent's last
+ * message, which only that transcript can take; it resumes where it ran then, as before. Undefined
+ * when it doesn't follow.
  */
-export async function followHarness(tx: Tx, step: StepRow, out: Out[], refused: Refused): Promise<StepRow | undefined> {
+export async function followHarness(
+  tx: Tx,
+  step: StepRow,
+  out: Out[],
+  { refused, secrets }: { refused: Refused; secrets?: SecretBox | undefined },
+): Promise<StepRow | undefined> {
   expectRunLocked(tx, step.runId);
   if (!step.start?.interactive || !step.sessionId || !ACTIVE_STEP.includes(step.status)) return undefined;
+  const [run] = await tx.select({ source: runs.source, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, step.runId));
+  // Without the workspace's secrets its token can't be replaced: it stays where it ran, as `reopen` refuses.
+  if (!run || (run.tokenSealed && !secrets)) return undefined;
   const runnerId = await movedRunner(tx, step);
   if (!runnerId) return undefined;
   const [last] = await tx
@@ -146,6 +155,8 @@ export async function followHarness(tx: Tx, step: StepRow, out: Out[], refused: 
     )
     .limit(1);
   if (owed) return undefined;
+  const token = run.source === "agent" && secrets ? issueJobToken(secrets, step.runId) : null;
+  if (token) await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
   await release(tx, step, out, refused);
   await retell(tx, step.id);
   const [row] = await tx.update(stepRuns).set(freshSession(runnerId)).where(eq(stepRuns.id, step.id)).returning();
