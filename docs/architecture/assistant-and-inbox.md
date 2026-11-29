@@ -335,7 +335,10 @@
   (`failure_acknowledged_at`, `failure_acknowledged_by`), with a `job.failureAcknowledged` Audit
   row, and never changes its status. Its person may acknowledge it, or a manager of its workspace
   who may read it (`readableRun`, so never another person's Assistant chat or workflow run),
-  checked at use on the locked run. A chat that reopens clears its acknowledgement, so a later
+  checked at use on the locked run, in the run's own workspace whichever one the request names.
+  The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
+  acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one
+  made elsewhere shows there. A chat that reopens clears its acknowledgement, so a later
   failure needs its person again. Migration `0140` acknowledged, by nobody, the failures stored
   before. A failure, and its acknowledgement, wake only its person's `questions.stream`
   (`Engine.attentionChanged`, keyed by workspace and person), after the transaction commits, so

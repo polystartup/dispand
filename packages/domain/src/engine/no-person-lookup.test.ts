@@ -173,7 +173,13 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
   ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   // Whether the caller is the run's person, who may acknowledge its failure, and the Audit row that names it.
-  ["jobs/failures.ts", "acknowledgeFailure", "if (!run || (run.ownerId !== reader.ownerId && !manager)) return null;", 1, "identity"],
+  [
+    "jobs/failures.ts",
+    "mayAcknowledge",
+    'export const mayAcknowledge = (run: { ownerId: string | null }, userId: string, role: Access["role"]) => run.ownerId === userId || role === "owner" || role === "manager";',
+    1,
+    "identity",
+  ],
   [
     "jobs/failures.ts",
     "acknowledgeFailure",
