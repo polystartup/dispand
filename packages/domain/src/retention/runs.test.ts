@@ -7,6 +7,7 @@ import * as schema from "../db/schema.ts";
 import { artifacts, audit, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { ownerContext, recordScopes } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { STOPPED } from "../engine/errors.ts";
@@ -268,6 +269,36 @@ test("a run keeps its content while a step of it still goes on; a checkpoint sti
   expect((await db.select({ payload: questions.payload }).from(questions).where(eq(questions.id, "run_asked_permission")))[0]!.payload).toEqual(checkpoint);
   await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, "run_branch_other"));
   expect(await sweepContent(db, now)).toEqual({ runs: 1 });
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("an answer under way holds its run out of the sweep; once it is in, the next sweep empties its words too", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  await pastRun(db, "run_cp", { workspaceId, ownerId }, daysAgo(91));
+  await db.update(questions).set({ status: "pending", answer: null }).where(eq(questions.id, "run_cp_permission"));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // An answer's transaction, as `recordAnswer` takes it: the question locked, then written.
+  const answering = db.transaction(async (tx) => {
+    await tx.select({ id: questions.id }).from(questions).where(eq(questions.id, "run_cp_permission")).for("update");
+    locked();
+    await held;
+    await tx
+      .update(questions)
+      .set({ status: "answered", answer: { kind: "permission", decision: "deny", message: "Not this month" } })
+      .where(eq(questions.id, "run_cp_permission"));
+  });
+  await isLocked;
+  expect(await sweepContent(db, now)).toEqual({ runs: 0 });
+  release();
+  await answering;
+  expect(await sweepContent(db, now)).toEqual({ runs: 1 });
+  expect((await db.select({ answer: questions.answer }).from(questions).where(eq(questions.id, "run_cp_permission")))[0]!.answer).toEqual({
+    kind: "permission",
+    decision: "deny",
+  });
 });
 
 test("each organization's runs keep their content for its own period, which its owner sets", async () => {

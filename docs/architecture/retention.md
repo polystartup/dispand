@@ -31,8 +31,9 @@ by any of this.
 `sweepContent` (`retention/sweep.ts`, span `retention.sweep`, counted in `dispand.retention.removed`
 by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once the run
 has ended (succeeded or failed) longer ago than its organization's content period, retention hasn't
-emptied it (`runs.content_removed_at`, null until then, with a partial index on the runs still
-holding theirs), and no step of it is still running or waiting (a failed run's other branch may go
+emptied it (`runs.content_removed_at`, null until then, with a partial index on the runs still holding
+theirs, which the shortest period of any organization bounds before each run's own is checked:
+`period.ts`), and no step of it is still running or waiting (a failed run's other branch may go
 on; a step an ended run left pending never starts). An emptied run is over for good: its page
 offers no chat to continue (`continuationNode`), continuing it or sending it a message is refused
 (`reopen`, `Engine.chatInput`, under the run's lock, which the sweep takes too), and a message it

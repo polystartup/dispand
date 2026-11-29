@@ -49,6 +49,7 @@ const NOT_USES: Record<string, string> = {
   "engine/roots.ts": "writes a checkpoint's Approval, which is no escalation",
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",
+  "retention/runs.ts": "lists the column among what retention keeps of a question: never reads, answers or notifies one",
 };
 
 function files(dir: string): string[] {

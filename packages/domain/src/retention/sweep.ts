@@ -45,14 +45,18 @@ export async function sweepContent(db: Db, now: Date): Promise<{ runs: number }>
             .where(and(runContentDue(now), gt(runs.id, after)))
             .orderBy(asc(runs.id))
             .limit(RUN_BATCH);
-          for (const { id } of due) if (await removeRunContent(db, id, now)) removed++;
+          // Counted as each commits: a later failure leaves what was removed counted.
+          for (const { id } of due)
+            if (await removeRunContent(db, id, now)) {
+              removed++;
+              counts.counter("dispand.retention.removed").add(1, { "dispand.retention.kind": "run" });
+            }
           if (due.length < RUN_BATCH) break;
           after = due.at(-1)!.id;
         }
       },
     );
     span.setAttribute("dispand.retention.runs", removed);
-    if (removed > 0) counts.counter("dispand.retention.removed").add(removed, { "dispand.retention.kind": "run" });
     return { runs: removed };
   });
 }
