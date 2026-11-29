@@ -55,7 +55,8 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
   const manages = role === "owner" || role === "manager";
   // Revoking fails what still runs there: the confirmation says so, whoever's it is.
   const work = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
-  const remains = !!work.data && (work.data.work.length > 0 || !!work.data.otherWork);
+  // Unknown (still loading, or failed) counts as remaining: deleting fails what runs there.
+  const remains = !work.data || work.data.work.length > 0 || !!work.data.otherWork;
   const updating = runner.runnerUpdate === "updating";
 
   async function save() {

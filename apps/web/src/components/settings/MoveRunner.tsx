@@ -49,6 +49,8 @@ export function MoveRunner({ runner }: { runner: Runner }) {
   const [targetId, setTargetId] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The runner the harnesses went to: the receipt keeps naming it whatever is picked next.
+  const [movedTo, setMovedTo] = useState("");
   const move = useMutation(orpc.runners.move.mutationOptions());
   const target = others.find((r) => r.id === targetId);
   if (!others.length) return null;
@@ -57,6 +59,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
     setError(null);
     try {
       await move.mutateAsync({ runnerId: runner.id, targetId });
+      setMovedTo(target?.name ?? "");
     } catch (e) {
       setError(refusal(e, t("move.failed")));
     }
@@ -114,8 +117,8 @@ export function MoveRunner({ runner }: { runner: Runner }) {
       )}
       {done && (
         <div role="status" className="space-y-1">
-          <p>{t("move.moved", { count: done.harnesses.length, to: target?.name ?? "" })}</p>
-          {done.bypass.length > 0 && <p className="text-muted">{t("move.bypass", { names: done.bypass.join(", "), to: target?.name ?? "" })}</p>}
+          <p>{t("move.moved", { count: done.harnesses.length, to: movedTo })}</p>
+          {done.bypass.length > 0 && <p className="text-muted">{t("move.bypass", { names: done.bypass.join(", "), to: movedTo })}</p>}
           {done.codex && <p className="text-muted">{t("move.codex")}</p>}
           <p className="text-muted">{t("move.folders")}</p>
         </div>

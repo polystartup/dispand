@@ -2278,18 +2278,19 @@ export class Engine {
 
   /** A runner was revoked: its open sessions never come back, so their steps (and runs) fail. */
   /**
-   * The runner's harnesses moved to another (`runners.move`). A step with no session yet starts on
-   * its harness's runner by itself, but one a former session left pending keeps this runner's id,
-   * for which a later revoke would fail it (`lostScope`): it is freed of it. Live sessions, and steps
-   * that resume one, stay where they ran.
+   * The runner's harnesses moved to another (`runners.move`), in the move's own transaction. A step
+   * with no session yet starts on its harness's runner by itself, but one a former session left
+   * pending keeps this runner's id, for which a later revoke would fail it (`lostScope`): it is freed
+   * of it. Live sessions, and steps that resume one, stay where they ran.
    */
-  async runnerMoved(runnerId: string): Promise<void> {
-    const freed = await this.db
+  async runnerMoved(tx: Tx, runnerId: string): Promise<number> {
+    const freed = await tx
       .update(stepRuns)
       .set({ runnerId: null })
       .where(and(eq(stepRuns.runnerId, runnerId), eq(stepRuns.status, "pending"), isNull(stepRuns.sessionId)))
       .returning({ id: stepRuns.id });
     spanEvent("engine.runnerMoved", { "dispand.runner.id": runnerId, "dispand.steps": freed.length });
+    return freed.length;
   }
 
   async runnerRevoked(runnerId: string): Promise<void> {

@@ -7,6 +7,7 @@ import { cliProblem } from "../engine/problems.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { message, storedText } from "../messages/index.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { emitLog } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
 
 const CLI = { "claude-code": ["claude", "Claude Code"], codex: ["codex", "Codex"] } as const;
@@ -43,7 +44,9 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
     const list = await tx
       .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode })
       .from(harnesses)
-      .where(and(eq(harnesses.runnerId, source.id), eq(harnesses.workspaceId, workspaceId)));
+      .where(and(eq(harnesses.runnerId, source.id), eq(harnesses.workspaceId, workspaceId)))
+      // Locked, so an edit of one (its CLI, its mode) waits: the target is checked against what moves.
+      .for("update");
     for (const h of list) {
       const [cli, label] = CLI[h.kind as keyof typeof CLI];
       if (!target.clis[cli]) throw new ORPCError("BAD_REQUEST", message("harness.cliNotReported", { cli: label }));
@@ -51,6 +54,8 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
       const reason = problem && storedText(problem);
       if (reason && "key" in reason) throw new ORPCError("CONFLICT", message(reason.key, reason.values));
     }
+    // Steps a former session left pinned to the source, freed with the move: nothing is lost between the two.
+    await context.engine.runnerMoved(tx, source.id);
     if (!list.length) return list;
     await tx
       .update(harnesses)
@@ -72,7 +77,7 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
       });
     return list;
   });
-  await context.engine.runnerMoved(input.runnerId);
+  emitLog("runners", "info", "runner harnesses moved", { "dispand.runner.id": input.runnerId, "dispand.count": moved.length });
   return {
     harnesses: moved.map(({ id, name }) => ({ id, name })),
     // What the target doesn't report, for the manager to check there.
