@@ -27,8 +27,12 @@
   every change an older runner can't parse or honor; a test fails on most changes to the messages'
   schemas until `PROTOCOL_DIGEST`, beside it, is set again). An older runner is refused with 426 "update
   the runner" and its version recorded (`runners.protocol_version`; runners seen before protocol 2
-  were set to 1 by migration 0009), so `runners.list` reports it `outdated` with the command that
-  updates it in place (`install.sh --update`); any other version gets 400. `RunnerHub`
+  were set to 1 by migration 0009), so `runners.list` reports it `outdated` with what updates it in
+  place: the runner image built from the server's commit (`runners/image.ts`, `sha-<7 characters>`;
+  the build records the commit, `DISPAND_COMMIT`), pulled and run on each setup target, and, unless
+  its last hello said `sandboxed`, `install.sh --update`. A newer numeric version is recorded the same
+  way and refused with 400, so a runner ahead of its server shows as outdated too, with the same
+  image; any other version gets 400. `RunnerHub`
   (`packages/domain/src/runners/hub.ts`, one per app) hands each event to
   its handler (the engine), raises `runners.last_seq`, then acks it; seqs at or below it are
   acked and dropped. Events aren't stored by the hub: the engine keeps transcripts itself.

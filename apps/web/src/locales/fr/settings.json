@@ -6,7 +6,16 @@
     "outdated": "À mettre à jour"
   },
   "outdatedRunner": {
-    "text": "Le runner {{name}} doit être mis à jour avant de pouvoir se connecter. Lancez ceci sur sa machine (son appairage et ses réglages sont conservés) :",
+    "text": "Le runner {{name}} doit être mis à jour avant de pouvoir se connecter. Son appairage et ses réglages sont conservés.",
+    "ahead": "Le runner {{name}} est plus récent que ce Dispand et ne peut pas se connecter : lancez la version construite pour ce Dispand, ou mettez Dispand à jour. Son appairage et ses réglages sont conservés.",
+    "image": "Lancez sur sa machine l’image du runner construite pour ce Dispand, <0>{{image}}</0> :",
+    "imageIfContainer": "S’il tourne dans un conteneur, lancez sur sa machine l’image du runner construite pour ce Dispand, <0>{{image}}</0> :",
+    "compose": "Avec Docker Compose, dans le dossier de son compose.yaml :",
+    "composeCommand": "Commande de mise à jour Docker Compose de {{name}}",
+    "vm": "Sur une machine installée par cloud-init.sh (tout cloud, AWS, Azure, les images de VM) :",
+    "vmCommand": "Commande de mise à jour cloud-init.sh de {{name}}",
+    "others": "Comment se mettent à jour les autres installations",
+    "bare": "S’il a été installé avec install.sh, lancez ceci sur sa machine :",
     "command": "Commande de mise à jour de {{name}}"
   },
   "memory": {

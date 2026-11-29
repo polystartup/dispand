@@ -1,5 +1,5 @@
 import { type AriaAttributes, cloneElement, isValidElement, type ReactNode, useId } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
 /** The shared look of a settings list: one rounded card of rows. */
@@ -31,20 +31,69 @@ export function StatusDot({ status }: { status: "online" | "offline" | "outdated
   );
 }
 
-/** For each runner too old to connect: the command that updates it on its machine. */
-export function OutdatedRunners({ runners }: { runners: { id: string; name: string; status: string; updateCommand?: string; runnerUpdate?: string }[] }) {
+/** Where each kind of runner setup says how it updates. */
+const UPDATE_DOCS = "https://github.com/polystartup/dispand/blob/main/deploy/README.md#runner-protocol-changes";
+
+/** A command to run on a runner's machine. */
+function Command({ label, children }: { label: string; children: string }) {
+  return (
+    <pre aria-label={label} className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-3 font-mono text-[12.5px]">
+      {children}
+    </pre>
+  );
+}
+
+/**
+ * For each runner refused for another protocol (older than this Dispand, or ahead of it): what
+ * to run on its machine. A container runner runs the image built from this Dispand's commit; a
+ * runner installed with install.sh updates with it; one that may be either gets both.
+ */
+export function OutdatedRunners({
+  runners,
+}: {
+  runners: {
+    id: string;
+    name: string;
+    status: string;
+    ahead?: boolean;
+    imageUpdate?: { image: string; compose: string; vm: string };
+    updateCommand?: string;
+    runnerUpdate?: string;
+  }[];
+}) {
   const { t } = useTranslation("settings");
   return runners
     .filter((r) => r.status === "outdated" && !["available", "updating", "current"].includes(r.runnerUpdate ?? ""))
     .map((r) => (
       <section key={r.id} role="status" className="mb-4 space-y-2 rounded-xl border border-line p-4">
-        <p className="text-[14px]">{t("outdatedRunner.text", { name: r.name })}</p>
-        <pre
-          aria-label={t("outdatedRunner.command", { name: r.name })}
-          className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-3 font-mono text-[12.5px]"
-        >
-          {r.updateCommand}
-        </pre>
+        <p className="text-[14px]">{t(r.ahead ? "outdatedRunner.ahead" : "outdatedRunner.text", { name: r.name })}</p>
+        {r.imageUpdate && (
+          <>
+            <p className="text-[14px]">
+              <Trans
+                t={t}
+                i18nKey={r.updateCommand ? "outdatedRunner.imageIfContainer" : "outdatedRunner.image"}
+                values={{ image: r.imageUpdate.image }}
+                components={[<code className="break-all font-mono text-[12.5px]" />]}
+              />
+            </p>
+            <p className="text-[13px] text-muted">{t("outdatedRunner.compose")}</p>
+            <Command label={t("outdatedRunner.composeCommand", { name: r.name })}>{r.imageUpdate.compose}</Command>
+            <p className="text-[13px] text-muted">{t("outdatedRunner.vm")}</p>
+            <Command label={t("outdatedRunner.vmCommand", { name: r.name })}>{r.imageUpdate.vm}</Command>
+            <p className="text-[13px]">
+              <a href={UPDATE_DOCS} target="_blank" rel="noreferrer" className="underline">
+                {t("outdatedRunner.others")}
+              </a>
+            </p>
+          </>
+        )}
+        {r.updateCommand && (
+          <>
+            <p className="text-[14px]">{t("outdatedRunner.bare")}</p>
+            <Command label={t("outdatedRunner.command", { name: r.name })}>{r.updateCommand}</Command>
+          </>
+        )}
       </section>
     ));
 }

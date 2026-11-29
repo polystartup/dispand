@@ -412,7 +412,6 @@ async function run(args: string[]) {
       server: async () => (server ? { s: server, done: async () => {} } : Promise.reject(new Error(`this runner has no MCP server ${tool} in its config`))),
     };
   };
-  const using = <T>(done: () => Promise<void>, run: () => Promise<T>) => run().finally(done);
   /** Tools being listed: one listing per tool at a time, so the server can't pile up processes. */
   const listing = new Set<string>();
   const discover = (requestId: string, tool: string | PluginServer) => {
@@ -420,7 +419,7 @@ async function run(args: string[]) {
     if (listing.has(key)) return conn.reply({ type: "tool.discovered", requestId, error: `the MCP server ${name} is already being listed` });
     listing.add(key);
     void server()
-      .then(({ s, done }) => using(done, () => discoverTool(name, s)))
+      .then(({ s, done }) => discoverTool(name, s).finally(done))
       .then(
         (actions) => conn.reply({ type: "tool.discovered", requestId, actions }),
         (err: unknown) => conn.reply({ type: "tool.discovered", requestId, error: (err as Error).message }),
@@ -446,7 +445,7 @@ async function run(args: string[]) {
     ];
     const guard = { forbidden: codexDenied([...machine, ...credentials]), secrets: [token, ...credentialValues(credentials)] };
     void server()
-      .then(({ s, done }) => using(done, () => callTool(name, s, action, args, guard)))
+      .then(({ s, done }) => callTool(name, s, action, args, guard).finally(done))
       .then(
         ({ content, isError, hasMore }) => conn.reply({ type: "tool.called", requestId, content, isError, ...(hasMore ? { hasMore } : {}) }),
         (err: unknown) => conn.reply({ type: "tool.called", requestId, error: (err as Error).message }),
@@ -459,6 +458,7 @@ async function run(args: string[]) {
   const conn: Connection = new Connection({
     server: config.server,
     token,
+    container: !!image,
     seqPath: join(state, "state.json"),
     backlogPath: join(state, "backlog.jsonl"),
     hello: async () => {

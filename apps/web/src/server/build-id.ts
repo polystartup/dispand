@@ -5,5 +5,8 @@
  */
 export const BUILD_ID = (import.meta.env.DISPAND_BUILD_ID as string | undefined) ?? "development";
 
+/** The commit this build was made from (`DISPAND_COMMIT` at `vite build`), or undefined: names the runner image Settings gives. */
+export const COMMIT = (import.meta.env.DISPAND_COMMIT as string | undefined) || undefined;
+
 /** The header every API response carries it in, for the page to compare with its own (`lib/build-watch.ts`). */
 export const BUILD_HEADER = "dispand-build";
