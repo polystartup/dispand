@@ -64,5 +64,12 @@
     "approver": "Paused: the person who answered can no longer answer",
     "worker": "Paused: its worker is gone",
     "grant": "Paused: its grant ended mid-turn; it goes on once its worker is gone"
+  },
+  "work": {
+    "title": "Your work",
+    "subtitle": "Everything you ran in this workspace: workflow runs, Jobs and chats, newest first.",
+    "emptyTitle": "Nothing has run yet",
+    "emptyText": "Your workflow runs, your Jobs and your chats show up here once they start.",
+    "link": "All your runs, Jobs and chats are in Your work."
   }
 }
