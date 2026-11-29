@@ -21,7 +21,12 @@ resumes its transcript, unless the harness said it can't (an `error` event of ki
 the resumed CLI failed before reporting anything). When no transcript can resume or the harness changed, the normal start path
 creates a fresh session on the same step, told the conversation so far in its start prompt (the
 newest turns that fit the prompt bound); the owner's messages since the agent's last answer go
-to it again as messages, with their files. Its visible messages, attachments, and questions keep
+to it again as messages, with their files. A chat follows its harness: once the harness names
+another runner, its next session starts that way on the harness's runner, with or without an
+explicit continuation, and also when an open chat's lost session gets its next message or a skill
+replaces its session (`followHarness`). An open chat whose gone session still has a question
+open, or an answer given after the agent's last message, resumes where it ran instead: only that
+transcript can take it. A live session is never moved. Its visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
 that already ran, or a finished run's skipped branches, don't run again. A send racing a failure
 keeps its draft for the owner to edit or resend. A message queued before a run failed or was

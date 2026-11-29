@@ -468,7 +468,12 @@ is durable across server restarts. The resumed session retains its transcript bu
 current tool permissions and its fresh token. Cloud transcript inheritance is restricted to
 the same owner and step, and every unanswered inherited call is marked interrupted instead
 of executed. A revoked historical runner is refused before the Job becomes active. Failed
-or stopped Jobs and workflow runs cannot be reopened.
+or stopped Jobs and workflow runs cannot be reopened. A chat whose harness now names another
+runner never resumes on the old one: its next session starts fresh on the harness's runner,
+told the conversation. When an open chat moves that way (its session lost, or replaced by a
+skill), its Job token is rotated in the same transaction, so the runner it left holds no token
+that still works. A personal step's credential stays bound to its enrollment's runner: it moves
+only when its owner continues it and its credential is chosen again.
 
 A person may explicitly invoke an installed skill from the Assistant composer. Its
 skill id is resolved server-side, within the workspace, and extends only that conversation's snapshot (`invokedSkills`)
