@@ -910,6 +910,7 @@ export const NOT_TOOLS: string[] = [
   "organization.directory",
   "organization.assign",
   "organization.unassign",
+  "organization.invite",
   "organization.removeMember",
   "organization.transferOwnership",
   "organization.archiveMember",
