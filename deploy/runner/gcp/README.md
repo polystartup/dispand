@@ -36,7 +36,7 @@ gcloud compute instances create dispand-runner --zone=<zone> --machine-type=e2-m
 ```
 
 The VM is created only once its network and SSH rule are: a rule left from an earlier run could let
-in other addresses. The user data holds no secret and no server address: anything on the VM can read it from the
+in other addresses. If a step fails, fix it and run the lines from that step on. The user data holds no secret and no server address: anything on the VM can read it from the
 metadata server. Cloud Shell asks once to authorize `gcloud`; run
 `gcloud services enable compute.googleapis.com` first in a project that never used Compute Engine.
 

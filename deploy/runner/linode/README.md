@@ -21,8 +21,8 @@ In [Cloud Manager](https://cloud.linode.com/):
 1. Create the firewall first (the one the Linode form can create has no rules): **Firewalls**,
    **Create Firewall**, **Custom Firewall**, inbound policy **Drop**, outbound **Accept**. Then on
    its **Rules**, **Add an Inbound Rule**: TCP, port 22, sources your addresses (`<address>/32`),
-   action **Accept**, and **Save Changes**. Don't use the **Public** template: it lets SSH in from
-   anywhere.
+   action **Accept**, and **Save Changes**. Don't use the **Public** template: it lets SSH and ICMP
+   in from anywhere.
 2. [Create a Linode](https://cloud.linode.com/linodes/create): **Ubuntu 24.04 LTS**, a region,
    **Shared CPU**, **Linode 4 GB** (2 vCPUs), and your SSH key.
 3. Expand **Add User Data** and paste these lines, with the runner image Dispand names when you add
@@ -48,9 +48,12 @@ fw="$(linode-cli firewalls create --label dispand-runner --rules.inbound_policy 
   --text --no-headers --format id)"
 linode-cli linodes create --label dispand-runner --region <region> --type g6-standard-2 --image linode/ubuntu24.04 \
   --authorized_keys "$(cat ~/.ssh/id_ed25519.pub)" --interface_generation linode \
-  --interfaces "[{\"public\":{},\"default_route\":{\"ipv4\":true,\"ipv6\":true},\"firewall_id\":$fw}]" \
+  --interfaces "[{\"public\":{},\"firewall_id\":$fw}]" \
   --metadata.user_data "$(base64 < user-data.sh | tr -d '\n')"
 ```
+
+On an account that allows only configuration profile interfaces, replace the two interface flags
+with `--interface_generation legacy_config --firewall_id "$fw"`.
 
 ## Pair it
 
