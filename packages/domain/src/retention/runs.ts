@@ -1,7 +1,6 @@
 import { and, eq, inArray, isNull, lt, notExists, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
-import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
 
@@ -91,6 +90,7 @@ export const RUN_ROWS = [
     ["text", "files", "toolCall", "result"],
     ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "delivering"],
   ),
+  // A message still queued is closed (`removed`), so nothing edits, steers or sends it again.
   rows(chatQueue, ["text", "files", "error"], ["id", "position", "ownerId", "runId", "stepRunId", "state", "skillId", "ackedAt", "createdAt", "updatedAt"]),
   rows(artifacts, ["title", "code"], ["id", "runId", "stepRunId", "messageId", "format", "replaces", "createdAt"]),
   rows(
@@ -137,9 +137,11 @@ export const RUN_ROWS = [
 export const RUN_ROWS_DELETED = [messageParts, cloudSessions] as const;
 
 /**
- * A run whose content its organization's period has passed: not emptied yet, over (no step of it
- * still open either: a failed run's other branch may go on), and ended before the period. Once
- * emptied, it is never reopened (`reopen`), so it is emptied once.
+ * A run whose content its organization's period has passed: not emptied yet, over, ended before the
+ * period, and nothing of it live: no step still running or waiting (a failed run's other branch may
+ * go on; a pending step of an ended run never starts), no question still to answer (a checkpoint's
+ * Approval outlives its stopped run). Once emptied, it is never reopened (`continuationNode`), so it
+ * is emptied once.
  */
 export const runContentDue = (now: Date) => {
   const days = sql`(select ${organizations.contentRetentionDays} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${runs.workspaceId})`;
@@ -147,7 +149,8 @@ export const runContentDue = (now: Date) => {
     isNull(runs.contentRemovedAt),
     inArray(runs.status, ["succeeded", "failed"]),
     lt(runs.finishedAt, sql`${now.toISOString()}::timestamptz - make_interval(days => ${days})`),
-    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, OPEN_STEP)})`),
+    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
+    notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
   );
 };
 
@@ -184,7 +187,15 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     const steps = tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
     await tx.delete(messageParts).where(inArray(messageParts.messageId, tx.select({ id: messages.id }).from(messages).where(eq(messages.runId, runId))));
     await tx.update(messages).set({ text: "", files: null, toolCall: null, result: null }).where(eq(messages.runId, runId));
-    await tx.update(chatQueue).set({ text: "", files: null, error: null }).where(eq(chatQueue.runId, runId));
+    await tx
+      .update(chatQueue)
+      .set({
+        text: "",
+        files: null,
+        error: null,
+        state: sql`case when ${chatQueue.state} in ('pending', 'steering') then 'removed' else ${chatQueue.state} end`,
+      })
+      .where(eq(chatQueue.runId, runId));
     await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
     await tx
       .update(questions)

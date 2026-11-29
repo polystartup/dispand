@@ -30,12 +30,15 @@ by any of this.
 
 `sweepContent` (`retention/sweep.ts`, span `retention.sweep`, counted in `dispand.retention.removed`
 by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once the run
-has ended (succeeded or failed) longer ago than its organization's content period, no step of it
-is still open (a failed run's other branch may still go on), and retention hasn't emptied it
-(`runs.content_removed_at`, null until then, with a partial index on the runs still holding theirs).
-An emptied run is over for good: continuing its chat is refused (`reopen`, under the run's lock,
-which the sweep takes too), so nothing is sent again, delivered, approved or written into it, and
-it is emptied once. The sweep lists the workspaces with a due run under SYSTEM,
+has ended (succeeded or failed) longer ago than its organization's content period, retention hasn't
+emptied it (`runs.content_removed_at`, null until then, with a partial index on the runs still
+holding theirs), and nothing of it is live: no step still running or waiting (a failed run's other
+branch may go on; a step an ended run left pending never starts), and no question still to answer
+(a checkpoint's Approval outlives its stopped run). An emptied run is over for good: its page offers
+no chat to continue (`continuationNode`), continuing it is refused (`reopen`, under the run's lock,
+which the sweep takes too), and a message it still had queued is closed (`removed`), so nothing is
+sent, edited, delivered, approved or written into it again, and it is emptied once. Its view carries
+`contentRemovedAt`. The sweep lists the workspaces with a due run under SYSTEM,
 from ids, statuses and times only, and works in each workspace's scope (`eachScope`): through the
 due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run
 first and skips it while another transaction holds it (a chat reopening), for a later sweep. Each
@@ -51,7 +54,7 @@ column it doesn't list, or on a table pointing at a run's rows that isn't listed
 | `step_runs` | `start` (its prompt), `outputs`, `error` | Every id, the session's and the CLI's included; status, harness, placement, native plugins (ids and names), slot and queue state; every time; the token counts |
 | `messages` | `text`, `files`, `tool_call`, `result` | The row: id, position, role, author, run and step, its times |
 | `message_parts` | The rows | |
-| `chat_queue` | `text`, `files`, `error` | The row: id, position, state, skill id, its times |
+| `chat_queue` | `text`, `files`, `error`; a message still queued is closed (`removed`) | The row: id, position, state, skill id, its times |
 | `artifacts` | `title`, `code` | The row: id, format, the artifact it replaces, its message, its time |
 | `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text); what it offered to remember (`remember`, which may hold a command's words; a rule someone chose to remember is kept where it was saved) | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; the tool and action asked about as configured (`about`) |
 | `cloud_sessions` | The rows: a cloud session's history as its model saw it, its start and queued messages | The step keeps the session's id and token counts |
