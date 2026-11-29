@@ -170,7 +170,7 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
         imageField,
         {
           label: t("addRunner.oracle.cli"),
-          value: `curl -fsSLO ${RAW}/oracle/stack.zip && stack="$(oci resource-manager stack create --compartment-id <compartment OCID> --config-source stack.zip --terraform-version 1.5.x --display-name dispand-runner --query data.id --raw-output --variables "{\\"tenancy_ocid\\": \\"<tenancy OCID>\\", \\"compartment_ocid\\": \\"<compartment OCID>\\", \\"region\\": \\"<region>\\", \\"ssh_public_key\\": \\"$(cat ~/.ssh/id_ed25519.pub)\\", \\"ssh_source_cidr\\": \\"<address>/32\\", \\"runner_image\\": \\"${image}\\"}")" && oci resource-manager job create-apply-job --stack-id "$stack" --execution-plan-strategy AUTO_APPROVED --wait-for-state SUCCEEDED --wait-for-state FAILED`,
+          value: `curl -fsSLO ${RAW}/oracle/stack.zip && stack="$(oci resource-manager stack create --compartment-id <compartment OCID> --config-source stack.zip --terraform-version 1.5.x --display-name dispand-runner --query data.id --raw-output --variables "{\\"tenancy_ocid\\": \\"<tenancy OCID>\\", \\"compartment_ocid\\": \\"<compartment OCID>\\", \\"region\\": \\"<region>\\", \\"ssh_public_key\\": \\"<your SSH public key>\\", \\"ssh_source_cidr\\": \\"<address>/32\\", \\"runner_image\\": \\"${image}\\"}")" && oci resource-manager job create-apply-job --stack-id "$stack" --execution-plan-strategy AUTO_APPROVED --wait-for-state SUCCEEDED --wait-for-state FAILED`,
         },
       ];
     case "digitalocean":

@@ -34,13 +34,14 @@ trial credits, whose resources go when the trial ends unless you upgrade).
 
 Then **Next**, keep **Run apply**, and **Create**.
 
-Or with the OCI CLI (the console's Cloud Shell has it signed in), the OCIDs and region filled in:
+Or with the OCI CLI (the console's Cloud Shell has it signed in), with your OCIDs, region and SSH
+public key filled in:
 
 ```sh
 curl -fsSLO https://github.com/polystartup/dispand/raw/main/deploy/runner/oracle/stack.zip
 stack="$(oci resource-manager stack create --compartment-id <compartment OCID> --config-source stack.zip \
   --terraform-version 1.5.x --display-name dispand-runner --query data.id --raw-output --variables \
-  "{\"tenancy_ocid\": \"<tenancy OCID>\", \"compartment_ocid\": \"<compartment OCID>\", \"region\": \"<region>\", \"ssh_public_key\": \"$(cat ~/.ssh/id_ed25519.pub)\", \"ssh_source_cidr\": \"<address>/32\", \"runner_image\": \"<image>\"}")"
+  "{\"tenancy_ocid\": \"<tenancy OCID>\", \"compartment_ocid\": \"<compartment OCID>\", \"region\": \"<region>\", \"ssh_public_key\": \"<your SSH public key>\", \"ssh_source_cidr\": \"<address>/32\", \"runner_image\": \"<image>\"}")"
 oci resource-manager job create-apply-job --stack-id "$stack" --execution-plan-strategy AUTO_APPROVED \
   --wait-for-state SUCCEEDED --wait-for-state FAILED
 ```

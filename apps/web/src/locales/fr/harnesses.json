@@ -175,7 +175,7 @@
       "label": "Oracle Cloud",
       "deploy": "Déployer sur Oracle Cloud",
       "text": "Nommez la stack et choisissez son compartiment, puis donnez votre clé publique SSH, les adresses autorisées à joindre SSH (la vôtre, en <adresse>/32), cette image du runner comme Runner image, et une forme : AMD (amd64) ou Ampere (arm64, dans l’offre Always Free). Gardez Run apply.",
-      "cli": "Ou avec l’OCI CLI, dans Cloud Shell, avec les OCID et la région"
+      "cli": "Ou avec l’OCI CLI, dans Cloud Shell, avec vos OCID, votre région et votre clé publique SSH"
     },
     "digitalocean": {
       "label": "DigitalOcean",
