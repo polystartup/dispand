@@ -35,7 +35,9 @@
   ([Retention](../architecture/retention.md) lists every column). An emptied run is over for good:
   its chat can't be continued, so no answer, approval or message of it is delivered or used again. The sweep runs in each workspace's
   scope, from a list read under SYSTEM of ids, statuses and times only, and writes nothing else.
-  What a runner's CLI keeps on its own machine is outside its reach.
+  What a runner's CLI keeps on its own machine is outside its reach. The same sweep empties a row
+  change's values (`events.before`, `after`) and a polled item's content once recorded before the
+  period, unless a deferred fire or a deferred item still needs them; both rows stay.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.

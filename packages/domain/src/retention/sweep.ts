@@ -1,10 +1,11 @@
 import { and, asc, eq, gt } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { runs, workspaces } from "../db/schema.ts";
+import { agents, events, pollItems, runs, triggers, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { removeRunContent, runContentDue } from "./runs.ts";
+import { eventContentDue, pollContentDue, removeEventContent, removePollContent } from "./triggers.ts";
 
 const traces = tracer("retention");
 const counts = meter("retention");
@@ -12,15 +13,23 @@ const counts = meter("retention");
 /** Runs read per statement, each emptied in a transaction of its own, so no sweep holds a long lock. */
 export const RUN_BATCH = 100;
 
-/** The workspaces with a run whose content is due, read under SYSTEM from ids, statuses and times only. */
+/** The workspaces with a run, an event or a polled item whose content is due, read under SYSTEM from ids, statuses and times only. */
 export async function contentSweepScopes(db: Db, now: Date): Promise<Scope[]> {
-  return inScope(SYSTEM, () =>
-    db
-      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
-      .from(runs)
-      .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
-      .where(runContentDue(now)),
+  const scope = { organizationId: workspaces.organizationId, workspaceId: workspaces.id };
+  const lists = await inScope(SYSTEM, () =>
+    Promise.all([
+      db.selectDistinct(scope).from(runs).innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)).where(runContentDue(now)),
+      db.selectDistinct(scope).from(events).innerJoin(workspaces, eq(workspaces.id, events.workspaceId)).where(eventContentDue(now)),
+      db
+        .selectDistinct(scope)
+        .from(pollItems)
+        .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+        .where(pollContentDue(now)),
+    ]),
   );
+  return [...new Map(lists.flat().map((s) => [s.workspaceId, s])).values()];
 }
 
 /**
@@ -28,11 +37,13 @@ export async function contentSweepScopes(db: Db, now: Date): Promise<Scope[]> {
  * keeping the records (`docs/architecture/retention.md`): per workspace (`eachScope`; once, as is, on a
  * single-tenant database), each due run in its own transaction (`removeRunContent`), through the runs
  * in id order, `RUN_BATCH` at a time, so a run it skips (locked) waits for the next sweep instead of
- * holding this one. Each run emptied gets its Audit row in the same transaction.
+ * holding this one. Each run emptied gets its Audit row in the same transaction. Then the values of
+ * due events and the content of due polled items, in batches (`triggers.ts`).
  */
-export async function sweepContent(db: Db, now: Date): Promise<{ runs: number }> {
+export async function sweepContent(db: Db, now: Date): Promise<{ runs: number; events: number; items: number }> {
   return inSpan(traces, "retention.sweep", {}, errorKind, async (span) => {
     let removed = 0;
+    let emptied = { events: 0, items: 0 };
     await eachScope(
       db,
       (db) => contentSweepScopes(db, now),
@@ -54,9 +65,10 @@ export async function sweepContent(db: Db, now: Date): Promise<{ runs: number }>
           if (due.length < RUN_BATCH) break;
           after = due.at(-1)!.id;
         }
+        emptied = { events: emptied.events + (await removeEventContent(db, now)), items: emptied.items + (await removePollContent(db, now)) };
       },
     );
-    span.setAttribute("dispand.retention.runs", removed);
-    return { runs: removed };
+    span.setAttributes({ "dispand.retention.runs": removed, "dispand.retention.events": emptied.events, "dispand.retention.items": emptied.items });
+    return { runs: removed, ...emptied };
   });
 }

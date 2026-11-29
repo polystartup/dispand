@@ -75,14 +75,14 @@
   },
   "dataRetention": {
     "title": "Data retention",
-    "text": "For the whole organization: how long deleted people, Audit records and run transcripts are kept before they are removed for good.",
+    "text": "For the whole organization: how long deleted people, Audit records and content are kept before they are removed for good.",
     "personBefore": "Permanently delete users and their data",
     "personAfter": "days after deletion",
     "auditBefore": "Prune audit records older than",
     "auditAfter": "days",
-    "contentBefore": "Remove run transcripts older than",
-    "contentAfter": "days after the run ends",
-    "contentKept": "Messages, questions and answers, tool calls and artifacts go. What happened stays: each run's status, times, who or what started it and its token counts.",
+    "contentBefore": "Remove run transcripts, row change values and polled items older than",
+    "contentAfter": "days",
+    "contentKept": "Messages, questions and answers, tool calls, artifacts, the values a row change carried and what a poll found go. What happened stays: each run's status, times, who or what started it and its token counts, and each change and polled item.",
     "save": "Save",
     "range": "A whole number of days from {{min}} to {{max}}"
   },
