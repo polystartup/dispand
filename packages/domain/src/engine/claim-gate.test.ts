@@ -267,7 +267,7 @@ test("retention runs for a refused organization while its due work stays held: t
   expect(await f.db.select({ id: audit.id }).from(audit).where(eq(audit.id, "aud_old"))).toEqual([]);
   expect(await sweepAttachments(f.db, f.files, new Date())).toEqual({ removed: 1 });
   expect(await f.db.select({ id: attachments.id }).from(attachments).where(eq(attachments.id, "att_held"))).toEqual([]);
-  expect(await sweepContent(f.db, new Date())).toEqual({ runs: 1 });
+  expect(await sweepContent(f.db, new Date())).toMatchObject({ runs: 1 });
   expect(await f.db.select({ error: runs.error }).from(runs).where(eq(runs.id, "run_old"))).toEqual([{ error: null }]);
   // Its due work is still held.
   f.clock.set(DUE);

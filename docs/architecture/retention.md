@@ -56,11 +56,13 @@ column it doesn't list, or on a table pointing at a run's rows that isn't listed
 | `message_parts` | The rows | |
 | `chat_queue` | `text`, `files`, `error`; a message still queued is closed (`removed`) | The row: id, position, state, skill id, its times |
 | `artifacts` | `title`, `code` | The row: id, format, the artifact it replaces, its message, its time |
-| `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text); what it offered to remember (`remember`, which may hold a command's words; a rule someone chose to remember is kept where it was saved). A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and it holds the root's kind, agents' names and counts, no one's words | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; the tool and action asked about as configured (`about`) |
+| `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text); what it offered to remember (`remember`, which may hold a command's words; a rule someone chose to remember is kept where it was saved). A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and it holds the root's kind, agents' names and counts, no one's words; answered later, it keeps its decision and no words (`Engine.recordAnswer`, through the same `retention/words.ts`) | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; the tool and action asked about as configured (`about`) |
 | `cloud_sessions` | The rows: a cloud session's history as its model saw it, its start and queued messages | The step keeps the session's id and token counts |
 
 Kept as they are: proposals (the configuration a Job proposed, which is the workspace's once
-made), memory, and rows of tables (data, not a run's content). A Job's files no table took go with
+made), a plugin update's conflicts still to decide (`plugin_conflicts`: what the owner compares
+before deciding, kept until the plugin or its element goes), memory, and rows of tables (data, not
+a run's content). A Job's files no table took go with
 the messages that carried them: once a message's `files` are emptied, the attachment sweep deletes
 them at its next pass, as it does any Job file no message carries an hour after its Job ended. A
 runner keeps its CLI's own transcript files on its machine, outside the database: retention

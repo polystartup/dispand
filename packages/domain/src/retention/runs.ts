@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, lt, ne, notExists, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
+import { answerWithoutWords, payloadWithoutWords } from "./words.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
@@ -152,22 +153,6 @@ export const runContentDue = (now: Date) => {
   );
 };
 
-/** What a question's payload keeps of each kind: its kind, a permission's tool, a consult's agent. */
-const payloadKept = sql`case ${questions.payload}->>'kind'
-  when 'choice' then jsonb_build_object('kind', 'choice', 'questions', '[]'::jsonb)
-  when 'permission' then jsonb_build_object('kind', 'permission', 'toolName', ${questions.payload}->'toolName', 'input', '{}'::jsonb, 'canAlwaysAllow', ${questions.payload}->'canAlwaysAllow')
-  when 'confirm-outputs' then jsonb_build_object('kind', 'confirm-outputs', 'values', '{}'::jsonb)
-  when 'consult' then jsonb_build_object('kind', 'consult', 'agentId', ${questions.payload}->'agentId', 'question', '')
-  else jsonb_build_object('kind', ${questions.payload}->'kind') end`;
-
-/** What an answer keeps of each kind: its kind, and a decision, a confirmation or an outcome. */
-const answerKept = sql`case ${questions.answer}->>'kind'
-  when 'choice' then jsonb_build_object('kind', 'choice', 'answers', '{}'::jsonb)
-  when 'permission' then ${questions.answer} - 'message'
-  when 'confirm-outputs' then ${questions.answer} - 'feedback'
-  when 'consult' then jsonb_build_object('kind', 'consult', 'outcome', ${questions.answer}->'outcome', 'text', '')
-  else jsonb_build_object('kind', ${questions.answer}->'kind') end`;
-
 /**
  * Empties the run's content, as `RUN_ROWS` and `RUN_ROWS_DELETED` say, with its Audit row (what the
  * run's page lists), in one transaction, while it is still due: the run locked first, as the engine
@@ -195,12 +180,18 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       })
       .where(eq(chatQueue.runId, runId));
     await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
-    await tx
-      .update(questions)
-      .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
-      // A question still to answer stays as it is: only a checkpoint's Approval outlives its run,
-      // and it holds the root's kind, agents' names and counts (`roots.ts`), no one's words.
+    // A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and
+    // it holds the root's kind, agents' names and counts (`roots.ts`); its answer keeps no words either
+    // (`Engine.recordAnswer`). A run has few questions: each is rewritten from what it parsed.
+    const asked = await tx
+      .select({ id: questions.id, payload: questions.payload, answer: questions.answer })
+      .from(questions)
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
+    for (const q of asked)
+      await tx
+        .update(questions)
+        .set({ payload: payloadWithoutWords(q.payload), answer: q.answer && answerWithoutWords(q.answer), remember: null })
+        .where(eq(questions.id, q.id));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

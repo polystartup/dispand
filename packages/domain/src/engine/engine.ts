@@ -137,6 +137,7 @@ import { addresseeOf } from "./addressee.ts";
 import { answerBy, answererHolds, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
 import { ACTIVE_STEP, endStep, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
+import { answerWithoutWords } from "../retention/words.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -1517,6 +1518,9 @@ export class Engine {
       .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
       .for("update");
     if (!pending) return undefined;
+    // Its run's content retention removed (a checkpoint's Approval outlives its run): its decision, no words.
+    const [run] = await tx.select({ removed: runs.contentRemovedAt }).from(runs).where(eq(runs.id, pending.runId));
+    if (run?.removed) answer = answerWithoutWords(answer);
     if (
       answer.kind === "permission" &&
       answer.decision === "allow-always" &&
