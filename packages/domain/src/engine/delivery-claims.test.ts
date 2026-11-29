@@ -148,11 +148,18 @@ const WRITES: [string, string, string, number, string][] = [
     1,
     "turn-start: Codex's input",
   ],
-  // A reopened chat on a fresh session: what came after the agent's last answer goes to it again.
+  // A chat on a fresh session (reopened, or following its harness): told the conversation through the agent's last answer, sent what came after.
   [
     "engine/step-lifecycle.ts",
-    "reopen",
-    'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));',
+    "retell",
+    'if (answer) await tx.update(messages).set({ deliveredAt: new Date() }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));',
+    1,
+    "told in the fresh session's start prompt",
+  ],
+  [
+    "engine/step-lifecycle.ts",
+    "retell",
+    'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));',
     1,
     "the fresh session hasn't had them",
   ],
