@@ -41,9 +41,6 @@ import {
 import { unverified } from "./sandbox/verified.ts";
 import { type CredentialSource, type GrantChecks, GrantRelay, SUBSCRIPTION_PROVIDERS, type SubscriptionHarness } from "./subscriptions/relay.ts";
 
-/** What a sandboxed runner can't give a worker yet. */
-export const SANDBOX_UNSUPPORTED = "this runner's workers can't load skills yet: start it without them";
-
 type Emit = (sessionId: string, event: HarnessEvent) => void;
 
 export type SessionsOptions = {
@@ -432,11 +429,7 @@ export class Sessions {
     if (start.permissionMode === "bypassPermissions" && !this.config.allowBypass) {
       return emit({ type: "error", message: new BypassRefused().message });
     }
-    // shortcut: a worker has no route yet to runner tools, MCP servers, skills or Codex's Job server; the supervisor relays them in the next slice.
     const sandbox = this.options.sandbox;
-    if (sandbox && start.skills.length > 0) {
-      return emit({ type: "error", message: SANDBOX_UNSUPPORTED });
-    }
     // A personal action: only in a gVisor worker whose one model route is its grant's relay, on an enrollment this runner holds.
     let personal:
       { grant: SessionStart["grant"] & object; harness: SubscriptionHarness; credential: CredentialSource; since: { mono: number; wall: number } } | undefined;
@@ -558,6 +551,16 @@ export class Sessions {
       const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start.skills) : [];
       const cwd = await resolveWorkdir(this.config, start.cwd, this.options.forbidden, resuming);
       if (!resuming) created = cwd;
+      // Native installations (Skillshare) are the bare install's: in a worker, every package is written as files.
+      const native =
+        !sandbox && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins ? await this.options.nativePlugins.request({ action: "list" }) : {};
+      const fallback = fallbackPackages(packages, start.harness, native);
+      const aliases = nativeSkillAliases(packages, start.harness, native);
+      // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
+      const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
+      start.prompt = resolve(start.prompt);
+      // Written before the worker exists: it mounts this folder read-only, at the same path, and nothing else of the state dir.
+      const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
       // Its worker mounts the run folder and the conversation's CLI home, next to the runs.
       // A personal one: a fresh worker for its grant, whose only model route is that grant's relay.
       if (personal) {
@@ -586,7 +589,7 @@ export class Sessions {
       // Their hooks run only as managed hooks of Codex's requirements, the supervisor's file the worker mounts read-only.
       const requirements = market ? await codexRequirementsFile(viewsDir!) : undefined;
       worker = sandbox
-        ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), [], {
+        ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), pluginsDir ? [pluginsDir] : [], {
             plugins,
             ...(market ? { marketplace: market.dir } : {}),
             ...(requirements ? { requirements: requirements.dir } : {}),
@@ -611,19 +614,6 @@ export class Sessions {
       if (this.options.accepting && !this.options.accepting()) {
         void cleanUp();
         return emit({ type: "error", message: refusal });
-      }
-      const native = packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins ? await this.options.nativePlugins.request({ action: "list" }) : {};
-      const fallback = fallbackPackages(packages, start.harness, native);
-      const aliases = nativeSkillAliases(packages, start.harness, native);
-      // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
-      const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
-      start.prompt = resolve(start.prompt);
-      const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
-      // Writing them took time: check again that the runner may still launch.
-      if (this.shuttingDown) return cleanUp();
-      if (this.stops !== stops || (this.options.accepting && !this.options.accepting())) {
-        void cleanUp();
-        return emit({ type: "error", message: this.stops !== stops ? this.stopMessage : refusal });
       }
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();

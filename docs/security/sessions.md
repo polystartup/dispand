@@ -13,7 +13,10 @@
   (`<roots[0]>/cli/<runKey>`: Claude Code's `projects/`, Codex's `sessions/`), plus, read-only at
   `/opt/claude-code`, the Claude Code the supervisor installed on its volume at its first start
   (`apps/runner/src/claude-code.ts`: the image's own lockfile, each package checked against its
-  integrity hash by `npm ci`; no image holds it); each CLI's home is a fresh tmpfs at every launch, so nothing a worker wrote
+  integrity hash by `npm ci`; no image holds it), its
+  session's own skill packages (their folder in the supervisor's state, at the same path: never
+  another session's, nor the rest of the state; see [plugins.md](plugins.md)) and its granted native
+  plugins; each CLI's home is a fresh tmpfs at every launch, so nothing a worker wrote
   loads again as settings, hooks or plugins, and a conversation resumes in a fresh worker from
   its workspace and transcript alone. Every worker and its network carry their supervisor's
   container id: at each start, before taking any session or resume, the supervisor removes what
@@ -36,7 +39,7 @@
   the supervisor forwards only a configured provider's model operations (Anthropic's
   `/v1/messages` and `count_tokens`, OpenAI's `/v1/responses`) to that provider's own origin,
   replacing the worker's credentials with the key, and never follows a redirect. When the
-  worker ends, its listener, every connection through it and its network go. Workers can't load skills yet: such a session is refused in a worker.
+  worker ends, its listener, every connection through it and its network go.
   Every process the runner starts is classified in `apps/runner/src/sandbox/launch-sites.test.ts`:
   in the image, a session's CLI, command and model discovery each run in a worker, and a
   plugin's server (code from Dispand, in a session or a poll) runs in a worker of its own, its

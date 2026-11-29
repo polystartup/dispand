@@ -4,19 +4,20 @@ import { expect, onTestFinished, test } from "vitest";
 import { closeDb, createDb } from "../db/client.ts";
 import { account, audit, organizationMembers, organizations, runs, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, recordScopes } from "../runners/test-support.ts";
+import { ownerContext, recordScopes, refusing } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
+import { ORGANIZATION_HEADER } from "./authorize.ts";
 
-async function fixture() {
-  const context = await ownerContext();
-  const { db, organizationId, workspaceId } = context;
-  const email = "pat@example.test";
-  const password = "this is pat's password";
+/** A person with an account, signed in: the owner's context with their session. */
+async function signedIn(context: Awaited<ReturnType<typeof ownerContext>>, id: string, name: string, email: string) {
+  const password = `this is ${id}'s password`;
   const auth = await context.auth.$context;
-  await db.insert(user).values({ id: "pat", name: "Pat", email });
-  await db.insert(account).values({ id: "acct_pat", accountId: "pat", userId: "pat", providerId: "credential", password: await auth.password.hash(password) });
+  await context.db.insert(user).values({ id, name, email });
+  await context.db
+    .insert(account)
+    .values({ id: `acct_${id}`, accountId: id, userId: id, providerId: "credential", password: await auth.password.hash(password) });
   const login = await context.auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
-  const pat = {
+  return {
     ...context,
     headers: new Headers({
       cookie: login.headers
@@ -25,6 +26,12 @@ async function fixture() {
         .join("; "),
     }),
   };
+}
+
+async function fixture() {
+  const context = await ownerContext();
+  const { organizationId, workspaceId } = context;
+  const pat = await signedIn(context, "pat", "Pat", "pat@example.test");
   const scope = { organizationId, workspaceId };
   const api = router.workspace;
   const issue = (where = scope) => call(api.invite, { ...where, email: "PAT@example.test", role: "member" }, { context });
@@ -119,7 +126,7 @@ test("the installation owner can onboard a new identity by trusted handoff witho
     role: "manager",
   });
   await expect(register(token, "different@example.test")).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(register(token)).resolves.toEqual(scope);
+  await expect(register(token)).resolves.toEqual({ ...scope, workspaces: [{ workspaceId: scope.workspaceId, role: "manager" }], deleted: [] });
   await expect(register(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   const login = await context.auth.api.signInEmail({ body: { email, password } });
   expect(login.user.email).toBe(email);
@@ -195,11 +202,253 @@ test(
     await from(() => call(api.registrationPreview, { token, email }, { context: anonymous }));
     expect(
       await from(() => call(api.registerInvitation, { token, email, name: "New", password: "the new person's password" }, { context: anonymous })),
-    ).toEqual(scope);
+    ).toEqual({ ...scope, workspaces: [{ workspaceId: scope.workspaceId, role: "member" }], deleted: [] });
     const seen = recorder.statements.map((st) => st.scope);
     expect(seen.filter((s) => s === SYSTEM)).toHaveLength(2);
     for (const s of seen) if (s !== SYSTEM) expect(s).toMatchObject(scope);
     const [created] = await context.db.select({ id: user.id }).from(user).where(eq(user.email, email));
     expect(seen.at(-1)).toEqual({ userId: created!.id, ...scope });
+  },
+);
+
+/** The fixture with two more workspaces, Finance and Ops, its owner's calls naming the organization, and an invitation to several. */
+async function several() {
+  const f = await fixture();
+  const { db } = f.context;
+  const { organizationId, workspaceId } = f.scope;
+  await db.update(workspaces).set({ name: "Design" }).where(eq(workspaces.id, workspaceId));
+  await db.insert(workspaces).values([
+    { id: "finance", organizationId, name: "Finance" },
+    { id: "ops", organizationId, name: "Ops" },
+  ]);
+  const named = <C extends { headers: Headers }>(context: C) => ({
+    ...context,
+    headers: new Headers([...context.headers, [ORGANIZATION_HEADER, organizationId]]),
+  });
+  const owner = named(f.context);
+  const inviteTo = (picked: { workspaceId: string; role: "manager" | "member" }[], email = "PAT@example.test") =>
+    call(router.organization.invite, { email, workspaces: picked }, { context: owner });
+  const preview = (token: string) => call(f.api.invitation, { token }, { context: f.pat });
+  const rolesOf = async (userId: string) =>
+    (
+      await db
+        .select({ workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
+        .from(workspaceMembers)
+        .where(eq(workspaceMembers.userId, userId))
+    ).sort((a, b) => a.workspaceId.localeCompare(b.workspaceId));
+  return { ...f, owner, patInOrganization: named(f.pat), inviteTo, preview, rolesOf };
+}
+
+test("an owner invites a person to several workspaces with a role for each; accepting assigns them all at once and keeps a role already held", async () => {
+  const { api, context, scope, patInOrganization, inviteTo, preview, accept, rolesOf } = await several();
+  const { db } = context;
+  // Pat already manages Finance: the invitation's member role there doesn't replace it.
+  await db.insert(organizationMembers).values({ organizationId: scope.organizationId, userId: "pat", role: "member" });
+  await db.insert(workspaceMembers).values({ workspaceId: "finance", userId: "pat", role: "manager" });
+  const issued = await inviteTo([
+    { workspaceId: "finance", role: "member" },
+    { workspaceId: scope.workspaceId, role: "manager" },
+  ]);
+  expect(issued.invitations.map((i) => i.workspaceId).sort()).toEqual(["finance", scope.workspaceId].sort());
+  expect(JSON.stringify(await db.select().from(workspaceInvitations))).not.toContain(issued.token);
+  // Each workspace lists its own part, and a manager there revokes only that one.
+  expect(await call(api.invitations, scope, { context })).toMatchObject([{ email: "pat@example.test", role: "manager" }]);
+  expect(await call(api.invitations, { ...scope, workspaceId: "ops" }, { context })).toEqual([]);
+  const auditedIn = async (action: "workspace.invited" | "workspace.invitationAccepted") =>
+    (await db.select({ workspaceId: audit.workspaceId }).from(audit).where(eq(audit.action, action))).map((r) => r.workspaceId).sort();
+  expect(await auditedIn("workspace.invited")).toEqual(["finance", scope.workspaceId].sort());
+  expect(await preview(issued.token)).toEqual({
+    organizationId: scope.organizationId,
+    organizationName: "My organization",
+    inviterName: "Ada",
+    expiresAt: expect.any(Date),
+    // The first by name, as when an invitation named one workspace.
+    workspaceId: scope.workspaceId,
+    workspaceName: "Design",
+    role: "manager",
+    workspaces: [
+      { workspaceId: scope.workspaceId, workspaceName: "Design", role: "manager", currentRole: null },
+      { workspaceId: "finance", workspaceName: "Finance", role: "member", currentRole: "manager" },
+    ],
+    deleted: [],
+  });
+  // Another signed-in account sees nothing of it.
+  await expect(call(api.invitation, { token: issued.token }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const results = await Promise.allSettled([accept(issued.token), accept(issued.token)]);
+  const fulfilled = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  expect(fulfilled).toHaveLength(1);
+  expect(fulfilled[0]).toMatchObject({ organizationId: scope.organizationId, deleted: [] });
+  expect(fulfilled[0]!.workspaces.sort((a, b) => a.workspaceId.localeCompare(b.workspaceId))).toEqual(
+    [
+      { workspaceId: "finance", role: "member" },
+      { workspaceId: scope.workspaceId, role: "manager" },
+    ].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)),
+  );
+  expect(await rolesOf("pat")).toEqual(
+    [
+      { workspaceId: "finance", role: "manager" },
+      { workspaceId: scope.workspaceId, role: "manager" },
+    ].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)),
+  );
+  expect(await db.select().from(organizationMembers).where(eq(organizationMembers.userId, "pat"))).toHaveLength(1);
+  expect(await auditedIn("workspace.invitationAccepted")).toEqual(["finance", scope.workspaceId].sort());
+  expect(await db.select().from(workspaceInvitations)).toEqual([]);
+  await expect(accept(issued.token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Only the owner invites to several workspaces, and only to the organization's own.
+  await expect(
+    call(router.organization.invite, { email: "sam@example.test", workspaces: [{ workspaceId: "ops", role: "member" }] }, { context: patInOrganization }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await db.insert(organizations).values({ id: "foreign-org" });
+  await db.insert(workspaces).values({ id: "foreign", organizationId: "foreign-org" });
+  await expect(
+    inviteTo([
+      { workspaceId: "ops", role: "member" },
+      { workspaceId: "foreign", role: "member" },
+    ]),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(
+    inviteTo([
+      { workspaceId: "ops", role: "member" },
+      { workspaceId: "ops", role: "manager" },
+    ]),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await db.select().from(workspaceInvitations)).toEqual([]);
+});
+
+test("a workspace deleted after the invitation is skipped and named; revoked or reissued alone, one leaves the invitation unnamed", async () => {
+  const { api, context, scope, inviteTo, preview, accept, rolesOf } = await several();
+  const { db } = context;
+  const all = [
+    { workspaceId: scope.workspaceId, role: "member" as const },
+    { workspaceId: "finance", role: "manager" as const },
+    { workspaceId: "ops", role: "member" as const },
+  ];
+  const { token, invitations: rows } = await inviteTo(all);
+  await call(api.revokeInvitation, { ...scope, workspaceId: "ops", id: rows.find((r) => r.workspaceId === "ops")!.id }, { context });
+  // Reissued alone, Design leaves this invitation for its own: it isn't named as deleted, here or there.
+  const alone = await call(api.invite, { ...scope, email: "pat@example.test", role: "member" }, { context });
+  await db.delete(workspaces).where(eq(workspaces.id, "finance"));
+  await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await preview(alone.token)).toMatchObject({ workspaces: [{ workspaceId: scope.workspaceId }], deleted: [] });
+
+  const again = await inviteTo([all[0]!, all[2]!]);
+  await db.delete(workspaces).where(eq(workspaces.id, "ops"));
+  expect(await preview(again.token)).toMatchObject({
+    workspaces: [{ workspaceId: scope.workspaceId, workspaceName: "Design", role: "member", currentRole: null }],
+    deleted: [{ workspaceId: "ops", workspaceName: "Ops", role: "member" }],
+  });
+  await expect(accept(again.token)).resolves.toEqual({
+    ...scope,
+    workspaces: [{ workspaceId: scope.workspaceId, role: "member" }],
+    deleted: [{ workspaceId: "ops", workspaceName: "Ops", role: "member" }],
+  });
+  expect(await rolesOf("pat")).toEqual([{ workspaceId: scope.workspaceId, role: "member" }]);
+});
+
+test("an invitation to several workspaces stands only while its inviter owns the organization, and a new account joins them all", async () => {
+  const { api, context, scope, inviteTo, preview, accept, rolesOf } = await several();
+  const { db, ownerId } = context;
+  const picked = [
+    { workspaceId: scope.workspaceId, role: "member" as const },
+    { workspaceId: "finance", role: "manager" as const },
+  ];
+  const anonymous = { ...context, headers: new Headers() };
+  const email = "new@example.test";
+  const forNew = await inviteTo(picked, email);
+  expect(await call(api.registrationPreview, { token: forNew.token, email }, { context: anonymous })).toMatchObject({
+    workspaces: [
+      { workspaceId: scope.workspaceId, role: "member", currentRole: null },
+      { workspaceId: "finance", role: "manager", currentRole: null },
+    ],
+    deleted: [],
+  });
+  const joined = await call(api.registerInvitation, { token: forNew.token, email, name: "New", password: "the new person's password" }, { context: anonymous });
+  const [created] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
+  expect(joined).toMatchObject({ organizationId: scope.organizationId, deleted: [] });
+  expect(await rolesOf(created!.id)).toEqual(
+    [
+      { workspaceId: "finance", role: "manager" },
+      { workspaceId: scope.workspaceId, role: "member" },
+    ].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)),
+  );
+  // The owner hands the organization over (and still manages both workspaces): their invitation to several no longer
+  // stands, even once Design is all that is left of it, nor says anything of an organization the install refuses.
+  const { token } = await inviteTo(picked);
+  const pruned = await inviteTo(picked, "sam@example.test");
+  await call(api.revokeInvitation, { ...scope, workspaceId: "finance", id: pruned.invitations.find((r) => r.workspaceId === "finance")!.id }, { context });
+  const later = await inviteTo(picked, "later@example.test");
+  await db.update(organizationMembers).set({ role: "member" }).where(eq(organizationMembers.userId, ownerId));
+  await db.insert(workspaceMembers).values([
+    { workspaceId: scope.workspaceId, userId: ownerId, role: "manager" },
+    { workspaceId: "finance", userId: ownerId, role: "manager" },
+  ]);
+  const sam = await signedIn(context, "sam", "Sam", "sam@example.test");
+  const lift = refusing(db, scope.organizationId, { key: "organization.refused", link: "/billing" });
+  await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(api.invitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  lift();
+  await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(accept(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await rolesOf("pat")).toEqual([]);
+  // Sam's, down to Design alone, still needs the organization's owner.
+  await expect(call(api.invitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(api.acceptInvitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await rolesOf("sam")).toEqual([]);
+  await expect(
+    call(
+      api.registerInvitation,
+      { token: later.token, email: "later@example.test", name: "Later", password: "the later person's password" },
+      { context: anonymous },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await db.select({ id: user.id }).from(user).where(eq(user.email, "later@example.test"))).toEqual([]);
+  // Nothing was claimed: the three invitations are still there.
+  expect(await db.select().from(workspaceInvitations)).toHaveLength(5);
+});
+
+test(
+  "an invitation to several workspaces is made in the organization's scope, read in each workspace's, and accepted in the organization's",
+  { tags: ["pglite-only"] },
+  async () => {
+    const { context, pat, scope, owner } = await several();
+    const recorder = await recordScopes(context.db);
+    const picked = [
+      { workspaceId: scope.workspaceId, role: "member" as const },
+      { workspaceId: "finance", role: "manager" as const },
+      { workspaceId: "ops", role: "member" as const },
+    ];
+    const { token } = await call(router.organization.invite, { email: "pat@example.test", workspaces: picked }, { context: { ...owner, db: recorder.db } });
+    // Past `orgOwner`'s check under the owner alone, every statement in the organization's scope.
+    const ownerScope = { userId: context.ownerId, organizationId: scope.organizationId };
+    const made = recorder.statements.slice(recorder.statements.findIndex((s) => (s.scope as { organizationId?: string }).organizationId));
+    expect(made.length).toBeGreaterThan(3);
+    for (const s of made) expect(s.scope).toEqual(ownerScope);
+    // Ops is gone by the time Pat answers: named, through a SYSTEM read of ids alone.
+    await context.db.delete(workspaces).where(eq(workspaces.id, "ops"));
+    recorder.statements.length = 0;
+    const guarded = { ...pat, db: recorder.db, authDb: recorder.db };
+    const from = <T>(work: () => Promise<T>) => inScope({ workspaceId: "ws_other" }, work);
+    await from(() => call(router.workspace.invitation, { token }, { context: guarded }));
+    const patIn = (workspaceId: string) => ({ userId: "pat", organizationId: scope.organizationId, workspaceId });
+    const read = recorder.statements.map((s) => s.scope);
+    expect(read[0]).toBe(SYSTEM);
+    expect(read.at(-1)).toBe(SYSTEM);
+    expect(read.slice(1, -1).filter((s) => s === SYSTEM)).toEqual([]);
+    expect(new Set(read.slice(1, -1).map((s) => JSON.stringify(s)))).toEqual(
+      new Set([JSON.stringify(patIn(scope.workspaceId)), JSON.stringify(patIn("finance"))]),
+    );
+    // The invitation as issued, read in one of its workspaces, and the deleted ones under SYSTEM, before anything is written;
+    // then the transaction in the organization's scope, where nothing reads `workspaces` (a recipient sees none there yet).
+    recorder.statements.length = 0;
+    await from(() => call(router.workspace.acceptInvitation, { token }, { context: guarded }));
+    const accepting = recorder.statements;
+    const claim = accepting.findIndex((s) => s.sql.startsWith('delete from "workspace_invitations"'));
+    expect(accepting.slice(0, claim).map((s) => (s.scope === SYSTEM ? "SYSTEM" : "workspace"))).toEqual(["SYSTEM", "workspace", "SYSTEM"]);
+    expect([patIn(scope.workspaceId), patIn("finance")]).toContainEqual(accepting[1]!.scope);
+    expect(accepting.length).toBeGreaterThan(claim + 3);
+    for (const s of accepting.slice(claim)) {
+      expect(s.scope).toEqual({ userId: "pat", organizationId: scope.organizationId });
+      expect(s.sql).not.toMatch(/"workspaces"/);
+    }
   },
 );

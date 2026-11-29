@@ -71,13 +71,17 @@ async function escalationOf(db: Db, q: typeof questionsTable.$inferSelect) {
  */
 const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, userId, workspaceId), eq(questionsTable.status, "pending"));
 
-/** What waits for the person, as the Inbox lists it: their pending items, and the answers awaiting their consent. */
-async function pendingCount(db: Db, userId: string, workspaceId: string) {
-  const [row] = await db
+/** What waits for the person, as the Inbox lists it and the bell counts it: their pending items, and the answers awaiting their consent. */
+const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
+
+/** How many items wait for the person: after the Inbox's own check at use, so the bell never counts an item the Inbox wouldn't list. */
+async function pendingCount(context: Parameters<typeof checkListed>[0]) {
+  await checkListed(context);
+  const [row] = await context.db
     .select({ n: count() })
     .from(questionsTable)
     .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
-    .where(or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId)));
+    .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
   return { count: row!.n };
 }
 
@@ -138,7 +142,6 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
   const items = input.agentId
     ? agentInbox(context.db, context.access.workspaceId, input.agentId)
     : inbox(context.db, context.actorId, context.access.workspaceId);
-  // The caller's own: answers awaiting their consent wait with what is pending.
   const consents = input.agentId ? undefined : awaitingConsentOf(context.db, context.actorId, context.access.workspaceId);
   // A workflow run has its workflow, a Job its agent: neither join may drop the other's questions.
   const select = () =>
@@ -170,8 +173,9 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       .leftJoin(triggers, eq(triggers.id, runs.triggerId))
       // A checkpoint's Approval may have no step.
       .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId));
+  // The caller's own: answers awaiting their consent wait with what is pending, as the bell counts them.
   const open = await select()
-    .where(or(and(items, eq(questionsTable.status, "pending")), consents))
+    .where(input.agentId ? and(items, eq(questionsTable.status, "pending")) : waitingFor(context.db, context.actorId, context.access.workspaceId))
     .orderBy(desc(questionsTable.createdAt), desc(questionsTable.id));
   const done =
     input.status === "all"
@@ -227,7 +231,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
   return out;
 });
 
-const countPending = memberProcedure.handler(({ context }) => pendingCount(context.db, context.actorId, context.access.workspaceId));
+const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
 /** The pending count as it is, then again after every change while the client listens. */
 const stream = memberProcedure.handler(async function* ({ context, signal }) {
@@ -240,7 +244,7 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
       throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
     return { organizationId, workspaceId };
   };
-  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount(context.db, context.actorId, workspaceId));
+  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount(context));
   try {
     yield await currentCount();
     const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {});

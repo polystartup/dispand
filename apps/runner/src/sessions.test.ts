@@ -11,6 +11,7 @@ import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
+import type { Sandbox, Worker } from "./sandbox/worker.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
 function untagged(text: string): string {
@@ -514,6 +515,42 @@ test("a session's skills are fetched, loaded as plugins, readable during it, and
   expect(seen).toEqual(['---\nname: hello-check\ndescription: ""\n---\n\n']);
   // The session folder is gone after the session ends. It is removed after the result is sent,
   // its files before the folder itself: wait for the folder, not only for a file in it.
+  await waitFor(() => expect(stat(join(dir, ".."))).rejects.toThrow());
+});
+
+test("in a worker, a session's skill packages are written before it, mounted read-only alone at their own path, never looked up natively", async () => {
+  const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
+  made.push(stateDir);
+  const fetch = vi.fn(async () => [
+    {
+      name: "hello-check",
+      nativePlugin: "dispand-plugin_1",
+      nativeKey: "source-key",
+      files: [{ path: "hello-check/SKILL.md", content: Buffer.from("---\nname: hello-check\n---\n") }],
+    },
+  ]);
+  const { events, fake, sessions } = await setup({ server: "https://dispand.test", token: "t0ken", stateDir, fetch });
+  const dir = sessionPluginsDir(stateDir, "ses_1");
+  const request = vi.fn();
+  const mounts: { readOnly: string[]; written: boolean }[] = [];
+  const removed = vi.fn(async () => undefined);
+  const options = (sessions as unknown as { options: SessionsOptions }).options;
+  options.nativePlugins = { request };
+  options.sandbox = {
+    runtime: "runsc",
+    worker: async (_workspace: string, _cliHome: string, readOnly: string[]) => {
+      mounts.push({ readOnly, written: existsSync(join(dir, "hello-check", "skills", "hello-check", "SKILL.md")) });
+      return { claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove: removed } as unknown as Worker;
+    },
+  } as unknown as Sandbox;
+  await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
+  await ended(events, "ses_1");
+  expect(events.filter(([, e]) => e.type === "error")).toEqual([]);
+  expect(mounts).toEqual([{ readOnly: [dir], written: true }]);
+  // The same path in the worker as on the supervisor: written as files, whatever Skillshare has.
+  expect(fake.calls[0]!.plugins).toEqual([{ type: "local", path: join(dir, "hello-check"), skipMcpDiscovery: true }]);
+  expect(request).not.toHaveBeenCalled();
+  await waitFor(() => expect(removed).toHaveBeenCalled());
   await waitFor(() => expect(stat(join(dir, ".."))).rejects.toThrow());
 });
 

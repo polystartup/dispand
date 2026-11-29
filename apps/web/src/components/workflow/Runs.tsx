@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Empty, List } from "../settings/parts.tsx";
 import { Tabs } from "../settings/Tabs.tsx";
@@ -54,17 +55,24 @@ export function Status({ status }: { status: string }) {
   return <span className={cn("text-[13px] font-medium capitalize", tones[status] ?? "text-muted")}>{word}</span>;
 }
 
-/** The latest runs of one workflow, or of all of them (named then), newest first. */
+/** The runs of one workflow, or of all of them (named then), newest first, a page at a time ("Load more"). */
 export function RunList({ workflowId }: { workflowId?: string }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const triggerText = useTriggerText();
   const agentName = useAgentName();
-  const runs = useQuery({
-    ...orpc.runs.list.queryOptions({ input: workflowId ? { workflowId } : {} }),
+  const pages = useInfiniteQuery({
+    ...orpc.runs.list.infiniteOptions({
+      input: (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) }),
+      initialPageParam: undefined,
+      // The last run of a page carries the next page's cursor when more follow.
+      getNextPageParam: (page) => page.at(-1)?.next,
+    }),
     // Follows the runs still going.
-    refetchInterval: (q) => (q.state.data?.some((r: Run) => !r.finishedAt) ? 5000 : false),
+    refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
+  // A page that fails to load more keeps the pages already shown, and its button to try again.
+  const runs = { error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, agentName(a)]));
 
@@ -106,6 +114,13 @@ export function RunList({ workflowId }: { workflowId?: string }) {
           </Link>
         </li>
       ))}
+      {pages.hasNextPage && (
+        <li className="flex justify-center px-5 py-4">
+          <Button variant="outline" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
+            {t("list.loadMore")}
+          </Button>
+        </li>
+      )}
     </List>
   );
 }
