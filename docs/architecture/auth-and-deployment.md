@@ -21,8 +21,8 @@
   - requests: `member` (people and Jobs, so `manager` too), `orgOwner`, `inPlacedScope`
     (`jobs.get`, `jobs.def`, `runs.get`, `runs.access`, `artifacts.get`), `asManager` (the
     workspace's people and invitations), `asMember` (`GET /files/<id>` and the OAuth callback,
-    which answer 403 with the sentence) and all four invitation procedures (joining is a write
-    into the organization);
+    which answer 403 with the sentence) and the four invitation procedures a recipient calls
+    (joining is a write into the organization);
   - a Job's calls into Dispand, as tool errors: platform tools (`callPlatformTool`, before an
     approved proposal item is taken, so a refusal never uses one up), installed tools of runner
     sessions (`/mcp/job/tools`) and of cloud sessions, and its runner tools' files

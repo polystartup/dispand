@@ -356,7 +356,8 @@ tool's page.
   it send subscription-mode requests, and the relay swaps the subscription's token in. The relay
   sends only Codex's `POST /responses` and Claude Code's `POST /v1/messages`, and refuses the rest
   (Claude Code's `HEAD /api/hello` too) without ending the turn. Schedules, triggers, other people's Jobs and the
-  other unattended work never do: they use the runner's model key, and wait without one.
+  other unattended work never do: they use the runner's model key, and fail without one, naming
+`dispand-runner model-key`.
 
 ## Development
 

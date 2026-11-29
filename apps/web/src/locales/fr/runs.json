@@ -33,7 +33,8 @@
     "emptyTitle": "Aucune exécution pour l’instant",
     "emptyText": "Les exécutions lancées depuis l’Accueil apparaissent ici, avec ce qu’a fait chaque étape.",
     "workflow": "Workflow",
-    "job": "Job"
+    "job": "Job",
+    "loadMore": "Charger plus"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",

@@ -151,11 +151,17 @@ export const workspaceInvitations = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     role: text("role", { enum: WORKSPACE_ROLES }).notNull(),
-    tokenHash: text("token_hash").notNull().unique(),
+    // An invitation to several workspaces is one row per workspace, all with the same token.
+    tokenHash: text("token_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // On each row of an invitation to several workspaces: all of them as issued, so a workspace deleted since is still named.
+    invited: jsonb("invited").$type<InvitedWorkspace[]>(),
   },
-  (t) => [unique().on(t.workspaceId, t.email), oneOf(t.role, WORKSPACE_ROLES)],
+  (t) => [unique().on(t.workspaceId, t.email), unique().on(t.tokenHash, t.workspaceId), oneOf(t.role, WORKSPACE_ROLES)],
 );
+
+/** One workspace of an invitation as its owner issued it. */
+export type InvitedWorkspace = { workspaceId: string; workspaceName: string; role: (typeof WORKSPACE_ROLES)[number] };
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),

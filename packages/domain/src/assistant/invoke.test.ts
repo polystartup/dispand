@@ -233,7 +233,8 @@ async function idleChat(kind: "codex" | "claude-code", sandboxed: boolean) {
   const [runner] = await s.context.db.select({ clis: runnersTable.clis }).from(runnersTable).where(eq(runnersTable.id, s.runnerId));
   await s.context.db
     .update(runnersTable)
-    .set({ clis: { ...runner!.clis, ...(sandboxed ? { sandboxed } : {}) } })
+    // A container runner runs every chat but a subscriber's own on its model key.
+    .set({ clis: { ...runner!.clis, ...(sandboxed ? { sandboxed, modelKeys: [kind === "codex" ? ("openai" as const) : ("anthropic" as const)] } : {}) } })
     .where(eq(runnersTable.id, s.runnerId));
   const runId = await s.engine.startJob(s.assistant.triggerId, s.context.ownerId);
   await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));

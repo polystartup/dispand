@@ -11,6 +11,7 @@ import { message } from "../messages/index.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
 import { removeAssignments } from "./people.ts";
+import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
@@ -282,4 +283,16 @@ const setRetention = orgOwnerProcedure.input(z.object({ personDays: Days, auditD
   }),
 );
 
-export const organization = { directory, assign, unassign, removeMember, archiveMember, archived, restoreMember, transferOwnership, retention, setRetention };
+export const organization = {
+  directory,
+  assign,
+  unassign,
+  invite: inviteToWorkspaces,
+  removeMember,
+  archiveMember,
+  archived,
+  restoreMember,
+  transferOwnership,
+  retention,
+  setRetention,
+};

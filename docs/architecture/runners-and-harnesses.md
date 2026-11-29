@@ -73,6 +73,9 @@
   enrollment kept; everything else (schedules, triggers, events, polls, consults, workflow runs,
   no person) on the workspace's credential, and a CLI whose login is an enrolled subscription
   serves no workspace-credential step without a workspace model key (`engine.fail.personalOnly`).
+  A container runner (`clis.sandboxed`) signs its workers in to no CLI: without the model key for
+  the harness's provider it serves no workspace-credential step either, and the step fails naming
+  `dispand-runner model-key` (`engine.fail.modelKeyMissing`, Codex's `codex login` problem included).
   Each start or resume of a personal step gets a new grant (`personal_grants`, 5 minutes) after
   checking again the run's person, the enrollment (same id, runner and harness) and their access,
   ending the step's earlier one; so does each message or answer before delivery. A failed check
