@@ -988,6 +988,13 @@
       "when": 1795973600914,
       "tag": "0140_harness_moved",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1795975606767,
+      "tag": "0141_tool_moved",
+      "breakpoints": true
     }
   ]
 }

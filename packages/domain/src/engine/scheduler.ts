@@ -621,7 +621,7 @@ export class Scheduler {
             const more = called.ok && called.hasMore;
             const last = !("token" in next) || next.token === null || pages >= MAX_WALK_PAGES;
             const page = await this.db.transaction((tx) =>
-              this.recordPoll(tx, c, items, "token" in next ? next.token : null, { last, more, pages, totals }, now),
+              this.recordPoll(tx, c, items, "token" in next ? next.token : null, { last, more, pages, totals, tool }, now),
             );
             result = page.status;
             runIds.push(...page.runIds);
@@ -676,7 +676,13 @@ export class Scheduler {
     c: Claimed,
     polled: ReturnType<typeof itemsOf>,
     token: string | null,
-    walk: { last: boolean; more: boolean; pages: number; totals: { found: number; fresh: number } },
+    walk: {
+      last: boolean;
+      more: boolean;
+      pages: number;
+      totals: { found: number; fresh: number };
+      tool: Pick<typeof tools.$inferSelect, "id" | "runnerId" | "permissionRevision">;
+    },
     now: Date,
   ): Promise<Page> {
     const finish = async (
@@ -692,7 +698,11 @@ export class Scheduler {
       return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next };
     };
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, c.trigger.id)).for("no key update");
-    if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config))
+    // The tool as it was called: one moved to another runner since (`runners.move`), or otherwise
+    // re-pointed, read its items from a server that isn't the one its state now belongs to.
+    const [tool] = await tx.select({ runnerId: tools.runnerId, permissionRevision: tools.permissionRevision }).from(tools).where(eq(tools.id, walk.tool.id));
+    const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
+    if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config) || repointed)
       return finish("skipped", { message: stored("engine.poll.changed") });
     if ("error" in polled) return finish("failed", { message: polled.error });
     const baseline = trigger.lastCheckedAt === null;

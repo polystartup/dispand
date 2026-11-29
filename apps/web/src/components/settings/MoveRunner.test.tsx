@@ -47,6 +47,10 @@ test("MoveRunner › a manager moves the harnesses to another runner, asked once
     ],
     bypass: ["Codex"],
     codex: true,
+    tools: {
+      moved: [{ id: "t1", name: "Local mail", polls: ["New mail"], otherPolls: true }],
+      left: [{ id: "t2", name: "Files", reasons: ["session", "poll"] }],
+    },
   });
   const user = userEvent.setup();
   sheet();
@@ -60,6 +64,10 @@ test("MoveRunner › a manager moves the harnesses to another runner, asked once
   const done = await screen.findByText("2 harnesses moved to New box.");
   expect(done.parentElement!.textContent).toContain("Set allowBypass on New box for what runs in bypass mode: Codex.");
   expect(done.parentElement!.textContent).toContain("Ordinary Codex chats need gVisor on the other runner.");
+  expect(done.parentElement!.textContent).toContain(
+    "Local mail moved too: agents ask again before running its actions, and its polls start over (New mail, other polls)",
+  );
+  expect(done.parentElement!.textContent).toContain("Files stays here for now (a session running here has it, its poll has items waiting or a walk under way)");
 });
 
 test("MoveRunner › the card lists what still runs on the runner, and the delete confirmation says work remains; a member can't move", async () => {

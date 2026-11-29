@@ -345,6 +345,17 @@
     "moved_other": "{{count}} harnesses moved to {{to}}.",
     "bypass": "Set allowBypass on {{to}} for what runs in bypass mode: {{names}}.",
     "codex": "Ordinary Codex chats need gVisor on the other runner.",
-    "folders": "The run folders' files stay on this runner's machine: copy what you need."
+    "folders": "The run folders' files stay on this runner's machine: copy what you need.",
+    "tool": "{{name}} moved too: its actions are listed again there, and agents ask again before running them.",
+    "toolPolls": "{{name}} moved too: agents ask again before running its actions, and its polls start over ({{polls}}): allow what they run again.",
+    "otherPolls": "other polls",
+    "toolLeft": "{{name}} stays here for now ({{reasons}}): move again once that ends.",
+    "reason": {
+      "harnessElsewhere": "an agent with it runs on another runner",
+      "session": "a session running here has it",
+      "question": "a question about it is open",
+      "job": "a Job its poll started is open",
+      "poll": "its poll has items waiting or a walk under way"
+    }
   }
 }

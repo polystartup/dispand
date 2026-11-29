@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, pollItems, polls, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -871,4 +871,20 @@ test("a poll whose call hangs holds back neither the runs its tick fired nor the
   release();
   await scheduler.stop();
   expect((await s.pollsOf(trigger.id)).map((p) => p.status)).toEqual(["baseline"]);
+});
+
+test("a runner tool moved while its poll's call was under way records nothing of that call's result: its state starts over on the new runner", async () => {
+  const s = await setup();
+  await onRunner(s);
+  const t = await s.watch({ toolId: "tool_runner_mail", action: "list-mail-messages", arguments: { top: 10 } });
+  s.mailbox.push({ id: "m1", subject: "Hello", receivedDateTime: "2026-11-12T08:00:00Z" });
+  // The tool is re-pointed (as `runners.move` does: a new permission revision) before the old runner answers.
+  s.during.call = () =>
+    s.context.db
+      .update(tools)
+      .set({ permissionRevision: sql`${tools.permissionRevision} + 1` })
+      .where(eq(tools.id, "tool_runner_mail"));
+  await s.scheduler().tick();
+  expect((await s.pollsOf(t.id)).map((p) => [p.status, p.message])).toEqual([["skipped", stored("engine.poll.changed")]]);
+  expect(await s.itemsOf(t.id)).toEqual([]);
 });

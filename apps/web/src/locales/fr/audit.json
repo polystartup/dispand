@@ -57,7 +57,8 @@
       "call": "Outil Dispand appelé"
     },
     "tool": {
-      "call": "Action d’outil appelée"
+      "call": "Action d’outil appelée",
+      "moved": "Outil de runner déplacé vers un autre runner"
     },
     "poll": {
       "run": "Outil interrogé",

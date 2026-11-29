@@ -2,12 +2,13 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
-import { harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { harnesses, runners, runs, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
 import { cliProblem } from "../engine/problems.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { message, storedText } from "../messages/index.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { emitLog } from "../telemetry/index.ts";
+import { moveRunnerTools } from "./move-tools.ts";
 import { readableRun } from "../workspace/access.ts";
 
 const CLI = { "claude-code": ["claude", "Claude Code"], codex: ["codex", "Codex"] } as const;
@@ -26,7 +27,7 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
   const moved = await context.db.transaction(async (tx) => {
     // Both rows locked, in id order: no enrollment, revoke or pairing lands on either mid-move.
     const rows = await tx
-      .select({ id: runners.id, name: runners.name, clis: runners.clis, lastSeenAt: runners.lastSeenAt })
+      .select({ id: runners.id, name: runners.name, clis: runners.clis, tools: runners.tools, lastSeenAt: runners.lastSeenAt })
       .from(runners)
       .where(and(inArray(runners.id, [input.runnerId, input.targetId]), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)))
       .orderBy(asc(runners.id))
@@ -41,6 +42,14 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
       .where(eq(subscriptionEnrollments.runnerId, source.id))
       .limit(1);
     if (enrolled) throw new ORPCError("CONFLICT", message("runners.move.enrolled"));
+    // Each runner tool of the source names a server of the runner's own config: the target must
+    // report it too (a plugin's server, named by no config, is the target's record to allow).
+    const [missing] = await tx
+      .select({ runnerTool: tools.runnerTool })
+      .from(tools)
+      .where(and(eq(tools.workspaceId, workspaceId), eq(tools.kind, "runner"), eq(tools.runnerId, source.id), isNotNull(tools.runnerTool)))
+      .then((rows) => rows.filter((t) => !target.tools.includes(t.runnerTool!)));
+    if (missing) throw new ORPCError("BAD_REQUEST", message("tools.runnerNoServer", { runnerTool: missing.runnerTool! }));
     const list = await tx
       .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode })
       .from(harnesses)
@@ -54,7 +63,8 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
       const reason = problem && storedText(problem);
       if (reason && "key" in reason) throw new ORPCError("CONFLICT", message(reason.key, reason.values));
     }
-    if (!list.length) return list;
+    const to = { id: target.id, name: target.name };
+    if (!list.length) return { list, to };
     await tx
       .update(harnesses)
       .set({ runnerId: target.id })
@@ -73,14 +83,22 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
         resource: { type: "harness", id: h.id },
         details: { harnessName: h.name, runnerId: target.id, runnerName: target.name },
       });
-    return list;
+    return { list, to };
   });
-  emitLog("runners", "info", "runner harnesses moved", { "dispand.runner.id": input.runnerId, "dispand.count": moved.length });
+  // The source's runner tools follow, each once nothing on the source still uses it.
+  const toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to);
+  emitLog("runners", "info", "runner harnesses moved", {
+    "dispand.runner.id": input.runnerId,
+    "dispand.count": moved.list.length,
+    "dispand.tools.moved": toolsMoved.moved.length,
+    "dispand.tools.left": toolsMoved.left.length,
+  });
   return {
-    harnesses: moved.map(({ id, name }) => ({ id, name })),
+    harnesses: moved.list.map(({ id, name }) => ({ id, name })),
     // What the target doesn't report, for the manager to check there.
-    bypass: moved.filter((h) => h.permissionMode === "bypassPermissions").map((h) => h.name),
-    codex: moved.some((h) => h.kind === "codex"),
+    bypass: moved.list.filter((h) => h.permissionMode === "bypassPermissions").map((h) => h.name),
+    codex: moved.list.some((h) => h.kind === "codex"),
+    tools: toolsMoved,
   };
 });
 

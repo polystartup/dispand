@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, harnesses, runners, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { agents, agentTools, audit, harnesses, pollItems, questions, runners, runs, stepRuns, subscriptionEnrollments, tools, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -22,7 +22,7 @@ async function setup() {
 }
 
 /** A Job on the source whose session start was written, never delivered (no runner is connected): it stays pinned there. */
-async function pinnedJob(s: Awaited<ReturnType<typeof setup>>, assistant = false) {
+async function pinnedJob(s: Awaited<ReturnType<typeof setup>>, assistant = false, runner = s.source) {
   const triggerId = assistant
     ? (await call(router.agents.ensureAssistant, { harnessId: s.harness.id }, { context: s.context })).triggerId
     : (
@@ -43,7 +43,7 @@ async function pinnedJob(s: Awaited<ReturnType<typeof setup>>, assistant = false
       .select()
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
-    expect(step?.runnerId).toBe(s.source);
+    expect(step?.runnerId).toBe(runner);
   });
   return runId;
 }
@@ -167,4 +167,137 @@ test("runners.move › a chat continued after the move starts on the target, tol
   const { harness, start } = adapter.starts[1]!;
   expect((harness as CliHarness).runnerId).toBe(s.target);
   expect(start.prompt).toContain("You answered: First answer.");
+});
+
+/** A runner tool on the source (its server in both runners' config) that the agent of the move's harness has, with a poll on it. */
+async function withTool(s: Awaited<ReturnType<typeof setup>>) {
+  for (const id of [s.source, s.target])
+    await s.context.db
+      .update(runners)
+      .set({ tools: ["mail"] })
+      .where(eq(runners.id, id));
+  await s.context.db.insert(tools).values({
+    id: "tool_mail",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "Local mail",
+    kind: "runner",
+    runnerId: s.source,
+    runnerTool: "mail",
+    actions: [{ name: "list-mail", description: "Lists.", inputSchema: { type: "object" }, readOnly: true }],
+  });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: s.harness.id, systemPrompt: "", toolIds: ["tool_mail"] }, { context: s.context });
+  // A Run grant and an Off choice the source's server earned.
+  await s.context.db
+    .update(agentTools)
+    .set({ unasked: ["list-mail"], denied: ["delete"] })
+    .where(eq(agentTools.toolId, "tool_mail"));
+  await s.context.db
+    .update(tools)
+    .set({ pollable: ["list-mail"] })
+    .where(eq(tools.id, "tool_mail"));
+  const trigger = await call(
+    router.triggers.create,
+    {
+      agentId: agent.id,
+      name: "New mail",
+      instructions: "Triage.",
+      config: { kind: "poll", toolId: "tool_mail", action: "list-mail", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
+    },
+    { context: s.context },
+  );
+  // What the source's server produced: a watermark (a seen item), a deferred item and a walk under way.
+  await s.context.db
+    .update(triggers)
+    .set({ lastCheckedAt: new Date(), pollCursor: { lastPoll: "x", startedAt: "y", token: "t" } })
+    .where(eq(triggers.id, trigger.id));
+  await s.context.db
+    .insert(pollItems)
+    .values([{ id: "item_seen", ownerId: s.context.ownerId, triggerId: trigger.id, itemId: "m1", content: "{}", firstSeen: new Date(), status: "baseline" }]);
+  return { agent, trigger };
+}
+
+const moveTo = (s: Awaited<ReturnType<typeof setup>>) => call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
+
+test("runners.move › a moved tool's actions are discovered again, its Run grants reset while its Off choices stay, its polls start over, and the summary names them", async () => {
+  const s = await setup();
+  const { trigger } = await withTool(s);
+  // Nothing holds it but the walk: once it ends, the tool follows its agent's harness.
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  const moved = await moveTo(s);
+  expect(moved.tools).toEqual({ moved: [{ id: "tool_mail", name: "Local mail", polls: ["New mail"], otherPolls: false }], left: [] });
+  const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
+  // Discovered again on the target (offline here: none yet), under a new permission revision.
+  expect(tool).toMatchObject({ runnerId: s.target, actions: [], permissionRevision: 1 });
+  expect((await s.context.db.select({ unasked: agentTools.unasked, denied: agentTools.denied }).from(agentTools))[0]).toEqual({
+    unasked: [],
+    denied: ["delete"],
+  });
+  // None of the source's poll state crosses: the next poll is a baseline.
+  expect((await s.context.db.select({ at: triggers.lastCheckedAt, cursor: triggers.pollCursor }).from(triggers).where(eq(triggers.id, trigger.id)))[0]).toEqual(
+    {
+      at: null,
+      cursor: null,
+    },
+  );
+  expect(await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
+  expect((await s.context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "tool.moved"))).map((r) => r.details)).toEqual([
+    { toolName: "Local mail", runnerId: s.target, runnerName: "New" },
+  ]);
+});
+
+test("runners.move › leaves a runner tool whose poll has a walk under way or a deferred item, a pending question is about, or an open poll Job uses, and moves it when run again after they end", async () => {
+  const s = await setup();
+  const { trigger } = await withTool(s);
+  await s.context.db
+    .insert(pollItems)
+    .values({ id: "item_deferred", ownerId: s.context.ownerId, triggerId: trigger.id, itemId: "m2", content: "{}", firstSeen: new Date(), status: "deferred" });
+  expect((await moveTo(s)).tools).toEqual({ moved: [], left: [{ id: "tool_mail", name: "Local mail", reasons: ["poll"] }] });
+  // The harnesses moved all the same; the tool stays where its walk and its item are.
+  expect((await s.context.db.select({ runnerId: tools.runnerId }).from(tools).where(eq(tools.id, "tool_mail")))[0]!.runnerId).toBe(s.source);
+  // The walk ends and the item goes, but a Job its poll started is open and asked about the tool.
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  await s.context.db.delete(pollItems).where(eq(pollItems.id, "item_deferred"));
+  // On the target, where the harness went: what binds the tool is the Job's poll, wherever it runs.
+  const runId = await pinnedJob(s, false, s.target);
+  await s.context.db
+    .update(runs)
+    .set({ trigger: { type: "poll", triggerId: trigger.id, itemId: "m3", toolId: "tool_mail", action: "list-mail", outputs: {} } })
+    .where(eq(runs.id, runId));
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  await s.context.db.insert(questions).values({
+    id: "q_mail",
+    runId,
+    stepRunId: step!.id,
+    sessionId: step!.sessionId,
+    placement: "chat",
+    kind: "approval",
+    payload: { question: "Allow?", toolName: "mcp__tool_mail__list-mail" } as never,
+    status: "pending",
+    about: { tool: "Local mail", action: "list-mail", description: "Lists.", toolId: "tool_mail" },
+  });
+  expect((await moveTo(s)).tools.left).toEqual([{ id: "tool_mail", name: "Local mail", reasons: ["question", "job"] }]);
+  // Both end: run again, the tool follows.
+  await s.context.db.update(questions).set({ status: "expired" }).where(eq(questions.id, "q_mail"));
+  await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, runId));
+  expect((await moveTo(s)).tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
+});
+
+test("runners.move › a tool whose agents run elsewhere stays: it moves only to the runner its agents' harnesses name", async () => {
+  const s = await setup();
+  const { agent, trigger } = await withTool(s);
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  // Its agent's harness was pointed at a third runner before the move.
+  const { runnerId: third } = await runnerWithClis(s.context, "Third");
+  const other = await call(router.harnesses.create, { ...claude, name: "Other", runnerId: third }, { context: s.context });
+  await s.context.db.update(agents).set({ harnessId: other.id }).where(eq(agents.id, agent.id));
+  expect((await moveTo(s)).tools.left).toEqual([{ id: "tool_mail", name: "Local mail", reasons: ["harnessElsewhere"] }]);
+});
+
+test("runners.move › refuses a target that doesn't report a moved tool's server, and moves nothing", async () => {
+  const s = await setup();
+  await withTool(s);
+  await s.context.db.update(runners).set({ tools: [] }).where(eq(runners.id, s.target));
+  await expect(moveTo(s)).rejects.toMatchObject({ data: { key: "tools.runnerNoServer", values: { runnerTool: "mail" } } });
+  expect((await s.context.db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, s.harness.id)))[0]!.runnerId).toBe(s.source);
 });

@@ -33,6 +33,7 @@ export const AUDIT_ACTIONS = [
   "consult.ended",
   "platform.call",
   "tool.call",
+  "tool.moved",
   "poll.run",
   "poll.itemRetried",
   "event.recorded",

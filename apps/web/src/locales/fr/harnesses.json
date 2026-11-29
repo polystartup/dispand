@@ -345,6 +345,17 @@
     "moved_other": "{{count}} harnais déplacés vers {{to}}.",
     "bypass": "Réglez allowBypass sur {{to}} pour ce qui tourne en mode bypass : {{names}}.",
     "codex": "Les chats Codex ordinaires demandent gVisor sur l’autre runner.",
-    "folders": "Les fichiers des dossiers de travail restent sur la machine de ce runner : copiez ce dont vous avez besoin."
+    "folders": "Les fichiers des dossiers de travail restent sur la machine de ce runner : copiez ce dont vous avez besoin.",
+    "tool": "{{name}} est déplacé aussi : ses actions y sont listées à nouveau, et les agents redemandent avant de les lancer.",
+    "toolPolls": "{{name}} est déplacé aussi : les agents redemandent avant de lancer ses actions, et ses relevés repartent de zéro ({{polls}}) : autorisez à nouveau ce qu’ils lancent.",
+    "otherPolls": "d’autres relevés",
+    "toolLeft": "{{name}} reste ici pour l’instant ({{reasons}}) : déplacez à nouveau quand ce sera fini.",
+    "reason": {
+      "harnessElsewhere": "un agent qui l’a tourne sur un autre runner",
+      "session": "une session en cours ici l’a",
+      "question": "une question à son sujet est ouverte",
+      "job": "un Job lancé par son relevé est ouvert",
+      "poll": "son relevé a des éléments en attente ou un parcours en cours"
+    }
   }
 }

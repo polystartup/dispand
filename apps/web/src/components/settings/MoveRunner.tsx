@@ -120,6 +120,19 @@ export function MoveRunner({ runner }: { runner: Runner }) {
           <p>{t("move.moved", { count: done.harnesses.length, to: movedTo })}</p>
           {done.bypass.length > 0 && <p className="text-muted">{t("move.bypass", { names: done.bypass.join(", "), to: movedTo })}</p>}
           {done.codex && <p className="text-muted">{t("move.codex")}</p>}
+          {done.tools.moved.map((tool) => (
+            <p key={tool.id} className="text-muted">
+              {t(tool.polls.length || tool.otherPolls ? "move.toolPolls" : "move.tool", {
+                name: tool.name,
+                polls: [...tool.polls, ...(tool.otherPolls ? [t("move.otherPolls")] : [])].join(", "),
+              })}
+            </p>
+          ))}
+          {done.tools.left.map((tool) => (
+            <p key={tool.id} className="text-muted">
+              {t("move.toolLeft", { name: tool.name, reasons: tool.reasons.map((r) => t(`move.reason.${r}`)).join(", ") })}
+            </p>
+          ))}
           <p className="text-muted">{t("move.folders")}</p>
         </div>
       )}

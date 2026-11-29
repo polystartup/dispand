@@ -57,7 +57,8 @@
       "call": "Dispand tool called"
     },
     "tool": {
-      "call": "Tool action called"
+      "call": "Tool action called",
+      "moved": "Runner tool moved to another runner"
     },
     "poll": {
       "run": "Tool polled",
