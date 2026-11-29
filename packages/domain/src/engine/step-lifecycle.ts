@@ -248,6 +248,9 @@ export async function reopen(
       status: "running",
       error: null,
       finishedAt: null,
+      // Going again: a later failure needs its person anew (`jobs/failures.ts`).
+      failureAcknowledgedAt: null,
+      failureAcknowledgedBy: null,
       ...(job ? { rootId: await newRoot(tx, run.ownerId, run.workspaceId, "chat", run.id) } : {}),
       ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}),
     })

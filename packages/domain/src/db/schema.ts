@@ -574,6 +574,9 @@ export const runs = pgTable(
     spanId: text("span_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // A failure seen to (`jobs/failures.ts`): when and by whom (its person, or a manager of its workspace). Its status stays failed.
+    failureAcknowledgedAt: timestamp("failure_acknowledged_at", { withTimezone: true }),
+    failureAcknowledgedBy: text("failure_acknowledged_by").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),

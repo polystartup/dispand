@@ -1,0 +1,190 @@
+import { call } from "@orpc/server";
+import { and, eq, sql } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { closeDb, migrateDb, openDb } from "../db/client.ts";
+import { migrateTo } from "../db/upgrade-fixture.ts";
+import { audit, runs } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { STOPPED } from "../engine/errors.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { launchedStep, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+
+/** The owner's workspace with a shared agent, a manager (Max), two members (Mia, Bob), and an engine the procedures use. */
+async function setup() {
+  const base = await ownerContext();
+  const { runnerId } = await runnerWithClis(base);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: base });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: base });
+  const adapter = new FakeAdapter();
+  const engine = new Engine(base.db, adapter);
+  onTestFinished(() => engine.stop());
+  const context = { ...base, engine };
+  const [max, mia, bob] = await Promise.all([
+    personContext(context, "user_max", "manager"),
+    personContext(context, "user_mia", "member"),
+    personContext(context, "user_bob", "member"),
+  ]);
+  let n = 0;
+  /** A finished run stored as `values` say: by default the owner's Job of the shared agent, failed by itself. */
+  const run = async (values: Partial<typeof runs.$inferInsert> = {}) => {
+    const id = `run_${++n}`;
+    await context.db.insert(runs).values({
+      id,
+      workspaceId: context.workspaceId,
+      ownerId: context.ownerId,
+      source: "agent",
+      agentId: agent.id,
+      version: 1,
+      status: "failed",
+      error: "engine.fail.toolRestarted",
+      finishedAt: new Date(Date.now() + n),
+      ...values,
+    });
+    return id;
+  };
+  const count = (as: typeof context) => call(router.questions.count, undefined, { context: as });
+  const failures = async (as: typeof context) => (await call(router.runs.failures, undefined, { context: as })).map((f) => f.id);
+  const acknowledge = (as: typeof context, runId: string) => call(router.runs.acknowledge, { runId }, { context: as });
+  return { context, harness, agent, adapter, runnerId, max, mia, bob, run, count, failures, acknowledge };
+}
+
+test("a run that failed by itself needs its person, once, in the bell and the Inbox; a stopped, consulted, finished, acknowledged or someone else's doesn't", async () => {
+  const s = await setup();
+  // Two workspaces of the owner: each request names its own.
+  const { a, b } = await secondWorkspace(s.context);
+  const here = { ...s.context, headers: a.headers };
+  const failed = await s.run();
+  const workflowRun = await s.run({ source: "workflow", agentId: null });
+  await s.run({ error: STOPPED });
+  await s.run({ cause: { kind: "consult", questionId: "q_x", jobId: "run_x", depth: 1 } });
+  await s.run({ status: "succeeded", error: null });
+  await s.run({ failureAcknowledgedAt: new Date() });
+  await s.run({ ownerId: "user_mia" });
+  await s.run({ workspaceId: "ws_b", agentId: null });
+  expect(await s.failures(here)).toEqual([workflowRun, failed]);
+  expect(await s.count(here)).toEqual({ count: 2 });
+  const [item, job] = await call(router.runs.failures, undefined, { context: here });
+  expect(item).toMatchObject({ id: workflowRun, source: "workflow", error: "engine.fail.toolRestarted", workflow: null, agent: null });
+  expect(job).toMatchObject({ agent: { id: s.agent.id, name: "Clerk" } });
+  // Each workspace its own: the other one's failure needs them there.
+  expect(await s.count({ ...s.context, headers: b.headers })).toEqual({ count: 1 });
+  expect(await s.count(s.mia)).toEqual({ count: 1 });
+});
+
+test("its person acknowledges a failure once: it leaves the bell and the Inbox, stays failed, and one Audit row names them", async () => {
+  const s = await setup();
+  const id = await s.run();
+  expect(await s.acknowledge(s.context, id)).toEqual({ acknowledged: true });
+  expect(await s.count(s.context)).toEqual({ count: 0 });
+  expect(await s.failures(s.context)).toEqual([]);
+  const [row] = await s.context.db.select().from(runs).where(eq(runs.id, id));
+  expect(row).toMatchObject({ status: "failed", error: "engine.fail.toolRestarted", failureAcknowledgedBy: s.context.ownerId });
+  expect(row!.failureAcknowledgedAt).toBeInstanceOf(Date);
+  // A second acknowledgement changes nothing.
+  expect(await s.acknowledge(s.context, id)).toEqual({ acknowledged: false });
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.failureAcknowledged"), eq(audit.resourceId, id)));
+  expect(rows).toMatchObject([{ actor: { type: "user", userId: s.context.ownerId }, jobId: id, resourceType: "job", workspaceId: s.context.workspaceId }]);
+  // Nothing to acknowledge on a stopped run: it is left as it is.
+  const stopped = await s.run({ error: STOPPED });
+  expect(await s.acknowledge(s.context, stopped)).toEqual({ acknowledged: false });
+  expect((await s.context.db.select().from(runs).where(eq(runs.id, stopped)))[0]!.failureAcknowledgedAt).toBeNull();
+});
+
+test("a manager acknowledges a member's shared Job; no member but its person, and nobody another person's Assistant chat or workflow run", async () => {
+  const s = await setup();
+  const job = await s.run({ ownerId: "user_mia" });
+  await expect(s.acknowledge(s.bob, job)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.acknowledge(s.max, job)).toEqual({ acknowledged: true });
+  expect((await s.context.db.select().from(runs).where(eq(runs.id, job)))[0]).toMatchObject({ failureAcknowledgedBy: "user_max" });
+  expect(await s.count(s.mia)).toEqual({ count: 0 });
+
+  const { agentId } = await call(router.agents.ensureAssistant, { harnessId: s.harness.id }, { context: s.mia });
+  const chat = await s.run({ ownerId: "user_mia", agentId });
+  const workflowRun = await s.run({ ownerId: "user_mia", source: "workflow", agentId: null });
+  for (const as of [s.max, s.context]) for (const id of [chat, workflowRun]) await expect(s.acknowledge(as, id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.count(s.mia)).toEqual({ count: 2 });
+  for (const id of [chat, workflowRun]) expect(await s.acknowledge(s.mia, id)).toEqual({ acknowledged: true });
+  expect(await s.count(s.mia)).toEqual({ count: 0 });
+});
+
+test("a Job that fails wakes its person's bell with no question changing, and so does their acknowledgement; another member's hears neither", async () => {
+  const s = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const abort = new AbortController();
+  onTestFinished(() => abort.abort());
+  const mine = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+  const theirs = await call(router.questions.stream, undefined, { context: s.mia, signal: abort.signal });
+  expect((await mine.next()).value).toEqual({ count: 0 });
+  expect((await theirs.next()).value).toEqual({ count: 0 });
+  const heard = theirs.next();
+  let theirsHeard = false;
+  void heard.then(() => (theirsHeard = true));
+
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
+  const step = await launchedStep(s.context.db, runId);
+  await vi.waitFor(() => expect(s.adapter.starts.some((x) => x.start.sessionId === step.sessionId)).toBe(true));
+  await s.context.engine.onHarnessEvent(step.sessionId, { type: "error", message: "the model is gone" }, { runnerId: s.runnerId, seq: 1 });
+  await vi.waitFor(async () => expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("failed"));
+  expect((await mine.next()).value).toEqual({ count: 1 });
+  await s.acknowledge(s.context, runId);
+  expect((await mine.next()).value).toEqual({ count: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(theirsHeard).toBe(false);
+});
+
+test("a chat that reopens after its failure was acknowledged needs its person again when it fails again", async () => {
+  const s = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Talk", instructions: "Talk.", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const runId = await s.context.engine.startJob(trigger.id, s.context.ownerId);
+  const step = await launchedStep(s.context.db, runId);
+  await vi.waitFor(() => expect(s.adapter.starts.some((x) => x.start.sessionId === step.sessionId)).toBe(true));
+  await s.context.engine.onHarnessEvent(step.sessionId, { type: "error", message: "the model is gone" }, { runnerId: s.runnerId, seq: 1 });
+  await vi.waitFor(async () => expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("failed"));
+  await s.acknowledge(s.context, runId);
+  await s.context.engine.sendChat(runId, "Try again.", undefined, [], true);
+  expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]).toMatchObject({
+    status: "running",
+    failureAcknowledgedAt: null,
+    failureAcknowledgedBy: null,
+  });
+});
+
+test("the failures stored before Needs you are acknowledged by nobody on upgrade, so they don't all come at once", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0139_invitation_workspaces");
+  await db.execute(sql`insert into organizations (id) values ('org')`);
+  await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org')`);
+  await db.execute(sql`insert into runs (id, workspace_id, version, status, created_at, finished_at) values
+    ('failed', 'space', 1, 'failed', '2025-01-01', '2025-01-02'),
+    ('done', 'space', 1, 'succeeded', '2025-01-01', '2025-01-02'),
+    ('going', 'space', 1, 'running', '2025-01-01', null)`);
+  await migrateDb(db);
+  expect(await db.select({ id: runs.id, at: runs.failureAcknowledgedAt, by: runs.failureAcknowledgedBy }).from(runs).orderBy(runs.id)).toEqual([
+    { id: "done", at: null, by: null },
+    { id: "failed", at: new Date("2025-01-02T00:00:00Z"), by: null },
+    { id: "going", at: null, by: null },
+  ]);
+});
+
+test("an aborted bell stream stops hearing at once, even left at a yield", async () => {
+  const s = await setup();
+  const abort = new AbortController();
+  const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect(s.context.engine.questionChanges.size).toBe(2);
+  abort.abort();
+  expect(s.context.engine.questionChanges.size).toBe(0);
+});

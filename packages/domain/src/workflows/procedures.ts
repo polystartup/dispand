@@ -26,6 +26,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
+import { acknowledgeFailure, failuresOf } from "../jobs/failures.ts";
 import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -696,4 +697,36 @@ const listRuns = memberProcedure
     }));
   });
 
-export const runs = { access, start, sendChat, steerQueued, editQueued, removeQueued, interruptChat, stop, get: getRun, stream, list: listRuns };
+/** The caller's failures that need them in this workspace, newest first: the Inbox's Needs you (`jobs/failures.ts`). */
+const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(context), context.access.workspaceId));
+
+/**
+ * Acknowledges a run's failure (`acknowledgeFailure`): its person, or a manager of its workspace who
+ * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
+ * Its person's streams then hear that what needs them changed.
+ */
+const acknowledge = memberProcedure
+  .use(notJob)
+  .input(runInput)
+  .handler(async ({ input, context }) => {
+    const done = await acknowledgeFailure(context.db, asReader(context), context.access, input.runId);
+    if (!done) throw runNotFound();
+    if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
+    return { acknowledged: done.acknowledged };
+  });
+
+export const runs = {
+  access,
+  start,
+  sendChat,
+  steerQueued,
+  editQueued,
+  removeQueued,
+  interruptChat,
+  stop,
+  get: getRun,
+  stream,
+  list: listRuns,
+  failures,
+  acknowledge,
+};
