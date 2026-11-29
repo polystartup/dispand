@@ -290,6 +290,11 @@ test.skipIf(!onPostgres)("an answer under way holds its run out of the sweep; on
       .set({ status: "answered", answer: { kind: "permission", decision: "deny", message: "Not this month" } })
       .where(eq(questions.id, "run_cp_permission"));
   });
+  // Released and awaited whatever happens below, so no failure leaves the lock to the next test.
+  onTestFinished(async () => {
+    release();
+    await answering.catch(() => {});
+  });
   await isLocked;
   expect(await sweepContent(db, now)).toEqual({ runs: 0 });
   release();
