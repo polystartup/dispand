@@ -134,7 +134,7 @@ import { lostScope, withMemory } from "./job-reads.ts";
 import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, answererHolds, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
-import { ACTIVE_STEP, endStep, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, endStep, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 
 const traces = tracer("engine");
@@ -889,6 +889,8 @@ export class Engine {
           .where(eq(runs.id, runId));
       }
       let refresh = false;
+      // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
+      const moved = skillId && OPEN_STEP.includes(chat.status) && chat.sessionId ? await movedRunner(tx, chat) : null;
       if (skillId) {
         const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
         if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
@@ -897,13 +899,13 @@ export class Engine {
           run.workspaceId,
           run.snapshot,
           skillId,
-          chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined),
+          moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
         );
         const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
         refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
         // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this
         // chat resumes would never get the new ones (#244); lifted once it does (`apps/runner/src/codex/resume-tools.test.ts`).
-        if (adds && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
+        if (adds && !moved && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
           const [runner] = await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, chat.runnerId));
           if (runner?.clis.sandboxed) throw new EngineError("INVALID", message("engine.skillCodexTools"));
         }
@@ -914,8 +916,12 @@ export class Engine {
         const args = text.replace(/^\/\S+/, "");
         if (chat.runnerId === CLOUD_SOURCE) text = `Use the ${selected.invocation} skill.${args}`;
       }
+      let followed = false;
       if (refresh && chat.sessionId && !chat.resumeAfterSession && chat.cliSessionId && chat.start) {
-        chat = await replaceSession(tx, { ...chat, sessionId: chat.sessionId, start: chat.start });
+        // Moved: the old session is told to end and the new one starts elsewhere at once, with nothing to wait for.
+        const fresh = moved ? await followHarness(tx, chat, out, this.refused) : undefined;
+        followed = !!fresh;
+        chat = fresh ?? (await replaceSession(tx, { ...chat, sessionId: chat.sessionId, start: chat.start }));
       }
       // Files held for the owner become the Job's with the message that carries them.
       const sender = await senderOf(tx, runId);
@@ -929,7 +935,7 @@ export class Engine {
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
       if (chat.placement?.kind === "personal" && chat.sessionId && !(await stepGrant(tx, chat.id))) return { row: row!, working: false, chat, fresh: true };
-      if (!chat.sessionId) return { row: row!, working: true, chat, restart: !OPEN_STEP.includes(previous.status), previous };
+      if (!chat.sessionId) return { row: row!, working: true, chat, restart: followed || !OPEN_STEP.includes(previous.status), previous };
       // Codex followups stay in the database until the current turn gives its slot back.
       if (chat.harness?.kind === "codex" && (chat.turnStatus !== "idle" || chat.codexInputId)) return { row: row!, working: false, chat };
       if (!going) {
@@ -2589,6 +2595,21 @@ export class Engine {
     const { step } = claim;
     const sessionId = step.sessionId!;
     const out: Out[] = [];
+    // A chat whose harness was moved since starts fresh on the harness's runner instead (`followHarness`).
+    if (step.start?.interactive) {
+      const moved: Out[] = [];
+      const followed = await this.db.transaction(async (tx) => {
+        await lockRun(tx, step.runId);
+        const [now] = await tx
+          .select()
+          .from(stepRuns)
+          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
+          .for("update");
+        return now && followHarness(tx, now, moved, this.refused);
+      });
+      this.publish(moved);
+      if (followed) return this.advance(step.runId);
+    }
     // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`).
     if (!(await rootGoing(this.db, step.runId, this.refused))) {
       await this.db.transaction((tx) => this.hold(tx, step.id, { kind: "resume" }, out));

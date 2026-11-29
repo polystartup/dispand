@@ -1,0 +1,176 @@
+import { type HarnessEvent, PROTOCOL_VERSION, SESSION_NOT_RUNNING } from "@dispand/runner-protocol";
+import { call } from "@orpc/server";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { Engine } from "./engine.ts";
+import type { CliHarness } from "./harness.ts";
+import { FakeAdapter } from "./test-support.ts";
+
+// A chat's next session follows its harness: once the harness names another runner, the chat
+// starts fresh there, told the conversation so far, instead of resuming where it ran.
+
+async function chat({ assistant = false } = {}) {
+  const context = await ownerContext();
+  const { runnerId: oldRunner } = await runnerWithClis(context, "Old");
+  const { runnerId: newRunner } = await runnerWithClis(context, "New");
+  const fields = { name: "Claude", kind: "claude-code", permissionMode: "acceptEdits", model: "opus" } as const;
+  const harness = await call(router.harnesses.create, { ...fields, runnerId: oldRunner }, { context });
+  const adapter = new FakeAdapter();
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+  let triggerId: string;
+  if (assistant) {
+    ({ triggerId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context }));
+  } else {
+    const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "Be brief." }, { context });
+    ({ id: triggerId } = await call(
+      router.triggers.create,
+      { agentId: agent.id, name: "Chat", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+      { context },
+    ));
+  }
+  const runId = await engine.startJob(triggerId, context.ownerId);
+  const old = adapter.starts[0]!.start.sessionId;
+  await vi.waitFor(async () => {
+    const [row] = await context.db.select({ at: stepRuns.startDeliveredAt }).from(stepRuns).where(eq(stepRuns.sessionId, old));
+    expect(row?.at).toBeInstanceOf(Date);
+  });
+  let seq = 0;
+  const emit = (sessionId: string, event: HarnessEvent, runnerId = oldRunner) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+  const turn = async (id: string, text: string) => {
+    await emit(old, { type: "turn-start", turnId: id, interruptible: true });
+    await emit(old, { type: "text", delta: text });
+    await emit(old, { type: "turn-end", turnId: id });
+  };
+  // Two turns: the conversation a fresh session is told.
+  await emit(old, { type: "cli-session", cliSessionId: "history" });
+  await turn("first", "First answer.");
+  await engine.sendChat(runId, "Second question");
+  await vi.waitFor(() => expect(adapter.sent).toContainEqual([old, "Second question"]));
+  await turn("second", "Second answer.");
+  const move = (runnerId: string) => call(router.harnesses.update, { ...fields, id: harness.id, runnerId }, { context });
+  const chatStep = async () =>
+    (
+      await context.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
+    )[0]!;
+  return { context, adapter, engine, runId, old, oldRunner, newRunner, emit, move, chatStep };
+}
+
+type Chat = Awaited<ReturnType<typeof chat>>;
+
+/** The chat's second session: where it runs and what it starts with. */
+async function second(c: Chat) {
+  await vi.waitFor(() => expect(c.adapter.starts).toHaveLength(2));
+  const { harness, start } = c.adapter.starts[1]!;
+  return { runnerId: (harness as CliHarness).runnerId, start };
+}
+
+/** It started fresh on the new runner, told both turns, and was sent only what came after them. */
+async function freshOnNewRunner(c: Chat, sentAfter: string) {
+  const { runnerId, start } = await second(c);
+  expect(runnerId).toBe(c.newRunner);
+  expect(start).not.toHaveProperty("resumeCliSessionId");
+  for (const line of ["You answered: First answer.", "The owner wrote: Second question", "You answered: Second answer."]) expect(start.prompt).toContain(line);
+  expect(start.prompt).not.toContain(sentAfter);
+  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual([sentAfter]));
+  expect(await c.chatStep()).toMatchObject({ runnerId: c.newRunner, sessionId: start.sessionId });
+}
+
+/** The chat ends (its outputs accepted), as a finished chat does, its transcript kept. */
+async function finish(c: Chat) {
+  await c.emit(c.old, { type: "outputs-accepted", values: {} });
+  expect((await c.context.db.select().from(runs).where(eq(runs.id, c.runId)))[0]!.status).toBe("succeeded");
+}
+
+test.each([
+  ["with continueChat", true],
+  ["without continueChat", false],
+])("a finished chat whose harness now names another runner, continued %s, starts fresh there, told the conversation", async (_, continueChat) => {
+  const c = await chat();
+  await finish(c);
+  await c.move(c.newRunner);
+  await c.engine.sendChat(c.runId, "Third", undefined, [], continueChat);
+  await freshOnNewRunner(c, "Third");
+});
+
+test("an idle chat whose session was lost, its harness moved since, starts fresh on the harness's runner at its next message", async () => {
+  const c = await chat();
+  // Its runner came back without the session: the chat sleeps until its next message.
+  await c.engine.reconcile(c.oldRunner, []);
+  await c.move(c.newRunner);
+  await c.engine.sendChat(c.runId, "Third");
+  await vi.waitFor(() => expect(c.adapter.sent).toContainEqual([c.old, "Third"]));
+  await c.emit(c.old, SESSION_NOT_RUNNING);
+  await freshOnNewRunner(c, "Third");
+});
+
+test("a skill invoked mid-chat, its harness moved since, ends the old session and starts the new one fresh on the harness's runner", async () => {
+  const c = await chat({ assistant: true });
+  const pkg = await call(
+    router.skills.create,
+    { name: "tidy", description: "Tidy", instructions: "Tidy.", files: [], requiredToolIds: [] },
+    { context: c.context },
+  );
+  const [skill] = await c.context.db.select().from(skills).where(eq(skills.packageId, pkg.packageId));
+  await c.move(c.newRunner);
+  await c.engine.sendChat(c.runId, "/tidy:tidy these rows", skill!.id);
+  // Nothing waits for the old session's end: it is told to end, and the new one starts elsewhere.
+  expect(c.adapter.stops).toContain(c.old);
+  await freshOnNewRunner(c, "/tidy:tidy these rows");
+  const [run] = await c.context.db.select().from(runs).where(eq(runs.id, c.runId));
+  expect(run?.snapshot?.invokedSkills).toEqual([pkg.packageId]);
+});
+
+test.each([
+  ["with continueChat", true],
+  ["without continueChat", false],
+])("a chat whose old runner was revoked, then fell behind a protocol bump, still continues on its harness's runner (%s)", async (_, continueChat) => {
+  const c = await chat();
+  await finish(c);
+  await c.move(c.newRunner);
+  await c.context.db
+    .update(runners)
+    .set({ revokedAt: new Date(), protocolVersion: PROTOCOL_VERSION - 1 })
+    .where(eq(runners.id, c.oldRunner));
+  await c.engine.sendChat(c.runId, "Third", undefined, [], continueChat);
+  await freshOnNewRunner(c, "Third");
+});
+
+test("a finished chat whose stored runner is still its harness's resumes there, as before", async () => {
+  const c = await chat();
+  await finish(c);
+  await c.engine.sendChat(c.runId, "Third");
+  await c.emit(c.old, { type: "session-ended" });
+  const { runnerId, start } = await second(c);
+  expect(runnerId).toBe(c.oldRunner);
+  expect(start).toMatchObject({ resumeCliSessionId: "history", prompt: expect.stringContaining("Third") });
+});
+
+test("a lost idle chat whose stored runner is still its harness's resumes there, as before", async () => {
+  const c = await chat();
+  await c.engine.reconcile(c.oldRunner, []);
+  await c.engine.sendChat(c.runId, "Third");
+  await vi.waitFor(() => expect(c.adapter.sent).toContainEqual([c.old, "Third"]));
+  await c.emit(c.old, SESSION_NOT_RUNNING);
+  const { runnerId, start } = await second(c);
+  expect(runnerId).toBe(c.oldRunner);
+  expect(start).toMatchObject({ resumeCliSessionId: "history", prompt: expect.stringContaining("Third") });
+});
+
+test("a lost chat whose question is still pending resumes where it ran, though its harness moved: only that transcript can take the answer", async () => {
+  const c = await chat();
+  await c.emit(c.old, { type: "question", questionId: "rq_1", payload: { kind: "confirm-outputs", values: {} } });
+  await c.move(c.newRunner);
+  // Its runner came back without the session: waiting on the question, it resumes at once.
+  await c.engine.reconcile(c.oldRunner, []);
+  const { runnerId, start } = await second(c);
+  expect(runnerId).toBe(c.oldRunner);
+  expect(start.resumeCliSessionId).toBe("history");
+  expect((await c.context.db.select().from(questions).where(eq(questions.runId, c.runId)))[0]).toMatchObject({ status: "pending", orphaned: true });
+});
