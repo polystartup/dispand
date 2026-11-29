@@ -21,7 +21,7 @@
   "runnerCommand": {
     "container": "In a container:",
     "bare": "Installed with install.sh:",
-    "compose": "Set up with Docker Compose before its container was named dispand-runner? In its folder, run <0>docker compose exec runner dispand-runner …</0> instead."
+    "compose": "Drop sudo where your user runs Docker itself (Docker Compose, rootless Docker, Docker Desktop). Set up with Docker Compose before its container was named dispand-runner? In its folder, run <0>docker compose exec runner dispand-runner …</0> instead."
   },
   "memory": {
     "title": "Memory",

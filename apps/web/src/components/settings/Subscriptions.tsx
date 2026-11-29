@@ -101,7 +101,10 @@ function CliSubscription({ runner, harness, enrollment }: { runner: Runner; harn
       {enrolled ? (
         <>
           <p role="status">{t("subscription.enrolled")}</p>
-          {enrollment.signInNeeded && <SignIn text={t("subscription.signInNeeded")} command={`sign-in ${harness}`} />}
+          {/* Codex shows a code to enter in a browser elsewhere: its default sign-in waits on the headless machine's localhost. */}
+          {enrollment.signInNeeded && (
+            <SignIn text={t("subscription.signInNeeded")} command={harness === "codex" ? "sign-in codex -- --device-auth" : `sign-in ${harness}`} />
+          )}
           <Button type="button" variant="outline" disabled={revoke.isPending} onClick={() => void end()}>
             {t("subscription.revoke")}
           </Button>

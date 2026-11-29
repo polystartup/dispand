@@ -146,7 +146,7 @@ test("sign-in needed: the command to run on the machine, and never a link, a cod
   fake.runners.subscriptions.mockResolvedValue([row({ signInNeeded: true })]);
   mount();
   expect(await screen.findByText(/A fresh sign-in is needed/)).toBeTruthy();
-  expect(screen.getByLabelText("Command").textContent).toBe("sudo docker exec -it dispand-runner dispand-runner sign-in codex");
+  expect(screen.getByLabelText("Command").textContent).toBe("sudo docker exec -it dispand-runner dispand-runner sign-in codex -- --device-auth");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
 });

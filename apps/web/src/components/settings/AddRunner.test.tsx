@@ -13,11 +13,12 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const IMAGE = "ghcr.io/polystartup/dispand-runner:sha-0123456";
 const PAIR = "docker exec -it dispand-runner dispand-runner pair --server https://dispand.test --root /var/lib/dispand-runner/work";
 
 async function added() {
-  fake.runners.create.mockResolvedValue({ runnerId: "r1", pairingCode: "PAIR1234", pairCommand: PAIR, image: IMAGE });
+  fake.runners.create.mockResolvedValue({ runnerId: "r1", pairingCode: "PAIR1234", pairCommand: PAIR, image: IMAGE, ref: COMMIT });
   fake.runners.list.mockResolvedValue([]);
   const user = userEvent.setup();
   render(
@@ -52,8 +53,9 @@ test("AddRunner › names the runner image built from the server's commit, on ev
   expect(screen.getByText(IMAGE)).toBeTruthy();
   expect(TARGETS).toHaveLength(6);
   await user.click(screen.getByRole("radio", { name: "Any Linux VM" }));
+  // The setup files of the server's commit, never main: a later change to main doesn't reach the machine.
   expect(screen.getByLabelText("Command to run on the VM").textContent).toBe(
-    `curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=${IMAGE} bash`,
+    `curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=${IMAGE} bash`,
   );
   expect(screen.getByLabelText("User data").textContent).toContain(`| DISPAND_RUNNER_IMAGE=${IMAGE} bash`);
   await user.click(screen.getByRole("radio", { name: "Docker Compose" }));
@@ -69,12 +71,12 @@ test("AddRunner › Azure has a deploy button to its template, opened without a 
   await user.click(screen.getByRole("radio", { name: "Azure" }));
   const deploy = screen.getByRole("link", { name: "Deploy to Azure" });
   expect(deploy.getAttribute("href")).toBe(
-    "https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fpolystartup%2Fdispand%2Fmain%2Fdeploy%2Frunner%2Fazure%2Fazuredeploy.json",
+    `https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fpolystartup%2Fdispand%2F${COMMIT}%2Fdeploy%2Frunner%2Fazure%2Fazuredeploy.json`,
   );
   expect(deploy.getAttribute("rel")).toBe("noreferrer");
   expect(deploy.getAttribute("referrerpolicy")).toBe("no-referrer");
   expect(screen.getByRole("link", { name: "More in its README" }).getAttribute("href")).toBe(
-    "https://github.com/polystartup/dispand/blob/main/deploy/runner/azure/README.md",
+    `https://github.com/polystartup/dispand/blob/${COMMIT}/deploy/runner/azure/README.md`,
   );
   await user.click(screen.getByRole("radio", { name: "DigitalOcean" }));
   expect(screen.queryByRole("link", { name: /Deploy/ })).toBeNull();

@@ -939,7 +939,7 @@ test("runners.list › an outdated container runner gets the image update for th
     ahead: false,
     imageUpdate: {
       image: IMAGE,
-      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${IMAGE} >> .env && docker compose up -d --pull never -t 30`,
+      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${IMAGE} >> .env && DISPAND_RUNNER_IMAGE=${IMAGE} docker compose up -d --pull never -t 30`,
       // The script of the server's commit, fetched before the runner stops; a run cut short is safe to run again.
       vm: `f="$(mktemp)" && curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh -o "$f" && sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo env DISPAND_RUNNER_IMAGE=${IMAGE} bash "$f"; }; rm -f "$f"`,
     },

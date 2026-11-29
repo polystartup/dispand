@@ -9,14 +9,18 @@ import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { CopyField, FormField } from "./parts.tsx";
 
-/** The setup targets of `deploy/runner/`, from this repository's `main`: each holds no secret and no server address. */
-const RAW = "https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner";
-const DOCS = "https://github.com/polystartup/dispand/blob/main/deploy/runner";
+/**
+ * The setup targets of `deploy/runner/` at `ref`, the server's own commit (`main` for a build that
+ * recorded none), so a later change to `main` never reaches what it sets up: each holds no secret
+ * and no server address.
+ */
+const raw = (ref: string) => `https://raw.githubusercontent.com/polystartup/dispand/${ref}/deploy/runner`;
+const docs = (ref: string) => `https://github.com/polystartup/dispand/blob/${ref}/deploy/runner`;
 export const TARGETS = ["vm", "compose", "aws", "azure", "digitalocean", "images"] as const;
 type Target = (typeof TARGETS)[number];
 
 /** The user data a cloud VM runs at first boot: `cloud-init.sh`, with the runner image to run. */
-const userData = (image: string) => `#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL ${RAW}/cloud-init.sh | DISPAND_RUNNER_IMAGE=${image} bash`;
+const userData = (RAW: string, image: string) => `#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL ${RAW}/cloud-init.sh | DISPAND_RUNNER_IMAGE=${image} bash`;
 
 /**
  * Creates a runner, shows how to set up a machine for it on each target, its single-use pairing
@@ -26,7 +30,7 @@ const userData = (image: string) => `#!/usr/bin/env bash\nset -euo pipefail\ncur
 export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: string) => void; onCancel: () => void }) {
   const { t } = useTranslation("harnesses");
   const [name, setName] = useState("");
-  const [created, setCreated] = useState<{ runnerId: string; pairingCode: string; pairCommand: string; image: string } | null>(null);
+  const [created, setCreated] = useState<{ runnerId: string; pairingCode: string; pairCommand: string; image: string; ref: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const createRunner = useMutation(orpc.runners.create.mutationOptions());
 
@@ -39,7 +43,10 @@ export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: s
     }
   }
 
-  if (created) return <Setup {...created} onConnected={onConnected} onCancel={onCancel} />;
+  if (created) {
+    const { ref: gitRef, ...rest } = created;
+    return <Setup {...rest} gitRef={gitRef} onConnected={onConnected} onCancel={onCancel} />;
+  }
   return (
     <form
       className="space-y-4"
@@ -96,13 +103,14 @@ function Out({ href, children, button }: { href: string; children: string; butto
 type Part = { text: string } | { label: string; value: string } | { link: string; href: string; button?: boolean } | { note: string };
 
 /** How to set up a machine on `target`, with the runner image to run there. */
-function targetParts(t: TFunction<"harnesses">, target: Target, image: string): Part[] {
+function targetParts(t: TFunction<"harnesses">, target: Target, image: string, ref: string): Part[] {
+  const RAW = raw(ref);
   const imageField = { label: t("addRunner.image"), value: image };
   switch (target) {
     case "vm":
       return [
         { text: t("addRunner.vm.text") },
-        { label: t("addRunner.vm.userData"), value: userData(image) },
+        { label: t("addRunner.vm.userData"), value: userData(RAW, image) },
         { label: t("addRunner.vm.command"), value: `curl -fsSL ${RAW}/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=${image} bash` },
       ];
     case "compose":
@@ -139,7 +147,7 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string): 
       return [
         { link: t("addRunner.digitalocean.open"), href: "https://cloud.digitalocean.com/droplets/new" },
         { text: t("addRunner.digitalocean.text") },
-        { label: t("addRunner.digitalocean.userData"), value: userData(image) },
+        { label: t("addRunner.digitalocean.userData"), value: userData(RAW, image) },
         {
           label: t("addRunner.digitalocean.cli"),
           value:
@@ -169,11 +177,11 @@ const README: Record<Target, string> = {
   images: "images/README.md",
 };
 
-function TargetSteps({ target, image }: { target: Target; image: string }) {
+function TargetSteps({ target, image, gitRef }: { target: Target; image: string; gitRef: string }) {
   const { t } = useTranslation("harnesses");
   return (
     <div className="space-y-3">
-      {targetParts(t, target, image).map((part, i) =>
+      {targetParts(t, target, image, gitRef).map((part, i) =>
         "text" in part ? (
           <p key={i} className="text-[14px]">
             {part.text}
@@ -195,7 +203,7 @@ function TargetSteps({ target, image }: { target: Target; image: string }) {
           </p>
         ),
       )}
-      <Out href={`${DOCS}/${README[target]}`}>{t("addRunner.readme")}</Out>
+      <Out href={`${docs(gitRef)}/${README[target]}`}>{t("addRunner.readme")}</Out>
     </div>
   );
 }
@@ -205,6 +213,8 @@ function Setup(props: {
   pairingCode: string;
   pairCommand: string;
   image: string;
+  /** The commit of the setup files (`runners.create`'s `ref`). */
+  gitRef: string;
   onConnected: (runnerId: string) => void;
   onCancel: () => void;
 }) {
@@ -242,7 +252,7 @@ function Setup(props: {
             </RadioGroup.Item>
           ))}
         </RadioGroup.Root>
-        <TargetSteps target={target} image={props.image} />
+        <TargetSteps target={target} image={props.image} gitRef={props.gitRef} />
       </section>
       <section className="space-y-3" aria-labelledby="runner-pair">
         <h3 id="runner-pair" className="text-[15px] font-medium">
@@ -253,6 +263,11 @@ function Setup(props: {
         <p className="text-[14px] text-muted">{t("addRunner.pairText")}</p>
         {/* The VMs' login users aren't in the docker group; a Compose host's is. */}
         <CopyField label={t("addRunner.pairCommand")} value={target === "compose" ? props.pairCommand : `sudo ${props.pairCommand}`} />
+        <p className="text-[14px] text-muted">{t("addRunner.modelKeyText")}</p>
+        <CopyField
+          label={t("addRunner.modelKey")}
+          value={`${target === "compose" ? "" : "sudo "}docker exec -it dispand-runner dispand-runner model-key anthropic && ${target === "compose" ? "" : "sudo "}docker restart dispand-runner`}
+        />
       </section>
       <p role="status" className="flex items-center gap-2 text-[14px] text-muted">
         <Loader2 size={15} className="animate-spin" aria-hidden />

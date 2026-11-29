@@ -38,7 +38,7 @@
     "subtitle": "The machines your harnesses run on.",
     "failed": "Could not load the runners.",
     "emptyTitle": "No runner yet",
-    "emptyText": "A runner runs Claude Code and Codex sessions, each in a sandbox, on a machine you control.",
+    "emptyText": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "updateAvailable": "Update available",
     "updating": "Updating…",
     "noneDetected": "No CLIs detected",
@@ -53,7 +53,7 @@
     "newCli": "New CLI harness",
     "where": "Where your agents run.",
     "cloudDescription": "A provider's API (Anthropic, OpenAI or an OpenAI-compatible server), with your API key.",
-    "runnerDescription": "A runner runs Claude Code and Codex sessions, each in a sandbox, on a machine you control.",
+    "runnerDescription": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "cliDescription": "Claude Code or Codex on one of your machines, through a runner.",
     "type": {
       "cloud": {
@@ -183,6 +183,8 @@
     "code": "Pairing code",
     "pairText": "Once the machine is up, run this on it. It asks for the code.",
     "pairCommand": "Pair command",
+    "modelKeyText": "Then give it the provider key its workers use (anthropic or openai; it asks for the key), and restart it:",
+    "modelKey": "Model key command",
     "waiting": "Waiting for the runner to come online…"
   },
   "runnerSheet": {
@@ -191,7 +193,7 @@
     "refreshFailed": "Could not check the CLIs. Make sure the runner is online and try again.",
     "edit": "Edit runner",
     "add": "Add a runner",
-    "description": "A runner runs Claude Code and Codex sessions, each in a sandbox, on a machine you control.",
+    "description": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "saveFailed": "Could not save the runner. Check the name and try again.",
     "inUse": "A harness uses this runner. Delete or move the harness first.",
     "deleteFailed": "Could not delete the runner.",

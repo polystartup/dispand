@@ -38,7 +38,7 @@
     "subtitle": "Les machines sur lesquelles tournent vos harnais.",
     "failed": "Impossible de charger les runners.",
     "emptyTitle": "Aucun runner pour l’instant",
-    "emptyText": "Un runner exécute les sessions Claude Code et Codex, chacune dans un bac à sable, sur une machine que vous contrôlez.",
+    "emptyText": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "updateAvailable": "Mise à jour disponible",
     "updating": "Mise à jour…",
     "noneDetected": "Aucune CLI détectée",
@@ -53,7 +53,7 @@
     "newCli": "Nouveau harnais CLI",
     "where": "Là où tournent vos agents.",
     "cloudDescription": "L’API d’un fournisseur (Anthropic, OpenAI ou un serveur compatible OpenAI), avec votre clé d’API.",
-    "runnerDescription": "Un runner exécute les sessions Claude Code et Codex, chacune dans un bac à sable, sur une machine que vous contrôlez.",
+    "runnerDescription": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "cliDescription": "Claude Code ou Codex sur l’une de vos machines, via un runner.",
     "type": {
       "cloud": {
@@ -183,6 +183,8 @@
     "code": "Code d’appairage",
     "pairText": "Une fois la machine prête, lancez ceci dessus. La commande demande le code.",
     "pairCommand": "Commande d’appairage",
+    "modelKeyText": "Puis donnez-lui la clé du fournisseur qu’utilisent ses workers (anthropic ou openai ; la commande demande la clé), et redémarrez-le :",
+    "modelKey": "Commande de la clé de modèle",
     "waiting": "En attente de la connexion du runner…"
   },
   "runnerSheet": {
@@ -191,7 +193,7 @@
     "refreshFailed": "Impossible de vérifier les CLI. Vérifiez que le runner est en ligne et réessayez.",
     "edit": "Modifier le runner",
     "add": "Ajouter un runner",
-    "description": "Un runner exécute les sessions Claude Code et Codex, chacune dans un bac à sable, sur une machine que vous contrôlez.",
+    "description": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "saveFailed": "Impossible d’enregistrer le runner. Vérifiez le nom et réessayez.",
     "inUse": "Un harnais utilise ce runner. Supprimez ou déplacez d’abord le harnais.",
     "deleteFailed": "Impossible de supprimer le runner.",

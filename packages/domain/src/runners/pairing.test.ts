@@ -17,6 +17,8 @@ test("runners.create › returns the pair command for this server, and the runne
   const context = await ownerContext();
   const created = await call(router.runners.create, { name: "Workstation" }, { context: { ...context, commit: "0123456789abcdef0123456789abcdef01234567" } });
   expect(created.image).toBe("ghcr.io/polystartup/dispand-runner:sha-0123456");
+  // The setup files of the same commit: neither moves with main.
+  expect(created.ref).toBe("0123456789abcdef0123456789abcdef01234567");
   expect(created.pairCommand).toContain("--server https://dispand.test ");
 });
 
@@ -29,6 +31,7 @@ test("pairing code works once", async () => {
   expect(created.pairCommand).not.toContain(created.pairingCode);
   expect(created).not.toHaveProperty("installCommand");
   expect(created.image).toBe("ghcr.io/polystartup/dispand-runner:latest");
+  expect(created.ref).toBe("main");
 
   const paired = await pair(context.db, created.pairingCode);
   expect(paired.runnerId).toBe(created.runnerId);

@@ -33,9 +33,10 @@ export function imageUpdate(commit: string | undefined) {
   return {
     image,
     // In the folder of its compose.yaml: the last `DISPAND_RUNNER_IMAGE` line of `.env` wins (on a line
-    // of its own, whether or not the file ends with one), and `up`
+    // of its own, whether or not the file ends with one; given to `up` too, over any value the shell
+    // exports), and `up`
     // recreates the container on it, never pulling `latest` over the retagged image.
-    compose: `docker pull ${image} && docker tag ${image} ${latest} && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${image} >> .env && docker compose up -d --pull never -t 30`,
+    compose: `docker pull ${image} && docker tag ${image} ${latest} && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${image} >> .env && DISPAND_RUNNER_IMAGE=${image} docker compose up -d --pull never -t 30`,
     // A machine set up by cloud-init.sh (any cloud, the AWS and Azure templates, the VM images). The
     // script is fetched first, into a file of the operator's own (a failed download changes nothing);
     // then the runner is stopped and removed (forced, should it have restarted meanwhile), and a
