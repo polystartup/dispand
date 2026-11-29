@@ -176,7 +176,9 @@ test("runs.list pages newest first: the last run of a full page carries the next
   const second = await call(router.runs.list, { cursor: first.at(-1)!.next }, { context });
   expect(second.map((r) => r.id)).toEqual(["run_edge_a"]);
   expect(second[0]).not.toHaveProperty("next");
-  await expect(call(router.runs.list, { cursor: "not a cursor" }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const forged = (at: string, id = "run_00") => Buffer.from(JSON.stringify({ at, id })).toString("base64url");
+  for (const cursor of ["not a cursor", forged("2026-02-30T10:00:00.000000Z"), forged("2026-11-29T10:00:00.000000Z", "run\u0000")])
+    await expect(call(router.runs.list, { cursor }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
 test("an invalid definition is refused", async () => {

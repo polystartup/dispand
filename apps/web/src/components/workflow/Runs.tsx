@@ -71,7 +71,8 @@ export function RunList({ workflowId }: { workflowId?: string }) {
     // Follows the runs still going.
     refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
-  const runs = { error: pages.error, data: pages.data?.pages.flat() };
+  // A page that fails to load more keeps the pages already shown, and its button to try again.
+  const runs = { error: pages.data ? null : pages.error, data: pages.data?.pages.flat() };
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, agentName(a)]));
 

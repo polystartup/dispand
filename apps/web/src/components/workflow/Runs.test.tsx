@@ -73,3 +73,18 @@ test("“Load more” reads the next page from the cursor its last run carries, 
   expect(screen.getAllByText("Clerk")).toHaveLength(2);
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });
+
+test("a page that fails to load keeps the runs already shown, and “Load more” to try again", async () => {
+  fake.runs.list.mockResolvedValueOnce([{ ...job("run_1", "agent_1", null), next: "cursor_1" }]).mockRejectedValueOnce(new Error("offline"));
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  await vi.waitFor(() => expect(fake.runs.list).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole("button", { name: "Load more" })).toBeTruthy();
+  expect(screen.getByText("Clerk")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -579,7 +579,14 @@ export const RUNS_PAGE = 50;
  * Where the next page of runs starts: the last run's `created_at` as PostgreSQL prints it (a
  * JavaScript date would lose its microseconds, and skip the runs of that millisecond) and its id.
  */
-const RunCursorFields = z.object({ at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), id: z.string().max(200) });
+const RunCursorFields = z.object({
+  // A real instant: a date that rolls over (30 February) would fail PostgreSQL's cast instead.
+  at: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/)
+    .refine((at) => new Date(at).toISOString().slice(0, 19) === at.slice(0, 19)),
+  id: z.string().regex(/^[\w-]{1,200}$/),
+});
 const RunCursor = z
   .string()
   .max(400)
