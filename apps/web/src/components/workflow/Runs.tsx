@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -55,19 +55,35 @@ export function Status({ status }: { status: string }) {
   return <span className={cn("text-[13px] font-medium capitalize", tones[status] ?? "text-muted")}>{word}</span>;
 }
 
+/** How long a loaded page of finished runs, after the first, is shown before a refetch reads it again. */
+const OLDER_PAGE_MS = 60_000;
+
 /** The runs of one workflow, or of all of them (named then), newest first, a page at a time ("Load more"). */
 export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { title: string; text: string } }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const triggerText = useTriggerText();
   const agentName = useAgentName();
+  const client = useQueryClient();
+  const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) });
   const pages = useInfiniteQuery({
     ...orpc.runs.list.infiniteOptions({
-      input: (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) }),
+      input,
       initialPageParam: undefined,
       // The last run of a page carries the next page's cursor when more follow.
       getNextPageParam: (page) => page.at(-1)?.next,
     }),
+    // A refetch walks every loaded page. The first one (new runs) and those holding a run still
+    // going are read again; another one only after OLDER_PAGE_MS, or once a change made it stale.
+    // shortcut: a new run moves every later page's cursor, so they are all read again then; give
+    // `runs.list` a "newer than" read if that gets costly.
+    queryFn: ({ pageParam }) =>
+      client.query({
+        ...orpc.runs.list.queryOptions({ input: input(pageParam) }),
+        staleTime: (q) => (pageParam && q.state.data?.every((r) => r.finishedAt) ? OLDER_PAGE_MS : 0),
+        // The list's own query retries.
+        retry: false,
+      }),
     // Follows the runs still going.
     refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
