@@ -480,6 +480,7 @@
     "at": "Échec le {{when}}",
     "acknowledge": "Prendre en compte",
     "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez.",
-    "hint": "Il quitte la boîte de réception ; l’exécution reste en échec."
+    "hint": "Il quitte la boîte de réception ; l’exécution reste en échec.",
+    "loadFailed": "Impossible de charger vos exécutions en échec."
   }
 }

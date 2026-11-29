@@ -81,6 +81,11 @@ function Inbox() {
           </ul>
         </section>
       )}
+      {failures.error && !failures.data && (
+        <p role="alert" className="mt-6 text-[14px] text-danger">
+          {t("failure.loadFailed")}
+        </p>
+      )}
       {failed.length > 0 && (
         <section aria-label={t("failure.section")} className="mt-10">
           <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>

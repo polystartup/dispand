@@ -480,6 +480,7 @@
     "at": "Failed on {{when}}",
     "acknowledge": "Acknowledge",
     "acknowledgeFailed": "Could not acknowledge it. Try again.",
-    "hint": "It leaves the Inbox; the run stays failed."
+    "hint": "It leaves the Inbox; the run stays failed.",
+    "loadFailed": "Could not load your failed runs."
   }
 }

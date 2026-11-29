@@ -178,3 +178,13 @@ test("the failures stored before Needs you are acknowledged by nobody on upgrade
     { id: "going", at: null, by: null },
   ]);
 });
+
+test("an aborted bell stream stops hearing at once, even left at a yield", async () => {
+  const s = await setup();
+  const abort = new AbortController();
+  const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect(s.context.engine.questionChanges.size).toBe(2);
+  abort.abort();
+  expect(s.context.engine.questionChanges.size).toBe(0);
+});

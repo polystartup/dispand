@@ -145,3 +145,17 @@ test("your runs that failed by themselves wait with what you are asked, until yo
   expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
 });
+
+test("when your failures can't be read, the Inbox says so instead of saying nothing waits", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockRejectedValue(new Error("offline"));
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Could not load your failed runs.")).toBeTruthy();
+  expect(screen.queryByText("Nothing waits for you")).toBeNull();
+});

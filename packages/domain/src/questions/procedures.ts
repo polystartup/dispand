@@ -255,7 +255,11 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
     wake?.();
   };
   const unsubscribe = [workspaceId, attentionKey(workspaceId, context.actorId)].map((key) => context.engine.questionChanges.subscribe(key, heard));
-  const stop = () => wake?.();
+  // Once aborted, nothing is heard any more, even if the stream is left suspended at a yield.
+  const stop = () => {
+    for (const off of unsubscribe.splice(0)) off();
+    wake?.();
+  };
   signal?.addEventListener("abort", stop);
   // Before every count, the person's role there, read again: removed, the stream ends.
   const admit = async () => {
@@ -276,7 +280,7 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
       yield await currentCount();
     }
   } finally {
-    for (const off of unsubscribe) off();
+    stop();
     signal?.removeEventListener("abort", stop);
   }
 });
