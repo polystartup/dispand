@@ -18,14 +18,15 @@ export function runnerImage(commit: string | undefined): string {
 export function imageUpdate(commit: string | undefined) {
   const image = runnerImage(commit);
   const latest = `${RUNNER_IMAGE}:latest`;
-  // The script of the server's own commit, fetched before anything stops: a failed download changes nothing.
+  // The script of the server's own commit: it starts the container again on the retagged image.
   const script = `https://raw.githubusercontent.com/polystartup/dispand/${commit ?? "main"}/deploy/runner/cloud-init.sh`;
   return {
     image,
     // In the folder of its compose.yaml: `up` recreates the container on the retagged image, never pulling `latest` over it.
     compose: `docker pull ${image} && docker tag ${image} ${latest} && docker compose up -d --pull never -t 30`,
-    // A machine set up by cloud-init.sh (any cloud, the AWS and Azure templates, the VM images): the
-    // script starts the container again, so the command can be run again if it stopped half-way.
-    vm: `curl -fsSL ${script} -o cloud-init.sh && sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm dispand-runner; sudo bash cloud-init.sh; }`,
+    // A machine set up by cloud-init.sh (any cloud, the AWS and Azure templates, the VM images). The
+    // runner is stopped and removed (forced, should it have restarted meanwhile) before the script runs,
+    // and a removal that finds no container goes on: a run cut short is safe to run again.
+    vm: `sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; curl -fsSL ${script} | sudo bash; }`,
   };
 }

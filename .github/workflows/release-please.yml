@@ -16,6 +16,7 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
@@ -65,8 +66,8 @@ jobs:
         with:
           context: .
           push: true
-          # The release's commit, which main's push also published the runner image of (`sha-<sha>`): Settings names it.
-          build-args: DISPAND_COMMIT=${{ github.sha }}
+          # The commit the release is tagged at, whose runner image main's push published (`sha-<sha>`): Settings names it.
+          build-args: DISPAND_COMMIT=${{ needs.release-please.outputs.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
