@@ -73,7 +73,7 @@ test.each([
     expect(own.start?.grant).toMatchObject({ enrollmentId: "enr_1" });
     for (const { step, start } of [await job(context.ownerId), await job("mia", true)]) {
       expect(start).toBeUndefined();
-      expect(storedSentence(step.error!)).toContain("`dispand-runner model-key`");
+      expect(storedSentence(step.error!)).toContain(command);
     }
     // With the key, the others run on it.
     await clis({ ...CONTAINER, modelKeys: [provider] });
