@@ -19,7 +19,7 @@ const SRC = join(import.meta.dirname, "..");
 
 /** The uses: each file, what it does with an escalation. Each calls `checkEscalation` before going on. */
 const USES: Record<string, string[]> = {
-  "questions/procedures.ts": ["listing"],
+  "questions/procedures.ts": ["listing", "counting (the bell and its stream)"],
   "push/sender.ts": ["notifying, and each retry"],
 };
 
@@ -94,7 +94,7 @@ async function setup() {
   const row = async (id: string) => (await context.db.select().from(questions).where(eq(questions.id, id)))[0]!;
   const actions = async (id: string) => (await context.db.select().from(audit).where(eq(audit.resourceId, id))).map((r) => [r.action, r.details]);
   const setAgent = (values: Partial<typeof agents.$inferInsert>) => context.db.update(agents).set(values).where(eq(agents.id, agent.id));
-  return { context, agentId: agent.id, escalation, row, actions, setAgent };
+  return { context, agentId: agent.id, step, escalation, row, actions, setAgent };
 }
 
 describe("escalation uses", () => {
@@ -107,6 +107,62 @@ describe("escalation uses", () => {
     expect(await call(router.questions.list, { status: "pending" }, { context: s.context })).toEqual([]);
     expect(await s.row(id)).toMatchObject({ status: "answered", answer: { kind: "choice", answers: { "Which region?": REFUSED_TEXT } } });
     expect(await s.actions(id)).toContainEqual(["question.unanswered", { from: s.context.ownerId, hop: 2, reason: "not_allowed", hops: 1 }]);
+  });
+
+  test("counting: the bell and its stream settle an escalation its agent may no longer send to a person first, so they count what the Inbox lists", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    const route = { hop: 2 as const, reason: "noFit" as const, tried: [s.context.ownerId] };
+    const first = await s.escalation(s.context.ownerId, route);
+    const second = await s.escalation(s.context.ownerId, route);
+    expect(await call(router.questions.count, undefined, { context: s.context })).toEqual({ count: 2 });
+    await s.setAgent({ escalateMode: "disabled" });
+    expect(await call(router.questions.count, undefined, { context: s.context })).toEqual({ count: 0 });
+    for (const id of [first, second]) expect(await s.row(id)).toMatchObject({ status: "answered", answer: { answers: { "Which region?": REFUSED_TEXT } } });
+    // The stream's counts settle it the same way.
+    await s.setAgent({ escalateMode: "auto" });
+    const third = await s.escalation(s.context.ownerId, route);
+    await s.setAgent({ escalateMode: "disabled" });
+    const abort = new AbortController();
+    onTestFinished(() => abort.abort());
+    const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+    expect((await stream.next()).value).toEqual({ count: 0 });
+    expect(await s.row(third)).toMatchObject({ status: "answered" });
+    expect(await call(router.questions.list, { status: "pending" }, { context: s.context })).toEqual([]);
+  });
+
+  test("the bell counts each item the Inbox shows as waiting, once, and nothing else", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    await s.escalation(s.context.ownerId, { hop: 2, reason: "noFit", tried: [s.context.ownerId] });
+    const { step } = s;
+    let n = 0;
+    // Every kind, status, place and addressee an item can have: only a pending person's item addressed to the caller waits for them.
+    for (const kind of ["question", "approval", "consult"] as const)
+      for (const status of ["pending", "answered", "expired"] as const)
+        for (const placement of ["chat", "notifications"] as const)
+          for (const to of [s.context.ownerId, "user_bob"]) {
+            await s.context.db.insert(questions).values({
+              id: `q_all_${++n}`,
+              ownerId: to,
+              addresseeId: kind === "consult" ? null : to,
+              addresseeAgentId: kind === "consult" ? s.agentId : null,
+              runId: step.runId,
+              stepRunId: step.id,
+              sessionId: step.sessionId,
+              runnerQuestionId: `rq_all_${n}`,
+              placement,
+              kind,
+              payload: choice,
+              status,
+            });
+          }
+    const listed = (await call(router.questions.list, { status: "all" }, { context: s.context })).filter((q) => q.status === "pending" || q.yoursToConsent);
+    const ids = listed.map((q) => q.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The escalation, and the four pending questions and approvals addressed to the owner (in a chat or not).
+    expect(ids).toHaveLength(5);
+    expect(await call(router.questions.count, undefined, { context: s.context })).toEqual({ count: ids.length });
   });
 
   test("answering: an escalation whose addressee may no longer be asked moves on, and the answer is refused", async () => {

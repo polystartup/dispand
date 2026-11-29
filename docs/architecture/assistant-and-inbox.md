@@ -323,7 +323,10 @@
   workflow or its agent and trigger, its answer and its answerer. The page is `/inbox`
   (`routes/_app.inbox.tsx`, `components/questions/InboxItem.tsx`): "Waiting for you", where
   each item is answered in place, then "Done"; `/notifications` redirects there, and the bell
-  counts what waits. Nothing answers on the platform's behalf. An agent asks for an approval
+  counts what waits. The count (`questions.count`, and `questions.stream` after every change)
+  reads what "Waiting for you" lists, with the same predicate and after the same check at use of
+  the caller's escalations, so it counts each waiting item once and never one the Inbox would
+  not show. Nothing answers on the platform's behalf. An agent asks for an approval
   in its own words with the tool `request_approval({ message })` (1 to 4000 characters): the
   call is a permission question whose tool is `request_approval` and whose input is the
   message, so it is an Approval like any other, answered "Approved." or with the denial and
