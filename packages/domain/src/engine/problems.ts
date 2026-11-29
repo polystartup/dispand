@@ -69,8 +69,7 @@ export async function credentialProblem(
   placement: Placement,
 ): Promise<string | null> {
   if (placement.kind === "personal") return null;
-  if (await personalOnly(db, runner, kind))
-    return stored("engine.fail.personalOnly", { runner: runner.name, provider: PROVIDER[kind as keyof typeof PROVIDER] });
+  if (await personalOnly(db, runner, kind)) return stored("engine.fail.personalOnly", { runner: runner.name });
   return cliProblem(kind, runner);
 }
 

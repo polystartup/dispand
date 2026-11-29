@@ -561,7 +561,7 @@
         "other": "The session can't start: something in it is outside what a runner accepts."
       },
       "codexMissing": "Codex isn't installed on {{runner}}.",
-      "personalOnly": "The CLI on {{runner}} runs only its subscriber's own Jobs: for the others, set the runner's model key there with `dispand-runner model-key {{provider}}`.",
+      "personalOnly": "The CLI on {{runner}} runs only its subscriber's own Jobs: for the others, set the runner's model key there (`dispand-runner model-key`).",
       "codexSignIn": "Sign in to Codex on {{runner}}: run `codex login` there, then refresh the CLIs in runner settings.",
       "modelKeyMissing": "{{runner}} has no {{provider}} model key, which every run there needs except the Jobs a subscriber starts on their own subscription: set it with `dispand-runner model-key {{provider}}` on that runner.",
       "scope": {

@@ -561,7 +561,7 @@
         "other": "La session ne peut pas démarrer : un de ses éléments dépasse ce qu’un runner accepte."
       },
       "codexMissing": "Codex n’est pas installé sur {{runner}}.",
-      "personalOnly": "La CLI de {{runner}} n'exécute que les Jobs de la personne qui y a inscrit son abonnement : pour les autres, définissez la clé de modèle du runner avec `dispand-runner model-key {{provider}}` sur ce runner.",
+      "personalOnly": "La CLI de {{runner}} n'exécute que les Jobs de la personne qui y a inscrit son abonnement : pour les autres, définissez la clé de modèle du runner sur ce runner (`dispand-runner model-key`).",
       "codexSignIn": "Connectez-vous à Codex sur {{runner}} : lancez `codex login` là-bas, puis actualisez les CLI dans les paramètres du runner.",
       "modelKeyMissing": "{{runner}} n’a pas de clé de modèle {{provider}}, nécessaire à toute exécution sur ce runner, sauf aux Jobs qu’une personne y lance sur son propre abonnement : définissez-la avec `dispand-runner model-key {{provider}}` sur ce runner.",
       "scope": {

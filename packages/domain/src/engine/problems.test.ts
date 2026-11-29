@@ -14,7 +14,8 @@ import { FakeAdapter } from "./test-support.ts";
 // subscriber's own hand-started Job needs the runner's model key, which the problem names.
 
 type Clis = (typeof runners.$inferSelect)["clis"];
-const CONTAINER: Clis = { claude: "2.1.248", codex: { version: "0.166.0", signedIn: false }, sandboxed: true };
+const BARE: Clis = { claude: "2.1.248", codex: { version: "0.166.0", signedIn: false } };
+const CONTAINER: Clis = { ...BARE, sandboxed: true };
 
 async function setup(kind: "claude-code" | "codex") {
   const context = await ownerContext();
@@ -72,7 +73,7 @@ test.each([
     expect(own.start?.grant).toMatchObject({ enrollmentId: "enr_1" });
     for (const { step, start } of [await job(context.ownerId), await job("mia", true)]) {
       expect(start).toBeUndefined();
-      expect(storedSentence(step.error!)).toContain(command);
+      expect(storedSentence(step.error!)).toContain("`dispand-runner model-key`");
     }
     // With the key, the others run on it.
     await clis({ ...CONTAINER, modelKeys: [provider] });
@@ -87,9 +88,8 @@ test("Codex on a container runner is told about model-key, not codex login", () 
   expect(storedSentence(cliProblem("codex", runner)!)).toContain("dispand-runner model-key openai");
   expect(cliProblem("codex", runner)).not.toContain("codexSignIn");
   // Without a sandbox, it is still the machine's own Codex login, as before.
-  const { sandboxed: _, ...bare } = CONTAINER;
-  expect(cliProblem("codex", { ...runner, clis: bare })).toContain("engine.fail.codexSignIn");
-  expect(cliProblem("claude-code", { ...runner, clis: bare })).toBeNull();
+  expect(cliProblem("codex", { ...runner, clis: BARE })).toContain("engine.fail.codexSignIn");
+  expect(cliProblem("claude-code", { ...runner, clis: BARE })).toBeNull();
   // A runner that never reported is judged once it does.
   expect(cliProblem("codex", { ...runner, lastSeenAt: null })).toBeNull();
 });
