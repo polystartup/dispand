@@ -89,3 +89,15 @@ test("an idle stream sends a heartbeat comment, well within a proxy's read timeo
   expect(text).toMatch(/^event: message$/m);
   expect(text.match(/^:.*$/gm)?.length ?? 0).toBeGreaterThanOrEqual(3);
 });
+
+test("every API response names the build, for open tabs to compare", async () => {
+  const app = await emptyContext();
+  const res = await handleRpc(post({ "x-csrf-token": "orpc" }, "{}", "application/json", "status"), app);
+  expect(res.headers.get("dispand-build")).toBe("development");
+});
+
+test("the 404 of a procedure that no longer exists names the build too", async () => {
+  const res = await handleRpc(post({ "x-csrf-token": "orpc" }, "{}", "application/json", "gone"), await emptyContext());
+  expect(res.status).toBe(404);
+  expect(res.headers.get("dispand-build")).toBe("development");
+});

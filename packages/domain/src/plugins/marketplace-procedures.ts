@@ -1,5 +1,6 @@
+import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { isNativePluginPath } from "@dispand/runner-protocol";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq } from "drizzle-orm";
@@ -17,7 +18,7 @@ import { readWellKnownIndex, readWellKnownSkills, WellKnownError, wellKnownIndex
 import { type PluginContents, readPlugin, resolvePluginRoot } from "./read-plugin.ts";
 import { MAX_RUNNER_FILES, Notes, PluginError, readRunnerFiles, withBudget, isDir, kindAt } from "./fs.ts";
 import { type PluginFile } from "./runner-servers.ts";
-import { reader, writer, Id } from "./common.ts";
+import { Id } from "./common.ts";
 import { marketplaceUrl } from "./names.ts";
 
 export { marketplaceUrl };
@@ -66,40 +67,32 @@ async function readSource(
   }
   const checkout = await fetchGit(url, { allowFile });
   try {
-    const listed = lstatOrNull(join(checkout.dir, ".claude-plugin", "marketplace.json"));
-    if (!listed && isDir(join(checkout.dir, "skills"))) {
+    const listed = await lstat(join(checkout.dir, ".claude-plugin", "marketplace.json")).catch(() => null);
+    if (!listed && (await isDir(join(checkout.dir, "skills")))) {
       const name = repoName(url);
       return { kind: "skill-repo", name, entries: [{ name, description: `Skills from ${url}`, source: { type: "path", path: "." } }] };
     }
-    if (!listed && kindAt(checkout.dir, ".claude-plugin/plugin.json") === "file") {
+    if (!listed && (await kindAt(checkout.dir, ".claude-plugin/plugin.json")) === "file") {
       const name = repoName(url);
-      return { kind: "marketplace", name, entries: [onePlugin(realpathSync(checkout.dir), name)] };
+      return { kind: "marketplace", name, entries: [await onePlugin(await realpath(checkout.dir), name)] };
     }
-    if (!listed && kindAt(checkout.dir, "SKILL.md") === "file") {
+    if (!listed && (await kindAt(checkout.dir, "SKILL.md")) === "file") {
       const name = repoName(url);
       // `.`: the repository's root is the skill (`readSkillFolders`).
       return { kind: "skill-repo", name, entries: [{ name, description: `A skill from ${url}`, source: { type: "path", path: "." }, skills: ["."] }] };
     }
     if (!listed) throw new MarketplaceError("marketplaceFile.neither");
-    return { kind: "marketplace", ...parseMarketplace(checkout.dir) };
+    return { kind: "marketplace", ...(await parseMarketplace(checkout.dir)) };
   } finally {
     await checkout.cleanup();
   }
 }
 
-function lstatOrNull(path: string) {
-  try {
-    return lstatSync(path);
-  } catch {
-    return null;
-  }
-}
-
 /** The whole plugin for a native revision, apart from the import: one past the read's budget has none, and still imports. */
-function nativeRead(root: string): PluginFile[] | null {
+async function nativeRead(root: string): Promise<PluginFile[] | null> {
   try {
     // Its root `.mcp.json` too, which a runner's stdio files never hold (`isNativePluginPath`).
-    return withBudget(() => readRunnerFiles(root, new Notes(), isNativePluginPath));
+    return await withBudget(() => readRunnerFiles(root, new Notes(), isNativePluginPath));
   } catch (err) {
     if (err instanceof PluginError) return null;
     throw err;
@@ -129,22 +122,22 @@ export async function readEntry(
   const url = source.type === "git" ? source.url : market.url;
   const checkout = await fetchGit(url, source.type === "git" ? { ref: source.ref, sha: source.sha, allowFile } : { allowFile });
   try {
-    const root = resolvePluginRoot(checkout.dir, source.path);
+    const root = await resolvePluginRoot(checkout.dir, source.path);
     // The repository's links under the plugin, as paths from its root.
-    const prefix = relative(realpathSync(checkout.dir), root);
+    const prefix = relative(await realpath(checkout.dir), root);
     const links = checkout.links.flatMap((l) => (prefix === "" ? [l] : l.startsWith(`${prefix}/`) ? [l.slice(prefix.length + 1)] : []));
-    const contents = readPlugin(root, entry, links);
+    const contents = await readPlugin(root, entry, links);
     // A standard plugin's stdio servers run its own files on a runner: Dispand keeps them to send.
     const stdio = contents.layout === "standard" ? contents.mcpServers.filter((s) => s.type === "stdio") : [];
     const notes = new Notes();
-    const files = stdio.length ? withBudget(() => readRunnerFiles(root, notes)) : undefined;
+    const files = stdio.length ? await withBudget(() => readRunnerFiles(root, notes)) : undefined;
     // Too large for a runner: the plugin installs all the same, keeping none (adding such a server is refused, `noFiles`).
     if (files === null)
       for (const s of stdio) notes.push({ component: "mcp-server", name: s.name, reason: say("notImported.runnerTooLarge", { max: MAX_RUNNER_FILES }) });
     const read = { ...contents, notImported: [...contents.notImported, ...notes.list()] };
     // The whole plugin, as a container runner mounts it natively, read apart from the stdio files
     // (what it leaves out isn't the import's). Too large: none.
-    const nativeFiles = market.kind === "skill-repo" ? undefined : nativeRead(root);
+    const nativeFiles = market.kind === "skill-repo" ? undefined : await nativeRead(root);
     return {
       contents: read,
       ...(files ? { files } : {}),
@@ -152,7 +145,7 @@ export async function readEntry(
       url,
       sha: checkout.sha,
       nativeRoot: prefix || ".",
-      changelog: readChangelog(root),
+      changelog: await readChangelog(root),
     };
   } finally {
     await checkout.cleanup();
@@ -164,9 +157,9 @@ export function packageName(plugin: string): string {
   const slug = plugin
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^-|-$/g, "")
     .slice(0, 64)
-    .replace(/-+$/, "");
+    .replace(/-$/, "");
   return slug || "plugin";
 }
 
@@ -216,7 +209,7 @@ export async function syncMarketplace(db: Db, row: MarketplaceRow, allowFile: bo
   return updated ?? row;
 }
 
-const listMarketplaces = reader.handler(async ({ context }) => {
+const listMarketplaces = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
     .from(marketplacesTable)
@@ -227,7 +220,7 @@ const listMarketplaces = reader.handler(async ({ context }) => {
 
 const AddInput = z.object({ url: Url, kind: z.enum(["git", "well-known"]).default("git") });
 
-const addMarketplace = writer.input(AddInput).handler(async ({ input, context }) => {
+const addMarketplace = managerProcedure.input(AddInput).handler(async ({ input, context }) => {
   const url = input.kind === "well-known" ? wellKnownIndexUrl(input.url) : marketplaceUrl(input.url);
   const { kind, name, entries } = await readSource(input.kind, url, !!context.gitFileUrls);
   const id = newId("mkt");
@@ -243,7 +236,7 @@ const addMarketplace = writer.input(AddInput).handler(async ({ input, context })
   return marketplaceView(await findMarketplace(context.db, context.access.workspaceId, id));
 });
 
-const removeMarketplace = writer.input(Id).handler(async ({ input, context }) => {
+const removeMarketplace = managerProcedure.input(Id).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     const row = await findMarketplace(tx, context.access.workspaceId, input.id);
     if (row.builtIn) throw new ORPCError("FORBIDDEN", message("plugins.marketplace.builtIn"));
@@ -255,7 +248,7 @@ const removeMarketplace = writer.input(Id).handler(async ({ input, context }) =>
   });
 });
 
-export const sync = writer.input(Id).handler(async ({ input, context }) => {
+export const sync = managerProcedure.input(Id).handler(async ({ input, context }) => {
   const row = await findMarketplace(context.db, context.access.workspaceId, input.id);
   return marketplaceView(await syncMarketplace(context.db, row, !!context.gitFileUrls));
 });
@@ -273,7 +266,7 @@ function entryView(entry: MarketplaceEntry) {
   };
 }
 
-export const discover = reader.input(z.object({ query: z.string().max(200).optional() })).handler(async ({ input, context }) => {
+export const discover = memberProcedure.input(z.object({ query: z.string().max(200).optional() })).handler(async ({ input, context }) => {
   const markets = await context.db
     .select()
     .from(marketplacesTable)

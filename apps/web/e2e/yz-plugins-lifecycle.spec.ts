@@ -3,41 +3,23 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
 import { lastResult, startFakeModel, type FakeModel } from "./fake-model.ts";
+import { hydrated } from "./hydrated.ts";
+import { openApp } from "./session.ts";
+import { rpc } from "./fixtures.ts";
 
 // The plugin lifecycle's acceptance, on the law-firm fixture: Stem installs it with its definitions
 // on a proposal the owner approves in the chat, override an agent and a skill file, update from a new
 // commit (a conflict, a widening change, a table field, a wording change, a skill file the owner also
 // changed), uninstall keeping the overridden agent, then run a Job of it. Cloud harness on a scripted
-// model. Runs after settings.spec.ts, which starts the Assistant (Stem): it is moved to this
-// spec's harness, and back.
+// model. Stem is moved to this spec's harness, and back (made on it when it isn't there yet).
 const WAIT_MS = 20_000;
 const expect = baseExpect.configure({ timeout: WAIT_MS });
 test.describe.configure({ timeout: 180_000 });
 
 let model: FakeModel | undefined;
 test.afterAll(() => model?.close());
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/(assistant)?$/);
-}
-
-async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
-  // maxRetries retries only ECONNRESET: a reused keep-alive socket the server closed while idle.
-  const res = await page.request.post(`/api/rpc/${path}`, {
-    maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
-    data: input === undefined ? {} : { json: input },
-  });
-  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
-  return ((await res.json()) as { json: T }).json;
-}
 
 const env = {
   ...process.env,
@@ -84,7 +66,7 @@ test("install a plugin with its definitions, override an agent, update, uninstal
     ".claude-plugin/marketplace.json": JSON.stringify({ name: "firms", plugins: [{ name: "law-firm", source: { source: "url", url: plugin.url } }] }),
   });
 
-  await signIn(page);
+  await openApp(page);
   // What earlier specs left: kept as it is when this one cleans up after itself.
   const ids = async (path: string, key = "id") => new Set((await rpc<Record<string, string>[]>(page, path)).map((x) => x[key]!));
   const before = {
@@ -93,7 +75,7 @@ test("install a plugin with its definitions, override an agent, update, uninstal
     skills: await ids("skills/list", "packageId"),
     tools: await ids("tools/list"),
   };
-  // The agents of the plugin are written for a cloud harness; this app has none yet (settings.spec.ts makes its own later).
+  // The agents of the plugin are written for a cloud harness; this one makes its own.
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     type: "cloud",
     name: "Lifecycle model",
@@ -105,7 +87,7 @@ test("install a plugin with its definitions, override an agent, update, uninstal
 
   // 1. Add the marketplace; Stem proposes the install, the owner approves it in the chat.
   await page.goto("/settings/plugins");
-  await page.waitForLoadState("networkidle");
+  await hydrated(page);
   await page.getByLabel("Marketplace Git URL").fill(market.url);
   // The server fetches the repository before it answers: wait for that as long as it takes.
   const added = page.waitForResponse((res) => res.url().includes("/api/rpc/marketplaces/add"));
@@ -186,7 +168,7 @@ test("install a plugin with its definitions, override an agent, update, uninstal
   await page.getByRole("link", { name: /Drafting/ }).click();
   await expect(page.getByText("It is law-firm's.", { exact: false })).toBeVisible();
   const mine = "Draft the reply in our firm's tone, signed by the partner.";
-  // No networkidle here: Stem's chat keeps a stream open. Filled again until the page has taken it.
+  // Filled again until the page has taken it.
   const prompt = page.getByLabel("System prompt");
   await expect(async () => {
     await prompt.fill(mine);

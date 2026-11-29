@@ -19,6 +19,7 @@ import {
   APPLY,
   ARTIFACT_SHOW,
   INBOX_TOOLS,
+  JOBS_SHOW,
   MEMORY_TOOLS,
   PLATFORM_TOOLS,
   procedureOf,
@@ -38,7 +39,7 @@ export type PlatformApp = Omit<InitialContext, "headers" | "resHeaders" | "job">
 export type ToolResult = { ok: true; output: unknown } | { ok: false; error: string };
 
 /** Every tool a Job may be given. */
-export const ALL_TOOLS = [...PLATFORM_TOOLS, PROPOSE, APPLY, ...INBOX_TOOLS, ...MEMORY_TOOLS, PLUGIN_DECIDE, ARTIFACT_SHOW];
+export const ALL_TOOLS = [...PLATFORM_TOOLS, PROPOSE, APPLY, ...INBOX_TOOLS, ...MEMORY_TOOLS, PLUGIN_DECIDE, ARTIFACT_SHOW, JOBS_SHOW];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
 const OVER = "This Job is over";

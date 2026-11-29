@@ -49,6 +49,7 @@
   "formerMember": "un ancien membre",
   "askedStarter": "Posée à {{name}}, qui l’a lancée",
   "nativePlugins": "Plugins natifs : {{names}}",
+  "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {
     "personal": "Abonnement personnel",
     "workspace": "Identifiant de l’espace de travail"
@@ -60,6 +61,7 @@
     "access": "En pause : son titulaire n’a plus accès",
     "ended": "En pause : son action est terminée",
     "approver": "En pause : la personne qui a répondu ne peut plus répondre",
-    "worker": "En pause : son worker a disparu"
+    "worker": "En pause : son worker a disparu",
+    "grant": "En pause : son autorisation a pris fin en cours de tour ; elle reprend une fois son worker arrêté"
   }
 }

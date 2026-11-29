@@ -13,6 +13,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
+import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import type { Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
@@ -750,6 +751,17 @@ export const ARTIFACT_SHOW: PlatformTool = {
   run: (app, job, input) => showArtifact(app, job, input as never),
 };
 
+/** A Job shows another Job in its chat (`jobs/show.ts`), with the bundle that lists and reads Jobs. */
+export const JOBS_SHOW: PlatformTool = {
+  path: "",
+  name: "jobs_show",
+  bundle: "configure",
+  description: SHOW_JOB_DESCRIPTION,
+  input: ShowJobInput,
+  tables: none,
+  run: (app, job, input) => showJob(app, job, input as never),
+};
+
 /** Every other procedure: not a tool. A new procedure goes here or above, or the walk test fails. */
 export const NOT_TOOLS: string[] = [
   "assistantCommands",
@@ -884,6 +896,7 @@ export const NOT_TOOLS: string[] = [
   "workspace.create",
   "workspace.rename",
   "workspace.managed",
+  "workspace.contacts",
   "workspace.people",
   "workspace.invite",
   "workspace.invitations",

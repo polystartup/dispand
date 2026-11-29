@@ -13,7 +13,8 @@
   passes the procedure's path. Metric instruments and their allowed attributes are listed in
   `telemetry/metrics.ts`. A cloud model call's span carries the provider's token counts, and
   `dispand.model.tokens` counts them by direction (`input` includes cached input; a provider that
-  sends none adds none). A plugin's install, update and uninstall each make a `plugins.<action>`
+  sends none adds none). They also add up on the call's step (see Cloud sessions in
+  `runners-and-harnesses.md`). A plugin's install, update and uninstall each make a `plugins.<action>`
   span (the plugin's id, `dispand.result`) and count in `dispand.plugins.actions`, never a name or
   a value. Better Auth's own spans go through the same pipeline.
   `apps/web/telemetry-preload.mjs`, loaded with `node --import` by `pnpm start`, the image and
@@ -40,12 +41,15 @@
   (`runner.message`, the engine's work inside it). A tool action call is a `tool.call` span
   (the tool's id, the action, how it ended) with its count and duration; a cloud session's
   model call is a `model.turn` span (the harness's kind, how the turn ended, how many tools it
-  asked for) with its count and duration. Token counts are not read from the providers yet. The browser
-  tests run the app instrumented and exporting to a stand-in collector
+  asked for) with its count and duration. A runner session's token counts are not read yet: they
+  need a protocol change. The browser tests run the app instrumented and exporting to a stand-in collector
   (`apps/web/e2e/collector.mjs`); the last spec, `zzz-telemetry.spec.ts`, adds sentinel
   secrets and content and checks none appears in anything exported during the whole suite.
   The standard `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BLRP_SCHEDULE_DELAY` and
   `OTEL_METRIC_EXPORT_INTERVAL` are read by `startTelemetry` (the SDK no longer reads them).
+  `deploy/otel/` is an example stack that receives it all (a collector, Prometheus with alerts,
+  Jaeger, Grafana with a dashboard); `telemetry/examples.test.ts` fails when a metric, label or span
+  it names is no longer one Dispand exports.
 - **Audit** (`packages/domain/src/audit/`): one table, `audit` (migration 0059), and one writer,
   `recordAudit` (`record.ts`). A row holds its workspace (`workspace_id`, migration 0103: given
   by the writer, or its Job's run's), the person it is filed under (`owner_id`, set to null when
@@ -108,7 +112,7 @@
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a
   write that didn't go through). Retention: `sweepAudit` (`sweep.ts`, span `audit.sweep`,
   counted in `dispand.audit.swept`) runs beside `sweepAttachments`, on boot and hourly, and
-  deletes each workspace's rows older than its `workspace_settings.audit_retention_days` (1 to
-  3650, 90 without a settings row), per workspace (`eachScope` over `auditSweepScopes`), in batches of 1,000 until none is left; events and memory are not
-  swept. `workspace.auditRetention` and `workspace.setAuditRetention` are the owner's only, in
-  `NOT_TOOLS`.
+  deletes each workspace's rows older than its organization's `organizations.audit_retention_days` (1 to
+  3650, 730 by default), per workspace (`eachScope` over `auditSweepScopes`), in batches of 1,000 until none is left; events and memory are not
+  swept. `organization.retention` and `organization.setRetention` (which also set how long an archived person is kept) are the
+  organization owner's only, in `NOT_TOOLS`.

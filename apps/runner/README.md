@@ -325,7 +325,9 @@ tool's page.
   backlog drains below half) and runs sessions (what the unit starts). Logs: `journalctl --user -u dispand-runner`;
   each session logs one line when its CLI starts and one when it ends: its session id, its run
   key (the run's id, the step's and the start's time), its harness and its outcome (`succeeded`,
-  `failed`, `stopped`, `aborted` or `exited`), never a prompt, result or error text.
+  `failed`, `stopped`, `aborted` or `exited`), never a prompt, result or error text. A session
+  that fails also logs what failed, in the error's own words: Dispand never gets them, only a
+  sentence for that kind of failure (`src/failure.ts`).
 - `node main.mjs sign-in [--config <dir>] codex [-- <login flags>]`: signs the supervisor's
   Codex in to a ChatGPT subscription with its own login (`codex login`; flags after `--` go to
   it, such as `--device-auth` over SSH). Run it on the machine, over SSH or its console
@@ -338,7 +340,12 @@ tool's page.
 - Both logins live in `<config dir>/subscriptions/<harness>`, apart from the pairing config, the
   model keys and the CLIs' default homes; no worker mounts them and no session may touch them. In
   the image under gVisor, the running runner reports each to Dispand (`clis.subscriptions`), read
-  again at each report, with whether a fresh sign-in is needed. Codex's identity is a SHA-256
+  again at each report, with whether a fresh sign-in is needed. A Codex read that fails reports the
+  last identity read from the same login file, never a sign-out, so it doesn't end the enrollment;
+  with none yet (after a start or a new sign-in), Codex is left out until a read succeeds. The
+  runner's own renewal rewrites the login file too: it keeps that identity when it reads the same
+  account back. Any other change to the file drops it, and so does a completed `sign-in`, which
+  leaves a mark next to the store (`codex.signed-in`) that no renewal writes. Codex's identity is a SHA-256
   digest of its ChatGPT user and account; its renewal runs in the supervisor, one at a time, and
   stops asking the provider after 3 failures in a row until you sign in again. Claude Code's
   identity is a SHA-256 digest of the sign-in's own random id, not of the token and not of a

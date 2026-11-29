@@ -5,20 +5,11 @@ import { cleanup, configure, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
-const fake = vi.hoisted(() => ({
-  runners: { plugins: vi.fn(), list: vi.fn(), workspacePlugin: vi.fn(), workspaceSkills: vi.fn() },
-  harnesses: { list: vi.fn() },
-  plugins: { preview: vi.fn(), install: vi.fn() },
-  skills: {},
-  tools: {},
-  agents: {},
-  tables: {},
-  triggers: {},
-}));
-vi.mock("../../lib/api.ts", async () => {
-  const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
-  return { api: fake, orpc: createTanstackQueryUtils(fake as never) };
-});
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+type Native = import("../../test/fake-api.ts").Outputs["runners"]["plugins"];
+type Report = import("../../test/fake-api.ts").Outputs["runners"]["workspacePlugin"];
+type Source = import("../../test/fake-api.ts").Outputs["runners"]["workspaceSkills"][number];
 const { NativePluginAction, NativeTargetPicker, NativeWorkspaceSkills, useNativeTargets } = await import("./NativeSkills.tsx");
 const { PluginInstallSheet } = await import("./PluginInstallSheet.tsx");
 
@@ -42,8 +33,8 @@ const harness = {
   permissionMode: "default" as const,
 };
 const runner = { id: "r1", name: "Workstation", status: "online" as const, runnerUpdate: "unavailable" as const, clis: {}, tools: [], lastSeenAt: null };
-const target = { harness: "codex", available: true, add: true, remove: true };
-const plugin = {
+const target: NonNullable<Native["targets"]>[number] = { harness: "codex", available: true, add: true, remove: true };
+const plugin: Source = {
   resource: { kind: "plugin", id: "plugin_1" },
   name: "Review tools",
   nativeName: "dispand-plugin_1",
@@ -51,7 +42,7 @@ const plugin = {
   skills: ["review", "check"],
   unavailable: null,
 };
-const standalone = {
+const standalone: Source = {
   resource: { kind: "skill", id: "skillpkg_1" },
   name: "Writing",
   nativeName: "dispand-skillpkg_1",
@@ -86,7 +77,16 @@ test("native apply uses the reviewed revision, preserves partial outcomes and ca
   fake.runners.workspacePlugin
     .mockResolvedValueOnce({ revision: "reviewed123", blocked: false, changes: [{ harness: "codex", name: "dispand-plugin_1", action: "install" }] })
     .mockResolvedValueOnce({ error: "One native target failed", results: [{ harness: "codex", name: "dispand-plugin_1", status: "failed" }] });
-  mount(<NativePluginAction harnessId="h1" resource={{ kind: "plugin", id: "plugin_1" }} name="Review tools" action="add" onDone={vi.fn()} />);
+  mount(
+    <NativePluginAction
+      harnessId="h1"
+      resource={{ kind: "plugin", id: "plugin_1" }}
+      name="Review tools"
+      action="add"
+      sourceKey="pinned-source"
+      onDone={vi.fn()}
+    />,
+  );
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply native install" }).disabled).toBe(false));
   expect(screen.getByText(/including skills you did not import/)).toBeTruthy();
   expect(fake.runners.workspacePlugin).toHaveBeenCalledTimes(1);
@@ -99,6 +99,7 @@ test("native apply uses the reviewed revision, preserves partial outcomes and ca
     action: "add",
     dryRun: false,
     revision: "reviewed123",
+    sourceKey: "pinned-source",
   });
   expect(screen.queryByRole("button", { name: "Apply native install" })).toBeNull();
   expect(fake.runners.workspacePlugin).toHaveBeenCalledTimes(2);
@@ -136,8 +137,30 @@ test("harness inventory offers whole-plugin uninstall and standalone workspace i
       resource: { kind: "skill", id: "skillpkg_1" },
       action: "add",
       dryRun: true,
+      sourceKey: "workspace:content",
     }),
   );
+});
+
+test("an install refused as changed lists the workspace's skills again on close, to be looked at again", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([standalone]);
+  fake.runners.plugins.mockResolvedValue({ targets: [target], packages: [] });
+  fake.runners.workspacePlugin
+    .mockResolvedValueOnce({ revision: "standalone-preview", blocked: false, changes: [] })
+    .mockRejectedValueOnce(new ORPCError("CONFLICT", { message: "Writing changed since you reviewed it: look at it again before installing." }));
+  mount(<NativeWorkspaceSkills harness={harness} runner={runner} />);
+  await userEvent.click(screen.getByText("Workspace skills on Review"));
+  const own = (await screen.findByText("Writing")).closest("li")!;
+  await userEvent.click(within(own).getByRole("button", { name: "Install natively" }));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply native install" }).disabled).toBe(false));
+  await userEvent.click(screen.getByRole("button", { name: "Apply native install" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("changed since you reviewed it");
+  expect(fake.runners.workspacePlugin.mock.calls[1]![0]).toMatchObject({ dryRun: false, revision: "standalone-preview", sourceKey: "workspace:content" });
+  fake.runners.workspaceSkills.mockResolvedValue([{ ...standalone, sourceKey: "workspace:edited" }]);
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(fake.runners.workspaceSkills).toHaveBeenCalledTimes(2));
+  await userEvent.click(within((await screen.findByText("Writing")).closest("li")!).getByRole("button", { name: "Install natively" }));
+  await waitFor(() => expect(fake.runners.workspacePlugin).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: true, sourceKey: "workspace:edited" })));
 });
 
 const claudeHarness = { ...harness, id: "h2", name: "Claude", kind: "claude-code" as const };
@@ -155,8 +178,8 @@ async function openInstallSheet(harnessRows = [harness, claudeHarness], runnerRo
   });
   fake.harnesses.list.mockResolvedValue(harnessRows);
   fake.runners.list.mockResolvedValue(runnerRows);
-  fake.runners.plugins.mockResolvedValue({ targets: [target, { ...target, harness: "claude-code" }] });
-  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", agentIds: [], toolIds: [] });
+  fake.runners.plugins.mockResolvedValue({ targets: [target, { ...target, harness: "claude-code" as const }] });
+  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", agentIds: [], toolIds: [], setup: undefined, sourceKey: "installed-source" });
   const close = vi.fn();
   mount(<PluginInstallSheet marketplaceId="m1" entryName="reviews" onClose={close} />);
   expect(await screen.findByRole("checkbox", { name: /Install the complete native plugin/ })).toHaveProperty("checked", true);
@@ -176,7 +199,7 @@ async function installSheet(harnessRows = [harness, claudeHarness], runnerRows =
 }
 
 test("one Install click batches the runner's targets and shows individual progress and partial success", async () => {
-  let finish!: (report: unknown) => void;
+  let finish!: (report: Report) => void;
   fake.runners.workspacePlugin.mockResolvedValueOnce({ revision: "native-preview", blocked: false, changes: [] }).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
@@ -195,8 +218,16 @@ test("one Install click batches the runner's targets and shows individual progre
   expect(screen.queryByRole("button", { name: "Next target" })).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Done" }).disabled).toBe(true);
   expect(fake.runners.workspacePlugin.mock.calls.map(([input]) => input)).toEqual([
-    { harnessIds: ["h1", "h2"], resource: { kind: "plugin", id: "plugin_1" }, action: "add", dryRun: true },
-    { harnessIds: ["h1", "h2"], resource: { kind: "plugin", id: "plugin_1" }, action: "add", dryRun: false, revision: "native-preview" },
+    // The commit the install's review covered, carried to both: a plugin updated since isn't installed natively.
+    { harnessIds: ["h1", "h2"], resource: { kind: "plugin", id: "plugin_1" }, action: "add", dryRun: true, sourceKey: "installed-source" },
+    {
+      harnessIds: ["h1", "h2"],
+      resource: { kind: "plugin", id: "plugin_1" },
+      action: "add",
+      dryRun: false,
+      revision: "native-preview",
+      sourceKey: "installed-source",
+    },
   ]);
   finish({
     error: "One native target failed",
@@ -306,7 +337,7 @@ test("skill-only sources do not attempt a complete native installation", async (
   fake.harnesses.list.mockResolvedValue([harness]);
   fake.runners.list.mockResolvedValue([runner]);
   fake.runners.plugins.mockResolvedValue({ targets: [target] });
-  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", agentIds: [], toolIds: [] });
+  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", agentIds: [], toolIds: [], setup: undefined });
   const close = vi.fn();
   mount(<PluginInstallSheet marketplaceId="m1" entryName="reviews" onClose={close} />);
   const native = await screen.findByRole("checkbox", { name: /Install the complete native plugin/ });

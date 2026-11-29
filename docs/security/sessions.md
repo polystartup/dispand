@@ -44,7 +44,7 @@
   runner tools and CLIs' start-up checks run in the supervisor.
 - **A worker's session reaches its tools only through the CLI's own channel**
   (`apps/runner/src/sandbox/tools.ts`). The supervisor connects to every MCP server the session
-  gets (the Job's, tools reached by URL with their headers, runner tools through `mcp-proxy`) and
+  gets (the Job's `job`, and `job_tools` unless the Job is restricted, with the Job's token; runner tools through `mcp-proxy`) and
   offers them to Claude Code as in-process SDK servers, to Codex as dynamic tools. No process in
   the worker holds a tool's address, token or command. Each call is decided by the permission
   broker before the supervisor makes it: Claude Code's hooks, and for Codex the same decision as an
@@ -55,7 +55,11 @@
   in bypass). Every launch names its runtime, so one that vanished fails instead of downgrading.
   A probe worker then checks the contract's host-dependent guarantees (non-root, no capability,
   read-only image, no runner config or Docker socket, no metadata directly or through its route,
-  no host address). Until it passes, the image starts nothing the server asks for, and its log
+  no host address: a refusal counts as the host answering, and the check fails unless the probe
+  first tells both answers apart on this runtime, its route connecting and a closed port of it
+  refusing; its targets are the host's addresses on port 22, loopback aside, so a host that drops
+  that port silently while serving another isn't told apart: a listener of its own on the host
+  can't be relied on where Docker's network isn't the machine's). Until it passes, the image starts nothing the server asks for, and its log
   names the failed checks; native plugin management stays refused in the image. The bare install (`install.sh`) keeps running sessions as the machine's user.
 - **A personal subscription is spent only by its subscriber's own attended actions, checked at
   each use, and never enters a worker** (`apps/runner/src/subscriptions/`,
@@ -73,8 +77,9 @@
   identity ends it. Only a Job the
   enrolled person started by hand on that runner is placed on their subscription, chosen once and
   never switched; schedules, triggers, events, polls, consults and workflows use the workspace's
-  credential, and an action that can't use its subscription any more pauses (one whose grant ends
-  mid-turn fails), never moving to another credential. Each personal action
+  credential, and an action that can't use its subscription any more pauses, mid-turn too (its
+  grant ended: it goes on only on a fresh grant, every check passing again), never moving to
+  another credential. Each personal action
   gets a short grant and a fresh worker whose only model route is its grant's relay on the
   supervisor (no proxy, none of the runner's keys); a Claude Code worker holds only its grant's
   token as its OAuth bearer and the relay as its base URL. The relay sends only each CLI's model
@@ -94,7 +99,7 @@
   bare install (`install.sh`) keeps today's behavior until it is retired in a later change: its
   machine's own CLI logins serve the workspace's Jobs on that machine, and it gets no personal mode.
 - **File tools read and write only inside the session folder (reads also inside the CLI's
-  `plugins/cache`, `plugins/marketplaces` and `skills/`, and the session's own skill packages); Bash asks per command.** Reads: Read, Grep, Glob and NotebookRead
+  `plugins/cache`, `plugins/marketplaces` and `skills/`, and the session's own skill packages); Bash asks per command unless a saved rule allows it.** Reads: Read, Grep, Glob and NotebookRead
   are allowed only when every path they would touch (from their own fields, `~` expanded,
   real paths, a glob's fixed prefix included) is inside the session folder or the CLI user
   config dir's `plugins/cache`, `plugins/marketplaces` or `skills/` (plugins' code, never their
@@ -107,28 +112,34 @@
   against the CLI's own current directory as the hook reports it (plain and inside the session
   folder, else asked), and where it isn't known (`canUseTool`) a relative path is asked. LSP, which follows imports
   anywhere, always asks the owner. Every shell command or script (Bash, Monitor,
-  PowerShell, Workflow) reaches the owner as a question outside `bypassPermissions`: the hook answers
+  PowerShell, Workflow) reaches the owner as a question outside `bypassPermissions`, unless a saved native allow rule matches (Protocol 21, below): the hook answers
   "ask" even where the CLI would auto-approve one (`cp` in acceptEdits). A PreToolUse hook (every tool call, every
   permission mode) denies, without asking, any Edit/Write/MultiEdit/NotebookEdit whose target's
   real path is outside the working directory, inside a `.claude/` or a `.mcp.json` at any depth,
   or inside where a symlink in those, or in the CLI's user settings files, hooks and
   `.claude.json`, leads (followed transitively); `canUseTool` and settings rules repeat it
-  (`apps/runner/src/boundary.ts`). No root or working directory may be or sit inside a
+  (`apps/runner/src/boundary.ts`). Both phases follow one ordered verdict (`toolVerdict` in
+  `apps/runner/src/claude.ts`, its order pinned by `claude-verdict.test.ts` over every
+  permission mode): only the CLI's directory, known to the hook and not to `canUseTool`,
+  differs between them. No root or working directory may be or sit inside a
   `.claude`/`.mcp.json`, nor contain or sit inside the runner's config dir, the CLI's user
   config dir (`$CLAUDE_CONFIG_DIR` or `~/.claude`), `~/.claude.json` or Codex's home
-  (`$CODEX_HOME` or `~/.codex`). When Codex is installed, the runner only asks its
-  `app-server` for its version and whether it is signed in (`apps/runner/src/codex/`): it never
-  starts a login and answers Codex's token-refresh and attestation requests with an error.
+  (`$CODEX_HOME` or `~/.codex`). For the machine's own Codex login, the runner reads its version
+  (`codex --version`) and asks its `app-server` only whether it is signed in (`apps/runner/src/codex/`), and
+  answers Codex's token-refresh and attestation requests with an error; a personal subscription's
+  login is the supervisor's own store (above).
   **Codex sessions get the same boundary from Codex's own sandbox** (`apps/runner/src/codex/`),
   line by line: reads, `:workspace`'s read-everywhere minus every `machineConfigPaths` entry
   (as given, as its real path, and wherever a symlink inside it leads, followed transitively),
   denied outright, so a session reads neither the runner's
-  token nor the CLIs' config or credentials (Claude's allowlist is narrower; Codex can't express
+  token nor the CLIs' config or credentials, except, outside a restricted Job, Codex's own `plugins/cache`, `plugins/marketplaces` and `skills/`
+  in its home when they exist, readable for plugin code and skills (no credential or settings there) (Claude's allowlist is narrower; Codex can't express
   one, and those paths are what its reads must never reach). The sandbox is asked to hide only
   what it can mount over, or it fails the session: an entry inside another one is covered by the
-  outer one; a socket or a device holds no config or credential and isn't listed (Codex hides
-  its own daemon folder itself, checked with a real session: it can't be listed or connected
-  to); the Codex executable, which a running Codex links to from its home, isn't a secret and
+  outer one; a socket or a device holds no config or credential and isn't listed; nor is
+  anything inside Codex's own socket folder (`/tmp/codex-daemon-<uid>`, which Codex's home links
+  into): Codex hides that folder itself, under an empty read-only one, so nothing can be mounted
+  there (checked with a real session: it can't be listed or connected to); the Codex executable, which a running Codex links to from its home, isn't a secret and
   must stay runnable. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own
@@ -141,9 +152,9 @@
   stay denied to reads and writes alike. The owner sees the command whole and decides; blocking
   escalation in Codex (`granular` with `sandbox_approval = false`) would also stop asking about
   commands at all, and those questions stay. The profile comes from the
-  runner (`thread/start` config, which overrides the user's `sandbox_mode`); a thread that
-  doesn't report it active is refused before any turn. Shell commands: approval policy
-  `untrusted`, so every command Codex doesn't know as read-only asks the owner, shown whole
+  runner (`thread/start` config). A `sandbox_mode` in the user's `config.toml` makes Codex ignore it, so a thread that
+  doesn't report the profile active is refused before any turn (`PROFILE_REFUSED`). Shell commands: approval policy
+  `untrusted`, so every command Codex doesn't know as read-only asks the owner (unless a saved native allow rule matches), shown whole
   (input for a running terminal, `writeStdin`, and a command Codex doesn't name are declined
   without a question);
   "always allow" is Codex's per-session acceptance, never an execpolicy or network amendment
@@ -153,7 +164,7 @@
   declined without a question when any path, a move's target included, resolves (real path)
   outside the run folder, into its Codex config or instructions at any depth, or into a
   `machineConfigPaths` entry, or when the runner didn't see the change; the rest ask the owner
-  one by one. Codex questions with a secret are never asked; MCP elicitations are declined (but
+  one by one, unless a saved native allow rule matches. Codex questions with a secret are never asked; MCP elicitations are declined (but
   Codex's approval before an MCP tool call, below); a
   user `config.toml` never gains `projects.*.trust_level` from the runner. `bypassPermissions`
   (Codex's `:danger-full-access`) needs `allowBypass`, as for Claude. Approval policy stays
@@ -193,17 +204,18 @@
   are kept. Out of scope: other files on the machine a server installed with access to them can
   read (installing a filesystem server over the home folder, and marking its read action
   pollable or leaving it read-only, is the owner's choice); Claude Code's `settings.json` is
-  among the redacted files, Codex's `config.toml` is not (it holds no credential by default). HTTP MCP servers come from the server with their headers, and are never
-  written to the runner's state: Claude Code gets them through the SDK's control channel
+  among the redacted files, Codex's `config.toml` is not (it holds no credential by default). Dispand's HTTP servers (`job`, and `job_tools` unless the Job is restricted) are built by the runner from its
+  own configured server address, with the Job's token as their bearer, never from a start
+  (`withJobServer`), and are never written to the runner's state: Claude Code gets them through the SDK's control channel
   (`setMcpServers`), never on the CLI's command line, which other local users can read; Codex
   gets each header as a variable name (`env_http_headers`), the value only in the app-server's
   environment, never in `thread/start`, kept out of shells (`DISPAND_*`) and out of the
   stdio servers Codex starts (checked on Codex 0.167). A server that doesn't connect ends the
   session before its first turn, naming the server only (the CLI's message may quote a URL that
-  holds a secret). Codex has no SSE transport: an SSE server in a Codex session is refused.
+  holds a secret).
   Codex merges a session's server key by key into a same-named one of the user's `config.toml`
   (its headers, token variable or `enabled` would mix into ours), so a Codex session whose
-  servers (`job`, `job_tools` or a tool's) the user's config already names is refused before its
+  servers (`job`, `job_tools` or a runner tool's or plugin's) the user's config already names is refused before its
   thread starts (`mcpNameRefused`, checked through `config/read` on Codex 0.167). Claude Code's
   `setMcpServers` replaces a same-named user server for the session instead. The names
   `dispand`, `job` and `job_tools` are Dispand's alone, in a Job or not: a server Dispand didn't
@@ -243,8 +255,8 @@
   (prompts, messages) can't run a built-in slash command such as `/config`: one that starts with `/` goes as written (`client_composed`) unless
   it names a skill or plugin/custom command the CLI reports as not built in. Every other
   permission prompt reaches the owner as a question, and the owner approves exactly what it
-  shows: a tool input too large to show whole is denied to the agent, never shown cut. The runner holds no API key and never reads the CLIs' credentials; its token sits in
-  `config.json`, mode 0600, written once with the config. AskUserQuestion questions or options
+  shows: a tool input too large to show whole is denied to the agent, never shown cut. The runner's token sits in `config.json`, mode 0600, written once with the config; its
+  model keys and the subscription logins stay with the supervisor, never in a session or a worker (above). AskUserQuestion questions or options
   that the cut to the protocol's limits makes identical are denied to the agent, never asked.
 
 Protocol 20 carries an optional `remember: run | always` on permission answers. Runner MCP

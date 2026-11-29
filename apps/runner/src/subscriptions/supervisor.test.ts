@@ -1,7 +1,7 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
 import { Sandbox } from "../sandbox/worker.ts";
 import { overlapping } from "../config.ts";
@@ -9,6 +9,7 @@ import { askControl, controlSocket, serveControl } from "./control.ts";
 import {
   claudeIdentity,
   identityDigest,
+  markCodexSignIn,
   readClaudeLogin,
   readEnrollment,
   RENEWAL_ATTEMPTS,
@@ -79,6 +80,108 @@ test("status reports the provider identity without any token", async () => {
   expect(JSON.stringify(asked)).not.toContain("includeToken");
 });
 
+describe("a Codex status read that fails", () => {
+  const failing = (env: NodeJS.ProcessEnv) => (env.FAKE_CODEX_EXIT_ON = "account/read");
+  const reported = [{ harness: "codex", identity: identityDigest("user-1", "acct-1"), signInNeeded: false }];
+
+  test("after a good one reports the last identity, which keeps the enrollment", async () => {
+    const { subs, codex } = await setup();
+    const env: NodeJS.ProcessEnv = codex.env;
+    expect(await subs.status()).toEqual(reported);
+    failing(env);
+    expect(await subs.status()).toEqual(reported);
+    // Read again once Codex answers.
+    delete env.FAKE_CODEX_EXIT_ON;
+    expect(await subs.status()).toEqual(reported);
+  });
+
+  test("first reports nothing", async () => {
+    const { subs, codex } = await setup();
+    failing(codex.env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("is never a sign-out, and a real one is still reported", async () => {
+    const { subs, codex } = await setup();
+    const env: NodeJS.ProcessEnv = codex.env;
+    expect(await subs.status()).toEqual(reported);
+    env.FAKE_CODEX_ACCOUNT = JSON.stringify({ account: null, requiresOpenaiAuth: true, workspaceRouting: null });
+    expect(await subs.status()).toEqual([]);
+    // Signed out was read: a later failure doesn't bring the old identity back.
+    failing(env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("after the login file changed reports nothing", async () => {
+    const { subs, codex, home } = await setup();
+    expect(await subs.status()).toEqual(reported);
+    await writeFile(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "another sign-in" } }));
+    failing(codex.env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("right after the runner's own renewal reports the last identity, which keeps the enrollment", async () => {
+    const { subs, codex } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    expect(await subs.status()).toEqual(reported);
+    expect(await subs.renew()).toBe(true);
+    failing(codex.env);
+    expect(await subs.status()).toEqual(reported);
+  });
+
+  test.each([
+    ["the login file changed before the renewal", { FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" }, true],
+    ["the renewal read another account", { FAKE_CODEX_REFRESH_WRITES_LOGIN: "1", FAKE_CODEX_SESSIONS_RENEWED: signedInAs("user-2", "acct-1") }, false],
+  ])("after a renewal reports nothing when %s", async (_, env, outside) => {
+    const { subs, codex, home } = await setup(env);
+    expect(await subs.status()).toEqual(reported);
+    if (outside) await writeFile(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "another sign-in" } }));
+    expect(await subs.renew()).toBe(true);
+    failing(codex.env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test.each([
+    ["the login file", (configDir: string) => writeFile(join(subscriptionsDir(configDir), "codex", "auth.json"), "rewritten")],
+    ["a completed sign-in", (configDir: string) => Promise.resolve(markCodexSignIn(configDir))],
+  ])("after the runner's own renewal, then a change of %s, reports nothing", async (_, change) => {
+    const { subs, codex, configDir } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    expect(await subs.status()).toEqual(reported);
+    expect(await subs.renew()).toBe(true);
+    await change(configDir);
+    failing(codex.env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("after a renewal that a sign-in completed during reports nothing", async () => {
+    const { subs, codex, configDir } = await setup({ FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" });
+    const env: NodeJS.ProcessEnv = codex.env;
+    expect(await subs.status()).toEqual(reported);
+    // The sign-in's mark lands while the refresh runs, before the renewal reads who is signed in.
+    env.FAKE_CODEX_REFRESH_ALSO_WRITES = join(subscriptionsDir(configDir), "codex.signed-in");
+    expect(await subs.renew()).toBe(true);
+    failing(env);
+    expect(await subs.status()).toEqual([]);
+  });
+
+  test("is not set back by a sign-in that never completed", async () => {
+    const { subs, codex, configDir } = await setup();
+    expect(await subs.status()).toEqual(reported);
+    // What `sign-in` writes before the CLI's login starts: no mark until it completes.
+    await writeFile(join(subscriptionsDir(configDir), "codex", "config.toml"), "rewritten");
+    failing(codex.env);
+    expect(await subs.status()).toEqual(reported);
+  });
+
+  test("confirms no enrollment with the identity it kept", async () => {
+    const { subs, codex } = await setup();
+    expect(await subs.status()).toEqual(reported);
+    failing(codex.env);
+    const sent: unknown[] = [];
+    expect(await subs.enroll("codex", "c".repeat(32), (m) => sent.push(m) > 0)).toMatchObject({ ok: false });
+    expect(sent).toEqual([]);
+  });
+});
+
 test("a poll's redaction knows the values of the supervisor's logins", async () => {
   const { configDir } = await setup();
   expect(credentialValues(subscriptionLogins(configDir))).toContain(TOKEN);
@@ -140,6 +243,30 @@ test("an enrollment is confirmed only for a CLI signed in here, with a challenge
   expect(readEnrollment(configDir, "codex")?.enrollmentId).toBe("enr_1");
 });
 
+test.each([
+  ["itself", false],
+  ["through a launcher", true],
+])("an app-server that ignores its stop, run %s, is killed, and the store serves the next reader", async (_, launcher) => {
+  const { configDir, codex } = await setup();
+  const pidFile = join(configDir, "app-server.pid");
+  // A launcher as npm's `codex` is: the app-server is its child, and it dies at the stop without it.
+  const path = join(configDir, "launcher");
+  await writeFile(path, `#!/bin/sh\n"${codex.path}" "$@"\n`);
+  await chmod(path, 0o755);
+  const stuck = new Subscriptions({
+    configDir,
+    codexPath: () => (launcher ? path : codex.path),
+    env: { ...codex.env, FAKE_CODEX_HANG_ON: "account/read", FAKE_CODEX_IGNORE_TERM: "1", FAKE_CODEX_PID: pidFile },
+    // Long enough for the fixture to start and hang on a busy machine, before its stop.
+    timeoutMs: 2000,
+  });
+  expect(await stuck.status()).toEqual([]);
+  // Nothing it started is left on the store, and the next turn on it runs.
+  const pid = Number(await readFile(pidFile, "utf8"));
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5000 });
+  expect(await stuck.codexStore(async () => "next")).toBe("next");
+});
+
 test("concurrent renewals result in one provider call", async () => {
   const { subs, refreshes } = await setup();
   expect(await Promise.all(Array.from({ length: 5 }, () => subs.renew()))).toEqual([true, true, true, true, true]);
@@ -159,6 +286,31 @@ test("repeated renewal failures produce a single sign-in-needed status", async (
   expect(await subs.status()).toEqual([expect.objectContaining({ signInNeeded: false })]);
   await subs.renew();
   expect(await refreshes()).toBe(RENEWAL_ATTEMPTS + 1);
+});
+
+test("once renewal gives up, Dispand is told at once with every enrolled subscription, or not at all", async () => {
+  const { subs, configDir, codex } = await setup({ FAKE_CODEX_REFRESH: "fail" });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const enrolled = subs.enroll("codex", "c".repeat(32), (msg) => {
+    queueMicrotask(() => subs.enrolled({ type: "subscription.enrolled", askId: msg.askId, enrollmentId: "enr_1" }));
+    return true;
+  });
+  expect(await enrolled).toMatchObject({ ok: true });
+  for (let i = 0; i < RENEWAL_ATTEMPTS; i++) await subs.renew();
+  const sent: unknown[] = [];
+  await subs.signInNeeded("codex", (m) => sent.push(m) > 0);
+  expect(sent).toEqual([
+    {
+      type: "clis.replied",
+      requestId: expect.any(String),
+      clis: { subscriptions: [{ harness: "codex", identity: identityDigest("user-1", "acct-1"), signInNeeded: true }] },
+    },
+  ]);
+  // Codex's read failed: a report without it would end its enrollment, so none goes.
+  const unread = new Subscriptions({ configDir, codexPath: () => codex.path, env: { ...codex.env, FAKE_CODEX_EXIT_ON: "account/read" } });
+  expect(await unread.status()).toEqual([]);
+  await unread.signInNeeded("codex", (m) => sent.push(m) > 0);
+  expect(sent).toHaveLength(1);
 });
 
 test("`enroll` reaches the supervisor through a socket only its user can open", async () => {

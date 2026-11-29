@@ -28,7 +28,11 @@
   only errors are kept, and no session starts until the backlog drains below half. Every event goes
   through `protocolEvents` (`apps/runner/src/sanitize.ts`) first: NUL and lone surrogates become
   U+FFFD, strings are cut to the protocol's maxima and long text deltas split, each event
-  within a 1 MiB frame. Outputs are never cut: `submit_outputs` refuses oversized values back
+  within a 1 MiB frame. Then every frame, the hello and replies included, is parsed as the hub
+  parses it before it goes: one the hub would drop (unacked, so sent and dropped again at every
+  reconnect, which can keep the connection from turning ready) isn't sent. An event gets no seq
+  and its session an `error` instead, a reply isn't sent (the server's request times out), and
+  the hello connects again; the runner logs which field failed, never its value. Outputs are never cut: `submit_outputs` refuses oversized values back
   to the agent; nor are permission prompts: a tool input too large to show whole is denied
   without asking. `Sessions`
   starts each `session.start` in a fresh per-run folder from `resolveWorkdir`
@@ -37,6 +41,11 @@
   never the run folder's), resuming only a CLI session the runner recorded for that run key
   (`sessions.json`). It logs one line when a session's CLI starts and one when it ends: the
   session id, the run key, the harness and the outcome, never a prompt, result or error text.
+  A session that fails (`failure.ts`) reaches Dispand as a sentence for the kind of failure
+  (its start, Claude Code, Codex, a message Codex didn't take, its run folder, a resume with no
+  folder), or as the words of a refusal written for Dispand (`Told`: a tool, plugin, skill
+  package, memory file or bypass refused, naming only what Dispand sent); the error's own words,
+  which may hold host paths, command lines and output, go to the runner's log only.
   Claude Code and Codex run as the runner machine's user, with that user's
   profile (settings, instructions files, memory, hooks, sign-in), which the session's agent
   sees and uses. A chat whose agent calls `submit_outputs` with no expected values completes

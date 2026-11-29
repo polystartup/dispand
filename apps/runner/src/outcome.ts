@@ -3,16 +3,23 @@
 import { randomUUID } from "node:crypto";
 import {
   type Answer,
+  approvalRequest,
   askRequest,
+  REQUEST_APPROVAL,
   type ChoiceQuestion,
+  consultAnswer,
+  consultFailure,
   type HarnessEvent,
   type OutputField,
   type QuestionPayload,
   type SessionStart,
   type SessionToolPermissions,
   TEXT,
+  MAX_OUTPUTS_BYTES,
+  TOOL_TEXTS,
 } from "@dispand/runner-protocol";
 import { protocolEvents, protocolString } from "./sanitize.ts";
+import { Told } from "./failure.ts";
 
 /** A running CLI session, as `Sessions` drives it. */
 export type HarnessSession = {
@@ -41,7 +48,7 @@ export type HarnessSession = {
 };
 
 /** `bypassPermissions` asked for while the machine's config doesn't allow it. */
-export class BypassRefused extends Error {
+export class BypassRefused extends Told {
   override name = "BypassRefused";
   constructor() {
     super("bypassPermissions is not allowed by this runner's config (allowBypass)");
@@ -54,9 +61,6 @@ export class BypassRefused extends Error {
  */
 export const MAX_WAITING = 20;
 export const MAX_WAITING_BYTES = 4 * 1024 * 1024;
-
-/** Outputs travel in one event (outputs-accepted, and confirm-outputs): well under the hub's 1 MiB frames. */
-const OUTPUTS_BYTES = 512 * 1024;
 
 /** Questions the session asked the owner and is waiting on, by question id. */
 export function ownerQuestions(emit: (e: HarnessEvent) => void) {
@@ -161,11 +165,11 @@ export function sessionOutcome(
     async submit(given: Record<string, unknown>, signal: AbortSignal): Promise<string> {
       // Only the expected fields, each a string: what isn't there is asked for again.
       const missing = start.expectedOutputs.filter((f) => typeof given[f.name] !== "string").map((f) => f.name);
-      if (missing.length > 0) return `Missing outputs: ${missing.join(", ")}. Call submit_outputs again with every value, as text.`;
+      if (missing.length > 0) return TOOL_TEXTS.missingOutputs(missing);
       const raw = Object.fromEntries(start.expectedOutputs.map((f) => [f.name, given[f.name] as string]));
       // Cutting outputs would change them: the agent shortens them instead.
-      if (Object.values(raw).some((v) => v.length > TEXT) || Buffer.byteLength(JSON.stringify(raw)) > OUTPUTS_BYTES) {
-        return `The outputs are too large: at most ${TEXT} characters each and 512 KiB in all. Shorten them and call submit_outputs again.`;
+      if (Object.values(raw).some((v) => v.length > TEXT) || Buffer.byteLength(JSON.stringify(raw)) > MAX_OUTPUTS_BYTES) {
+        return TOOL_TEXTS.outputsTooLarge;
       }
       const values = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, protocolString(v, TEXT)]));
       if (start.interactive && start.expectedOutputs.length > 0) {
@@ -174,12 +178,12 @@ export function sessionOutcome(
         if (answer === null) return "Interrupted before the owner confirmed these values.";
         if (answer.kind !== "confirm-outputs" || !answer.confirmed) {
           const feedback = answer?.kind === "confirm-outputs" ? answer.feedback : undefined;
-          return feedback || "The owner did not confirm these values.";
+          return feedback || TOOL_TEXTS.notConfirmed;
         }
       }
       accepted = true;
       io.emit({ type: "outputs-accepted", values });
-      return "confirmed";
+      return TOOL_TEXTS.confirmed;
     },
 
     turnEnded(turn: TurnEnd) {
@@ -198,19 +202,10 @@ export function sessionOutcome(
       if (start.interactive) return io.emit({ type: "turn-end" });
       if (reminded) return io.finish({ type: "error", message: "the agent finished without its outputs" });
       reminded = true;
-      io.say(`Call submit_outputs with: ${start.expectedOutputs.map((f) => f.name).join(", ")}`);
+      io.say(TOOL_TEXTS.reminder(start.expectedOutputs));
     },
   };
 }
-
-/** The tool an agent asks an approval with, in its own words. */
-export const REQUEST_APPROVAL = "request_approval";
-/** What a tool called in the same turn as a denied approval request gets back. */
-export const TURN_DENIED = "Not run: the owner denied the approval asked for in the same turn.";
-export const REQUEST_APPROVAL_DESCRIPTION =
-  'Ask the owner to approve something before you do it, in your own words (for example: "Send this draft to the client?"). They answer yes or no; a no may come with a reason. Use it before an action that matters and can\'t be undone, and wait for the answer before acting.';
-/** The most characters the request's words may hold: the owner reads them whole. */
-const MAX_APPROVAL_MESSAGE = 4000;
 
 /**
  * Asks the owner to approve `args.message` and gives the tool's answer: "Approved.", or the
@@ -222,28 +217,20 @@ export async function requestApproval(
   args: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; text: string; approved: boolean }> {
-  const message = typeof args.message === "string" ? args.message.trim() : "";
-  if (!message) return { ok: false, approved: false, text: "request_approval needs a message: what you ask to be approved." };
-  if (message.length > MAX_APPROVAL_MESSAGE)
-    return { ok: false, approved: false, text: `The message is too long to show whole (at most ${MAX_APPROVAL_MESSAGE} characters): shorten it.` };
-  // A proposal's id goes with the question: the server then asks for that proposal's listed writes.
-  // Anything else given as one is a bad call, never a request in words only.
-  const proposal = args.proposal;
-  if (proposal !== undefined && (typeof proposal !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(proposal))) {
-    return { ok: false, approved: false, text: "proposal must be the id propose gave you; leave it out to ask in words only." };
-  }
+  const request = approvalRequest(args);
+  if ("error" in request) return { ok: false, approved: false, text: request.error };
   const answer = await ask(
     {
       kind: "permission",
       toolName: REQUEST_APPROVAL,
-      input: { message: protocolString(message, TEXT), ...(proposal === undefined ? {} : { proposal }) },
+      input: { ...request, message: protocolString(request.message, TEXT) },
       canAlwaysAllow: false,
     },
     signal,
   );
   if (answer?.kind !== "permission") return { ok: false, approved: false, text: "The request was not answered." };
-  if (answer.decision === "deny") return { ok: true, approved: false, text: answer.message ? `Denied: ${answer.message}` : "Denied." };
-  return { ok: true, approved: true, text: "Approved." };
+  if (answer.decision === "deny") return { ok: true, approved: false, text: TOOL_TEXTS.deniedApproval(answer.message) };
+  return { ok: true, approved: true, text: TOOL_TEXTS.approved };
 }
 
 /**
@@ -261,12 +248,13 @@ export async function askTool(
   if ("error" in request) return { ok: false, text: request.error };
   if (request.kind === "choice") {
     const chosen = await askChoices(ask, request.questions, signal, request.to);
-    if (chosen === "indistinct") return { ok: false, text: "These questions are too long to tell apart once shown: shorten them and ask again." };
-    if (chosen === null) return { ok: false, text: "The question was not answered." };
+    if (chosen === "indistinct") return { ok: false, text: TOOL_TEXTS.questionsTooLong };
+    if (chosen === null) return { ok: false, text: TOOL_TEXTS.notAnswered };
     return { ok: true, text: request.questions.map((q, i) => `${q.question}\n${chosen[i]?.join(", ") ?? "(no answer)"}`).join("\n\n") };
   }
   const answer = await ask({ ...request.payload, question: protocolString(request.payload.question, TEXT) }, signal);
-  if (answer?.kind !== "consult") return { ok: false, text: "The ask was not answered." };
-  if (answer.outcome === "failed") return { ok: false, text: `Your ask got no answer: ${answer.text}` };
-  return { ok: true, text: `Answer from the agent ${request.target.name}:\n\n${answer.text}` };
+  if (answer?.kind !== "consult") return { ok: false, text: TOOL_TEXTS.notAnswered };
+  // The consulted side's words, a reason included: data to this session (`data-block.ts`).
+  if (answer.outcome === "failed") return { ok: false, text: consultFailure(answer.text) };
+  return { ok: true, text: consultAnswer(request.target.name, answer.text) };
 }

@@ -6,7 +6,10 @@
 // - FAKE_CODEX_SESSIONS: a file holding the `accountSession/list` result, as JSON, read at each call.
 // - FAKE_CODEX_AUTH: a file holding the `getAuthStatus` result, as JSON, read at each call.
 // - FAKE_CODEX_AUTH_RENEWED: what a successful `account/read` with `refreshToken: true` writes to FAKE_CODEX_AUTH's file.
+// - FAKE_CODEX_SESSIONS_RENEWED: what a successful refresh writes to FAKE_CODEX_SESSIONS's file.
 // - FAKE_CODEX_REFRESH: "fail" makes `account/read` with `refreshToken: true` fail.
+// - FAKE_CODEX_REFRESH_WRITES_LOGIN: when set, every refresh, failed or not, also rewrites `$CODEX_HOME/auth.json`.
+// - FAKE_CODEX_REFRESH_ALSO_WRITES: a file every refresh also rewrites, as a write by someone else during it.
 // - FAKE_CODEX_CONFIG: the effective config `config/read` returns, as JSON (default {}).
 // - FAKE_CODEX_MCP_STATUS: the `mcpServerStatus/list` result, as JSON (default no server).
 // - FAKE_CODEX_MCP_STATUS_DELAY: milliseconds `mcpServerStatus/list` waits before its reply.
@@ -15,6 +18,9 @@
 // - FAKE_CODEX_EXIT_ON: a method that makes it exit at once, without replying.
 // - FAKE_CODEX_HANG_ON: a method it never answers.
 // - FAKE_CODEX_PID: a file `app-server` writes its pid to.
+// - FAKE_CODEX_RUNS: a file each `app-server` appends "+" to when it starts and "-" when it exits.
+// - FAKE_CODEX_INIT_DELAY: milliseconds `initialize` waits before its reply.
+// - FAKE_CODEX_IGNORE_TERM: when set, `app-server` ignores SIGTERM and stays up once its stdin closes.
 // - FAKE_CODEX_ENV_LOG: a file `app-server` writes its `DISPAND_*` variables to, as JSON.
 // - FAKE_CODEX_BATCH: when set, what it sends in one tick goes out in one write.
 // - FAKE_CODEX_TURN_START_DELAY: milliseconds `turn/start` waits before its reply and `turn/started`.
@@ -39,6 +45,16 @@ if (process.argv[2] === "--version") {
 }
 
 if (env.FAKE_CODEX_PID) writeFileSync(env.FAKE_CODEX_PID, String(process.pid));
+if (env.FAKE_CODEX_IGNORE_TERM) {
+  process.on("SIGTERM", () => {});
+  setInterval(() => {}, 1000);
+}
+if (env.FAKE_CODEX_RUNS) {
+  const runs = env.FAKE_CODEX_RUNS;
+  appendFileSync(runs, "+");
+  process.on("exit", () => appendFileSync(runs, "-"));
+  process.on("SIGTERM", () => process.exit(0));
+}
 if (env.FAKE_CODEX_ENV_LOG) writeFileSync(env.FAKE_CODEX_ENV_LOG, JSON.stringify(Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith("DISPAND_")))));
 let batch: string[] | undefined;
 const send = (msg: unknown) => {
@@ -108,13 +124,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (msg.id === undefined) return;
   const reply = (result: unknown) => send({ id: msg.id, result });
+  if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_WRITES_LOGIN) appendFileSync(`${env.CODEX_HOME}/auth.json`, " ");
+  if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_ALSO_WRITES) writeFileSync(env.FAKE_CODEX_REFRESH_ALSO_WRITES, `${Math.random()}`);
   if (msg.method === "initialize") {
     initialized = true;
-    reply({ userAgent: "fake", codexHome: "/nonexistent", platformFamily: "unix", platformOs: "linux" });
+    const init = { userAgent: "fake", codexHome: "/nonexistent", platformFamily: "unix", platformOs: "linux" };
+    if (env.FAKE_CODEX_INIT_DELAY) setTimeout(() => reply(init), Number(env.FAKE_CODEX_INIT_DELAY));
+    else reply(init);
   } else if (!initialized) send({ id: msg.id, error: { code: -32600, message: "Not initialized" } });
   else if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH === "fail") send({ id: msg.id, error: { code: -32603, message: "refresh token revoked" } });
   else if (msg.method === "account/read") {
     if (msg.params?.refreshToken && env.FAKE_CODEX_AUTH && env.FAKE_CODEX_AUTH_RENEWED) writeFileSync(env.FAKE_CODEX_AUTH, env.FAKE_CODEX_AUTH_RENEWED);
+    if (msg.params?.refreshToken && env.FAKE_CODEX_SESSIONS && env.FAKE_CODEX_SESSIONS_RENEWED) writeFileSync(env.FAKE_CODEX_SESSIONS, env.FAKE_CODEX_SESSIONS_RENEWED);
     reply(account);
   }
   else if (msg.method === "getAuthStatus") reply(JSON.parse(env.FAKE_CODEX_AUTH ? readFileSync(env.FAKE_CODEX_AUTH, "utf8") : '{"authMethod":null,"authToken":null,"requiresOpenaiAuth":true}'));

@@ -177,6 +177,21 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
+  // `jobs_show`: what its Job may read is its person's Jobs (`readableRun`, the Job's own reader), and the person written on its message.
+  [
+    "jobs/show.ts",
+    "showJob",
+    'const [shown] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.id, input.id), eq(runs.source, "agent"), readableRun({ db: tx, ownerId: job.ownerId, job })));',
+    1,
+    "identity",
+  ],
+  [
+    "jobs/show.ts",
+    "showJob",
+    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step!.id, role: "tool", text: "jobs_show", result }).returning();',
+    1,
+    "copy",
+  ],
   [
     "engine/engine.ts",
     "Engine.chatInput",
@@ -286,7 +301,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "snapshot",
-    'const [steps, transcript, asked, queued] = await Promise.all([db.select().from(stepRuns).where(eq(stepRuns.runId, runId)), db.select().from(messages).where(eq(messages.runId, runId)).orderBy(asc(messages.position)), db.select().from(questions).where(eq(questions.runId, runId)).orderBy(asc(questions.createdAt)), ownerId !== run.ownerId ? [] : db.select().from(chatQueue).where(and(eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"]))).orderBy(asc(chatQueue.position))]);',
+    'const [steps, transcript, asked, queued] = await Promise.all([db.select().from(stepRuns).where(eq(stepRuns.runId, runId)), db.select(messageRow).from(messages).where(eq(messages.runId, runId)).orderBy(asc(messages.position)), db.select().from(questions).where(eq(questions.runId, runId)).orderBy(asc(questions.createdAt)), ownerId !== run.ownerId ? [] : db.select().from(chatQueue).where(and(eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"]))).orderBy(asc(chatQueue.position))]);',
     1,
     "identity",
   ],

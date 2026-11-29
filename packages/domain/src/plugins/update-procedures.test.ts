@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { say } from "../messages/index.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -9,6 +10,7 @@ import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { moveNative } from "./native.ts";
+import { pluginNativeKey } from "../skills/native.ts";
 import { installReviewed, lawFirm, lawFirmMarket, removePlugin } from "./test-support.ts";
 
 const AGENTS = ["Intake and research", "Drafting", "Matter upkeep"];
@@ -362,6 +364,7 @@ test("the update's screen gives the new version's changelog section when it has 
 });
 
 const MATTERS = "com.dispand/primitives/matters.json";
+const CLIENTS = "com.dispand/primitives/clients.json";
 
 test("a table's changes are listed with their ticks, only the ticked ones apply, and a declined one isn't offered again", async () => {
   const { ctx, pluginId, files, preview, publish, remove } = await setUp();
@@ -397,6 +400,70 @@ test("a table's changes are listed with their ticks, only the ticked ones apply,
     ]);
     // The removal was declined: the table keeps the field, and the next update doesn't ask again.
     expect((await preview()).tables).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
+/**
+ * Rewrites each row of `table` in place, last first, then analyzes it as autovacuum would: a read
+ * with no order then scans the table rather than an index, and returns its rows the other way round.
+ */
+async function reverseRows(db: Db, table: string, column: string) {
+  const { rows } = (await db.execute(sql.raw(`select ctid::text as at from ${table} order by ctid desc`))) as unknown as { rows: { at: string }[] };
+  for (const { at } of rows) await db.execute(sql`update ${sql.raw(table)} set ${sql.raw(column)} = ${sql.raw(column)} where ctid = ${at}::tid`);
+  await db.execute(sql.raw(`analyze ${table}`));
+}
+
+test("the update's and the uninstall's tokens don't depend on the order the database returns rows in", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    // Two files of the owner's in the plugin's skill.
+    const [pkg] = await ctx.db.select().from(schema.skillPackages).where(eq(schema.skillPackages.pluginId, pluginId));
+    for (const name of ["cases", "notes"])
+      await call(
+        router.skills.setFile,
+        { packageId: pkg!.id, path: `legal-research/${name}.md`, base64: Buffer.from(name).toString("base64") },
+        { context: ctx },
+      );
+    const add = (file: string, name: string) => {
+      const definition = JSON.parse(files[file]!) as { fields: { name: string; type: string }[] };
+      return JSON.stringify({ ...definition, fields: [...definition.fields, { name, type: "text" }] });
+    };
+    // Two tables and three agents changed; two triggers dropped while their agents stay.
+    publish(
+      {
+        [CLIENTS]: add(CLIENTS, "Phone"),
+        [MATTERS]: add(MATTERS, "Fee"),
+        [DRAFTING]: `${files[DRAFTING]!}\nBriefly.\n`,
+        [UPKEEP]: `${files[UPKEEP]!}\nBriefly.\n`,
+        [INTAKE]: edited(files[INTAKE]!, 'tools: ["catalog:gmail", case-law]', "tools: [case-law]"),
+      },
+      [CHANGED, "com.dispand/triggers/research-recorded.json"],
+    );
+    const shown = await preview();
+    expect(shown.tables).toHaveLength(2);
+    expect(shown.removals.map((r) => r.kind)).toEqual(["trigger", "trigger"]);
+    expect(shown.changes.find((c) => c.name === "Intake and research" && c.field === "toolIds")!.before).toHaveLength(2);
+    const uninstall = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
+    const read = async () => (await ctx.db.select({ id: schema.tables.id }).from(schema.tables).where(eq(schema.tables.pluginId, pluginId))).map((t) => t.id);
+    const before = await read();
+    for (const [table, column] of [
+      ["tables", "id"],
+      ["fields", "id"],
+      ["agents", "id"],
+      ["tools", "id"],
+      ["triggers", "id"],
+      ["skill_files", "path"],
+      ["agent_skills", "package_id"],
+      ["agent_tools", "tool_id"],
+      ["agent_consults", "consulted_id"],
+    ] as const)
+      await reverseRows(ctx.db, table, column);
+    expect(await read()).not.toEqual(before);
+    expect((await preview()).reviewed).toBe(shown.reviewed);
+    expect((await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx })).reviewed).toBe(uninstall.reviewed);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
   } finally {
     remove();
   }
@@ -497,11 +564,40 @@ test("an update names the harnesses holding the plugin natively and moves each i
       .update(schema.plugins)
       .set({ url: "https://example.com/law-firm.git", sha: "a".repeat(40), entryName: "law-firm", nativeRoot: "." })
       .where(eq(schema.plugins.id, pluginId));
-    // Only what the screen showed moves.
-    expect(await moveNative(ctx, pluginId, [])).toMatchObject([{ name: "Claude Code", reason: say("plugins.update.notShown") }]);
+    // Only what the screen showed moves, to the commit it showed.
+    const reviewed = pluginNativeKey({ url: "https://example.com/law-firm.git", sha: "a".repeat(40), entryName: "law-firm", nativeRoot: "." });
+    expect(await moveNative(ctx, pluginId, [], reviewed)).toMatchObject([{ name: "Claude Code", reason: say("plugins.update.notShown") }]);
     expect(operations).toEqual([]);
-    expect(await moveNative(ctx, pluginId, ["h_native"])).toEqual([]);
+    expect(await moveNative(ctx, pluginId, ["h_native"], reviewed)).toEqual([]);
     expect(operations).toEqual(["remove preview", "remove", "add preview", "add"]);
+  } finally {
+    remove();
+  }
+});
+
+test("a native move installs only the commit its update showed: a plugin moved meanwhile is removed there, not added", async () => {
+  const { ctx, pluginId, remove } = await setUp();
+  try {
+    const operations = await nativeRunner(ctx, pluginId);
+    const source = { url: "https://example.com/law-firm.git", entryName: "law-firm", nativeRoot: "." };
+    await ctx.db
+      .update(schema.plugins)
+      .set({ ...source, sha: "a".repeat(40) })
+      .where(eq(schema.plugins.id, pluginId));
+    // Another manager's update lands while the runner removes the old install.
+    const answer = vi.mocked(ctx.hub.plugins).getMockImplementation()!;
+    vi.mocked(ctx.hub.plugins).mockImplementation(async (runner, msg) => {
+      const reply = await answer(runner, msg);
+      if (msg.operation.action === "remove" && !msg.operation.dryRun)
+        await ctx.db
+          .update(schema.plugins)
+          .set({ sha: "b".repeat(40) })
+          .where(eq(schema.plugins.id, pluginId));
+      return reply;
+    });
+    const reviewed = pluginNativeKey({ ...source, sha: "a".repeat(40) });
+    expect(await moveNative(ctx, pluginId, ["h_native"], reviewed)).toMatchObject([{ name: "Claude Code", reason: { key: "plugins.install.changed" } }]);
+    expect(operations).toEqual(["remove preview", "remove"]);
   } finally {
     remove();
   }
@@ -529,7 +625,7 @@ test("an offline runner is named as unchecked; a native step that fails leaves t
     // The fixture's source is a local folder, which can't be installed natively: the add is refused.
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, native: ["h_native"] }, { context: ctx });
     expect(result.sha).toBe(shown.sha);
-    expect(result.leftBehind).toMatchObject([{ name: "Claude Code" }]);
+    expect(result.leftBehind).toMatchObject([{ name: "Claude Code", reason: { key: "runners.noNativeSource" } }]);
     expect(operations.at(-1)).toBe("remove");
     const [plugin] = await ctx.db.select({ sha: schema.plugins.sha }).from(schema.plugins).where(eq(schema.plugins.id, pluginId));
     expect(plugin!.sha).toBe(shown.sha);

@@ -92,6 +92,14 @@ test("file:// marketplaces only in development, and only when asked", () => {
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_GIT_FILE_URLS: "1" }, "development").gitFileUrls).toBe(true);
 });
 
+test("a shorter first hop only in development, as a number of milliseconds", () => {
+  expect(loadServerConfig({ ...full, DISPAND_STARTER_HOP_MS: "1000" }, "production").starterHopMs).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development").starterHopMs).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_STARTER_HOP_MS: "1000" }, "development").starterHopMs).toBe(1000);
+  for (const bad of ["0", "-5", "1e3", "soon"])
+    expect(() => loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_STARTER_HOP_MS: bad }, "development")).toThrow("DISPAND_STARTER_HOP_MS");
+});
+
 test("DISPAND_TRACE_URL is optional, and an http(s) URL with {traceId} when set", () => {
   expect(loadServerConfig(full, "production").traceUrl).toBeUndefined();
   expect(loadServerConfig({ ...full, DISPAND_TRACE_URL: "https://traces.example.com/trace/{traceId}" }, "production").traceUrl).toBe(

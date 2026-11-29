@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,9 @@ import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts
 
 // On globalThis, not in this module: a test that resets modules (`vi.resetModules()`) loads it again
 // in the worker, and a second `workerDb()` would remake the database under the first one's pool.
-const worker = globalThis as { __dispandTestDb?: Promise<Db> };
+// `__dispandTestUsers`: what still works on that database (a context's hub and engine), each stopped once.
+const worker = globalThis as { __dispandTestDb?: Promise<Db>; __dispandTestUsers?: Set<() => Promise<void>> };
+const users = (worker.__dispandTestUsers ??= new Set());
 
 /**
  * The worker's database, emptied: call it once per test. A PGlite takes seconds and hundreds of MB
@@ -34,8 +36,25 @@ const worker = globalThis as { __dispandTestDb?: Promise<Db> };
  */
 export async function testDb(): Promise<Db> {
   const db = await (worker.__dispandTestDb ??= workerDb());
-  await db.execute(sql`do $$ begin
-    execute (select 'truncate ' || string_agg(format('%I', tablename), ', ') || ' restart identity cascade' from pg_tables where schemaname = 'public');
+  // What an earlier context still runs on it (a test that asks for a second one) stops first: the
+  // truncation would deadlock with its statements on PostgreSQL, and it would write into the new tables.
+  for (const stop of [...users]) await stop();
+  // Every table's lock at once or none (`nowait`), tried again until free: a statement still under
+  // way (an earlier test's) may hold one table and ask for another, and a truncation that took some
+  // tables and waited for the rest would deadlock with it on PostgreSQL.
+  await db.execute(sql`do $$
+  declare
+    tables text := (select string_agg(format('%I', tablename), ', ' order by tablename) from pg_tables where schemaname = 'public');
+  begin
+    loop
+      begin
+        execute 'lock table ' || tables || ' in access exclusive mode nowait';
+        execute 'truncate ' || tables || ' restart identity cascade';
+        return;
+      exception when lock_not_available then
+        perform pg_sleep(0.01);
+      end;
+    end loop;
   end $$`);
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   return db;
@@ -95,20 +114,45 @@ export async function recordingDb(over?: Db) {
 }
 
 /**
- * The context requests get, on an emptied database with no owner yet. When the test ends, it stops
- * what still uses the database, in the order the server shuts down: the hub's sockets, then the
- * engine's starts and deliveries still under way, which would write into the next test's tables.
+ * scrypt at its lowest cost: a hash in microseconds, where Better Auth's takes about 80 ms, and most
+ * tests sign someone in. A fixed salt: these hashes guard nothing.
+ */
+const cheapHash = (password: string) => `test:${scryptSync(password, "dispand-tests", 32, { N: 2 }).toString("hex")}`;
+const testPasswords = {
+  hash: async (password: string) => cheapHash(password),
+  verify: async ({ hash, password }: { hash: string; password: string }) => hash === cheapHash(password),
+};
+
+/**
+ * Runs `stop` once: when the test ends, or before a later `testDb()` of the same test empties the
+ * database under what it stops (a context's hub and engine, or an engine a test built on it).
+ */
+export function stopsBeforeEmptied(stop: () => Promise<void>): void {
+  let stopped: Promise<void> | undefined;
+  const once = () => {
+    users.delete(once);
+    return (stopped ??= stop());
+  };
+  users.add(once);
+  onTestFinished(once);
+}
+
+/**
+ * The context requests get, on an emptied database with no owner yet. When the test ends, or a later
+ * context of it empties the database (`testDb`), it stops what still uses the database, in the order
+ * the server shuts down: the hub's sockets, then the engine's starts and deliveries still under way,
+ * which would write into the next context's tables.
  */
 export async function emptyContext() {
   const db = await testDb();
-  const auth = createAuth(db, { baseURL: "https://dispand.test", secret: "test-secret-test-secret-test-secret", rateLimit: false });
+  const auth = createAuth(db, { baseURL: "https://dispand.test", secret: "test-secret-test-secret-test-secret", rateLimit: false, testPasswords });
   const hub = new RunnerHub(db);
   const secrets = createSecretBox(randomBytes(32));
   const dataEvents = new DataEvents();
   // No cloud session reaches a provider: a turn waits until its Job is stopped, so a Job on a test
   // harness stays running for the whole test instead of failing whenever the provider answers.
   const engine = createEngine(db, hub, secrets, dataEvents, { client: () => ({ turn: () => new Promise(() => {}) }) });
-  onTestFinished(async () => {
+  stopsBeforeEmptied(async () => {
     await hub.close();
     await engine.stop();
   });
@@ -310,6 +354,20 @@ export function pendingQuestion(engine: Engine, runId: string): Promise<typeof s
 }
 
 /** Narrows a harness view to a CLI one, for tests that made it so. */
+/** `text` as a prompt shows someone else's text (`engine/prompt-data.ts`): alone in a block of a fresh tag. */
+export function inDataBlock(text: string): RegExp {
+  return new RegExp(`<(data-[0-9a-f]{32})>\\n${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n</\\1>`);
+}
+
+/**
+ * `text` with each data block's random tag masked, by order of first use (`data-tag-1`…): two texts
+ * that differ only by their tags are equal, and a block closed by another tag than its own is not.
+ */
+export function untagged(text: string): string {
+  const seen = new Map<string, number>();
+  return text.replaceAll(/data-[0-9a-f]{32}/g, (tag) => `data-tag-${seen.get(tag) ?? (seen.set(tag, seen.size + 1), seen.size)}`);
+}
+
 export function asCli<H extends { type: string }>(harness: H): Extract<H, { type: "cli" }> {
   if (harness.type !== "cli") throw new Error("expected a CLI harness");
   return harness as Extract<H, { type: "cli" }>;

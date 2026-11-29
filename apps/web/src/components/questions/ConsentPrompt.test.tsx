@@ -5,11 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../lib/query-client.ts";
 
-const fake = vi.hoisted(() => ({ questions: { consent: vi.fn(), list: vi.fn() }, runs: { get: vi.fn() } }));
-vi.mock("../../lib/api.ts", async () => {
-  const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
-  return { api: fake, orpc: createTanstackQueryUtils(fake as never) };
-});
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
 const { ConsentPrompt } = await import("./ConsentPrompt.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
@@ -62,6 +59,13 @@ test.each(["succeeds", "fails"])("a consent that %s reads the questions once", a
 test("anyone else sees it wait for the subscriber, with no button", () => {
   mount({ consent: "awaiting" });
   expect(screen.getByText(/Waiting for the subscriber to continue it/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("once the Job ended without the subscriber's consent, everyone reads that, with no button", () => {
+  mount({ consent: "ended" });
+  expect(screen.getByText("Answered. The Job ended before the subscriber continued with this answer.")).toBeTruthy();
+  expect(screen.queryByText(/Waiting for the subscriber/)).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
 });
 

@@ -85,7 +85,7 @@ while the turn runs; otherwise the item says it goes when the turn ends.
 ## Assistant slash picker
 
 The Assistant composer requests `assistantCommands` while typing a leading `/` token. The
-owner-scoped procedure reads the existing conversation's stored harness, or the Assistant's
+person's own procedure reads the existing conversation's stored harness, or the Assistant's
 current harness for a new chat. Protocol 25 adds correlated `commands.request`/`commands.replied`
 messages. Live sessions use Claude SDK `supportedCommands()` or Codex `skills/list` in their
 own context; new chats discover without a model turn. No local paths enter the browser catalog.
@@ -93,7 +93,7 @@ Codex exposes skills, not its built-in command menu. Discovery errors leave Disp
 available with an explicit warning. Names and aliases deduplicate native invocations; qualified
 plugin skills remain distinct.
 
-A selected Dispand entry carries its owner-scoped skill id. `jobs.start` loads it before the
+A selected Dispand entry carries its skill id, looked up in the conversation's workspace. `jobs.start` loads it before the
 new conversation starts; `runs.sendChat` resolves it again on submission. Explicit choices are
 recorded in `snapshot.invokedSkills`, extending only this conversation's packages and their
 required tools. They do not edit agent settings or automatically approve tools. An idle live

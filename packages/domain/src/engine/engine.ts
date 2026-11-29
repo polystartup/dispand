@@ -2,9 +2,10 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, type AskTarget, type Grant, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
+import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import {
@@ -29,6 +30,7 @@ import { storableText } from "../text.ts";
 import {
   agents,
   attachments,
+  audit,
   chatQueue,
   eventFires,
   events,
@@ -65,13 +67,12 @@ import { loadToolSchemas, noToolSteps, type ToolExecutor } from "../tools/execut
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { deriveExpectedOutputs } from "../workflows/derive.ts";
 import { loopOf, nodesOf, type WorkflowDef, type WorkflowNode } from "../workflows/model.ts";
-import { renderTemplate } from "../workflows/template.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { CLOUD_SOURCE, type Harness, type HarnessAdapter, type InterruptOutcome, isCloud, type StartParams } from "./harness.ts";
 import type { PlaceGate, PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling } from "./tooling.ts";
-import { runnerGrantCurrent, stopAsking } from "../platform/exposed.ts";
+import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal, settleProposal, withdrawProposal } from "../platform/proposals.ts";
@@ -109,6 +110,7 @@ import {
   stepView,
 } from "./views.ts";
 import { answerText, earlierConversation, resumePrompt } from "./answers.ts";
+import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { EngineError, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
 import { runIssues, startProblem } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
@@ -133,6 +135,7 @@ import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.t
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, answererHolds, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
 import { ACTIVE_STEP, endStep, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
+import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -154,6 +157,19 @@ function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): Au
   return { type: "agent", agentId };
 }
 
+/**
+ * A runner's event on its step's session, but an error or the session's end: the step takes its
+ * seq and its time, once both rows are the event's source's (`sessionSource`) and the event is new.
+ */
+const activeEvent = prepared("engine.active_event", (db) =>
+  db
+    .update(stepRuns)
+    .set({ eventSeq: sql`${sql.placeholder("seq")}`, lastActivityAt: sql`${sql.placeholder("at")}` })
+    .where(
+      and(eq(stepRuns.sessionId, sql.placeholder("sessionId")), sessionSource(db, sql.placeholder("runnerId")), lt(stepRuns.eventSeq, sql.placeholder("seq"))),
+    )
+    .returning(),
+);
 /** Events after which a chat may be idle, its queue to drain. */
 const SETTLING = new Set<HarnessEvent["type"]>(["turn-end", "steer-result", "interrupt-result", "session-ended", "result", "outputs-accepted", "error"]);
 
@@ -297,6 +313,14 @@ export class Engine {
   private readonly toolCalls = new Map<string, AbortController>();
   /** Checkpoint Approvals asked in transactions not known to have committed, with when: `announceCheckpoints` publishes those that did. */
   private readonly checkpointed = new Map<string, number>();
+  /**
+   * By step, the whole text of its message streaming here, with the latest part this engine added:
+   * the message's live events carry its whole text without reading its parts back. A copy whose part
+   * isn't the message's latest any more (another engine added or folded parts, or its transaction
+   * rolled back) is read again (`wholeText`). A fold of the step's parts, or its end, drops it, and
+   * so do the bounds on what it keeps (`StreamedCopies`).
+   */
+  private readonly streamed = new StreamedCopies();
 
   constructor(
     readonly db: Db,
@@ -623,7 +647,7 @@ export class Engine {
           const [step] = await tx.select().from(stepRuns).where(eligible);
           if (!step) return;
           const [reply] = await tx
-            .select({ text: messages.text })
+            .select({ text: messageText })
             .from(messages)
             .where(and(eq(messages.stepRunId, id), eq(messages.role, "assistant")))
             .orderBy(desc(messages.position))
@@ -1369,7 +1393,7 @@ export class Engine {
       const route: Route = { ...move.route, left };
       const [moved] = await tx
         .update(questions)
-        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(now) })
+        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(route.hop, now) })
         .where(eq(questions.id, q.id))
         .returning();
       await recordAudit(tx, {
@@ -1519,30 +1543,8 @@ export class Engine {
     return { q, actor };
   }
 
-  /** What a session's answer grants, in `tx`, before it goes to the session: an action that stops asking, or a proposal's items. */
+  /** What a session's answer grants, in `tx`, before it goes to the session: a proposal's items. */
   private async grantFromAnswer(tx: Tx, q: QuestionRow, answer: Answer, by?: AnsweredBy) {
-    // A person's "always allow" to a CLI session's approval of one of its agent's tools: that
-    // action stops asking on the agent, with the answer that was just taken (an answer that
-    // came second grants nothing). The answer is used up as it is given: the call it is for
-    // needs no approval any more, and it must not stay for a later one. When the name stands
-    // for nothing the agent chose, nothing is granted and the answer allows this call only:
-    // the runner must not stop prompting for a call the endpoint would still refuse, nor for
-    // an action of a runner tool the agent doesn't let run unasked.
-    if (
-      by?.type === "user" &&
-      answer.kind === "permission" &&
-      answer.decision === "allow-always" &&
-      q.payload.kind === "permission" &&
-      q.payload.toolName.startsWith("mcp__")
-    ) {
-      const stopped = await stopAsking(tx, q.runId, q.payload.toolName, q.about);
-      const [settled] = await tx
-        .update(questions)
-        .set(stopped ? { consumedAt: new Date() } : { answer: { ...answer, decision: "allow" } })
-        .where(eq(questions.id, q.id))
-        .returning();
-      Object.assign(q, settled);
-    }
     // The Approval of a proposal: a person's yes approves its items, a no declines it, once.
     if (q.proposalId && answer.kind === "permission" && (answer.decision === "deny" || by?.type === "user")) {
       await settleProposal(tx, q.id, answer.decision !== "deny");
@@ -2098,7 +2100,9 @@ export class Engine {
     // The runner lost the session: answers and chat messages wait until the resume has carried
     // what it missed, as during a reconcile, or they would go to the lost session (which the runner
     // reports only once) and be marked delivered.
-    if (event.type === "error" && event.kind === "not-running") await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
+    // So did one stopped as its grant ended (`GRANT_ENDED`).
+    const lost = event.type === "error" && (event.kind === "not-running" || event.message === GRANT_ENDED);
+    if (lost) await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
     else await this.handleEvent(sessionId, event, from);
     // The chat may be idle now (a replay too, if the process stopped before): its next queued message goes.
     if (SETTLING.has(event.type)) {
@@ -2172,13 +2176,22 @@ export class Engine {
           .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
         if (session) await lockRun(tx, session.runId);
       }
-      const [step] = await tx
-        .update(stepRuns)
-        .set({ eventSeq: from.seq, ...(event.type === "error" || event.type === "session-ended" ? {} : { lastActivityAt: new Date() }) })
-        .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
-        .returning();
+      const active = event.type !== "error" && event.type !== "session-ended";
+      const [step] =
+        active && from.runnerId !== CLOUD_SOURCE
+          ? await activeEvent(tx, { sessionId, runnerId: from.runnerId, seq: from.seq, at: new Date().toISOString() })
+          : await tx
+              .update(stepRuns)
+              .set({ eventSeq: from.seq, ...(active ? { lastActivityAt: new Date() } : {}) })
+              .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
+              .returning();
       if (!step) return null;
       annotate({ "dispand.job.id": step.runId, "dispand.step.id": step.id });
+      // Any event but words ends the step's messages: their parts fold into their text, under the step's row written above.
+      if (event.type !== "text") {
+        await foldParts(tx, step.id);
+        this.streamed.delete(step.id);
+      }
       return { step, next: await this.apply(tx, step, event, out, from.runnerId === CLOUD_SOURCE) };
     });
     if (!result) {
@@ -2853,6 +2866,7 @@ export class Engine {
         return { ...q, answer };
       }
     }
+    // Only an "always allow" stored before `recordAnswer` refused it on these questions gets here.
     if (
       q.about?.toolId &&
       q.payload.kind === "permission" &&
@@ -2916,6 +2930,39 @@ export class Engine {
       });
   }
 
+  /** Words: a part of the step's message under way, or the first of a new message (the ones before it ended). */
+  private async text(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "text" }>, out: Out[]): Promise<void> {
+    const [last] = await lastOfStep(tx, { stepId: step.id });
+    // Words of the message under way are one more part of it: a part writes only its delta.
+    if (last?.role === "assistant" && !event.newMessage) {
+      const held = this.streamed.get(step.id);
+      const before = held?.messageId === last.id && held.part === last.latestPart ? held.text : await wholeText(tx, last.id);
+      // Once at its bound, a message takes no more: what it holds stays one contiguous prefix of the reply.
+      if (before.length >= MAX_MESSAGE_TEXT) return;
+      const [part] = await addPart(tx, { messageId: last.id, text: event.delta });
+      const text = before + event.delta;
+      this.streamed.set(step.id, { messageId: last.id, text, part: part!.id });
+      out.push({ type: "message", message: messageView({ ...last, text }) });
+      return;
+    }
+    // A message the harness says is new gets its own row: rows alone can't show where the reply to a message
+    // taken mid-turn begins (that message's row may precede the reply before it). The step's messages before it ended.
+    await foldParts(tx, step.id);
+    this.streamed.delete(step.id);
+    const [row] = await tx
+      .insert(messages)
+      .values({
+        id: newId("msg"),
+        ownerId: await personOf(tx, step.runId),
+        runId: step.runId,
+        stepRunId: step.id,
+        role: "assistant",
+        text: event.delta,
+      })
+      .returning();
+    out.push({ type: "message", message: messageView(row!) });
+  }
+
   /**
    * Applies one new event inside its transaction. "advance": a step completed (the run may go
    * on); "resume": the runner lost its session; "wake": a native chat turn released its slot.
@@ -2962,6 +3009,9 @@ export class Engine {
         return null;
       }
       case "session-ended":
+        // The worker its grant's end stopped mid-turn is gone: its action goes on, every check run again (`resumeClaimed`).
+        // Not a chat whose resumed turn has ended since (idle): the reason stays on its row after a resume, as every pause's does.
+        if (step.placement?.kind === "personal" && step.pendingAction?.paused === "grant" && !step.working && step.turnStatus !== "idle") return "resume";
         // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
         // next input starts a fresh worker (`chatInput`).
         if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
@@ -3008,36 +3058,9 @@ export class Engine {
       case "cli-session":
         await tx.update(stepRuns).set({ cliSessionId: event.cliSessionId }).where(eq(stepRuns.id, step.id));
         return null;
-      case "text": {
-        const [last] = await tx
-          .select({ id: messages.id, role: messages.role })
-          .from(messages)
-          .where(eq(messages.stepRunId, step.id))
-          .orderBy(desc(messages.position))
-          .limit(1);
-        // A message the harness says is new gets its own row: rows alone can't show where the reply to a message
-        // taken mid-turn begins (that message's row may precede the reply before it).
-        const [row] =
-          last?.role === "assistant" && !event.newMessage
-            ? await tx
-                .update(messages)
-                .set({ text: sql`${messages.text} || ${event.delta}` })
-                .where(eq(messages.id, last.id))
-                .returning()
-            : await tx
-                .insert(messages)
-                .values({
-                  id: newId("msg"),
-                  ownerId: await personOf(tx, step.runId),
-                  runId: step.runId,
-                  stepRunId: step.id,
-                  role: "assistant",
-                  text: event.delta,
-                })
-                .returning();
-        out.push({ type: "message", message: messageView(row!) });
+      case "text":
+        await this.text(tx, step, event, out);
         return null;
-      }
       case "tool": {
         if (event.status !== "started") return null;
         const [row] = await tx
@@ -3069,7 +3092,7 @@ export class Engine {
             addresseeId: event.payload.kind === "consult" ? null : addressee,
             route: routed?.route ?? null,
             // A routed question's first hop has 72 h (`sweepEscalations`).
-            answerBy: routed ? answerBy() : null,
+            answerBy: routed ? answerBy(routed.route.hop) : null,
             // A personal action's: the worker that asks it, by its grant (`personalAnswer`).
             grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
             runId: step.runId,
@@ -3149,6 +3172,18 @@ export class Engine {
         }
         return (await this.complete(tx, step, { result: event.text }, out)) ? "advance" : null;
       case "error":
+        // Its runner stopped this personal worker because its grant ended (`GRANT_ENDED`, whatever kind marks it):
+        // its enrollment ended, a check denied it, or its deadline passed while Dispand couldn't renew it. The
+        // engine's own pause ended it, or it was between turns: nothing more, as at its retirement. Mid-turn,
+        // its session is lost and it pauses for why; when its checks still pass, until its worker is gone
+        // (`grant`, `session-ended`). It goes on only on a fresh grant, every check run again.
+        if (step.placement?.kind === "personal" && event.message === GRANT_ENDED && ACTIVE_STEP.includes(step.status)) {
+          if (!step.working && (step.pendingAction?.paused || step.turnStatus === "idle")) return null;
+          const checked = await checkPlacement(tx, step.id);
+          await this.unconfirm(tx, step, out);
+          await this.pauseIn(tx, step.id, { kind: "resume" }, checked.kind === "paused" ? checked.reason : "grant", out);
+          return null;
+        }
         // A personal step this engine paused had its grant, and so its worker, ended by that pause: whatever that
         // worker reports fails nothing and resumes nothing; the step waits for its recovery. A replacement holds a
         // grant of its own, and its errors count.
@@ -3347,7 +3382,7 @@ export class Engine {
     if ("problem" in resolved) return this.failNow(step, resolved.problem);
     const { systemPrompt, h, harness, runnerRow, placement } = resolved;
     const values = valuesFor(def, steps, node.id, step.iteration);
-    const prompt = renderTemplate(node.prompt ?? "", values);
+    const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
     // A chat started again without its transcript (gone, or its harness changed) is told the
     // conversation so far: a session's own transcript is the only history it reads.
     const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), TEXT - prompt.length - 2) : "";
@@ -3503,31 +3538,60 @@ export class Engine {
   private async pausePersonal(stepId: string, action: PendingAction, reason: Paused) {
     const out: Out[] = [];
     await this.db.transaction(async (tx) => {
-      // The step's row first, then its grants, as a turn's end does.
-      const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+      // Its run first, as every path that changes a run's row and its steps (the token below; `lockRun`).
+      const [step] = await tx.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, stepId));
       if (!step) return;
-      // Its slot goes back even mid-turn: nothing it waits for was sent.
-      await release(tx, step, out, this.refused);
-      await endStepGrants(tx, stepId, "paused");
-      await this.hold(tx, stepId, action, out);
-      // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
-      const [held] = await tx
-        .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
-        .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
-        .returning();
-      if (held) {
-        out.push({ type: "step", step: stepView(held) });
-        // Answers it had taken in but not yet delivered now wait for its recovery.
-        const recorded = await tx
-          .select()
-          .from(questions)
-          .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
-        for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
-      }
-      await this.auditPersonal(tx, stepId, "job.paused", { reason });
+      await lockRun(tx, step.runId);
+      await this.pauseIn(tx, stepId, action, reason, out);
     });
     this.publish(out);
+  }
+
+  /** `pausePersonal` inside `tx`, its run locked, what it tells left in `out`. */
+  private async pauseIn(tx: Tx, stepId: string, action: PendingAction, reason: Paused, out: Out[]) {
+    // The step's row first, then its grants, as a turn's end does.
+    const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+    if (!step) return;
+    // Its slot goes back even mid-turn: nothing it waits for was sent.
+    await release(tx, step, out, this.refused);
+    await endStepGrants(tx, stepId, "paused");
+    // The Job's token its stopped worker held dies with the pause: a resume's start reads the new one (`jobTokenOf`), as a reopened chat's does.
+    const [run] = await tx.select({ tokenHash: runs.tokenHash, workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId));
+    if (this.secrets && run?.tokenHash) {
+      const token = issueJobToken(this.secrets, step.runId);
+      await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+    }
+    await this.hold(tx, stepId, action, out);
+    // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
+    const [held] = await tx
+      .update(stepRuns)
+      .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
+      .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
+      .returning();
+    if (held) {
+      out.push({ type: "step", step: stepView(held) });
+      // Answers it had taken in but not yet delivered now wait for its recovery.
+      const recorded = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
+      for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
+    }
+    // Told once per pause: a re-check (each reconnect resumes it) that finds it paused for the same reason since
+    // its last grant, or its reopening (a new action), pauses nothing new. Read from its trail, not its row, whose
+    // reason outlives a resume. By id: assigned once the step's row is locked, as those rows' are.
+    const [last] = run
+      ? await tx
+          .select({ action: audit.action, details: audit.details })
+          .from(audit)
+          .where(
+            and(eq(audit.workspaceId, run.workspaceId), eq(audit.jobId, step.runId), inArray(audit.action, ["job.paused", "job.grantIssued", "job.reopened"])),
+          )
+          .orderBy(desc(audit.id))
+          .limit(1)
+      : [];
+    if (last?.action === "job.paused" && last.details?.reason === reason) return;
+    await this.auditPersonal(tx, stepId, "job.paused", { reason });
     counts.counter("dispand.personal.pauses").add(1, { "dispand.pause.reason": reason });
     emitLog("engine", "info", "personal action paused", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
   }
@@ -3599,7 +3663,8 @@ export class Engine {
         .returning();
       if (!step || !row) return null;
       await this.auditPersonal(tx, step.id, "question.awaitingConsent", { enrollmentId }, undefined, row.id);
-      out.push({ type: "question", question: questionView(row) });
+      // With the step as locked: one that ended meanwhile is told as ended, as `consentsEnded` would.
+      out.push({ type: "question", question: questionView(row, step) });
       return row;
     });
     this.publish(out);
@@ -4068,10 +4133,25 @@ export class Engine {
     }
   }
 
+  /**
+   * A personal step ended with answers still awaiting its subscriber's consent: each is told again
+   * with the step ended (`questionView`), so nobody reads it as waiting any more, and the
+   * subscriber's Inbox count drops (`questions.stream`).
+   */
+  private async consentsEnded(tx: Tx, step: StepRow, out: Out[]) {
+    if (step.placement?.kind !== "personal") return;
+    const awaiting = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.stepRunId, step.id), sql`${questions.consent}->>'state' = 'awaiting'`, isNull(questions.deliveredAt)));
+    for (const q of awaiting) out.push({ type: "question", question: questionView(q, step) });
+  }
+
   /** Completes the step; its questions still pending (orphaned ones included) expire. */
   private async complete(tx: Tx, step: StepRow, outputs: Record<string, string>, out: Out[]): Promise<boolean> {
     const row = await endStep(tx, step, { status: "succeeded", outputs }, out);
     if (!row) return false;
+    await this.consentsEnded(tx, row, out);
     await release(tx, row, out, this.refused);
     // A checkpoint's Approval asked in a chat is the root's, not the step's: it stays.
     await this.expire(tx, eq(questions.stepRunId, step.id), out);
@@ -4139,6 +4219,7 @@ export class Engine {
   private async fail(tx: Tx, step: StepRow, error: string, out: Out[], stop?: StopReason) {
     const row = await endStep(tx, step, { status: "failed", error }, out);
     if (!row) return;
+    await this.consentsEnded(tx, row, out);
     // A failed iteration fails its loop too: nothing else would close the loop's row.
     if (step.iteration > 0) {
       const [run] = await tx.select({ workflowId: runs.workflowId, version: runs.version, def: runs.def }).from(runs).where(eq(runs.id, step.runId));
@@ -4269,6 +4350,8 @@ export class Engine {
   }
 
   private publish(out: Out[]) {
+    // An ended step streams no more: its copy of the text goes.
+    for (const e of out) if (e.type === "step" && !OPEN_STEP.includes(e.step.status)) this.streamed.delete(e.step.id);
     for (const e of out) {
       // A step handed a slot does what it waited to do (`handOver`).
       // In the scope of the run that goes on, not of whatever finished (`inRunScope`).

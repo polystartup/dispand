@@ -191,6 +191,24 @@
   artifact's scripts start over. The frame is given the app's theme (`styles/tokens.css`, read by
   `useThemeTokens`) and told of each light or dark change. Esc doesn't reach a frame that holds
   the focus: the dialog has a Collapse button.
+  `jobs_show` (`jobs/show.ts`, `JOBS_SHOW` in `platform/tools.ts`) shows a Job in the chat. It
+  comes with `configure`, the bundle that lists and reads Jobs, and needs no proposal: it only
+  writes to its own chat. It takes a Job's id and checks it with `readableRun` as the calling Job
+  reads (its person's Jobs in its workspace, never another Assistant's chat; a workflow's run is
+  no Job), answering one "Not found" for anything else; then, in one transaction, a tool message
+  whose `result` is `{ kind: "job", runId }`, the id and nothing read from the Job, published
+  through `engine.settled`. Nothing of the Job is copied: each reader reads it through `runs.get`
+  and `runs.stream`, whose one `NOT_FOUND` answers a run gone, never there or not theirs. Its
+  Audit row names the Job (`job`), and its `jobs.show` span and `dispand.jobs.shown` count hold
+  the result only.
+  The chat shows the reference as a card (`components/chat/JobPart.tsx`, the `jobs_show` tool of
+  the thread's toolkit, one part per message, so a Job shown twice is two cards): the Job's agent,
+  a conversation's first message, its status, its last recorded activity and Open (its run page).
+  The card reads the Job through the shared run watch in the background, so every card of one Job
+  shows one state and none takes the conversation's stream. While the watch is interrupted the
+  card says it isn't up to date, with the time the Job last came; a refused Job shows one line and
+  nothing of it. Only the status, an error and that label are announced, in place: an update moves
+  no focus and scrolls nothing. The call's own trace line is left out, as an artifact's is.
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.
@@ -369,8 +387,15 @@
   workflow through `runs.stream` and shows the chat's questions inline; they are counted in
   the Inbox too, and answering in either place updates both. Widgets showing one run share
   its watch (`apps/web/src/lib/run-watch.ts`); at most 3 run streams are open at once and other
-  runs are polled. An interrupted watch keeps its last snapshot. The chat shows a reconnecting
-  notice until a stream event or successful poll arrives. A quiet open stream leaves the notice hidden.
+  runs are polled. A watch that only refers to its run (`useRunWatch(id, { background: true })`)
+  never takes the last free stream, so the conversation or page a person works in keeps one. An
+  interrupted watch keeps its last snapshot and `syncedAt`, when the server last sent it. The
+  chat shows a reconnecting notice until a stream event or successful poll arrives. A quiet open
+  stream leaves the notice hidden. A run the server refuses to its reader (`NOT_FOUND`, the one
+  answer for a run gone, never there or not theirs, learned by any of its reads) is
+  `unavailable`: its watch drops the snapshot and ends, and a chat on it says so and takes no
+  more messages. A run left to references when its last foreground view closes gives its stream
+  back and is polled.
   The cap is per tab: the reverse proxy serves HTTP/2 (`deploy/README.md`), so several tabs
   don't exhaust the browser's connections.
   Grid and Table widgets (`type: "grid" | "table"`, `table_id` and a `config` of 1-20 field ids, plus a cover

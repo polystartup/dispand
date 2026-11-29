@@ -89,7 +89,8 @@ export async function toolingOf(
         .from(tools)
         .where(and(inArray(tools.id, toolIds), eq(tools.workspaceId, run.workspaceId)))
     : [];
-  rows.sort((a, b) => a.name.localeCompare(b.name));
+  // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
+  rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const chosen = await db
     .select({ toolId: agentTools.toolId, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
     .from(agentTools)
@@ -203,13 +204,13 @@ export function serverName(toolName: string, taken: Set<string>): string {
     toolName
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "_")
-      .replace(/^_+|_+$/g, "")
+      .replace(/^_|_$/g, "")
       .slice(0, 64)
-      .replace(/_+$/, "") || "tool";
+      .replace(/_$/, "") || "tool";
   let name = base;
   for (let i = 2; RESERVED.has(name) || taken.has(name); i++) {
     const suffix = `_${i}`;
-    name = `${base.slice(0, 64 - suffix.length).replace(/_+$/, "")}${suffix}`;
+    name = `${base.slice(0, 64 - suffix.length).replace(/_$/, "")}${suffix}`;
   }
   taken.add(name);
   return name;

@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { storable } from "@dispand/runner-protocol";
 import { z } from "zod";
@@ -18,13 +18,7 @@ export type MarketplaceSource =
   /** A skill site's index (`well-known.ts`): the source of a `well-known` marketplace's one entry. */
   | { type: "well-known"; url: string };
 
-/**
- * What a marketplace row reads: a Git repository with a `.claude-plugin/marketplace.json`, or that
- * is one plugin (`.claude-plugin/plugin.json`: one entry, its root); a Git repository of skills
- * (`skills/<name>/SKILL.md`, no marketplace file: one entry), or that is one skill (a root
- * `SKILL.md`: one entry, that skill); or a skill site's `/.well-known/skills/index.json` (one entry).
- */
-export type MarketplaceKind = "marketplace" | "skill-repo" | "well-known";
+export type { MarketplaceKind } from "../db/schema.ts";
 
 /** The parts of a manifest a `strict: false` entry carries itself (it is then the plugin's manifest). */
 export type EntryManifest = { hooks?: unknown; commands?: unknown; agents?: unknown; mcpServers?: unknown };
@@ -123,8 +117,8 @@ export function mapSource(source: unknown): MarketplaceSource {
  * It is `name`d by the caller, after the repository: its installs find it again whatever the
  * manifest or the repository's shape becomes.
  */
-export function onePlugin(dir: string, name: string): MarketplaceEntry {
-  const parsed = Entry.pick({ description: true, version: true }).safeParse(readJson(dir, ".claude-plugin/plugin.json"));
+export async function onePlugin(dir: string, name: string): Promise<MarketplaceEntry> {
+  const parsed = Entry.pick({ description: true, version: true }).safeParse(await readJson(dir, ".claude-plugin/plugin.json"));
   const { description, version } = parsed.success ? parsed.data : {};
   return {
     name,
@@ -139,11 +133,11 @@ export function onePlugin(dir: string, name: string): MarketplaceEntry {
  * entry that doesn't parse (no name, a field of the wrong type) is left out rather than failing
  * the whole marketplace. Throws `MarketplaceError` when the file is missing or isn't one.
  */
-export function parseMarketplace(dir: string): { name: string; entries: MarketplaceEntry[] } {
+export async function parseMarketplace(dir: string): Promise<{ name: string; entries: MarketplaceEntry[] }> {
   const path = join(dir, ".claude-plugin", "marketplace.json");
   let stat;
   try {
-    stat = lstatSync(path);
+    stat = await lstat(path);
   } catch {
     throw new MarketplaceError("marketplaceFile.missing");
   }
@@ -151,7 +145,7 @@ export function parseMarketplace(dir: string): { name: string; entries: Marketpl
   if (stat.size > MAX_MARKETPLACE_BYTES) throw new MarketplaceError("marketplaceFile.tooLarge");
   let json: unknown;
   try {
-    json = JSON.parse(readFileSync(path, "utf8"));
+    json = JSON.parse(await readFile(path, "utf8"));
   } catch {
     throw new MarketplaceError("marketplaceFile.notJson");
   }

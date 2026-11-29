@@ -12,8 +12,12 @@
   TanStack Start server route. The UI only goes through them, so a REST/OpenAPI and MCP surface
   can later export the same contract. Every procedure admits its caller through a gate in
   `rpc/context.ts`: `signedIn` (a person or a Job), `member` or `manager` (a role in the workspace,
-  read at each call) or `orgOwner`, unless public on purpose (`auth.status`, `auth.setup`, and an
-  invitation's sign-up and its preview, checked by its token); a test walks the router for it. A server whose people are created by another flow
+  read at each call) or `orgOwner`, and starts from the base named after it (`signedInProcedure`,
+  `memberProcedure`, `managerProcedure`, `orgOwnerProcedure`), unless public on purpose (`auth.status`, `auth.setup`, and an
+  invitation's sign-up and its preview, checked by its token); a test walks the router for it. A person's own act (their workspaces,
+  invitations, profile and subscriptions, what they send a chat, the say over plugins and native CLI
+  rules) also passes `notJob`, which refuses a Job with one answer (`auth.personOnly`); a test walks
+  the router and the sources so that no procedure refuses a Job inline. A server whose people are created by another flow
   builds the app with `{ setup: false }`: `auth.setup` is then refused and `auth.status` says
   setup isn't needed, so the web app never shows the setup screen.
 - **Runners:** `runners.create` (owner) makes a runner and a single-use pairing code (8
@@ -39,7 +43,11 @@
   `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
   closes its socket; it is refused while a harness uses the runner. A workspace manager can call
   `runners.refreshClis` to send a live runner a `clis.request`. Its matching `clis.replied`
-  replaces the stored CLI inventory, including when the report is empty.
+  replaces the stored CLI inventory, including when the report is empty. An unasked one is
+  ignored, except that one carrying `subscriptions` (the runner sends it as soon as a personal
+  subscription stops serving, and again once it serves again, with every enrolled one in it)
+  updates those as `hello` does, and never the inventory; a server from before this drops it,
+  and the next report says the same.
   Personal CLI subscriptions (protocol 37, `runner-protocol/src/subscriptions.ts`): the runner
   reports each subscription signed in on its supervisor as a digest of the provider identity,
   never a token; a personal action's `session.start` carries a `grant` with a short relative
@@ -73,7 +81,11 @@
   explicit recovery: neither CLI restores a pending request in a replacement worker. `grant.check` repeats the checks and renews the deadline; an
   expired, ended or failing grant is denied and deleted. Grants end, with `grant.end` to their
   runner, at turn end, when the step ends or pauses, when a newer one replaces them, and when
-  their enrollment ends. Personal execution stays off behind `personalSwitch`: nothing is placed
+  their enrollment ends. One that ends otherwise while its step is at work (its enrollment ended,
+  a check denied it, its deadline passed on the runner) has its worker stopped by the runner with
+  the protocol's `GRANT_ENDED` words, whatever kind marks the error: the step pauses for why
+  (`grant` when its checks still pass), and goes on only on a fresh grant, every check run again:
+  once that worker is gone (`session-ended`, or its runner's next report no longer lists it). Personal execution stays off behind `personalSwitch`: nothing is placed
   personally, the hub denies every grant check (`dispand.runner.personal_refusals`), and the
   runner refuses a start that carries a grant.
   `hub.request` sends
@@ -106,7 +118,9 @@
   operator-configured accounts. The owner-only
   `runners.workspacePlugin` resolves a workspace plugin or
   standalone skill package and one or two CLI harness ids on the same runner, previews through
-  Skillshare, then applies only the reviewed revision. Uninstall selects one harness. Complete plugins use their stored repository/commit/entry; standalone
+  Skillshare, then applies only the reviewed revision. An install carries the `sourceKey` its
+  screen showed (from `runners.workspaceSkills`, the install or the update) and is refused as
+  changed when the plugin or package no longer gives it. Uninstall selects one harness. Complete plugins use their stored repository/commit/entry; standalone
   packages use a persistent content-addressed skills-only plugin written by the session writer.
   `runners.workspaceSkills` groups plugin skills together in the Harness inventory. Neither
   procedure is exposed to agents. The install sheet’s initial Install click approves its selected
@@ -126,7 +140,7 @@
   the provider or base URL changes: the key is then dropped, so it never reaches another URL) and
   `""` clears it (only `openai-compatible` may have none). Harnesses, marketplaces, plugins, skill
   packages and tools belong to a workspace (`workspace_id`); their names are unique per workspace. A key goes only to an `https://`
-  base URL, or plain http to loopback. `loadCloudHarness` (server-only) opens it for the model
+  base URL, or plain http to loopback; an address with a user name or password is refused. `loadCloudHarness` (server-only) opens it for the model
   clients (`cloud/model-client.ts`). `harnesses.models` lists a provider's models
   (`cloud/models.ts`: no redirects, 10 s, errors are "The provider refused the key" or
   "Couldn't reach <host>", never the provider's body).
@@ -163,3 +177,27 @@
   minutes) or else 5 s doubling (`retryDelay`, `cloud/clients.ts`; the SDKs' own retries are
   off, as each bounds its waits its own way). Not once the answer's text began to stream, and in
   this process only: the wait is kept nowhere, so a restart makes the call at once.
+  Each model call sends that history within a context budget (`budgetContext`,
+  `cloud/model-client.ts`): the model's input limit (`contextBudget`, `cloud/models.ts`, a table
+  by model id; 128k tokens for a model it doesn't know) less the answer's room (the harness's max
+  tokens, else an eighth) and a fifth to spare. Tokens are estimated, not counted (a token per
+  3 bytes of UTF-8, the assistant's raw content as sent, a file as `fileInput` sends it). Past
+  the budget, the oldest messages are left out of the call, each run of them replaced by a line
+  saying so, never the first user message, the latest one, nor the latest message with its tool
+  results; a tool call and its results go or stay together. The cut moves in steps of a quarter
+  of the budget, so the provider's prompt cache holds between steps. What is always kept is sent
+  as it is even past the budget. Once anything is left out, an Anthropic call asks the API to drop
+  the thinking blocks that no longer hold (`prefix_mismatch_behavior: "drop_block"`, beta
+  `thinking-binding-controls-2026-08-01`) instead of refusing the call: a block holds only after
+  the exact messages it was written after (out of scope: an Anthropic-compatible gateway that
+  refuses that beta fails such a call). The stored history stays whole. A provider refusing a
+  call as too long for the model (`contextTooLong`, `cloud/clients.ts`: OpenAI's
+  `context_length_exceeded`, Anthropic's "prompt is too long", the words of OpenAI-compatible
+  servers) has it made again at once, once, with half of what was sent, a cap kept for the rest
+  of the session's loop in this process; refused again, the step fails saying the conversation
+  no longer fits. Each call's tokens, as the provider counts them, add up on its step
+  (`step_runs.input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`: input
+  includes the cached part, read from or written to the cache, the latter Anthropic's only),
+  shown on the run page's step; counts no provider could mean (negative, fractional) are left
+  out, as are the calls a stop cut before they answered. A runner session's step has none: its
+  usage needs a protocol change.

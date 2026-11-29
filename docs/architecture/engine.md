@@ -3,15 +3,25 @@
 - **Workflows and the engine:** a workflow (`packages/domain/src/workflows`) is a manual
   trigger (Button or Chat) or a schedule trigger (a 5-field cron read in an IANA timezone,
   Europe/Paris by default, that gives `scheduled_for`; `schedule.ts` checks it, finds its fires
-  with `cron-parser`, a 02:30 that a DST change skips or repeats firing at most once that day,
-  and maps it to the editor's presets) and steps (agent, condition, data) joined by edges; edges out of a condition carry
+  with `croner`, and maps it to the editor's presets. Across a DST change, a time the cron names
+  (a 02:30, or one in a list or range) fires once: on its first pass when the hour comes twice,
+  at the end of the gap (03:00 in Paris) when it never comes, unless the gap runs to midnight
+  (Nuuk's, from 23:00), which skips it that day as cron-parser did; a cron with `*` or a step in its
+  minute or hour fires in real time, on both passes of a repeated hour and never in a skipped
+  one. `asSaved` reads the forms cron-parser, used before, accepted as it did: names as its
+  numbers (`SUN` is 0), `5/15` runs to the field's end, and a step longer than its field keeps
+  only its start, and `*#2` is `0-6#2`; `cronProblem` refuses a colon, which croner reads as a
+  one-time date. croner looks 50 years ahead, or back, at most: past the longest gap between two
+  fires (40 years, a 29 February on a given weekday), and a bound on the CPU a cron whose times
+  all fall in DST gaps costs) and steps (agent, condition, data) joined by edges; edges out of a condition carry
   its `branch` (`then` or `else`) and it gives `matched`, from `evaluateCondition` (`condition.ts`) on an
   upstream value. `workflows.delete` (the editor's menu, behind a confirmation) archives it
   (`archived_at`), refused while one of its runs is going: it no longer lists, opens or runs, its
   schedule and widgets go, and its runs stay as history (`workflows.get` with a run's `version`
   still reads it, and `runs.list` names it). Each save that changes it is a new
   row of `workflow_versions`, and a run keeps the version it started on. Prompts reference
-  upstream outputs as `{{key.field}}` (`template.ts`); an agent-driven node's expected outputs are derived
+  upstream outputs as `{{key.field}}` (`template.ts`), filled by `renderPrompt`
+  (`engine/prompt-data.ts`), which puts each value someone else wrote in a data block; an agent-driven node's expected outputs are derived
   from those references and the values conditions compare (`derive.ts`; other nodes give a fixed list, `sourceFields`), and `validateWorkflow` refuses unknown or non-upstream
   references and cycles before a run starts. A for-each loop step (`loop.ts`) runs its body, the
   steps whose `loopId` is its id, once per item of a list from upstream (`parseList`: a JSON array
@@ -140,7 +150,9 @@
   steps created in the same transaction (`Engine.createRun`, with `runs.trigger` `{ type:
   "schedule", scheduledFor }`). Each fire has its own savepoint: one that fails leaves its
   schedule due, and the next tick tries the same time again; otherwise `next_fire_at` moves past
-  now. After the commit each started run goes on (`continueRun`, retried every tick until it
+  now. A row keeps the `next_fire_at` it was stored with: one stored by cron-parser, before
+  croner read schedules, waits for that time, which differs from croner's only on a DST change
+  (a Paris 02:30 skipped in spring then fires at 03:30, for 03:00, once). After the commit each started run goes on (`continueRun`, retried every tick until it
   succeeds), without waiting for the tick's polls; if the process stops first, the next boot's `recover()` does. The schedule trigger completes with `scheduled_for` (ISO 8601
   with the schedule's offset; the run's start time for a manual start). Sessions of runs fired at
   boot start when their runner says hello.
@@ -436,3 +448,25 @@
   (`harnesses_set_limit`, a grant; `harnesses_limits` reads them). Raising a limit hands the
   freed slots out at once, in the same transaction (`Engine.setLimit`); lowering it stops nothing, and new turns wait
   until fewer work.
+- **Why the engine is not built on a durable-execution library.** Its state is rows in the
+  app's own database, advanced in transactions, and none of the libraries that do this fits
+  that (checked against their docs on 2026-11-28):
+  - DBOS keeps its state in a PostgreSQL system database, and its docs name no embedded option:
+    Dispand also runs on PGlite (`DATABASE_URL=pglite:///<directory>`), and its tests run on both.
+  - Temporal and Restate each need a server of their own beside the app; Dispand deploys the app and its database
+    (`deploy/compose.yaml`) and nothing else.
+  - Recovery is tied to the code that started the work. DBOS resumes a workflow only on a
+    process running the same application version, Temporal replays deterministic workflow code
+    (changing it needs patching or worker versioning), and Restate keeps a call on the
+    deployment it began on. A Job that waits days for an answer outlives several deploys.
+  - Steps are at least once by default in DBOS and Temporal: after a crash a step may run
+    again, and the libraries ask for idempotent steps. The engine's rule is the other way: a Tool
+    step cut by a restart fails and is never called again (`docs/PRODUCT.md`), so each step would
+    need its retries turned off, which is the recovery these libraries are for.
+  - graphile-worker doesn't backfill missed cron fires unless asked; with `fill` it backfills a
+    time window, only for tasks it already knew, and can't limit it otherwise. The engine fires a
+    schedule once, for the latest time missed.
+
+  pg-boss needs no server of its own beyond PostgreSQL, and its docs say it runs on PGlite. It is
+  the one slice worth reconsidering: timers, cron, sweeps and the daily purge, if the scheduler
+  is reworked anyway. Not before, and not for the engine's steps.

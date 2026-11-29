@@ -1,6 +1,7 @@
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import tailwindcss from "@tailwindcss/vite";
 import viteReact from "@vitejs/plugin-react";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
@@ -26,5 +27,7 @@ export default defineConfig(({ command }) => ({
   // migrations and skill files. Its message catalogs are data: inlined. (`ssr.external` would skip
   // the workspace's subpaths, which resolve to `.ts` sources.)
   ...(command === "build" && { environments: { ssr: { build: { rolldownOptions: { external: [/^@dispand\/domain(\/(?!.*\.json$)|$)/] } } } } }),
+  // Names the build for the server to send (`src/server/build-id.ts`): open tabs compare it with the one that served them.
+  ...(command === "build" && { define: { "import.meta.env.DISPAND_BUILD_ID": JSON.stringify(randomUUID()) } }),
   plugins: [tailwindcss(), tanstackStart(), viteReact(), runnerHub()],
 }));

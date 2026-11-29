@@ -25,6 +25,10 @@ Status: Prototype
 - **Product rules** (owner decisions, cheap to change):
   - A schedule that falls due while Dispand is down fires **once** when it is back, for the
     latest missed time, never once per missed time.
+  - A schedule follows its timezone's clock across **DST changes**: a time it names (02:30)
+    fires once, on its first pass when that hour comes twice, at the end of the gap (03:00) when
+    it never comes and the gap ends that day. An hourly or every-few-minutes schedule fires every
+    real hour: twice in a repeated hour, never in a skipped one.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
@@ -191,8 +195,8 @@ Status: Prototype
   kinds), never what an agent read or wrote, and carries the trace it was recorded in: with
   `DISPAND_TRACE_URL` set, the trace id links to the tracing tool. Workflow runs have no rows.
   The page filters by who (you, an agent, the scheduler), agent, kind of action, what it was about, how it ended and a range of days; the filters are in the page's address, and a Job's page links to Audit filtered on that Job.
-  Rows are kept 90 days by default; the owner sets it from 1 to 3,650 days at the top of the
-  Audit page ("Keep Audit for N days"), and older rows are deleted each hour. Agents can't read
+  Rows are kept 730 days by default; the organization's owner sets it from 1 to 3,650 days in
+  Settings ("Data retention", for the whole organization), and older rows are deleted each hour. Agents can't read
   or change it, not even through a proposal: shortening it would erase the trail of what they
   did. Events and memory are not subject to it.
 - **Memory:** workspace entries are on the Memory page; each table and agent has its own

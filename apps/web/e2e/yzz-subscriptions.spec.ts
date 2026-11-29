@@ -1,27 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
+import { openApp } from "./session.ts";
+import { rpc } from "./fixtures.ts";
 
 // After the specs that expect no agent, and before zz-questions (it counts the Inbox): this one adds a Job and leaves nothing pending.
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/(assistant)?$/);
-}
-
-/** Calls an API procedure as the signed-in owner (setup that has no screen worth driving). */
-async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
-  const res = await page.request.post(`/api/rpc/${path}`, {
-    maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
-    data: input === undefined ? {} : { json: input },
-  });
-  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
-  return ((await res.json()) as { json: T }).json;
-}
 
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
@@ -33,7 +15,7 @@ const reported = (signInNeeded: boolean) => ({ codex, subscriptions: [{ harness:
 
 test("a person enrolls their subscription from Settings, sees when it needs a fresh sign-in, and their own Job runs on it", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 1000 });
-  await signIn(page);
+  await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Subscriber box" });
   runner = await FakeRunner.pair(page, created.pairingCode, reported(false));
 
@@ -100,68 +82,4 @@ test("a person enrolls their subscription from Settings, sees when it needs a fr
   await expect(card.getByText("Your enrollment was revoked.")).toBeVisible();
   await expect(card.getByRole("button", { name: "Enroll my subscription" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("subscription-revoked.png") });
-});
-
-// A manager's answer reaches a personal action only by escalation (the starter is always asked first, for 72 h),
-// which no test reaches through the app: the server's replies are stubbed here, the screen and its one action are real.
-test("the subscriber sees another person's answer waiting for them in the Inbox and continues it with one action", async ({ page }) => {
-  await signIn(page);
-  const at = new Date().toISOString();
-  const item = {
-    id: "q_consent",
-    runId: "run_x",
-    stepRunId: "s_x",
-    placement: "notifications",
-    payload: { kind: "permission", toolName: "Bash", input: { command: "git push" }, canAlwaysAllow: false },
-    status: "answered",
-    answer: { kind: "permission", decision: "allow" },
-    createdAt: at,
-    answeredAt: at,
-    answeredBy: { type: "user", userId: "manager" },
-    about: null,
-    proposalId: null,
-    rootId: null,
-    consent: "awaiting",
-    yoursToConsent: true,
-    escalation: null,
-    orphaned: false,
-    workflow: null,
-    agent: { id: "a_x", name: "Personal agent", builtIn: null },
-    trigger: null,
-    kind: "approval",
-    consultRunId: null,
-    run: { id: "run_x" },
-    step: { name: "Personal agent" },
-    proposal: null,
-    update: null,
-  };
-  let consented = false;
-  await page.route("**/api/rpc/questions/list", (route) =>
-    route.fulfill({
-      json: {
-        json: consented ? [] : [item],
-        meta: consented
-          ? []
-          : [
-              [1, 0, "createdAt"],
-              [1, 0, "answeredAt"],
-            ],
-      },
-    }),
-  );
-  await page.route("**/api/rpc/questions/consent", (route) => {
-    consented = true;
-    return route.fulfill({ json: { json: null } });
-  });
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await page.goto("/inbox");
-  const waiting = page.getByRole("region", { name: "Waiting for you" });
-  const card = waiting.getByRole("article");
-  await expect(card.getByText(/Someone else answered this on your personal action/)).toBeVisible();
-  await expect(card.getByText("Answered by someone else")).toBeVisible();
-  await expect(card.getByRole("button", { name: "Allow" })).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("subscription-consent-waiting.png") });
-  await card.getByRole("button", { name: "Continue with this answer" }).click();
-  await expect(waiting.getByRole("article")).toHaveCount(0);
-  expect(consented).toBe(true);
 });

@@ -5,11 +5,8 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
-const fake = vi.hoisted(() => ({ questions: { stream: vi.fn(), list: vi.fn(), count: vi.fn() } }));
-vi.mock("../lib/api.ts", async () => {
-  const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
-  return { api: fake, orpc: createTanstackQueryUtils(fake as never), setWorkspace: () => {} };
-});
+vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
+const { fake } = await import("../test/fake-api.ts");
 // The layout's own route, outside the generated route tree: its context is the signed-in person.
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -36,7 +33,8 @@ const refusedError = (organizationId: string, link = "/help?about=access") =>
 /** The questions stream, open until the shell unmounts; its signals, to see it stop. */
 function openStream() {
   const signals: AbortSignal[] = [];
-  fake.questions.stream.mockImplementation(async (_input: unknown, { signal }: { signal: AbortSignal }) => {
+  fake.questions.stream.mockImplementation(async (_input, options) => {
+    const signal = options!.signal!;
     signals.push(signal);
     return (async function* () {
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
@@ -49,7 +47,7 @@ function openStream() {
 test("a refusal of the tab's organization replaces the shell with a page saying so, and the shell's stream stops", async () => {
   const signals = openStream();
   await renderWorkspaceRouter([workspaceA, workspaceB], "/?w=ws_a", AppShell);
-  await waitFor(() => expect(signals).toHaveLength(1), { timeout: 4000 });
+  await waitFor(() => expect(signals).toHaveLength(1));
 
   act(() => noteRefusal(refusedError("org_a")));
   expect(await screen.findByRole("heading", { name: "Organization unavailable" })).toBeTruthy();
@@ -57,7 +55,7 @@ test("a refusal of the tab's organization replaces the shell with a page saying 
   expect(screen.getByRole("link", { name: "See what to do" }).getAttribute("href")).toBe(`${window.location.origin}/help?about=access`);
   // Another workspace and sign-out stay at hand.
   expect(screen.getByRole("button", { name: "Workspace Alpha, switch workspace" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Account menu" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Account menu/ })).toBeTruthy();
   expect(screen.queryByText("Sidebar")).toBeNull();
   expect(signals[0]!.aborted).toBe(true);
 });
@@ -76,7 +74,7 @@ test("Try again brings the shell back, which asks the server again", async () =>
   act(() => noteRefusal(refusedError("org_a")));
   await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
   expect(screen.getAllByText("Sidebar").length).toBeGreaterThan(0);
-  await waitFor(() => expect(signals.filter((s) => !s.aborted)).toHaveLength(1), { timeout: 4000 });
+  await waitFor(() => expect(signals.filter((s) => !s.aborted)).toHaveLength(1));
 });
 
 test("switching to another workspace and back asks again, instead of showing the old refusal", async () => {
@@ -106,4 +104,25 @@ test("a link that isn't an https address or a path of this origin shows no link"
     "https://example.com/access?b=1",
     "https://dispand.test/settings?x=1",
   ]);
+});
+
+test("a person with no workspace left sees whom to ask in each organization, and can sign out, instead of an error", async () => {
+  fake.workspace.contacts.mockResolvedValue([
+    { organizationId: "org_a", organizationName: "Acme", owner: { name: "Grace", email: "grace@example.com" } },
+    { organizationId: "org_b", organizationName: "Globex", owner: { name: "Linus", email: "linus@example.com" } },
+  ]);
+  await renderWorkspaceRouter([], "/", AppShell);
+  expect(await screen.findByRole("heading", { name: "No workspace yet" })).toBeTruthy();
+  expect(await screen.findByText("Ask the owner of Acme to add you to one:")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "grace@example.com" }).getAttribute("href")).toBe("mailto:grace@example.com");
+  expect(screen.getByText("Ask the owner of Globex to add you to one:")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "linus@example.com" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Account menu/ })).toBeTruthy();
+  expect(screen.queryByText("Sidebar")).toBeNull();
+});
+
+test("a person in no organization is told to ask for a new invitation", async () => {
+  fake.workspace.contacts.mockResolvedValue([]);
+  await renderWorkspaceRouter([], "/", AppShell);
+  expect(await screen.findByText(/You don't belong to any organization/)).toBeTruthy();
 });

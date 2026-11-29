@@ -47,7 +47,15 @@ import { sweepNativePlugins } from "./sandbox/native-plugins.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
-import { CODEX_STORE_CONFIG, readEnrollment, subscriptionEnv, subscriptionLogins, Subscriptions, writeClaudeLogin } from "./subscriptions/supervisor.ts";
+import {
+  CODEX_STORE_CONFIG,
+  markCodexSignIn,
+  readEnrollment,
+  subscriptionEnv,
+  subscriptionLogins,
+  Subscriptions,
+  writeClaudeLogin,
+} from "./subscriptions/supervisor.ts";
 import { askControl, controlSocket, serveControl } from "./subscriptions/control.ts";
 import { GrantChecks, type SubscriptionHarness } from "./subscriptions/relay.ts";
 import { CodexSubscription } from "./codex/personal.ts";
@@ -292,6 +300,8 @@ async function signIn(args: string[]) {
       .once("error", () => done(1)),
   );
   if (code !== 0) fail("the sign-in didn't complete");
+  // Marked once signed in, which a renewal never does: the runner's kept Codex identity stops here (`Subscriptions.keepOver`).
+  if (harness === "codex") markCodexSignIn(dir);
   console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll codex`.");
 }
 
@@ -354,7 +364,7 @@ async function run(args: string[]) {
   };
   // Dispand's word on each personal grant, asked before every request its relay sends.
   const grantChecks = new GrantChecks((msg) => conn.reply(msg));
-  /** One credential source per harness and enrolled identity: every read and renewal of its login, one at a time. */
+  /** One credential source per harness and enrolled identity; each app-server on a login store waits its turn there (`Subscriptions.codexStore`). */
   const credentials = new Map<string, CodexSubscription | ClaudeSubscription>();
   const credential = (harness: SubscriptionHarness, enrollmentId: string) => {
     const enrollment = readEnrollment(dir, harness);
@@ -362,14 +372,15 @@ async function run(args: string[]) {
     const key = `${harness}:${enrollment.identity}`;
     let source = credentials.get(key);
     if (!source) {
-      const onSignInNeeded = () =>
-        console.error(
-          `dispand-runner: the personal ${harness} subscription can't serve its enrollment: sign in again with \`dispand-runner sign-in ${harness}\``,
-        );
+      // Dispand hears of each change at once, both ways: the subscriber's card follows the login.
+      const told = {
+        onSignInNeeded: () => void subscriptions.signInNeeded(harness, (m) => conn.reply(m)),
+        onServesAgain: () => void subscriptions.report((m) => conn.reply(m)),
+      };
       source =
         harness === "codex"
-          ? new CodexSubscription({ subscriptions, configDir: dir, codexPath: () => detected.codexPath, env, identity: enrollment.identity, onSignInNeeded })
-          : new ClaudeSubscription({ subscriptions, configDir: dir, identity: enrollment.identity, onSignInNeeded });
+          ? new CodexSubscription({ subscriptions, configDir: dir, codexPath: () => detected.codexPath, env, identity: enrollment.identity, ...told })
+          : new ClaudeSubscription({ subscriptions, configDir: dir, identity: enrollment.identity, ...told });
       credentials.set(key, source);
     }
     return source;

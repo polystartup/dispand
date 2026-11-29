@@ -53,14 +53,14 @@ start arguments: on Claude Code, no built-in tool (`tools: []`, and the CLI's se
 `advisor` switched off with `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`, since neither `tools` nor
 `disallowedTools` removes it), no settings source,
 `strictMcpConfig`, no skill package, memory file or consult, and the Job's own `job` server
-alone; on Codex (`codex/config.ts` `RESTRICTED`, checked with 0.169.0), the same, with
+alone; on Codex (`codex/config.ts` `RESTRICTED`, checked with 0.171.0), the same, with
 `submit_outputs` its only dynamic tool, every native tool a switch removes turned off through
 `features` and config keys, every MCP server of the user's config set `enabled = false` (their
 names from `config/read`), a read-only profile without network, and `environments: []` on every
 `turn/start`, so the `apply_patch` the model's catalog entry adds (no switch removes it) fails
 before touching a file. `codex/restricted-tools.test.ts` runs the machine's Codex against a
 stand-in Responses API and checks every tool the model is offered; the runner refuses a
-restricted Codex start below `RESTRICTED_MIN_CODEX` (0.167.0) and warns on any version but `RESTRICTED_CODEX` (0.169.0, where it was checked), until that test
+restricted Codex start below `RESTRICTED_MIN_CODEX` (0.167.0) and warns on any version but `RESTRICTED_CODEX` (0.171.0, where it was checked), until that test
 is run again on the new version (runner protocol 29: an older
 runner refuses restricted Codex starts and shows as outdated). A start that fails fails the Job,
 and its conflicts are the owner's again. On the element's page (`StemMarks`, from
@@ -139,7 +139,8 @@ the update on its screen; an install disabled or mid-change there, and a runner 
 asked, are named as staying as they are. `update` moves only the harnesses the screen named
 (`native`, which requires the screen's `reviewed` token and so its commit) that still hold it,
 through `runners.workspacePlugin`: remove then add at the new commit, each previewed then
-applied. A disabled install is never moved, so it stays disabled. Nothing of the owner's is kept
+applied. The add carries that commit's source key: a plugin another update moved meanwhile is
+refused as changed, removed there and not added. A disabled install is never moved, so it stays disabled. Nothing of the owner's is kept
 there: the native copy is never overridden. A shown harness that couldn't be moved, one holding it
 that wasn't shown, and any when a Job updated the plugin, are returned in `leftBehind`; the update
 stays applied, and the install is finished from that harness's workspace skills. An install made

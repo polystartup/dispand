@@ -1,38 +1,18 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
+import { hydrated } from "./hydrated.ts";
+import { openApp } from "./session.ts";
 
-/** Creates the owner when the app is fresh, otherwise signs in as them (auth.spec.ts may have run first). */
-async function signIn(page: Page) {
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/(setup|login)$/);
-  await page.waitForLoadState("networkidle");
-  if (page.url().endsWith("/setup")) {
-    await page.getByLabel("Name").fill("Ada");
-    await page.getByLabel("Organization (optional)").fill("Northwind");
-    await page.getByLabel("Workspace (optional)").fill("Engineering");
-    await page.getByLabel("Setup code").fill("dev-setup-code-0123456789");
-    await page.getByLabel("Email").fill("ada@example.com");
-    await page.getByLabel("Password").fill("correct horse battery");
-    await page.getByRole("button", { name: "Create account" }).click();
-  } else {
-    await page.getByLabel("Email").fill("ada@example.com");
-    await page.getByLabel("Password").fill("correct horse battery");
-    await page.getByRole("button", { name: "Sign in" }).click();
-  }
-  // Home, or the Assistant's page until the first test has started it.
-  await expect(page).toHaveURL(/\/(assistant)?$/);
-}
-
-// One owner for the file (the first test runs setup); tests run in order against the same app.
+// Tests run in order against the same app and owner, and this file starts nothing another spec's fixtures make (Stem, an agent named Writer).
 test.describe.configure({ mode: "serial" });
 
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
 test("an owner revokes an invitation, then hands off a fresh link and sees the recipient join", async ({ page, browser }) => {
-  await signIn(page);
+  await openApp(page);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
   await expect(page.getByRole("heading", { name: "People", exact: true })).toBeVisible();
   // The workspace's directory comes first; the organization's members list Ada again below it.
@@ -46,6 +26,10 @@ test("an owner revokes an invitation, then hands off a fresh link and sees the r
   const [{ workspaceName, organizationName }] = (await scopes.json()).json;
   await expect(dialog).toContainText(`${workspaceName} in ${organizationName}`);
   await dialog.getByLabel("Email address").fill("teammate@example.com");
+  // A dialog never outgrows the screen: it scrolls instead, so a long text can't push its buttons out of reach.
+  await page.setViewportSize({ width: 1280, height: 240 });
+  expect((await dialog.boundingBox())!.height).toBeLessThanOrEqual(240);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await test.info().attach("invite-person", { body: await page.screenshot({ animations: "disabled" }), contentType: "image/png" });
   await dialog.getByRole("button", { name: "Create link" }).click();
   await expect(dialog.getByLabel("Invitation link")).toHaveValue(new RegExp(`^${test.info().project.use.baseURL}/invitation#[a-zA-Z0-9_-]{43}$`));
@@ -60,7 +44,7 @@ test("an owner revokes an invitation, then hands off a fresh link and sees the r
   const link = await dialog.getByLabel("Invitation link").inputValue();
   await dialog.getByRole("button", { name: "Done" }).click();
 
-  const guest = await browser.newContext();
+  const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const recipient = await guest.newPage();
     await recipient.goto(link);
@@ -77,15 +61,10 @@ test("an owner revokes an invitation, then hands off a fresh link and sees the r
   }
 });
 
-test("empty states, then a runner pairs, a harness goes online and an agent is created", async ({ page }) => {
-  await signIn(page);
+test("a runner pairs, a harness goes online and an agent is created", async ({ page }) => {
+  await openApp(page);
 
-  await page.goto("/settings/agents");
-  await expect(page.getByText("No agent yet")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add a harness first" })).toBeVisible();
-
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Harnesses" }).click();
-  await expect(page.getByText("No harness yet")).toBeVisible();
+  await page.goto("/settings/harnesses");
   await page.getByRole("button", { name: "New harness" }).click();
 
   const sheet = page.getByRole("dialog");
@@ -119,17 +98,18 @@ test("empty states, then a runner pairs, a harness goes online and an agent is c
 
   await page.getByRole("link", { name: "Create an agent" }).click();
   await expect(page).toHaveURL(/\/settings\/agents\/new\?harness=harness_/);
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Name").fill("Writer");
+  await hydrated(page);
+  // Not "Writer": that is the agent `writer()` makes, and a spec picking it must find one.
+  await page.getByLabel("Name").fill("Note taker");
   await expect(page.getByLabel("Harness")).toContainText("Claude on Workstation");
-  await page.getByLabel("System prompt").fill("You write short, clear notes.");
+  await page.getByLabel("System prompt").fill("You take short, clear notes.");
   await page.getByRole("button", { name: "Create agent" }).click();
   // A new agent goes back to the list, which offers the next step.
   await expect(page).toHaveURL(/\/settings\/agents\?saved=true$/);
   await expect(page.getByRole("link", { name: "Configure a manual workflow" })).toBeVisible();
 
-  await page.getByRole("link", { name: /Writer/ }).click();
-  await expect(page.getByLabel("System prompt")).toHaveValue("You write short, clear notes.");
+  await page.getByRole("link", { name: /Note taker/ }).click();
+  await expect(page.getByLabel("System prompt")).toHaveValue("You take short, clear notes.");
   // Saving an edit shows the banner in room kept for it: the form doesn't move.
   // At the narrowest supported width, where the banner wraps. In page coordinates: clicking
   // Save may scroll the page.
@@ -139,22 +119,11 @@ test("empty states, then a runner pairs, a harness goes online and an agent is c
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Agent saved.")).toBeVisible();
   expect(await top()).toBe(before);
-
-  // An install set up before the Assistant: Home sends the owner to start it, on a harness they pick.
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/assistant$/);
-  await page.waitForLoadState("networkidle");
-  await page.getByRole("combobox", { name: "Harness" }).selectOption({ label: "Claude on Workstation" });
-  await page.getByRole("button", { name: "Start Stem" }).click();
-  await expect(page.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Welcome, Ada" })).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  // Starting Stem on a first launch is custom-setup.spec.ts's: here it may already run (`stem()`).
 });
 
 test("a harness used by an agent cannot be deleted; the status follows the runner", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
 
   await page.goto("/settings/harnesses");
   const row = page.getByRole("button", { name: /Claude on Workstation/ });
@@ -168,7 +137,7 @@ test("a harness used by an agent cannot be deleted; the status follows the runne
 });
 
 test("the Runners tab adds, renames and deletes runners, and keeps a runner a harness uses", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
 
   await page.goto("/settings/harnesses");
   await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Runners" }).click();
@@ -228,7 +197,7 @@ test("a cloud harness lists its provider's models, and its key is never shown ag
   await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
   const { port } = stub.address() as AddressInfo;
   try {
-    await signIn(page);
+    await openApp(page);
     await page.goto("/settings/harnesses");
     await page.getByRole("button", { name: "New harness" }).click();
     const sheet = page.getByRole("dialog");
@@ -259,7 +228,7 @@ test("a cloud harness lists its provider's models, and its key is never shown ag
 });
 
 test("a Codex harness shows its runner's Codex version and sign-in, and only Codex's permission modes", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   await page.goto("/settings/harnesses");
   await page.getByRole("button", { name: "New harness" }).click();
   const sheet = page.getByRole("dialog");
@@ -293,7 +262,7 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
 });
 
 test("the organization's owner sets its data retention under People, kept after a reload", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
   const section = page.getByRole("region", { name: "Data retention" });
   await expect(section).toBeVisible();
@@ -313,7 +282,7 @@ test("the organization's owner sets its data retention under People, kept after 
 });
 
 test("the organization's owner deletes a teammate, finds them under Deleted people with their purge date, and restores them", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
   await page.getByRole("button", { name: "Delete Invited teammate from the organization" }).click();
   const dialog = page.getByRole("dialog", { name: "Delete Invited teammate?" });
