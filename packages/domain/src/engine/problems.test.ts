@@ -74,6 +74,7 @@ test.each([
     for (const { step, start } of [await job(context.ownerId), await job("mia", true)]) {
       expect(start).toBeUndefined();
       expect(storedSentence(step.error!)).toContain(command);
+      expect(step.error).toContain("engine.fail.personalOnly");
     }
     // With the key, the others run on it.
     await clis({ ...CONTAINER, modelKeys: [provider] });
