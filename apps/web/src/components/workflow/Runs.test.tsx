@@ -98,3 +98,22 @@ test("a refresh that fails says the runs could not load, as before", async () =>
   );
   expect(await screen.findByRole("alert")).toBeTruthy();
 });
+
+test("a conversation is named by its first message, and a page may say its own words when nothing ran", async () => {
+  fake.runs.list.mockResolvedValueOnce([{ ...job("run_1", "agent_1", null), title: "Draft the reply to the client" }]).mockResolvedValueOnce([]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Draft the reply to the client")).toBeTruthy();
+  expect(screen.queryByText("Manual")).toBeNull();
+  unmount();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList empty={{ title: "Nothing has run yet", text: "It shows up here." }} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Nothing has run yet")).toBeTruthy();
+});

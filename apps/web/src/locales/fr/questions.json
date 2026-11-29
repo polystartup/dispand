@@ -428,7 +428,7 @@
     "agentEmptyText": "Quand un autre agent lui demande quelque chose, la question s’affiche ici, et un Job de cet agent y répond.",
     "failed": "Impossible de charger la boîte de réception.",
     "emptyTitle": "Rien n’attend de votre part",
-    "emptyText": "Quand un agent a besoin d’une réponse ou d’une approbation, cela apparaît ici.",
+    "emptyText": "Quand un agent a besoin d’une réponse ou d’une approbation, ou qu’une de vos exécutions échoue, cela apparaît ici.",
     "waiting": "En attente de vous",
     "done": "Terminé",
     "browser": {
@@ -472,5 +472,15 @@
     "recovery": "Réponse donnée. L’action est en pause et doit être reprise avant de continuer.",
     "ended": "Réponse donnée. Le Job s’est terminé avant que le titulaire de l’abonnement continue avec cette réponse.",
     "answeredByOther": "Réponse d’une autre personne"
+  },
+  "failure": {
+    "section": "En échec",
+    "tag": "Échec",
+    "label": "Échec de {{from}}",
+    "at": "Échec le {{when}}",
+    "acknowledge": "Prendre en compte",
+    "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez.",
+    "hint": "Il quitte la boîte de réception ; l’exécution reste en échec.",
+    "loadFailed": "Impossible de charger vos exécutions en échec."
   }
 }

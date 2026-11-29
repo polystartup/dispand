@@ -56,7 +56,7 @@ export function Status({ status }: { status: string }) {
 }
 
 /** The runs of one workflow, or of all of them (named then), newest first, a page at a time ("Load more"). */
-export function RunList({ workflowId }: { workflowId?: string }) {
+export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { title: string; text: string } }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const triggerText = useTriggerText();
@@ -85,7 +85,7 @@ export function RunList({ workflowId }: { workflowId?: string }) {
   if (!runs.data) return null;
   if (runs.data.length === 0) {
     return (
-      <Empty title={t("list.emptyTitle")} text={t("list.emptyText")}>
+      <Empty title={empty?.title ?? t("list.emptyTitle")} text={empty?.text ?? t("list.emptyText")}>
         {null}
       </Empty>
     );
@@ -106,7 +106,8 @@ export function RunList({ workflowId }: { workflowId?: string }) {
                   {r.workflowId ? (r.workflowName ?? t("list.workflow")) : (jobAgent(r, agentNames) ?? t("list.job"))}
                 </span>
               )}
-              <span className="text-[13px] text-muted">{triggerText(r.trigger)}</span>
+              {/* A conversation is named by its first message, as the Assistant's list names it. */}
+              <span className="min-w-0 truncate text-[13px] text-muted">{r.title ?? triggerText(r.trigger)}</span>
             </span>
             <span className="shrink-0 text-[13px] text-muted">
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("stillGoing")}

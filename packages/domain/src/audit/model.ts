@@ -19,6 +19,7 @@ export const AUDIT_ACTIONS = [
   "job.finished",
   "job.failed",
   "job.skipped",
+  "job.failureAcknowledged",
   "checkpoint.reached",
   "checkpoint.answered",
   "question.asked",

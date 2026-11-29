@@ -112,6 +112,7 @@ import {
 import { answerText, earlierConversation, resumePrompt } from "./answers.ts";
 import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { EngineError, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
+import { attentionKey } from "../jobs/failures.ts";
 import { runIssues, startProblem } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
 import {
@@ -276,7 +277,8 @@ export class Engine {
   /**
    * Pings whenever a question is asked, answered or moves on, published only by `questionChanged`:
    * under its workspace's id for that workspace's `questions.stream`, and under `ANY_WORKSPACE` for
-   * the push sender, whose flush spans every workspace.
+   * the push sender, whose flush spans every workspace. `attentionChanged` pings one person's
+   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged.
    */
   readonly questionChanges = new EventPublisher<Record<string | typeof ANY_WORKSPACE, true>>({ maxBufferedEvents: 1 });
   /** Tool calls under way (`tool:`): never two at once. */
@@ -1909,6 +1911,15 @@ export class Engine {
   questionChanged(workspaceId: string): void {
     this.questionChanges.publish(workspaceId, true);
     this.questionChanges.publish(ANY_WORKSPACE, true);
+  }
+
+  /**
+   * Tells `userId`'s streams of `workspaceId`, and theirs only, that what needs them changed with no
+   * question changing (a run of theirs failed, or its failure was acknowledged): another member
+   * learns nothing of it, and no push goes (`jobs/failures.ts`).
+   */
+  attentionChanged(workspaceId: string, userId: string): void {
+    this.questionChanges.publish(attentionKey(workspaceId, userId), true);
   }
 
   /** Sends on what a transaction that ended consults left to do (`endConsults`), once it committed. */
@@ -4395,6 +4406,19 @@ export class Engine {
       } else if (e.type === "end") this.endSessions(e.steps);
       else this.events.publish(runOf(e), e);
     }
+    // A run that failed by itself needs its person: their streams, read in the run's own scope.
+    for (const e of out)
+      if (e.type === "run" && e.run.status === "failed" && !stoppedByHand(e.run)) {
+        const runId = e.run.id;
+        const woken = inRunScope(this.db, runId, () =>
+          this.db.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)),
+        )
+          .then(([row]) => {
+            if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);
+          })
+          .catch((err: unknown) => logError("attention change lost", err, { ref: runId }));
+        this.keep(woken);
+      }
     // Each question's workspace, read by its run under SYSTEM: the caller may be another workspace's Job or the scheduler.
     const runIds = [...new Set(out.flatMap((e) => (e.type === "question" ? [e.question.runId] : [])))];
     if (runIds.length === 0) return;

@@ -88,6 +88,8 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ],
   // Its read sets SYSTEM itself; what it then publishes does no database work.
   ["engine/engine.ts", "Engine.publish", "this.keep(told);", 1, "re-scoped"],
+  // A failed run's person, read in that run's own scope (`inRunScope`); what it publishes does no database work.
+  ["engine/engine.ts", "Engine.publish", "this.keep(woken);", 1, "re-scoped"],
   // `run` is `detached`: each tick then sets SYSTEM and splits its passes by workspace.
   ["engine/scheduler.ts", "Scheduler.start", "this.timer = setInterval(run, SCHEDULER_TICK_MS);", 1, "detached"],
   ["runners/hub.ts", "RunnerHub.handleUpgrade", 'socket.on("error", () => socket.destroy());', 1, "no database work"],
