@@ -193,12 +193,14 @@ Status: Prototype
   agent's tools a Job called, and how it ended; and every poll, with how many new items it found; and every change of a row of a primitive table, by a person or a Job, with the table, the operation and how many fields changed, when it was made (the Jobs it starts name the same event). Agents with `configure`
   read it too (`audit_list`), except rows about tables outside theirs. A row names what was touched (ids, names, counts and
   kinds), never what an agent read or wrote, and carries the trace it was recorded in: with
-  `DISPAND_TRACE_URL` set, the trace id links to the tracing tool. Workflow runs have no rows.
+  `DISPAND_TRACE_URL` set, the trace id links to the tracing tool. Workflow runs have no rows but the one retention leaves when it removes their content.
   The page filters by who (you, an agent, the scheduler), agent, kind of action, what it was about, how it ended and a range of days; the filters are in the page's address, and a Job's page links to Audit filtered on that Job.
   Rows are kept 730 days by default; the organization's owner sets it from 1 to 3,650 days in
   Settings ("Data retention", for the whole organization), and older rows are deleted each hour. Agents can't read
   or change it, not even through a proposal: shortening it would erase the trail of what they
-  did. Events and memory are not subject to it.
+  did. Events and memory are not subject to it. In the same place, the owner sets how long a run's
+  transcript is kept once it ended (90 days by default): past it, its content is removed and the
+  record of what happened stays ([Retention](architecture/retention.md)).
 - **Memory:** workspace entries are on the Memory page; each table and agent has its own
   Memory tab. Entries can be added, edited, removed and restored. An agent's entry can be
   reverted; one written without `configure` is marked "Not read by agents that configure"

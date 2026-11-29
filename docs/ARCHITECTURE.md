@@ -6,6 +6,7 @@ How Dispand is built, in parts:
 - [Packages, the API, runners and harnesses](architecture/runners-and-harnesses.md): Apps and packages, API, Runners, Native skill selection (protocol 16), Harnesses, Cloud sessions.
 - [Workflows, the engine and Jobs](architecture/engine.md): Workflows and the engine, Schedules, Jobs and triggers, Checkpoints, Harness slots, Why no durable-execution library.
 - [Telemetry and Audit](architecture/telemetry-and-audit.md): Telemetry, Audit.
+- [Retention](architecture/retention.md): Periods, Content and records, Runs.
 - [Platform tools, the Assistant, memory and the Inbox](architecture/assistant-and-inbox.md): Platform tools, The Assistant, The enhancement review, The platform skill, Skills and tools in sessions, Memory, Skills in cloud sessions, What polls may read, Proposals, Inbox, Push notifications, Stopping a run, Home and widgets.
 - [The runner](architecture/runner.md): The runner, A plugin's stdio server on a runner (runner side), A plugin's stdio server on a runner (server side), Runner distribution.
 - [Data, attachments and chat messages](architecture/data.md): Data, Tables (Data), Rows (Data), Data screens, Attachments (Data), Chat attachments, Steering (protocol 33), One row per assistant message (protocol 41), Streamed text as parts, Secrets at rest.

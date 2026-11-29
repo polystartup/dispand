@@ -75,11 +75,14 @@
   },
   "dataRetention": {
     "title": "Conservation des données",
-    "text": "Pour toute l’organisation : combien de temps les personnes supprimées et les enregistrements d’Audit sont gardés avant d’être effacés pour de bon.",
+    "text": "Pour toute l’organisation : combien de temps les personnes supprimées, les enregistrements d’Audit et les transcriptions des exécutions sont gardés avant d’être effacés pour de bon.",
     "personBefore": "Supprimer définitivement les utilisateurs et leurs données",
     "personAfter": "jours après leur suppression",
     "auditBefore": "Effacer les enregistrements d’Audit de plus de",
     "auditAfter": "jours",
+    "contentBefore": "Effacer les transcriptions des exécutions de plus de",
+    "contentAfter": "jours après leur fin",
+    "contentKept": "Les messages, questions et réponses, appels d’outils et artefacts sont effacés. Ce qui s’est passé reste : l’état de chaque exécution, ses heures, qui ou quoi l’a lancée et ses jetons.",
     "save": "Enregistrer",
     "range": "Un nombre entier de jours de {{min}} à {{max}}"
   },

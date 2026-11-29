@@ -1,0 +1,207 @@
+import { and, eq, inArray, lt, or, isNull, sql, type Table } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { artifacts, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
+
+// A run's content, and what retention does with it (`docs/architecture/retention.md`). Every
+// column of a run's rows is either part of its record (kept) or content (removed); a table whose
+// rows hold only content loses its rows. `runs.test.ts` checks that each column is listed once.
+
+type Columns<T extends Table> = (keyof T["$inferSelect"] & string)[];
+const rows = <T extends Table>(table: T, removed: Columns<T>, kept: Columns<T>) => ({ table, removed, kept });
+
+/** The rows of a run whose content retention empties, column by column. */
+export const RUN_ROWS = [
+  rows(
+    runs,
+    // `trigger` keeps its type and ids, and loses its outputs (the change, the item, the question).
+    ["trigger", "error"],
+    [
+      "id",
+      "workspaceId",
+      "ownerId",
+      "source",
+      "workflowId",
+      "version",
+      "agentId",
+      "agentName",
+      "triggerId",
+      // The definition and the agent as they were: configuration, the same for every run of it.
+      "def",
+      "snapshot",
+      "remembered",
+      "cause",
+      "rootId",
+      "tokenHash",
+      "tokenSealed",
+      "status",
+      "traceId",
+      "spanId",
+      "createdAt",
+      "finishedAt",
+      "failureAcknowledgedAt",
+      "failureAcknowledgedBy",
+      "contentRemovedAt",
+    ],
+  ),
+  rows(
+    stepRuns,
+    ["start", "outputs", "error"],
+    [
+      "id",
+      "runId",
+      "nodeId",
+      "iteration",
+      "status",
+      "sessionId",
+      "harness",
+      "runnerId",
+      "startDeliveredAt",
+      "startConnection",
+      "lastActivityAt",
+      "idleSince",
+      "cliSessionId",
+      "resumeAfterSession",
+      "eventSeq",
+      "startedAt",
+      "finishedAt",
+      "harnessId",
+      "working",
+      "turnStatus",
+      "turnId",
+      "interruptible",
+      "interruptAfterPosition",
+      "codexInputId",
+      "queuedAt",
+      "queueClass",
+      "pendingAction",
+      "placement",
+      "nativePlugins",
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheWriteTokens",
+    ],
+  ),
+  rows(
+    messages,
+    ["text", "files", "toolCall", "result"],
+    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "delivering"],
+  ),
+  rows(chatQueue, ["text", "files", "error"], ["id", "position", "ownerId", "runId", "stepRunId", "state", "skillId", "ackedAt", "createdAt", "updatedAt"]),
+  rows(artifacts, ["title", "code"], ["id", "runId", "stepRunId", "messageId", "format", "replaces", "createdAt"]),
+  rows(
+    questions,
+    // Each keeps its kind, and a permission its tool's name, a consult its agent; an answer keeps its decision or outcome.
+    ["payload", "answer"],
+    [
+      "id",
+      "ownerId",
+      "runId",
+      "stepRunId",
+      "sessionId",
+      "runnerQuestionId",
+      "placement",
+      "kind",
+      // What may be remembered, and the tool and action asked about: names and rules, configuration.
+      "remember",
+      "status",
+      "createdAt",
+      "answeredAt",
+      "answeredBy",
+      "about",
+      "proposalId",
+      "consumedAt",
+      "deliveredAt",
+      "delivering",
+      "orphaned",
+      "rootId",
+      "consultRunId",
+      "addresseeAgentId",
+      "addresseeId",
+      "route",
+      "answerBy",
+      "grantId",
+      "consent",
+    ],
+  ),
+] as const;
+
+/**
+ * Rows deleted with the content: the text still streaming into a message, and a cloud session's
+ * history as its model saw it (the step keeps its session's id and token counts).
+ */
+export const RUN_ROWS_DELETED = [messageParts, cloudSessions] as const;
+
+/** A run whose content its organization's period has passed: over, ended before it, and not emptied since it last ended. */
+export const runContentDue = (now: Date) => {
+  const days = sql`(select ${organizations.contentRetentionDays} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${runs.workspaceId})`;
+  return and(
+    inArray(runs.status, ["succeeded", "failed"]),
+    lt(runs.finishedAt, sql`${now.toISOString()}::timestamptz - make_interval(days => ${days})`),
+    or(isNull(runs.contentRemovedAt), lt(runs.contentRemovedAt, runs.finishedAt)),
+  );
+};
+
+/** What a question's payload keeps of each kind: its kind, a permission's tool, a consult's agent. */
+const payloadKept = sql`case ${questions.payload}->>'kind'
+  when 'choice' then jsonb_build_object('kind', 'choice', 'questions', '[]'::jsonb)
+  when 'permission' then jsonb_build_object('kind', 'permission', 'toolName', ${questions.payload}->'toolName', 'input', '{}'::jsonb, 'canAlwaysAllow', ${questions.payload}->'canAlwaysAllow')
+  when 'confirm-outputs' then jsonb_build_object('kind', 'confirm-outputs', 'values', '{}'::jsonb)
+  when 'consult' then jsonb_build_object('kind', 'consult', 'agentId', ${questions.payload}->'agentId', 'question', '')
+  else jsonb_build_object('kind', ${questions.payload}->'kind') end`;
+
+/** What an answer keeps of each kind: its kind, and a decision, a confirmation or an outcome. */
+const answerKept = sql`case ${questions.answer}->>'kind'
+  when 'choice' then jsonb_build_object('kind', 'choice', 'answers', '{}'::jsonb)
+  when 'permission' then ${questions.answer} - 'message'
+  when 'confirm-outputs' then ${questions.answer} - 'feedback'
+  when 'consult' then jsonb_build_object('kind', 'consult', 'outcome', ${questions.answer}->'outcome', 'text', '')
+  else jsonb_build_object('kind', ${questions.answer}->'kind') end`;
+
+/**
+ * Empties the run's content, as `RUN_ROWS` and `RUN_ROWS_DELETED` say, with its Audit row (what the
+ * run's page lists), in one transaction, while it is still due: the run locked first, as the engine
+ * takes it (`lockRun`), and skipped while another transaction holds it (a chat reopening): a later
+ * sweep takes it. Returns whether it was emptied.
+ */
+export async function removeRunContent(db: Db, runId: string, now: Date): Promise<boolean> {
+  return db.transaction(async (tx: Tx) => {
+    const [run] = await tx
+      .select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId })
+      .from(runs)
+      .where(and(eq(runs.id, runId), runContentDue(now)))
+      .for("no key update", { skipLocked: true });
+    if (!run) return false;
+    const steps = tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
+    await tx.delete(messageParts).where(inArray(messageParts.messageId, tx.select({ id: messages.id }).from(messages).where(eq(messages.runId, runId))));
+    await tx.update(messages).set({ text: "", files: null, toolCall: null, result: null }).where(eq(messages.runId, runId));
+    await tx.update(chatQueue).set({ text: "", files: null, error: null }).where(eq(chatQueue.runId, runId));
+    await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
+    await tx
+      .update(questions)
+      .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end` })
+      .where(eq(questions.runId, runId));
+    await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
+    // No start left to resume: a reopened chat starts a fresh session, told only what is left.
+    await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));
+    await tx
+      .update(runs)
+      .set({
+        error: null,
+        trigger: sql`case when ${runs.trigger} -> 'outputs' is null then ${runs.trigger} else jsonb_set(${runs.trigger}, '{outputs}', '{}'::jsonb) end`,
+        contentRemovedAt: now,
+      })
+      .where(eq(runs.id, runId));
+    await recordAudit(tx, {
+      workspaceId: run.workspaceId,
+      jobId: runId,
+      ownerId: run.ownerId,
+      actor: { type: "scheduler" },
+      agentId: null,
+      action: "workspace.contentRemoved",
+      resource: { type: "job", id: runId },
+    });
+    return true;
+  });
+}

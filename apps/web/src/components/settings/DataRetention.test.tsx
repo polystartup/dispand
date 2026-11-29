@@ -13,9 +13,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test("the organization's data retention shows both settings and saves them together, within 1 to 3,650 days", async () => {
-  fake.organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730 });
-  fake.organization.setRetention.mockResolvedValue({ personDays: 30, auditDays: 365 });
+test("the organization's data retention shows its three settings and saves them together, within 1 to 3,650 days", async () => {
+  fake.organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
+  fake.organization.setRetention.mockResolvedValue({ personDays: 30, auditDays: 365, contentDays: 30 });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <DataRetention />
@@ -24,7 +24,9 @@ test("the organization's data retention shows both settings and saves them toget
   expect(await screen.findByRole("heading", { name: "Data retention" })).toBeTruthy();
   const person = screen.getByLabelText<HTMLInputElement>("Permanently delete users and their data");
   const audit = screen.getByLabelText<HTMLInputElement>("Prune audit records older than");
-  expect([person.value, audit.value]).toEqual(["90", "730"]);
+  const content = screen.getByLabelText<HTMLInputElement>("Remove run transcripts older than");
+  expect([person.value, audit.value, content.value]).toEqual(["90", "730", "90"]);
+  expect(content.getAttribute("aria-describedby")).toBe("retention-content-kept");
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   expect(save.disabled).toBe(true);
   const user = userEvent.setup();
@@ -34,8 +36,14 @@ test("the organization's data retention shows both settings and saves them toget
   expect(save.disabled).toBe(true);
   await user.clear(audit);
   await user.type(audit, "365");
+  await user.clear(content);
+  await user.type(content, "0");
+  expect(screen.getByRole("alert").textContent).toBe("A whole number of days from 1 to 3,650");
+  expect(save.disabled).toBe(true);
+  await user.clear(content);
+  await user.type(content, "30");
   await user.clear(person);
   await user.type(person, "30");
   await user.click(save);
-  expect(fake.organization.setRetention.mock.calls[0]![0]).toEqual({ personDays: 30, auditDays: 365 });
+  expect(fake.organization.setRetention.mock.calls[0]![0]).toEqual({ personDays: 30, auditDays: 365, contentDays: 30 });
 });

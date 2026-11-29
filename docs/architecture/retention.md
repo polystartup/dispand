@@ -1,0 +1,62 @@
+# Retention
+
+What Dispand keeps, for how long, and what retention removes and keeps.
+
+## Periods
+
+Each organization's owner sets three periods, for all its workspaces, under People → Data
+retention (`organization.retention`, `organization.setRetention`: the owner's only, in
+`NOT_TOOLS`, so no agent reads or changes them, not even through a proposal). Each is a whole
+number of days from 1 to 3,650 on `organizations`, and a change is recorded in every workspace of
+the organization (`workspace.retentionChanged`, no details).
+
+| Period | Column | Default | What it covers |
+| --- | --- | --- | --- |
+| Deleted people | `person_retention_days` | 90 | How long an archived person is kept before the nightly purge deletes them (`workspace/purge.ts`, `dispand_purge_person`). |
+| Audit records | `audit_retention_days` | 730 | How long Audit rows are kept (`audit/sweep.ts`). |
+| Content | `content_retention_days` | 90 | How long a run's content is kept once the run has ended. |
+
+## Content and records
+
+Content is what people, agents, tools and data said: what a run's transcript holds, what it was
+told, what it answered. A record is what happened: ids, kinds, statuses, times, counts, who or what
+started it. Once content is older than its organization's content period, retention removes it and
+keeps the record, so run pages, the Audit and Your work still list what happened, and say that
+retention removed its content. Removing content keeps every row other rows point to, so ids,
+counts and links stay valid. Erasing a person (`dispand_purge_person`) is separate, and unchanged
+by any of this.
+
+## Runs
+
+`sweepContent` (`retention/sweep.ts`, span `retention.sweep`, counted in `dispand.retention.removed`
+by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once the run
+has ended (succeeded or failed) longer ago than its organization's content period, and retention
+hasn't emptied it since it last ended (`runs.content_removed_at`, null until then, with a partial
+index on the runs still holding theirs). The sweep lists the workspaces with a due run under SYSTEM,
+from ids, statuses and times only, and works in each workspace's scope (`eachScope`): through the
+due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run
+first and skips it while another transaction holds it (a chat reopening), for a later sweep. Each
+emptied run gets an Audit row in the same transaction (`workspace.contentRemoved`, about the Job,
+by the scheduler, no details): the run's Audit says when its content went.
+
+`retention/runs.ts` lists every column of a run's rows as removed or kept, and a test fails on a
+column it doesn't list, or on a table pointing at a run's rows that isn't listed.
+
+| Rows | Removed | Kept |
+| --- | --- | --- |
+| `runs` | `error`; `trigger`'s outputs (the change, the polled item or the question it was started with) | Every id; `source`, `version`, `agent_name`, `status`; `trigger`'s type and ids; `cause`, `root_id`; `def`, `snapshot` and `remembered` (the definition, the agent and the remembered permissions as they were: configuration); its token's hash and sealed form; trace and span ids; every time, the failure's acknowledgement included |
+| `step_runs` | `start` (its prompt), `outputs`, `error` | Every id, the session's and the CLI's included; status, harness, placement, native plugins (ids and names), slot and queue state; every time; the token counts |
+| `messages` | `text`, `files`, `tool_call`, `result` | The row: id, position, role, author, run and step, its times |
+| `message_parts` | The rows | |
+| `chat_queue` | `text`, `files`, `error` | The row: id, position, state, skill id, its times |
+| `artifacts` | `title`, `code` | The row: id, format, the artifact it replaces, its message, its time |
+| `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text) | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; what may be remembered and the tool and action asked about (`remember`, `about`: names and rules) |
+| `cloud_sessions` | The rows: a cloud session's history as its model saw it, its start and queued messages | The step keeps the session's id and token counts |
+
+Kept as they are: proposals (the configuration a Job proposed, which is the workspace's once
+made), memory, and rows of tables (data, not a run's content). A Job's files no table took go with
+the messages that carried them: once a message's `files` are emptied, the attachment sweep deletes
+them an hour after the Job ended, as it does any Job file no message carries. A runner keeps its
+CLI's own transcript files on its machine, outside the database: retention doesn't reach them. A
+reopened chat has no start to resume, so it starts a fresh session, told only the messages that
+still hold words.

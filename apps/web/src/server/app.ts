@@ -29,6 +29,7 @@ import {
   stopTelemetry,
   sweepAttachments,
   sweepAudit,
+  sweepContent,
   purgeArchivedPeople,
   syncPlatformSkills,
   SYSTEM,
@@ -186,10 +187,11 @@ async function startBackground(app: App): Promise<void> {
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.
   // Runs fired now start their sessions when their runner says hello (the engine's reconcile).
   app.scheduler.start();
-  // Removes files no cell uses any more, and Audit rows past their retention: on boot, then hourly. The timer never keeps the process alive.
+  // Removes files no cell uses any more, Audit rows past their retention and content past its own: on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
     void sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err));
+    void sweepContent(db, new Date()).catch((err: unknown) => logError("retention.sweep failed", err));
   };
   sweep();
   setInterval(sweep, SWEEP_EVERY_MS).unref();
