@@ -940,8 +940,8 @@ test("runners.list › an outdated container runner gets the image update for th
     imageUpdate: {
       image: IMAGE,
       compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && docker compose up -d --pull never -t 30`,
-      // The script of the server's commit; a run cut short is safe to run again.
-      vm: `sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh | sudo bash; }`,
+      // The script of the server's commit, fetched before the runner stops; a run cut short is safe to run again.
+      vm: `f="$(mktemp)" && curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh -o "$f" && sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo bash "$f"; }; rm -f "$f"`,
     },
   });
   expect(container).not.toHaveProperty("updateCommand");

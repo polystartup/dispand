@@ -25,8 +25,9 @@ export function imageUpdate(commit: string | undefined) {
     // In the folder of its compose.yaml: `up` recreates the container on the retagged image, never pulling `latest` over it.
     compose: `docker pull ${image} && docker tag ${image} ${latest} && docker compose up -d --pull never -t 30`,
     // A machine set up by cloud-init.sh (any cloud, the AWS and Azure templates, the VM images). The
-    // runner is stopped and removed (forced, should it have restarted meanwhile) before the script runs,
-    // and a removal that finds no container goes on: a run cut short is safe to run again.
-    vm: `sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; curl -fsSL ${script} | sudo bash; }`,
+    // script is fetched first, into a file of the operator's own (a failed download changes nothing);
+    // then the runner is stopped and removed (forced, should it have restarted meanwhile), and a
+    // removal that finds no container goes on, so a run cut short is safe to run again.
+    vm: `f="$(mktemp)" && curl -fsSL ${script} -o "$f" && sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo bash "$f"; }; rm -f "$f"`,
   };
 }
