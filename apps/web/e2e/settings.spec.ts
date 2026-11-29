@@ -76,12 +76,12 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await sheet.getByRole("button", { name: "Add the runner" }).click();
 
   // The code is in its own field, never in a command: the pair command asks for it on the machine.
-  const code = (await sheet.getByLabel("Pairing code").innerText()).trim();
+  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
   expect(code).toMatch(/^[A-Z0-9]{8}$/);
-  await expect(sheet.getByLabel("Pair command")).toHaveText(
+  await expect(sheet.getByLabel("Pair command", { exact: true })).toHaveText(
     /^sudo docker exec -it dispand-runner dispand-runner pair --server \S+ --root \/var\/lib\/dispand-runner\/work$/,
   );
-  await expect(sheet.getByLabel("Pair command")).not.toContainText(code);
+  await expect(sheet.getByLabel("Pair command", { exact: true })).not.toContainText(code);
   await expect(sheet.getByText("Waiting for the runner to come online")).toBeVisible();
 
   runner = await FakeRunner.pair(page, code.toLowerCase());
@@ -158,9 +158,9 @@ test("the Runners tab adds, renames and deletes runners, and keeps a runner a ha
 
   await page.getByRole("button", { name: "Add runner" }).click();
   await sheet.getByLabel("Runner name").fill("Laptop");
-  await sheet.getByRole("button", { name: "Get the install command" }).click();
-  const code = /DISPAND_PAIRING_CODE=([A-Z0-9]{8})/.exec(await sheet.getByLabel("Install command").innerText())?.[1];
-  const laptop = await FakeRunner.pair(page, code!, {});
+  await sheet.getByRole("button", { name: "Add the runner" }).click();
+  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
+  const laptop = await FakeRunner.pair(page, code, {});
   try {
     // The sheet closes once the runner is online.
     await expect(sheet).toBeHidden({ timeout: 15_000 });
@@ -242,9 +242,9 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
   await sheet.getByLabel("Runner name").fill("Workstation");
-  await sheet.getByRole("button", { name: "Get the install command" }).click();
-  const code = /DISPAND_PAIRING_CODE=([A-Z0-9]{8})/.exec(await sheet.getByLabel("Install command").innerText())?.[1];
-  const workstation = await FakeRunner.pair(page, code!, { claude: "2.1.0", codex: { version: "0.166.0", signedIn: false } });
+  await sheet.getByRole("button", { name: "Add the runner" }).click();
+  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
+  const workstation = await FakeRunner.pair(page, code, { claude: "2.1.0", codex: { version: "0.166.0", signedIn: false } });
   try {
     await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });
     await expect(sheet).toContainText("Codex 0.166.0. Not signed in: run `codex login` on Workstation", { timeout: 15_000 });
