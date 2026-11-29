@@ -27,7 +27,11 @@
   made 0444, and its folders 0555. Edits there are denied by the boundary (outside the working
   directory); reads are allowed. The SDK loads them with `skipMcpDiscovery`. They are written
   again at every start or resume and removed when the session ends and when the runner starts,
-  so a changed copy never outlives its session.
+  so a changed copy never outlives its session. In the container image, the session's worker mounts
+  that one folder read-only, at the same path, written before the worker starts: never the state
+  dir, nor another session's folder, and the server names neither. The supervisor removes it once
+  the runtime confirms the worker gone. Native installations (Skillshare) are the bare install's
+  alone: in a worker every package is written as files, and no alias resolves to a native one.
 - **Native plugins are an explicit runner-local opt-in.** `runners.plugins`
   and `runners.workspacePlugin` admit only the manager who registered the runner, and check CLI harness
   membership. Neither is a Job tool. Protocol 15's native requests run only
