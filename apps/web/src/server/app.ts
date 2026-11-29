@@ -224,7 +224,11 @@ async function start(): Promise<App> {
   // Built once per process: a retry after a failed start reruns only `startApp`, on the same engine,
   // so a cloud session the failed start's recovery took up never gets a second driver.
   const app = await (globalForApp.__dispandBuilt ??= createDb(config.databaseUrl)
-    .then((db) => buildApp(db, config))
+    .then(async (db) => {
+      // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
+      if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
+      return buildApp(db, config);
+    })
     .catch((error: unknown) => {
       delete globalForApp.__dispandBuilt;
       throw error;

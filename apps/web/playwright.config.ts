@@ -37,7 +37,7 @@ const CHAINS = [
 
 /** The projects of the specs that share an app and its owner: "main-1" takes every spec the others don't name. */
 const main = [
-  { name: "main-1", testIgnore: specs("custom-setup", "consent-escalation", "assistant", ...CHAINS.flat()), port: 3100 },
+  { name: "main-1", testIgnore: specs("custom-setup", "consent-escalation", "invitation-workspaces", "assistant", ...CHAINS.flat()), port: 3100 },
   ...CHAINS.map((chain, i) => ({
     name: `main-${i + 2}`,
     testMatch: specs("auth", "settings", ...chain, "yz-audit", "zzz-telemetry"),
@@ -46,11 +46,12 @@ const main = [
 ];
 
 /**
- * consent-escalation.spec.ts's own app, started with the "custom-setup" project: there the person who
- * started a run has a second before its question escalates (development only), which would move any
- * other spec's questions.
+ * The own app of consent-escalation.spec.ts and invitation-workspaces.spec.ts, started with the
+ * "custom-setup" project: there the person who started a run has a second before its question
+ * escalates, which would move any other spec's questions, and an organization may have several
+ * workspaces, where the other apps keep one as a self-hosted install does (both development only).
  */
-const CONSENT_APP = { project: "custom-setup", port: 3107, env: { DISPAND_STARTER_HOP_MS: "1000" } };
+const CONSENT_APP = { project: "custom-setup", port: 3107, env: { DISPAND_STARTER_HOP_MS: "1000", DISPAND_UNLIMITED_WORKSPACES: "1" } };
 
 const projects = [
   // Each "main-N" first runs its setup on the fresh app (auth.setup.ts: the owner, signed in), then
@@ -59,8 +60,8 @@ const projects = [
     { name: `setup-${name}`, testMatch: /auth\.setup\.ts$/, use: { baseURL: `http://localhost:${port}` } },
     { name, ...match, dependencies: [`setup-${name}`], use: { baseURL: `http://localhost:${port}`, storageState: authFile(name) } },
   ]),
-  // consent-escalation.spec.ts runs here, on an app of its own (`CONSENT_APP`).
-  { name: "custom-setup", testMatch: specs("custom-setup", "consent-escalation"), use: { baseURL: "http://localhost:3101" } },
+  // consent-escalation.spec.ts and invitation-workspaces.spec.ts run here, on an app of their own (`CONSENT_APP`).
+  { name: "custom-setup", testMatch: specs("custom-setup", "consent-escalation", "invitation-workspaces"), use: { baseURL: "http://localhost:3101" } },
   { name: "assistant", testMatch: specs("assistant"), use: { baseURL: "http://localhost:3102" } },
 ];
 

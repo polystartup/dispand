@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
+import { signIn } from "./session.ts";
 
 // A manager answers a question of someone's personal action, then that subscriber continues it: the real
 // server, two people. On an app of its own (`playwright.config.ts`), where the person who started a run has
@@ -18,27 +19,6 @@ const clis = { codex: { version: "0.169.0", signedIn: true }, subscriptions: [{ 
 
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
-
-/** Signs `who` in on this app; its owner is created on its first launch (its server is fresh at each run). */
-async function signIn(page: Page, who: typeof owner) {
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/(setup|login)$/);
-  await hydrated(page);
-  if (page.url().endsWith("/setup")) {
-    await page.getByLabel("Name").fill(who.name);
-    await page.getByLabel("Organization (optional)").fill("Northwind");
-    await page.getByLabel("Workspace (optional)").fill("Engineering");
-    await page.getByLabel("Setup code").fill("dev-setup-code-0123456789");
-    await page.getByLabel("Email").fill(who.email);
-    await page.getByLabel("Password").fill(who.password);
-    await page.getByRole("button", { name: "Create account" }).click();
-  } else {
-    await page.getByLabel("Email").fill(who.email);
-    await page.getByLabel("Password").fill(who.password);
-    await page.getByRole("button", { name: "Sign in" }).click();
-  }
-  await expect(page).toHaveURL(/\/(assistant)?$/, { timeout: 15_000 });
-}
 
 test("a manager answers a question of the subscriber's personal Job, and the subscriber continues it with one action", async ({ page, browser }) => {
   test.setTimeout(120_000);

@@ -141,3 +141,82 @@ test("replacing a link immediately updates the revocation target while the list 
   expect(workspace.revokeInvitation.mock.calls[0]?.[0]).toEqual({ ...scope, id: pending.id });
   await act(async () => finish([]));
 });
+
+test("the organization's owner picks several workspaces, a role in each, with this one preselected", async () => {
+  const user = userEvent.setup();
+  workspace.invitations.mockResolvedValue([]);
+  fake.organization.invite.mockImplementation(async () => {
+    workspace.invitations.mockResolvedValue([{ ...pending, role: "member" }]);
+    return {
+      token,
+      expiresAt: pending.expiresAt,
+      invitations: [
+        { id: pending.id, workspaceId: "engineering" },
+        { id: "inv_finance", workspaceId: "finance" },
+      ],
+    };
+  });
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceInvitations
+        scope={scope}
+        names={{ workspaceName: "Engineering", organizationName: "Northwind" }}
+        choices={[
+          { workspaceId: "engineering", name: "Engineering" },
+          { workspaceId: "finance", name: "Finance" },
+          { workspaceId: "ops", name: "Ops" },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(/workspaces of Northwind/)).toBeTruthy();
+  expect(within(dialog).queryByRole("combobox", { name: "Workspace role" })).toBeNull();
+  await user.type(within(dialog).getByLabelText("Email address"), pending.email);
+  expect(within(dialog).getByRole<HTMLSelectElement>("combobox", { name: "Engineering" }).value).toBe("member");
+  expect(within(dialog).getByRole<HTMLSelectElement>("combobox", { name: "Ops" }).value).toBe("");
+  // None picked: nothing to create.
+  await user.selectOptions(within(dialog).getByRole("combobox", { name: "Engineering" }), "");
+  expect(within(dialog).getByText("Choose a role in at least one workspace.")).toBeTruthy();
+  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Create link" }).disabled).toBe(true);
+  await user.selectOptions(within(dialog).getByRole("combobox", { name: "Engineering" }), "member");
+  await user.selectOptions(within(dialog).getByRole("combobox", { name: "Finance" }), "manager");
+  await user.click(within(dialog).getByRole("button", { name: "Create link" }));
+  const link = await screen.findByRole<HTMLInputElement>("textbox", { name: "Invitation link" });
+  expect(link.value).toBe(window.location.origin + "/invitation#" + token);
+  expect(fake.organization.invite.mock.calls[0]?.[0]).toEqual({
+    email: pending.email,
+    workspaces: [
+      { workspaceId: "engineering", role: "member" },
+      { workspaceId: "finance", role: "manager" },
+    ],
+  });
+  expect(workspace.invite).not.toHaveBeenCalled();
+});
+
+test("an invitation to other workspaces only keeps its link, though this workspace's list doesn't show it", async () => {
+  const user = userEvent.setup();
+  workspace.invitations.mockResolvedValue([]);
+  fake.organization.invite.mockResolvedValue({ token, expiresAt: pending.expiresAt, invitations: [{ id: "inv_finance", workspaceId: "finance" }] });
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceInvitations
+        scope={scope}
+        names={{ workspaceName: "Engineering", organizationName: "Northwind" }}
+        choices={[
+          { workspaceId: "engineering", name: "Engineering" },
+          { workspaceId: "finance", name: "Finance" },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  await user.type(screen.getByLabelText("Email address"), pending.email);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Engineering" }), "");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Finance" }), "member");
+  await user.click(screen.getByRole("button", { name: "Create link" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Invitation link")).value).toContain("#" + token);
+  expect(screen.queryByText("This invitation is no longer pending.")).toBeNull();
+});
