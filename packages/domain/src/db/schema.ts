@@ -86,10 +86,13 @@ export const organizations = pgTable(
     personRetentionDays: integer("person_retention_days").notNull().default(90),
     // Days Audit rows are kept in every workspace of the organization (`audit/sweep.ts`).
     auditRetentionDays: integer("audit_retention_days").notNull().default(730),
+    // Days the content of runs, row change events and polled items is kept before retention removes it, their records staying.
+    contentRetentionDays: integer("content_retention_days").notNull().default(90),
   },
   (t) => [
     check("organizations_person_retention_range", sql`${t.personRetentionDays} between 1 and 3650`),
     check("organizations_audit_retention_range", sql`${t.auditRetentionDays} between 1 and 3650`),
+    check("organizations_content_retention_range", sql`${t.contentRetentionDays} between 1 and 3650`),
   ],
 );
 
@@ -577,9 +580,15 @@ export const runs = pgTable(
     // A failure seen to (`jobs/failures.ts`): when and by whom (its person, or a manager of its workspace). Its status stays failed.
     failureAcknowledgedAt: timestamp("failure_acknowledged_at", { withTimezone: true }),
     failureAcknowledgedBy: text("failure_acknowledged_by").references(() => user.id, { onDelete: "set null" }),
+    // When retention last removed its content: what the run held before then is gone, its record stays.
+    contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
+    // The runs whose content retention hasn't removed: what its sweep looks through.
+    index("runs_content_idx")
+      .on(t.finishedAt)
+      .where(sql`${t.contentRemovedAt} is null`),
     index("runs_agent_idx").on(t.agentId, t.createdAt),
     index("runs_status_idx").on(t.status),
     index("runs_root_idx").on(t.rootId),
@@ -1227,8 +1236,13 @@ export const events = pgTable(
     rootId: text("root_id").references(() => roots.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    // When retention removed its values (`before`, `after`), its record staying.
+    contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
+    index("events_content_idx")
+      .on(t.createdAt)
+      .where(sql`${t.contentRemovedAt} is null`),
     index("events_unprocessed_idx")
       .on(t.createdAt)
       .where(sql`${t.processedAt} is null`),
@@ -1327,9 +1341,14 @@ export const pollItems = pgTable(
     message: text("message"),
     // When its Job was created: what the rate cap counts.
     startedAt: timestamp("started_at", { withTimezone: true }),
+    // When retention removed its content; the row stays, so the item is never taken for new.
+    contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
     unique().on(t.triggerId, t.itemId),
+    index("poll_items_content_idx")
+      .on(t.firstSeen)
+      .where(sql`${t.contentRemovedAt} is null`),
     index("poll_items_deferred_idx")
       .on(t.firstSeen)
       .where(sql`${t.status} = 'deferred'`),

@@ -92,7 +92,8 @@
       "personArchived": "Personne supprimée (archivée)",
       "personPurged": "Personne supprimée effacée",
       "personRestored": "Personne supprimée rétablie",
-      "retentionChanged": "Conservation des données modifiée"
+      "retentionChanged": "Conservation des données modifiée",
+      "contentRemoved": "Contenu effacé par la conservation des données"
     },
     "profile": {
       "updated": "Profil mis à jour"

@@ -92,7 +92,8 @@
       "personArchived": "Person deleted (archived)",
       "personPurged": "Deleted person purged",
       "personRestored": "Deleted person restored",
-      "retentionChanged": "Data retention changed"
+      "retentionChanged": "Data retention changed",
+      "contentRemoved": "Content removed by retention"
     },
     "profile": {
       "updated": "Profile updated"

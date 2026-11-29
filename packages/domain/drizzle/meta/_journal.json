@@ -995,6 +995,13 @@
       "when": 1795974159150,
       "tag": "0141_message_written_at",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1795991101724,
+      "tag": "0142_content_retention",
+      "breakpoints": true
     }
   ]
 }
