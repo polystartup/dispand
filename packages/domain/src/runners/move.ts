@@ -21,86 +21,95 @@ const CLI = { "claude-code": ["claude", "Claude Code"], codex: ["codex", "Codex"
  * run a moved harness (its CLI, its model key or sign-in, as a start would refuse it), when it
  * never connected, or when the source holds a personal subscription, which is bound to it.
  */
-const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z.string() })).handler(async ({ input, context }) => {
-  if (input.runnerId === input.targetId) throw new ORPCError("BAD_REQUEST", message("runners.move.sameRunner"));
-  const workspaceId = context.access.workspaceId;
-  const moved = await context.db.transaction(async (tx) => {
-    // Both rows locked, in id order: no enrollment, revoke or pairing lands on either mid-move.
-    const rows = await tx
-      .select({ id: runners.id, name: runners.name, clis: runners.clis, tools: runners.tools, lastSeenAt: runners.lastSeenAt })
-      .from(runners)
-      .where(and(inArray(runners.id, [input.runnerId, input.targetId]), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)))
-      .orderBy(asc(runners.id))
-      .for("update");
-    const source = rows.find((r) => r.id === input.runnerId);
-    const target = rows.find((r) => r.id === input.targetId);
-    if (!source || !target) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
-    if (!target.lastSeenAt) throw new ORPCError("BAD_REQUEST", message("runners.move.targetUnseen", { runner: target.name }));
-    const [enrolled] = await tx
-      .select({ id: subscriptionEnrollments.id })
-      .from(subscriptionEnrollments)
-      .where(eq(subscriptionEnrollments.runnerId, source.id))
-      .limit(1);
-    if (enrolled) throw new ORPCError("CONFLICT", message("runners.move.enrolled"));
-    // Each runner tool of the source names a server of the runner's own config: the target must
-    // report it too (a plugin's server, named by no config, is the target's record to allow).
-    const [missing] = await tx
-      .select({ runnerTool: tools.runnerTool })
-      .from(tools)
-      .where(and(eq(tools.workspaceId, workspaceId), eq(tools.kind, "runner"), eq(tools.runnerId, source.id), isNotNull(tools.runnerTool)))
-      .then((rows) => rows.filter((t) => !target.tools.includes(t.runnerTool!)));
-    if (missing) throw new ORPCError("BAD_REQUEST", message("tools.runnerNoServer", { runnerTool: missing.runnerTool! }));
-    const list = await tx
-      .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode })
-      .from(harnesses)
-      .where(and(eq(harnesses.runnerId, source.id), eq(harnesses.workspaceId, workspaceId)))
-      // Locked, so an edit of one (its CLI, its mode) waits: the target is checked against what moves.
-      .for("update");
-    for (const h of list) {
-      const [cli, label] = CLI[h.kind as keyof typeof CLI];
-      if (!target.clis[cli]) throw new ORPCError("BAD_REQUEST", message("harness.cliNotReported", { cli: label }));
-      const problem = cliProblem(h.kind, target);
-      const reason = problem && storedText(problem);
-      if (reason && "key" in reason) throw new ORPCError("CONFLICT", message(reason.key, reason.values));
-    }
-    const to = { id: target.id, name: target.name };
-    if (!list.length) return { list, to };
-    await tx
-      .update(harnesses)
-      .set({ runnerId: target.id })
-      .where(
-        inArray(
-          harnesses.id,
-          list.map((h) => h.id),
-        ),
-      );
-    for (const h of list)
-      await recordAudit(tx, {
-        workspaceId,
-        ownerId: context.actorId,
-        actor: { type: "user", userId: context.actorId },
-        action: "workspace.harnessMoved",
-        resource: { type: "harness", id: h.id },
-        details: { harnessName: h.name, runnerId: target.id, runnerName: target.name },
-      });
-    return { list, to };
+const move = managerProcedure
+  .input(
+    z.object({
+      runnerId: z.string(),
+      targetId: z.string(),
+      // Runner tools whose poll can't finish its walk: the manager moves them anyway, dropping that walk and its deferred items.
+      abandon: z.array(z.string().max(200)).max(100).default([]),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    if (input.runnerId === input.targetId) throw new ORPCError("BAD_REQUEST", message("runners.move.sameRunner"));
+    const workspaceId = context.access.workspaceId;
+    const moved = await context.db.transaction(async (tx) => {
+      // Both rows locked, in id order: no enrollment, revoke or pairing lands on either mid-move.
+      const rows = await tx
+        .select({ id: runners.id, name: runners.name, clis: runners.clis, tools: runners.tools, lastSeenAt: runners.lastSeenAt })
+        .from(runners)
+        .where(and(inArray(runners.id, [input.runnerId, input.targetId]), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)))
+        .orderBy(asc(runners.id))
+        .for("update");
+      const source = rows.find((r) => r.id === input.runnerId);
+      const target = rows.find((r) => r.id === input.targetId);
+      if (!source || !target) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+      if (!target.lastSeenAt) throw new ORPCError("BAD_REQUEST", message("runners.move.targetUnseen", { runner: target.name }));
+      const [enrolled] = await tx
+        .select({ id: subscriptionEnrollments.id })
+        .from(subscriptionEnrollments)
+        .where(eq(subscriptionEnrollments.runnerId, source.id))
+        .limit(1);
+      if (enrolled) throw new ORPCError("CONFLICT", message("runners.move.enrolled"));
+      // Each runner tool of the source names a server of the runner's own config: the target must
+      // report it too (a plugin's server, named by no config, is the target's record to allow).
+      const [missing] = await tx
+        .select({ runnerTool: tools.runnerTool })
+        .from(tools)
+        .where(and(eq(tools.workspaceId, workspaceId), eq(tools.kind, "runner"), eq(tools.runnerId, source.id), isNotNull(tools.runnerTool)))
+        .then((rows) => rows.filter((t) => !target.tools.includes(t.runnerTool!)));
+      if (missing) throw new ORPCError("BAD_REQUEST", message("tools.runnerNoServer", { runnerTool: missing.runnerTool! }));
+      const list = await tx
+        .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode })
+        .from(harnesses)
+        .where(and(eq(harnesses.runnerId, source.id), eq(harnesses.workspaceId, workspaceId)))
+        // Locked, so an edit of one (its CLI, its mode) waits: the target is checked against what moves.
+        .for("update");
+      for (const h of list) {
+        const [cli, label] = CLI[h.kind as keyof typeof CLI];
+        if (!target.clis[cli]) throw new ORPCError("BAD_REQUEST", message("harness.cliNotReported", { cli: label }));
+        const problem = cliProblem(h.kind, target);
+        const reason = problem && storedText(problem);
+        if (reason && "key" in reason) throw new ORPCError("CONFLICT", message(reason.key, reason.values));
+      }
+      const to = { id: target.id, name: target.name };
+      if (!list.length) return { list, to };
+      await tx
+        .update(harnesses)
+        .set({ runnerId: target.id })
+        .where(
+          inArray(
+            harnesses.id,
+            list.map((h) => h.id),
+          ),
+        );
+      for (const h of list)
+        await recordAudit(tx, {
+          workspaceId,
+          ownerId: context.actorId,
+          actor: { type: "user", userId: context.actorId },
+          action: "workspace.harnessMoved",
+          resource: { type: "harness", id: h.id },
+          details: { harnessName: h.name, runnerId: target.id, runnerName: target.name },
+        });
+      return { list, to };
+    });
+    // The source's runner tools follow, each once nothing on the source still uses it.
+    const toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to, input.abandon);
+    emitLog("runners", "info", "runner harnesses moved", {
+      "dispand.runner.id": input.runnerId,
+      "dispand.count": moved.list.length,
+      "dispand.tools.moved": toolsMoved.moved.length,
+      "dispand.tools.left": toolsMoved.left.length,
+    });
+    return {
+      harnesses: moved.list.map(({ id, name }) => ({ id, name })),
+      // What the target doesn't report, for the manager to check there.
+      bypass: moved.list.filter((h) => h.permissionMode === "bypassPermissions").map((h) => h.name),
+      codex: moved.list.some((h) => h.kind === "codex"),
+      tools: toolsMoved,
+    };
   });
-  // The source's runner tools follow, each once nothing on the source still uses it.
-  const toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to);
-  emitLog("runners", "info", "runner harnesses moved", {
-    "dispand.runner.id": input.runnerId,
-    "dispand.count": moved.list.length,
-    "dispand.tools.moved": toolsMoved.moved.length,
-    "dispand.tools.left": toolsMoved.left.length,
-  });
-  return {
-    harnesses: moved.list.map(({ id, name }) => ({ id, name })),
-    // What the target doesn't report, for the manager to check there.
-    bypass: moved.list.filter((h) => h.permissionMode === "bypassPermissions").map((h) => h.name),
-    codex: moved.list.some((h) => h.kind === "codex"),
-    tools: toolsMoved,
-  };
-});
 
 /**
  * What still runs on a runner, or waits for it: its sessions and the steps pinned to it (a

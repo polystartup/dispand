@@ -39,7 +39,7 @@ type Context = { db: Db; hub: Pick<RunnerHub, "request">; engine: Pick<Engine, "
  * cursor, watermark and items: each starts over with a baseline). Running the move again moves the
  * tools left once what holds them ended.
  */
-export async function moveRunnerTools(context: Context, source: { id: string }, target: { id: string; name: string }) {
+export async function moveRunnerTools(context: Context, source: { id: string }, target: { id: string; name: string }, abandon: string[] = []) {
   const workspaceId = context.access.workspaceId;
   const candidates = await context.db
     .select({ id: tools.id, name: tools.name })
@@ -56,11 +56,11 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
       .where(and(eq(stepRuns.runnerId, source.id), inArray(stepRuns.status, ACTIVE_STEP), inArray(runs.status, ACTIVE_RUN), isNotNull(stepRuns.sessionId)));
     for (const { sessionId } of sessions) for (const t of runnerServers(await sessionTooling(context.db, sessionId!), source.id)) live.add(t.id);
   }
-  const moved: { id: string; name: string; polls: string[]; otherPolls: boolean }[] = [];
+  const moved: { id: string; name: string; polls: string[]; otherPolls: boolean; abandoned: boolean }[] = [];
   const left: { id: string; name: string; reasons: ToolLeft[] }[] = [];
   for (const candidate of candidates) {
     const outcome = await context.db.transaction(
-      async (tx): Promise<{ reasons: ToolLeft[] } | { row: typeof tools.$inferSelect; polls: string[]; otherPolls: boolean } | null> => {
+      async (tx): Promise<{ reasons: ToolLeft[] } | { row: typeof tools.$inferSelect; polls: string[]; otherPolls: boolean; abandoned: boolean } | null> => {
         // Its poll triggers first (as a poll that starts a Job locks its trigger, then its agent, and an
         // agent save its agent, then the tool), then the tool row; both before anything is read. A page
         // being recorded waits (no Job, item or walk lands between this check and the reset), while a
@@ -77,7 +77,10 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .for("update");
         if (!tool) return null;
         const reasons = await holds(tx, tool.id, workspaceId, target.id, live.has(tool.id));
-        if (reasons.length) return { reasons };
+        // A poll whose walk can't finish (its source no longer takes the token) would hold the tool for
+        // good: a manager may move it anyway, dropping that walk and its deferred items, once told so.
+        const abandoned = reasons.includes("poll") && abandon.includes(tool.id);
+        if (reasons.some((r) => r !== "poll" || !abandoned)) return { reasons };
         const [row] = await tx
           .update(tools)
           .set({ runnerId: target.id, actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${tools.permissionRevision} + 1` })
@@ -123,9 +126,9 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           actor: { type: "user", userId: context.actorId },
           action: "tool.moved",
           resource: { type: "tool", id: tool.id },
-          details: { toolName: tool.name, runnerId: target.id, runnerName: target.name },
+          details: { toolName: tool.name, runnerId: target.id, runnerName: target.name, ...(abandoned ? { outcome: "poll-abandoned" } : {}) },
         });
-        return { row: row!, polls, otherPolls: polls.length < reset.length };
+        return { row: row!, polls, otherPolls: polls.length < reset.length, abandoned };
       },
     );
     if (!outcome) continue;
@@ -133,7 +136,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
       left.push({ id: candidate.id, name: candidate.name, reasons: outcome.reasons });
       continue;
     }
-    moved.push({ id: candidate.id, name: candidate.name, polls: outcome.polls, otherPolls: outcome.otherPolls });
+    moved.push({ id: candidate.id, name: candidate.name, polls: outcome.polls, otherPolls: outcome.otherPolls, abandoned: outcome.abandoned });
     // Discovered again on the target, after the commit: a hub round trip holds no row.
     await refreshRunnerActions(context.db, context.hub, outcome.row);
   }

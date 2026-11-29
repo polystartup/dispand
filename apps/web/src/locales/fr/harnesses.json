@@ -357,6 +357,8 @@
       "job": "un Job lancé par son relevé est ouvert",
       "poll": "son relevé a des éléments en attente ou un parcours en cours"
     },
-    "toolsHere": "Outils encore sur ce runner : {{names}}. Déplacez à nouveau quand ce qui les retient sera fini."
+    "toolsHere": "Outils encore sur ce runner : {{names}}. Déplacez à nouveau quand ce qui les retient sera fini.",
+    "abandon": "Déplacer {{name}} quand même, en abandonnant le parcours de son relevé et ses éléments en attente",
+    "abandoned": "Le parcours du relevé de {{name}} et ses éléments en attente ont été abandonnés."
   }
 }

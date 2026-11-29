@@ -357,6 +357,8 @@
       "job": "a Job its poll started is open",
       "poll": "its poll has items waiting or a walk under way"
     },
-    "toolsHere": "Runner tools still on this runner: {{names}}. Move again once what holds them ends."
+    "toolsHere": "Runner tools still on this runner: {{names}}. Move again once what holds them ends.",
+    "abandon": "Move {{name}} anyway, dropping its poll's walk and waiting items",
+    "abandoned": "The walk of {{name}}'s poll and its waiting items were dropped."
   }
 }

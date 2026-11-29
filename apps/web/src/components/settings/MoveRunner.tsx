@@ -54,13 +54,16 @@ export function MoveRunner({ runner }: { runner: Runner }) {
   const [movedTo, setMovedTo] = useState("");
   const move = useMutation(orpc.runners.move.mutationOptions());
   const target = others.find((r) => r.id === targetId);
+  // The runner moved to, kept for a second move of tools left behind (`abandon`: their stuck walks dropped).
+  const [movedToId, setMovedToId] = useState("");
   if (!others.length) return null;
 
-  async function run() {
+  async function run(to = targetId, abandon: string[] = []) {
     setError(null);
     try {
-      await move.mutateAsync({ runnerId: runner.id, targetId });
-      setMovedTo(target?.name ?? "");
+      await move.mutateAsync({ runnerId: runner.id, targetId: to, abandon });
+      setMovedTo(others.find((r) => r.id === to)?.name ?? "");
+      setMovedToId(to);
     } catch (e) {
       setError(refusal(e, t("move.failed")));
     }
@@ -98,7 +101,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
         <div className="space-y-3 rounded-xl border border-line p-4">
           <p>{t("move.confirm", { from: runner.name, to: target.name })}</p>
           <div className="flex gap-2">
-            <Button type="button" disabled={move.isPending} onClick={() => void run()}>
+            <Button type="button" disabled={move.isPending} onClick={() => void run(targetId)}>
               {t("move.button")}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>
@@ -123,6 +126,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
           {done.codex && <p className="text-muted">{t("move.codex")}</p>}
           {done.tools.moved.map((tool) => (
             <p key={tool.id} className="text-muted">
+              {tool.abandoned && `${t("move.abandoned", { name: tool.name })} `}
               {t(tool.polls.length || tool.otherPolls ? "move.toolPolls" : "move.tool", {
                 name: tool.name,
                 polls: [...tool.polls, ...(tool.otherPolls ? [t("move.otherPolls")] : [])].join(", "),
@@ -130,9 +134,15 @@ export function MoveRunner({ runner }: { runner: Runner }) {
             </p>
           ))}
           {done.tools.left.map((tool) => (
-            <p key={tool.id} className="text-muted">
-              {t("move.toolLeft", { name: tool.name, reasons: tool.reasons.map((r) => t(`move.reason.${r}`)).join(", ") })}
-            </p>
+            <div key={tool.id} className="space-y-1">
+              <p className="text-muted">{t("move.toolLeft", { name: tool.name, reasons: tool.reasons.map((r) => t(`move.reason.${r}`)).join(", ") })}</p>
+              {/* Only its poll holds it: a walk that can't finish may be dropped, with its waiting items, to move it. */}
+              {tool.reasons.length === 1 && tool.reasons[0] === "poll" && (
+                <Button type="button" variant="outline" size="sm" disabled={move.isPending} onClick={() => void run(movedToId, [tool.id])}>
+                  {t("move.abandon", { name: tool.name })}
+                </Button>
+              )}
+            </div>
           ))}
           <p className="text-muted">{t("move.folders")}</p>
         </div>

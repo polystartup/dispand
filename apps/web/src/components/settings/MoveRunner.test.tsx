@@ -60,7 +60,7 @@ test("MoveRunner › a manager moves the harnesses to another runner, asked once
   expect(screen.getByText("Move the harnesses of Old box to New box?")).toBeTruthy();
   expect(fake.runners.move).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Move the harnesses" }));
-  expect(fake.runners.move.mock.calls[0]![0]).toEqual({ runnerId: "r_old", targetId: "r_new" });
+  expect(fake.runners.move.mock.calls[0]![0]).toEqual({ runnerId: "r_old", targetId: "r_new", abandon: [] });
   const done = await screen.findByText("2 harnesses moved to New box.");
   expect(done.parentElement!.textContent).toContain("Set allowBypass on New box for what runs in bypass mode: Codex.");
   expect(done.parentElement!.textContent).toContain("Ordinary Codex chats need gVisor on the other runner.");
@@ -80,4 +80,29 @@ test("MoveRunner › the card lists what still runs on the runner, and the delet
   expect(screen.queryByText("Move to another runner")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Delete" }));
   expect(screen.getByText(/Work still runs on this runner, or waits for it/)).toBeTruthy();
+});
+
+test("MoveRunner › a tool its stuck poll holds can be moved anyway, its walk and waiting items dropped, on the manager's word", async () => {
+  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.move.mockResolvedValueOnce({
+    harnesses: [{ id: "h1", name: "Claude" }],
+    bypass: [],
+    codex: false,
+    tools: { moved: [], left: [{ id: "t1", name: "Local mail", reasons: ["poll"] }] },
+  });
+  fake.runners.move.mockResolvedValueOnce({
+    harnesses: [],
+    bypass: [],
+    codex: false,
+    tools: { moved: [{ id: "t1", name: "Local mail", polls: ["New mail"], otherPolls: false, abandoned: true }], left: [] },
+  });
+  const user = userEvent.setup();
+  sheet();
+  await user.click(await screen.findByLabelText("Other runner"));
+  await user.click(await screen.findByRole("option", { name: "New box" }));
+  await user.click(screen.getByRole("button", { name: "Move the harnesses" }));
+  await user.click(screen.getByRole("button", { name: "Move the harnesses" }));
+  await user.click(await screen.findByRole("button", { name: "Move Local mail anyway, dropping its poll's walk and waiting items" }));
+  expect(fake.runners.move.mock.calls[1]![0]).toEqual({ runnerId: "r_old", targetId: "r_new", abandon: ["t1"] });
+  expect(await screen.findByText(/The walk of Local mail's poll and its waiting items were dropped\./)).toBeTruthy();
 });
