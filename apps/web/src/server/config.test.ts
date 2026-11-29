@@ -93,7 +93,7 @@ test("file:// marketplaces only in development, and only when asked", () => {
 });
 
 test("the one-workspace limit is lifted only in development, on an in-memory database, and only when asked", () => {
-  expect(loadServerConfig({ ...full, DISPAND_UNLIMITED_WORKSPACES: "1" }, "production").unlimitedWorkspaces).toBeUndefined();
+  expect(loadServerConfig({ ...full, DATABASE_URL: "pglite://memory", DISPAND_UNLIMITED_WORKSPACES: "1" }, "production").unlimitedWorkspaces).toBeUndefined();
   expect(loadServerConfig({ DATABASE_URL: "pglite://./.data/db", DISPAND_UNLIMITED_WORKSPACES: "1" }, "development").unlimitedWorkspaces).toBeUndefined();
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development").unlimitedWorkspaces).toBeUndefined();
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_UNLIMITED_WORKSPACES: "1" }, "development").unlimitedWorkspaces).toBe(true);
