@@ -65,6 +65,8 @@ jobs:
         with:
           context: .
           push: true
+          # The release's commit, which main's push also published the runner image of (`sha-<sha>`): Settings names it.
+          build-args: DISPAND_COMMIT=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 

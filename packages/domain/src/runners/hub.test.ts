@@ -939,8 +939,9 @@ test("runners.list › an outdated container runner gets the image update for th
     ahead: false,
     imageUpdate: {
       image: IMAGE,
-      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && docker compose up -d -t 30`,
-      vm: `sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner && curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | sudo bash`,
+      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && docker compose up -d --pull never -t 30`,
+      // The script of the server's commit, fetched before the runner stops.
+      vm: `curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh -o cloud-init.sh && sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm dispand-runner; sudo bash cloud-init.sh; }`,
     },
   });
   expect(container).not.toHaveProperty("updateCommand");
@@ -998,6 +999,9 @@ test("runners.list › a server built without a recorded commit names the latest
   expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION - 1) })).toBe(426);
   const [listed] = await call(router.runners.list, undefined, { context });
   expect(listed).toMatchObject({ imageUpdate: { image: "ghcr.io/polystartup/dispand-runner:latest" } });
+  expect((listed as { imageUpdate: { vm: string } }).imageUpdate.vm).toContain(
+    "https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh",
+  );
 });
 
 test("a runner last seen before protocol 2 is outdated", async () => {

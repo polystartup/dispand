@@ -8,7 +8,7 @@ import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
-import { imageUpdate, runnerImage } from "./image.ts";
+import { imageUpdate } from "./image.ts";
 import { createRunner, revokeRunner } from "./pairing.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { workspacePlugin, workspaceSkills } from "./workspace-plugin.ts";
@@ -46,7 +46,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
   // An outdated runner can't connect (the hub answers 426, or 400 to one ahead of it) until it runs
   // this server's build, updated in place: its config and token stay. The container runner pulls the
   // image built from this server's commit; the bare install installs the build this server serves.
-  const update = imageUpdate(runnerImage(context.commit));
+  const update = imageUpdate(context.commit);
   const updateCommand = `curl -fsSL ${context.auth.options.baseURL}/runner/install.sh | sh -s -- --update`;
   return Promise.all(
     rows.map(async ({ protocolVersion, ...row }) => {
