@@ -26,7 +26,8 @@
     "run": "Run",
     "version": "Version {{version}}",
     "started": "Started {{when}}",
-    "took": "took {{duration}}"
+    "took": "took {{duration}}",
+    "contentRemoved": "Retention removed this run's content on {{when}}. What happened stays: its steps, times, who or what started it and its token counts."
   },
   "list": {
     "failed": "Could not load the runs.",
@@ -34,7 +35,8 @@
     "emptyText": "Runs started from Home show up here, with what each step did.",
     "workflow": "Workflow",
     "job": "Job",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "contentRemoved": "Content removed"
   },
   "trigger": {
     "consult": "Consulted by another agent",
@@ -78,5 +80,7 @@
     "acknowledge": "Acknowledge",
     "hint": "It leaves its person's Inbox; the run stays failed.",
     "acknowledgeFailed": "Could not acknowledge it. Try again."
-  }
+  },
+  "transcriptRemoved_one": "{{count}} message, removed by retention",
+  "transcriptRemoved_other": "{{count}} messages, removed by retention"
 }

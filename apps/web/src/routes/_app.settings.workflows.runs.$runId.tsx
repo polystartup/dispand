@@ -117,6 +117,11 @@ function RunPage() {
           </p>
         )}
         {check.data && <RunFailure runId={run.id} access={check.data} />}
+        {run.contentRemovedAt && (
+          <p role="status" className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] text-muted shadow-card">
+            {t("page.contentRemoved", { when: format.date(run.contentRemovedAt) })}
+          </p>
+        )}
       </header>
       {canManage && run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       <RunSteps state={state} def={workflow.data?.def ?? job.data} agentNames={agentNames} peopleNames={peopleNames} />

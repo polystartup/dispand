@@ -39,6 +39,19 @@ test("the runs list names each Job's agent, and a deleted one as “<name> (Dele
   expect(screen.getByText("Order drafter (Deleted)")).toBeTruthy();
 });
 
+test("a run whose content retention removed is still listed, and says so", async () => {
+  fake.runs.list.mockResolvedValue([{ ...job("run_1", "agent_1", null), contentRemovedAt: new Date("2026-04-01T09:00:00Z") }, job("run_2", "agent_1", null)]);
+  fake.workflows.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findAllByText("Clerk")).toHaveLength(2);
+  expect(screen.getAllByText("· Content removed")).toHaveLength(1);
+});
+
 test("the runs list is in French, and shows the built-in agent as Stem", async () => {
   const { I18nextProvider } = await import("react-i18next");
   const { createI18n } = await import("../../lib/i18n.ts");

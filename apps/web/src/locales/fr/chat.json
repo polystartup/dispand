@@ -143,5 +143,6 @@
   "jobOpen": "Ouvrir",
   "jobStale": "Pas à jour : dernière réception à {{time}}",
   "jobLastActivity": "Dernière activité le {{time}}",
-  "jobEnded": "Terminé le {{time}}"
+  "jobEnded": "Terminé le {{time}}",
+  "contentRemoved": "La conservation des données a effacé le contenu de cette conversation le {{when}}. Commencez une nouvelle conversation pour continuer."
 }

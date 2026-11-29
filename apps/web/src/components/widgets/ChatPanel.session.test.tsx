@@ -207,6 +207,25 @@ test("stopping in the background retains its draft, quote, file and skill in the
   );
 });
 
+test("a chat whose content retention removed takes no message, whatever its steps were left as", async () => {
+  fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }) =>
+    (async function* () {
+      const emptied = snapshot(runId);
+      // Its chat step left pending by a failed run: still the composer stays closed.
+      yield {
+        type: "snapshot",
+        ...emptied,
+        run: { ...emptied.run, status: "failed", contentRemovedAt: at },
+        steps: [{ ...emptied.steps[0]!, status: "pending" }],
+      };
+    })(),
+  );
+  mountSession([{ surfaceKey: "left", runId: "run_1" }]);
+  const left = within(screen.getByRole("region", { name: "left" }));
+  expect(await left.findByText(/^Retention removed this conversation's content/)).toBeTruthy();
+  expect(left.queryByRole("button", { name: "Send" })?.hasAttribute("disabled") ?? true).toBe(true);
+});
+
 test("two widgets showing the same Job have independent composers", async () => {
   const { user, show } = mountSession([
     { surfaceKey: "left", runId: "run_1" },

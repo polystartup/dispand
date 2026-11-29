@@ -166,7 +166,8 @@ function withoutShownTraces(rows: Message[]): Message[] {
  * expired), in the order they came. A consult is a line, not a question.
  */
 export function threadMessages(run: RunSnapshot | null, chatStepId: string | undefined): ThreadMessageLike[] {
-  if (!run || !chatStepId) return [];
+  // Its content retention removed: the thread says so in their place (`ChatThreadView`).
+  if (!run || !chatStepId || run.run.contentRemovedAt) return [];
   return groupTraces(
     [
       ...withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId)).map((m) => ({

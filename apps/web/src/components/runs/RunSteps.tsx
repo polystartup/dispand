@@ -175,11 +175,15 @@ function StepCard({
             <pre className="whitespace-pre-wrap break-words text-[13px]">{step.prompt}</pre>
           </Fold>
         )}
-        {transcript.length > 0 && (
-          <Fold title={t("transcript", { count: transcript.length })}>
-            <ChatTranscript messages={transcript} />
-          </Fold>
-        )}
+        {transcript.length > 0 &&
+          (state.run.contentRemovedAt ? (
+            // Its words went with retention: how many messages there were stays.
+            <p className="text-[13px] text-muted">{t("transcriptRemoved", { count: transcript.length })}</p>
+          ) : (
+            <Fold title={t("transcript", { count: transcript.length })}>
+              <ChatTranscript messages={transcript} />
+            </Fold>
+          ))}
         {asked.length > 0 && (
           <Fold title={t("questions", { count: asked.length })} open={asked.some((q) => q.yoursToConsent || q.recovery)}>
             <ol className="flex flex-col gap-3">
