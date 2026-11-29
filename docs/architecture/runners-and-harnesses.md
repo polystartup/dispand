@@ -49,9 +49,10 @@
   runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
   transaction locks both runner rows, refuses a target that never connected or can't run a moved
   harness (its CLI, and what `cliProblem` asks of a start) and a source that holds a personal
-  enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. Then
-  `Engine.runnerMoved` frees pending steps a former session left pinned to the source, which follow
-  their harness like any step not started yet; a chat's next session follows it too. Live sessions,
+  enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. A step
+  not started yet follows its harness: a fresh start's scope is checked against the runner its
+  harness names then (`openSession`), not one a former session left on the row, which may be
+  revoked; a chat's next session follows it too. Live sessions,
   and steps that resume one, stay where they ran until they end. `runners.work` lists what is
   still pinned to a runner, the Jobs the person may read, and tells a manager whether others remain.
   A workspace manager can call

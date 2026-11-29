@@ -2277,22 +2277,6 @@ export class Engine {
   }
 
   /** A runner was revoked: its open sessions never come back, so their steps (and runs) fail. */
-  /**
-   * The runner's harnesses moved to another (`runners.move`), in the move's own transaction. A step
-   * with no session yet starts on its harness's runner by itself, but one a former session left
-   * pending keeps this runner's id, for which a later revoke would fail it (`lostScope`): it is freed
-   * of it. Live sessions, and steps that resume one, stay where they ran.
-   */
-  async runnerMoved(tx: Tx, runnerId: string): Promise<number> {
-    const freed = await tx
-      .update(stepRuns)
-      .set({ runnerId: null })
-      .where(and(eq(stepRuns.runnerId, runnerId), eq(stepRuns.status, "pending"), isNull(stepRuns.sessionId)))
-      .returning({ id: stepRuns.id });
-    spanEvent("engine.runnerMoved", { "dispand.runner.id": runnerId, "dispand.steps": freed.length });
-    return freed.length;
-  }
-
   async runnerRevoked(runnerId: string): Promise<void> {
     const open = await this.db
       .select()
@@ -3457,7 +3441,9 @@ export class Engine {
     // With escalation on, a question with nobody named reaches a person (`firstHop`): `ask` is offered even with nobody listed.
     if (modes && modes.escalate !== "disabled") start.escalate = true;
     if (modes?.prefer && modes.consult !== "disabled" && modes.escalate !== "disabled") start.preferAgents = true;
-    if (await this.refusedForScope(step)) return;
+    // A fresh start goes to its harness's runner as it is now, not to one a former session left on
+    // the row (its harness moved since, `runners.move`), which may be revoked.
+    if (await this.refusedForScope(step, isCloud(harness) ? step.runnerId : harness.runnerId)) return;
     // A person waits on a manual run; the other starts are new work.
     const cls: QueueClass = run.trigger.type === "manual" ? "person" : "new";
     const held: Out[] = [];
@@ -3886,8 +3872,9 @@ export class Engine {
    * action stopped being pollable, however long its start waited (a runner offline, a resume).
    * Called right before each start of its session is sent; fails the step and says so when it must not go.
    */
-  private async refusedForScope(step: StepRow): Promise<boolean> {
-    const problem = await lostScope(this.db, step.runId, step.runnerId);
+  /** `runnerId`: the runner it goes to, by default the one on its row. */
+  private async refusedForScope(step: StepRow, runnerId = step.runnerId): Promise<boolean> {
+    const problem = await lostScope(this.db, step.runId, runnerId);
     if (!problem) return false;
     await this.failNow(step, problem);
     return true;

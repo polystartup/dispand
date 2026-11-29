@@ -41,9 +41,6 @@ const move = managerProcedure.input(z.object({ runnerId: z.string(), targetId: z
       .where(eq(subscriptionEnrollments.runnerId, source.id))
       .limit(1);
     if (enrolled) throw new ORPCError("CONFLICT", message("runners.move.enrolled"));
-    // Steps a former session left pinned to the source, freed with the move (nothing is lost between
-    // the two), and before the harness rows are locked: a session's start locks its step, then its harness.
-    await context.engine.runnerMoved(tx, source.id);
     const list = await tx
       .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode })
       .from(harnesses)

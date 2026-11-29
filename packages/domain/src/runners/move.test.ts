@@ -68,15 +68,20 @@ test("runners.move › moves every harness, and every open step without a live s
   expect(moved).toMatchObject({ bypass: ["Codex"], codex: true });
   const rows = await s.context.db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses);
   expect(rows.filter((h) => [s.harness.id, codex.id].includes(h.id)).map((h) => h.runnerId)).toEqual([s.target, s.target]);
-  expect((await s.context.db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.id, left!.id)))[0]!.runnerId).toBeNull();
   // One Audit row per harness moved: ids and names only.
   const logged = await s.context.db.select().from(audit).where(eq(audit.action, "workspace.harnessMoved"));
   expect(logged.map((r) => r.details).sort((a, b) => String(a.harnessName).localeCompare(String(b.harnessName)))).toEqual([
     { harnessName: "Claude", runnerId: s.target, runnerName: "New" },
     { harnessName: "Codex", runnerId: s.target, runnerName: "New" },
   ]);
-  // Nothing is left on the source: it can be revoked.
+  // Nothing is left on the source: it can be revoked. The pending step, though its row still names
+  // the source, starts on its harness's runner, never failed for the revoked one.
   await call(router.runners.revoke, { runnerId: s.source }, { context: s.context });
+  await s.context.engine.recover();
+  await vi.waitFor(async () => {
+    const [step] = await s.context.db.select({ status: stepRuns.status, runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.id, left!.id));
+    expect(step).toEqual({ status: "running", runnerId: s.target });
+  });
 });
 
 test("runners.move › refuses a target that lacks a harness's CLI or model key, or never connected, and a source that holds an enrollment", async () => {
