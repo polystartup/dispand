@@ -197,12 +197,19 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   expect(await access(s.max)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
-  for (const as of [s.mia, s.max, s.bob])
-    expect(await access(as)).toMatchObject({ acknowledged: { at: expect.any(Date), by: "user_max" }, canAcknowledge: false });
+  for (const as of [s.mia, s.max]) expect(await access(as)).toMatchObject({ acknowledged: { at: expect.any(Date), by: "user_max" }, canAcknowledge: false });
+  // A member who only reads the Job doesn't see who saw to it.
+  expect(await access(s.bob)).toMatchObject({ acknowledged: null, canAcknowledge: false });
   // Acknowledged on upgrade, or by a person deleted since: by nobody.
   const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
   expect(await access(s.context, old)).toEqual({ canManage: true, acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null }, canAcknowledge: false });
-  // Nothing to see to on a run that didn't fail by itself.
-  const stopped = await s.run({ error: STOPPED });
+  // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
+  const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
   expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false });
+  // Seen to in the run's own workspace, whichever one the request names.
+  const { a } = await secondWorkspace(s.context, "ws_other");
+  const here = { ...s.context, headers: a.headers };
+  const elsewhere = await s.run({ workspaceId: "ws_other", agentId: null });
+  expect(await access(here, elsewhere)).toMatchObject({ canAcknowledge: true });
+  expect(await s.acknowledge(here, elsewhere)).toEqual({ acknowledged: true });
 });

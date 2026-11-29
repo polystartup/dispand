@@ -21,6 +21,8 @@ export function RunFailure({ runId, access }: { runId: string; access: Pick<Acce
         void queryClient.invalidateQueries({ queryKey: orpc.runs.access.key({ input: { runId } }) });
         void queryClient.invalidateQueries({ queryKey: orpc.runs.failures.key() });
         void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
+        // Its Audit row, which the run's own list (stopped polling once the run ended) reads.
+        void queryClient.invalidateQueries({ queryKey: orpc.audit.list.key() });
       },
     }),
   );

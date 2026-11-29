@@ -470,12 +470,16 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       .where(and(eq(runsTable.id, input.runId), readableRun(context)));
     if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
     const failure = await failureOf(context.db, input.runId);
-    // A Job never acknowledges (`runs.acknowledge` refuses it).
-    const role = failure?.open && !context.job ? await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId) : null;
+    // Its person and its workspace's managers see to a failure, and only they see who did and when;
+    // a Job never does (`runs.acknowledge` refuses it).
+    const may =
+      !!failure &&
+      !context.job &&
+      mayAcknowledge(row, context.ownerId, await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId));
     return {
       canManage: row.ownerId === context.ownerId,
-      acknowledged: failure?.at ? { at: failure.at, by: failure.by } : null,
-      canAcknowledge: !!failure?.open && !context.job && mayAcknowledge(row, context.ownerId, role),
+      acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
+      canAcknowledge: may && !!failure?.open,
     };
   });
 });
@@ -718,11 +722,16 @@ const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(co
  * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
  * Its person's streams then hear that what needs them changed.
  */
-const acknowledge = memberProcedure
+const acknowledge = signedInProcedure
   .use(notJob)
   .input(runInput)
   .handler(async ({ input, context }) => {
-    const done = await acknowledgeFailure(context.db, asReader(context), context.access, input.runId);
+    // In the run's own workspace, with the caller's role there, as `runs.access` offers it.
+    const placed = await placeOfRun(context.db, input.runId);
+    const done = await inPlacedScope(context, placed, runNotFound, async () => {
+      const role = await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId);
+      return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId);
+    });
     if (!done) throw runNotFound();
     if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
     return { acknowledged: done.acknowledged };

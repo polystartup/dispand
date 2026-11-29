@@ -17,13 +17,9 @@ export const attentionKey = (workspaceId: string, userId: string) => `${workspac
  * `STOPPED`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
  * consult's Job (the Job that asked gets its failure), not acknowledged yet.
  */
-const unacknowledgedFailure = () =>
-  and(
-    eq(runs.status, "failed"),
-    or(isNull(runs.error), ne(runs.error, STOPPED)),
-    sql`coalesce(${runs.cause}->>'kind', '') <> 'consult'`,
-    isNull(runs.failureAcknowledgedAt),
-  );
+const failedByItself = () =>
+  and(eq(runs.status, "failed"), or(isNull(runs.error), ne(runs.error, STOPPED)), sql`coalesce(${runs.cause}->>'kind', '') <> 'consult'`);
+const unacknowledgedFailure = () => and(failedByItself(), isNull(runs.failureAcknowledgedAt));
 
 /** The failures that need the reader in `workspaceId`: their own, as the bell counts and the Inbox lists them. */
 export const failureNeedsYou = (reader: RunReader, workspaceId: string) =>
@@ -62,16 +58,17 @@ export const mayAcknowledge = (run: { ownerId: string | null }, userId: string, 
   run.ownerId === userId || role === "owner" || role === "manager";
 
 /**
- * A run's failure as its page shows it: when it was acknowledged and by whom (by name; none for one
- * acknowledged on upgrade, or by a person deleted since), and whether it still waits for one.
+ * A run's failure as its page shows it, for a run that failed by itself: when it was acknowledged
+ * and by whom (by name; none for one acknowledged on upgrade, or by a person deleted since), and
+ * whether it still waits for one. Null for any other run (one stopped is a decision, not a failure).
  */
 export async function failureOf(db: Db, runId: string) {
   const [row] = await db
-    .select({ ownerId: runs.ownerId, open: sql<boolean>`(${unacknowledgedFailure()}) is true`, at: runs.failureAcknowledgedAt, by: user.name })
+    .select({ open: sql<boolean>`(${isNull(runs.failureAcknowledgedAt)}) is true`, at: runs.failureAcknowledgedAt, by: user.name })
     .from(runs)
     .leftJoin(user, eq(user.id, runs.failureAcknowledgedBy))
-    .where(eq(runs.id, runId));
-  return row;
+    .where(and(eq(runs.id, runId), failedByItself()));
+  return row ?? null;
 }
 
 /**
