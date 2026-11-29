@@ -1,19 +1,22 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../lib/query-client.ts";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 const { workspace, organization } = fake;
+const invalidate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
+  useRouter: () => ({ invalidate }),
 }));
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
+const { forgetHandover, useHandover } = await import("../lib/handover-notice.ts");
 const { Route } = await import("./_app.settings.people.tsx");
 const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
@@ -22,6 +25,7 @@ const member = { userId: "member", name: "Sam", email: "sam@example.com", role: 
 
 afterEach(() => {
   cleanup();
+  forgetHandover();
   vi.resetAllMocks();
 });
 
@@ -164,6 +168,39 @@ test("the organization's owner deletes a person after a confirmation that says h
   expect(organization.archiveMember.mock.calls[0]?.[0]).toEqual({ userId: "member" });
   // Now in Deleted people, restorable.
   expect(await screen.findByRole("button", { name: "Restore Sam" })).toBeTruthy();
+});
+
+test("handing ownership over reads the person's roles again, then says who owns the organization", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  let done!: () => void;
+  organization.transferOwnership.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        done = () => resolve({ transferred: true });
+      }),
+  );
+  organization.directory.mockResolvedValue({
+    workspaces: [{ workspaceId: "w", name: "Engineering" }],
+    people: [
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", workspaces: [] },
+    ],
+  });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Make owner: Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make owner" }));
+  // As over a network: the answer comes once the dialog has closed and given its focus away.
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Saving…"));
+  done();
+  const said = await screen.findByText("Sam now owns the organization.");
+  expect(said).toBe(document.activeElement);
+  expect(invalidate).toHaveBeenCalledOnce();
+  // With no role left, the no-workspace screen that replaces this page says it too.
+  expect(renderHook(useHandover).result.current).toBe("Sam");
+  // The owner's reads, which would now be refused, aren't made again.
+  expect(organization.directory).toHaveBeenCalledOnce();
 });
 
 test("a workspace manager who doesn't own the organization sees no Delete and no Deleted people", async () => {

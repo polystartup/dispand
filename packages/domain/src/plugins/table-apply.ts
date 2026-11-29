@@ -27,7 +27,8 @@ export type TablePlan = {
 };
 /** The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own). */
 export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }) {
-  const rowsOf = await db.select().from(tablesTable).where(eq(tablesTable.pluginId, row.id));
+  // In a fixed order: an update's token hashes the plans in this order.
+  const rowsOf = await db.select().from(tablesTable).where(eq(tablesTable.pluginId, row.id)).orderBy(asc(tablesTable.id));
   const local = await db
     .select({ id: tablesTable.id, name: tablesTable.name })
     .from(tablesTable)

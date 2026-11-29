@@ -115,7 +115,17 @@
     "effortDefault": "Défaut du fournisseur",
     "low": "Faible",
     "medium": "Moyen",
-    "high": "Élevé"
+    "high": "Élevé",
+    "invalid": {
+      "name": "Saisissez un nom de 100 caractères au plus.",
+      "baseUrl": "Saisissez une adresse http:// ou https://.",
+      "apiKey": "La clé est trop longue.",
+      "model": "Saisissez un identifiant de modèle de 200 caractères au plus.",
+      "systemPrompt": "Le prompt est trop long ou contient un caractère qui ne peut pas être enregistré.",
+      "maxTokens": "Saisissez un nombre entier de 1 à 1 000 000.",
+      "temperature": "Saisissez un nombre de 0 à 2.",
+      "baseUrlCredentials": "Retirez l'identifiant et le mot de passe de l'adresse : la clé a son propre champ."
+    }
   },
   "addRunner": {
     "createFailed": "Impossible de créer le runner. Vérifiez le nom et réessayez.",

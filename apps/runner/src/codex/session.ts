@@ -18,6 +18,7 @@ import {
   REQUEST_APPROVAL_DESCRIPTION,
   REQUEST_APPROVAL_INPUT_SCHEMA,
   type SessionStart,
+  TOOL_TEXTS,
 } from "@dispand/runner-protocol";
 import { CODEX_DENIAL_UNSUPPORTED, nativePermissions, nativeRuleForCall } from "../native-permissions.ts";
 import { codexDenied, codexDeniedEdit, sandboxDenied } from "../boundary.ts";
@@ -249,10 +250,10 @@ function codexInput(ctx: {
     drop() {
       waiting.length = 0;
     },
-    send(text: string) {
+    send: (text: string) => {
       if (admit(text)) say(text);
     },
-    steer(target: string, text: string): Promise<"steered" | "queued"> {
+    steer: (target: string, text: string): Promise<"steered" | "queued"> => {
       if (!admit(text)) return Promise.resolve("queued");
       const codex = state.rpc;
       if (!state.running || target !== state.turnId || !codex || !state.threadId) {
@@ -516,7 +517,7 @@ function codexNotifications(ctx: {
   }
 
   return {
-    receive(n: ServerNotification) {
+    receive: (n: ServerNotification) => {
       // A throw here would escape the app-server's stdout listener and end the runner with every
       // session on it. A notification this session can't follow (a Codex whose shapes differ) ends it.
       try {
@@ -589,7 +590,7 @@ export function codexThreadOptions(ctx: {
   const spec = {
     type: "function" as const,
     name: SUBMIT_OUTPUTS,
-    description: "Hand your results back to Dispand. Call it once you have every value.",
+    description: TOOL_TEXTS.submitOutputsDescription,
     inputSchema: {
       type: "object",
       properties: Object.fromEntries(start.expectedOutputs.map((f) => [f.name, { type: "string", description: f.description ?? f.name }])),

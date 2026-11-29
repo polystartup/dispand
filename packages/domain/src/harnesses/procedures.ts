@@ -6,19 +6,15 @@ import type { Db } from "../db/client.ts";
 import { agents, harnesses as harnessesTable, runners, stepRuns } from "../db/schema.ts";
 import { listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
-import { base, manager, member } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
-import { apiKeyAad, CLOUD_KINDS, loadCloudHarness, type CloudKind } from "./cloud.ts";
+import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
+import { CloudFields, cloudRefusal, type CloudKind, isLoopback, Name, withoutCredentials } from "./model.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
-
-const reader = base.use(member);
-const writer = base.use(manager);
 
 /** A model the CLI is started with (`--model`): an alias like `opus` or a full model id. */
 export const ModelName = StorableText(100).trim().min(1);
-
-const Name = z.string().trim().min(1).max(100);
 
 const CliShared = {
   // Optional: CLI harnesses came first, and callers still send them without a type.
@@ -31,22 +27,6 @@ const CliShared = {
 const ClaudeFields = z.object({ ...CliShared, kind: z.literal("claude-code"), permissionMode: ClaudePermissionMode });
 const CodexFields = z.object({ ...CliShared, kind: z.literal("codex"), permissionMode: CodexPermissionMode });
 
-const CloudFields = z.object({
-  type: z.literal("cloud"),
-  name: Name,
-  kind: z.enum(CLOUD_KINDS),
-  baseUrl: z
-    .url({ protocol: /^https?$/ })
-    .max(2000)
-    .optional(),
-  // Omitted on update: keep the stored key. "": no key (clears it on update).
-  apiKey: z.string().trim().max(4000).optional(),
-  model: z.string().trim().min(1).max(200),
-  systemPrompt: StorableText(100_000),
-  maxTokens: z.int().min(1).max(1_000_000).optional(),
-  effort: z.enum(["low", "medium", "high"]).optional(),
-  temperature: z.number().min(0).max(2).optional(),
-});
 type CloudFields = z.infer<typeof CloudFields>;
 
 const Fields = z.union([ClaudeFields, CodexFields, CloudFields]);
@@ -63,7 +43,8 @@ function toHarness(row: Row) {
       name,
       type: "cloud" as const,
       kind: row.kind as CloudKind,
-      ...(baseUrl === null ? {} : { baseUrl }),
+      // Never a user name or password an older save kept in it.
+      ...(baseUrl === null ? {} : { baseUrl: withoutCredentials(baseUrl) }),
       model: model ?? "",
       systemPrompt: systemPrompt ?? "",
       ...(maxTokens === null ? {} : { maxTokens }),
@@ -78,29 +59,15 @@ function toHarness(row: Row) {
     : { ...cli, kind: "claude-code" as const, permissionMode: row.permissionMode! };
 }
 
-/** Plain http only reaches this machine: a key never crosses the network in clear. */
-export function isLoopback(url: URL): boolean {
-  const host = url.hostname;
-  return host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
 function bad(key: MessageKey, values?: MessageValues): never {
   throw new ORPCError("BAD_REQUEST", message(key, values));
-}
-
-/** The rules the schema can't say alone. `hasKey`: whether the harness will hold a key. */
-function checkCloud(kind: CloudKind, baseUrl: string | undefined, hasKey: boolean) {
-  if (kind === "openai-compatible" && !baseUrl) bad("harness.cloud.needsBaseUrl");
-  if (kind !== "openai-compatible" && !hasKey) bad("harness.cloud.needsKey");
-  if (hasKey && baseUrl && new URL(baseUrl).protocol === "http:" && !isLoopback(new URL(baseUrl))) {
-    bad("harness.cloud.keyHttps");
-  }
 }
 
 function cloudValues(fields: CloudFields, id: string, secrets: SecretBox, keptSealed: string | null) {
   if (fields.temperature !== undefined && fields.kind !== "openai-compatible") bad("harness.cloud.temperature");
   const sealed = fields.apiKey === undefined ? keptSealed : fields.apiKey === "" ? null : secrets.seal(fields.apiKey, apiKeyAad(id));
-  checkCloud(fields.kind, fields.baseUrl, sealed !== null);
+  const refused = cloudRefusal(fields.kind, fields.baseUrl, sealed !== null);
+  if (refused) bad(refused.key);
   return {
     type: "cloud" as const,
     name: fields.name,
@@ -135,7 +102,7 @@ async function find(db: Db, workspaceId: string, id: string) {
   return row;
 }
 
-const create = writer.input(Fields).handler(async ({ input, context }) => {
+const create = managerProcedure.input(Fields).handler(async ({ input, context }) => {
   const id = newId("harness");
   if (input.type === "cloud") {
     const [row] = await context.db
@@ -152,7 +119,7 @@ const create = writer.input(Fields).handler(async ({ input, context }) => {
   return toHarness(row!);
 });
 
-const update = writer
+const update = managerProcedure
   .input(z.union([ClaudeFields.extend({ id: z.string() }), CodexFields.extend({ id: z.string() }), CloudFields.extend({ id: z.string() })]))
   .handler(async ({ input, context }) => {
     const { id, ...fields } = input;
@@ -160,9 +127,11 @@ const update = writer
     if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
     let values;
     if (fields.type === "cloud") {
+      // The address is listed without a user name and password an older save kept in it: sent back as listed, it keeps them.
+      const baseUrl = current.baseUrl !== null && fields.baseUrl === withoutCredentials(current.baseUrl) ? current.baseUrl : fields.baseUrl;
       // A saved key only ever goes to the provider and URL it was saved for.
-      const sameTarget = fields.kind === current.kind && (fields.baseUrl ?? null) === current.baseUrl;
-      values = cloudValues(fields, id, context.secrets, sameTarget ? current.apiKeySealed : null);
+      const sameTarget = fields.kind === current.kind && (baseUrl ?? null) === current.baseUrl;
+      values = cloudValues({ ...fields, baseUrl }, id, context.secrets, sameTarget ? current.apiKeySealed : null);
     } else {
       // Keep existing harnesses editable when the runner or its CLI is gone.
       if (fields.runnerId !== current.runnerId || fields.kind !== current.kind) {
@@ -178,14 +147,14 @@ const update = writer
     return toHarness(row!);
   });
 
-const remove = writer.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+const remove = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await find(context.db, context.access.workspaceId, input.id);
   const [used] = await context.db.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
   if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
   await context.db.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
 });
 
-const list = reader.handler(async ({ context }) => {
+const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
     .from(harnessesTable)
@@ -194,7 +163,7 @@ const list = reader.handler(async ({ context }) => {
   return rows.map(toHarness);
 });
 
-const get = reader.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   return toHarness(await find(context.db, context.access.workspaceId, input.id));
 });
 
@@ -203,7 +172,7 @@ const get = reader.input(z.object({ id: z.string() })).handler(async ({ input, c
  * key), for any member (an agent's model is picked from it), or of what the harness form holds,
  * for a manager only. Provider failures come back as a short reason, never its body.
  */
-const models = reader
+const models = memberProcedure
   .input(
     z.union([
       z.object({ harnessId: z.string() }),
@@ -258,7 +227,7 @@ export const MaxWorking = z.number().int().min(1).max(100);
  * that runner is connected now. Never its key, base URL or settings: agents read this to pick a
  * harness.
  */
-const limits = reader.handler(async ({ context }) => {
+const limits = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select({
       id: harnessesTable.id,
@@ -300,7 +269,7 @@ const limits = reader.handler(async ({ context }) => {
  * Sets a harness's limit. Raising it starts queued steps at once; lowering it stops nothing: new
  * turns wait until the sessions working are fewer than the limit.
  */
-const setLimit = writer.input(z.object({ id: z.string(), maxWorking: MaxWorking })).handler(async ({ input, context }) => {
+const setLimit = managerProcedure.input(z.object({ id: z.string(), maxWorking: MaxWorking })).handler(async ({ input, context }) => {
   await find(context.db, context.access.workspaceId, input.id);
   await context.engine.setLimit(input.id, input.maxWorking);
   return { id: input.id, maxWorking: input.maxWorking };

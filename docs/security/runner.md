@@ -5,7 +5,7 @@
   expires after 15 minutes and is stored as SHA-256 too. `POST /runner/pair` is public and
   answers the same 401 for unknown, used and expired codes, and reads at most 1 KiB of body
   (413 past it); every request body is capped at 1 MiB by the production server (11 MiB for
-  `files.upload`, `skills.create` and `skills.update` only; a body without a length is refused). A runner is bound to its workspace before pairing.
+  `files.upload`, `files.hold`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
   CLI job placement and runner access to job attachments and agent skills check this binding.
   An upgrade with conflicting legacy runner placement waits for an explicit database administrator
   assignment. Existing bearer tokens and pairing codes keep their values.
@@ -13,7 +13,7 @@
   and closes its connection, and an upgrade still in flight is refused. A runner's
   frames are capped at 1 MiB, and its connection is closed past 1000 messages or 8 MiB waiting
   to be handled; every protocol string, list and record has a maximum. A paired runner is the
-  owner's own machine: these limits contain its mistakes, not a hostile runner, which the owner
+  owner's own machine: these limits contain its mistakes, not a hostile runner, which a workspace manager
   revokes. A runner older than the server's protocol is refused (426) only once its token is
   known, and a `tool.discovered` reply only answers a request sent to the runner that replies. A runner's events only reach the sessions the engine started on that runner; events
   for any other session are ignored. The pairing code travels in the environment
@@ -30,17 +30,17 @@
   approval broker so managed MCP calls cannot skip their per-agent permission checks. Unresolved
   file paths still ask the owner. Sessions load the user's own Claude Code settings only,
   never a run folder's `.claude/` settings, hooks, `.mcp.json` or `CLAUDE.md`, on start or
-  resume. Claude Code and Codex run as the runner machine's user, with that user's own profile:
-  its settings, instructions files, memory, hooks and sign-in. Agents on that runner therefore see
+  resume. On the bare install, Claude Code and Codex run as the runner machine's user, with that user's own profile:
+  its settings, instructions files, memory, hooks and sign-in; in the container image each CLI's home is fresh at every launch ([sessions.md](sessions.md)). Agents on that runner therefore see
   and use that profile, and whoever pairs a runner chooses that user.
   The server URL must be `https://` (plain http only to
   loopback), in the config, `pair` and `install.sh` (`--update` takes it from `config.json`,
   which it never changes, and checks it the same way).
 - **A file attached in a chat reaches only that chat's agent, and never as configuration.** The
-  owner attaches files in any chat (`files.hold`, owner-only, refused to a Job, not a tool): each
+  owner attaches files in any chat (`files.hold`: any member, refused to a Job, not a tool): each
   is held for them (no table, no Job), counted in the organization's total from then on, removed a day
   later if no message carries it. `runs.sendChat` gives the files it names to the message's Job
-  in the transaction that writes the message (`takeChatFiles`: the owner's held files only, all
+  in the transaction that writes the message (`takeChatFiles`: the sender's own held files only, all
   or none, within 20 files of 10 MiB and the Job's totals, under the Job's files lock); a Job
   can't name any (`FORBIDDEN`). A cloud model gets them as image, PDF or text input, read from
   disk at each model call and never stored in its transcript; a PDF's pages are read by pdf.js in
@@ -63,7 +63,7 @@
 ## Runner updates
 
 Installer-managed runners poll the authenticated `/runner/update` control channel independently
-of the session protocol. Only the signed-in owner can request an update of their runner.
+of the session protocol. Only a manager of the runner's workspace can request its update.
 An update executes the existing installer from the runner's locally configured server (no
 redirects), in a transient systemd user unit so it survives restarting the runner. The server
 cannot supply a command, URL or local configuration through the update request. As with the

@@ -115,6 +115,14 @@ function toTurn(response: OpenAI.Responses.Response): ModelTurn {
     toolCalls,
     raw: output,
     stop,
-    ...(response.usage ? { usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } } : {}),
+    ...(response.usage
+      ? {
+          usage: {
+            input: response.usage.input_tokens,
+            output: response.usage.output_tokens,
+            cacheRead: response.usage.input_tokens_details?.cached_tokens ?? 0,
+          },
+        }
+      : {}),
   };
 }

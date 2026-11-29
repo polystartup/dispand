@@ -12,7 +12,17 @@ export {
 export { type CliRule, type CliRuleCall, MAX_CLI_RULE_LENGTH, matchesRule, parseRule } from "./rules.ts";
 export { ID, PERMISSION_INPUT, SHORT, storable, TEXT } from "./bounds.ts";
 export { asData, consultAnswer, consultFailure, DATA_OVERHEAD, dataBlock, dataRule, dataTag } from "./data-block.ts";
-export { mcpActionName, Answer, FailureKind, HarnessEvent, OutputField, QuestionPayload, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING } from "./harness.ts";
+export {
+  mcpActionName,
+  Answer,
+  FailureKind,
+  GRANT_ENDED,
+  HarnessEvent,
+  OutputField,
+  QuestionPayload,
+  SESSION_ALREADY_RUNNING,
+  SESSION_NOT_RUNNING,
+} from "./harness.ts";
 export {
   HarnessModels,
   HarnessCommands,
@@ -52,4 +62,5 @@ export {
   REQUEST_APPROVAL_DESCRIPTION,
   REQUEST_APPROVAL_INPUT_SCHEMA,
 } from "./approval.ts";
+export { MAX_OUTPUTS_BYTES, TOOL_TEXTS } from "./tool-texts.ts";
 export { ASK, ASK_INPUT_SCHEMA, askDescription, askRequest, type AskRequest, type AskTarget, type ChoiceQuestion, offersAsk, renderAskText } from "./ask.ts";

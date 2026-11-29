@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { FakeRunner } from "./fake-runner.ts";
+import { rpc, writer } from "./fixtures.ts";
 import { openApp } from "./session.ts";
 
 async function shots(page: Page, name: string, focus?: Locator) {
@@ -36,8 +37,6 @@ test("adding a tool with a header lists its actions, and the header shows as set
   ]);
   await openApp(page);
   await page.goto("/settings/tools");
-  await expect(page.getByText("No tool yet")).toBeVisible();
-  await shots(page, "tools-empty");
 
   await page.getByRole("button", { name: "Add MCP server" }).click();
   await page.getByLabel("Name").fill("GitHub");
@@ -73,7 +72,7 @@ test("adding a tool with a header lists its actions, and the header shows as set
   expect(server.requests.every((h) => h.authorization === "Bearer e2e-s3cret")).toBe(true);
 
   await page.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByText("No tool yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^GitHub/ })).toHaveCount(0);
 });
 
 test("the catalog searches its entries, shows a runner snippet without a key, and asks for an HTTP entry's settings", async ({ page }) => {
@@ -114,17 +113,6 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
 });
 
 /** Calls an API procedure as the signed-in owner (setup that has no screen worth driving). */
-async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
-  const res = await page.request.post(`/api/rpc/${path}`, {
-    // Retries only ECONNRESET: a reused keep-alive socket the server closed while idle.
-    maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
-    data: input === undefined ? {} : { json: input },
-  });
-  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
-  return ((await res.json()) as { json: T }).json;
-}
-
 test("an agent gets a skill with its tool locked, and another tool; neither tool can be deleted meanwhile", async ({ page }) => {
   server ??= await startFakeMcp([{ name: "append_note" }]);
   await openApp(page);
@@ -137,9 +125,9 @@ test("an agent gets a skill with its tool locked, and another tool; neither tool
     requiredToolIds: [notes.id],
   });
 
-  // Writer, from settings.spec.ts.
+  await writer(page);
   await page.goto("/settings/agents");
-  await page.getByRole("link", { name: /Writer/ }).click();
+  await page.getByRole("link", { name: /^Writer / }).click();
   await page.getByRole("checkbox", { name: /take-notes/ }).check();
   const tools = page.getByRole("region", { name: "Tools" });
   await expect(tools.getByRole("listitem").filter({ hasText: "Notes" })).toContainText("from skill take-notes");
@@ -195,7 +183,7 @@ test("an agent gets a skill with its tool locked, and another tool; neither tool
 
   // Back as it was for the specs that follow.
   await page.goto("/settings/agents");
-  await page.getByRole("link", { name: /Writer/ }).click();
+  await page.getByRole("link", { name: /^Writer / }).click();
   await page.getByRole("checkbox", { name: /take-notes/ }).uncheck();
   await page.getByRole("button", { name: "Remove Search" }).click();
   await page.getByRole("button", { name: "Save" }).click();
@@ -248,10 +236,9 @@ test("workspace action availability survives reload and preserves an agent's sav
   server ??= await startFakeMcp([{ name: "append_note" }]);
   await openApp(page);
   const search = await rpc<{ id: string }>(page, "tools/create", { name: "Search", url: server.url, transport: "streamable-http", headers: {} });
-  const agents = await rpc<{ name: string; harnessId: string }[]>(page, "agents/list");
   const agent = await rpc<{ id: string }>(page, "agents/create", {
     name: "Workspace checker",
-    harnessId: agents.find((a) => a.name === "Writer")!.harnessId,
+    harnessId: (await writer(page)).harnessId,
     systemPrompt: "",
     toolIds: [search.id],
     toolPermissions: [{ toolId: search.id, unasked: [] }],

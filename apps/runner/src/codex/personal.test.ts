@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
 import type { Launch } from "../sandbox/worker.ts";
+import { GRANT_HEADER, GrantChecks, GrantRelay } from "../subscriptions/relay.ts";
 import { identityDigest, RENEWAL_ATTEMPTS, subscriptionsDir, Subscriptions } from "../subscriptions/supervisor.ts";
 import { codexConfig } from "./config.ts";
 import { CodexSubscription } from "./personal.ts";
@@ -14,8 +17,13 @@ import { type CodexSessionStart, startCodexSession } from "./session.ts";
 const waitFor = <T>(callback: () => T | Promise<T>) => vi.waitFor(callback, { timeout: 20_000 });
 
 const made: string[] = [];
+const servers: Server[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
+  for (const s of servers.splice(0)) {
+    s.closeAllConnections();
+    await new Promise((r) => s.close(r));
+  }
   await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -67,17 +75,38 @@ async function supervisor(env: Record<string, string> = {}) {
   });
   const subscriptions = new Subscriptions({ configDir, codexPath: () => codex.path, env: codex.env });
   const onSignInNeeded = vi.fn();
-  const credential = new CodexSubscription({
-    subscriptions,
-    configDir,
-    codexPath: () => codex.path,
-    env: codex.env,
-    identity: identityDigest("user-1", "acct-1"),
-    onSignInNeeded,
-  });
+  const onServesAgain = vi.fn();
+  const options = { subscriptions, configDir, codexPath: () => codex.path, env: codex.env };
+  const credential = new CodexSubscription({ ...options, identity: identityDigest("user-1", "acct-1"), onSignInNeeded, onServesAgain });
   const refreshes = async () =>
     (await codex.received()).filter((m) => m.method === "account/read" && (m.params as { refreshToken?: boolean }).refreshToken).length;
-  return { sessionsFile, authFile, credential, onSignInNeeded, refreshes, received: codex.received };
+  return { home, sessionsFile, authFile, subscriptions, options, credential, onSignInNeeded, onServesAgain, refreshes, received: codex.received };
+}
+
+const listen = async (handler: Parameters<typeof createServer>[1]) => {
+  const server = createServer(handler);
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+
+/** A personal worker's model requests through its grant's relay, on `credential`, to a provider that accepts only `accepted`. */
+async function relayed(credential: CodexSubscription, accepted: string) {
+  const seen: string[] = [];
+  const upstream = await listen((req, res) => {
+    seen.push(req.headers.authorization ?? "");
+    req.resume();
+    res.writeHead(req.headers.authorization === `Bearer ${accepted}` ? 200 : 401).end();
+  });
+  const checks: GrantChecks = new GrantChecks((msg) => {
+    queueMicrotask(() => checks.checked({ type: "grant.checked", askId: msg.askId, ttlMs: 60_000 }));
+    return true;
+  });
+  const relay = new GrantRelay({ grant: { id: "grt_1", enrollmentId: "enr_1", ttlMs: 60_000 }, harness: "codex", checks, credential, upstream, tickMs: 20 });
+  const url = await listen(relay.handle);
+  // The relay renews after passing the 401 on; the next request's read waits for that renewal.
+  const send = () => fetch(`${url}/responses`, { method: "POST", headers: { [GRANT_HEADER]: relay.token }, body: "{}" }).then((r) => r.status);
+  return { seen, send, end: () => relay.revoke() };
 }
 
 const start: CodexSessionStart = {
@@ -161,27 +190,103 @@ test("a renewal in the supervisor serves the next read, and no token reaches the
   const seen = JSON.stringify([envs, received]);
   for (const secret of [OLD, NEW, "acct-1"]) expect(seen).not.toContain(secret);
   expect(s.onSignInNeeded).not.toHaveBeenCalled();
+  // It never stopped serving: serving is no news.
+  expect(s.onServesAgain).not.toHaveBeenCalled();
 });
 
 test.each([
   ["user", "user-2", "acct-1"],
   ["account", "user-1", "acct-2"],
 ])("a renewal that changes the provider %s is refused", async (_, user, account) => {
-  const s = await supervisor();
+  const s = await supervisor({ FAKE_CODEX_SESSIONS_RENEWED: signedInAs(user, account) });
   const before = await s.credential.read();
-  await writeFile(s.sessionsFile, signedInAs(user, account));
-  await writeFile(s.authFile, auth(NEW));
   expect(await s.credential.renew(before!)).toBeUndefined();
   expect(await s.credential.read()).toBeUndefined();
+  expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
+  expect(s.onServesAgain).not.toHaveBeenCalled();
+  // Signed in as the enrolled identity again: the same source serves it, and says so once.
+  await writeFile(s.sessionsFile, signedInAs("user-1", "acct-1"));
+  expect(await s.credential.read()).toEqual({ authorization: `Bearer ${NEW}`, "chatgpt-account-id": "acct-1" });
+  expect(await s.credential.read()).toEqual({ authorization: `Bearer ${NEW}`, "chatgpt-account-id": "acct-1" });
+  expect(s.onServesAgain).toHaveBeenCalledTimes(1);
+});
+
+test("a login signed in as someone else since is not renewed for a refused request", async () => {
+  const s = await supervisor();
+  const before = await s.credential.read();
+  await writeFile(s.sessionsFile, signedInAs("user-2", "acct-1"));
+  expect(await s.credential.renew(before!)).toBeUndefined();
+  expect(await s.refreshes()).toBe(0);
   expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
 });
 
-test("a renewal that leaves the refused token in place is denied", async () => {
-  const s = await supervisor({ FAKE_CODEX_AUTH_RENEWED: auth(OLD) });
-  const before = await s.credential.read();
-  expect(await s.credential.renew(before!)).toBeUndefined();
-  expect(await s.credential.read()).toBeUndefined();
+test.each([
+  ["fails", { FAKE_CODEX_REFRESH: "fail" }],
+  ["leaves the refused token in place", { FAKE_CODEX_AUTH_RENEWED: auth(OLD) }],
+  ["rewrites the login but leaves the refused token", { FAKE_CODEX_AUTH_RENEWED: auth(OLD), FAKE_CODEX_REFRESH_WRITES_LOGIN: "1" }],
+])("a renewal that %s asks for one sign-in once renewal gives up, and a fresh sign-in serves again", async (_, env) => {
+  const s = await supervisor(env);
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const r = await relayed(s.credential, NEW);
+  // The CLI resends its request after each refusal: each one is sent with the login's token, then renewed.
+  for (let i = 0; i < RENEWAL_ATTEMPTS; i++) {
+    expect(await r.send()).toBe(401);
+    await waitFor(async () => expect(await s.refreshes()).toBe(i + 1));
+  }
+  await waitFor(() => expect(s.onSignInNeeded).toHaveBeenCalledTimes(1));
+  expect(await s.subscriptions.status()).toEqual([expect.objectContaining({ harness: "codex", signInNeeded: true })]);
+  // Renewal gave up: nothing more reaches the provider, and nothing more is renewed.
+  for (let i = 0; i < 3; i++) expect(await r.send()).toBe(403);
+  expect(r.seen).toEqual(Array.from({ length: RENEWAL_ATTEMPTS }, () => `Bearer ${OLD}`));
+  expect(await s.refreshes()).toBe(RENEWAL_ATTEMPTS);
   expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
+  expect(logged).toHaveBeenCalledTimes(1);
+  expect(s.onServesAgain).not.toHaveBeenCalled();
+  // A fresh sign-in as the same account rewrites the login: the same source serves it, with no restart.
+  await writeFile(join(s.home, "auth.json"), JSON.stringify({ signedIn: "again" }));
+  await writeFile(s.authFile, auth(NEW));
+  expect(await r.send()).toBe(200);
+  expect(await r.send()).toBe(200);
+  expect(r.seen.at(-1)).toBe(`Bearer ${NEW}`);
+  expect(s.onServesAgain).toHaveBeenCalledTimes(1);
+  expect(await s.subscriptions.status()).toEqual([expect.objectContaining({ harness: "codex", signInNeeded: false })]);
+  r.end();
+});
+
+test("Dispand hears once that the login stopped serving, and once that it serves again", async () => {
+  const s = await supervisor({ FAKE_CODEX_REFRESH: "fail" });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const enrolled = s.subscriptions.enroll("codex", "c".repeat(32), (msg) => {
+    queueMicrotask(() => s.subscriptions.enrolled({ type: "subscription.enrolled", askId: msg.askId, enrollmentId: "enr_1" }));
+    return true;
+  });
+  expect(await enrolled).toMatchObject({ ok: true });
+  const sent: unknown[] = [];
+  const send = (m: unknown) => sent.push(m) > 0;
+  // Wired as the runner's `main` wires each source; every report goes through `report`.
+  const reports = vi.spyOn(s.subscriptions, "report");
+  const credential = new CodexSubscription({
+    ...s.options,
+    identity: identityDigest("user-1", "acct-1"),
+    onSignInNeeded: () => void s.subscriptions.signInNeeded("codex", send),
+    onServesAgain: () => void s.subscriptions.report(send),
+  });
+  const report = (signInNeeded: boolean) => ({
+    type: "clis.replied",
+    requestId: expect.any(String),
+    clis: { subscriptions: [{ harness: "codex", identity: identityDigest("user-1", "acct-1"), signInNeeded }] },
+  });
+  const refused = (await credential.read())!;
+  for (let i = 0; i < RENEWAL_ATTEMPTS + 2; i++) expect(await credential.renew(refused)).toBeUndefined();
+  for (let i = 0; i < 3; i++) expect(await credential.read()).toBeUndefined();
+  expect(reports).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(sent).toEqual([report(true)]));
+  // A fresh sign-in as the same account: reads serve again, and Dispand hears of it once.
+  await writeFile(join(s.home, "auth.json"), JSON.stringify({ signedIn: "again" }));
+  await writeFile(s.authFile, auth(NEW));
+  for (let i = 0; i < 3; i++) expect(await credential.read()).toMatchObject({ authorization: `Bearer ${NEW}` });
+  expect(reports).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(sent).toEqual([report(true), report(false)]));
 });
 
 test("reads and renewals of the store never overlap", async () => {
@@ -199,11 +304,31 @@ test("reads and renewals of the store never overlap", async () => {
     "accountSession/list",
     "accountSession/list",
     "accountSession/list",
-    "account/read",
+    // The renewal, then who it left signed in, in the same app-server.
+    "account/read accountSession/list",
     "accountSession/list",
     "accountSession/list",
     "accountSession/list",
   ]);
+});
+
+test("every reader of the Codex store reaches it one at a time", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "runs-"));
+  made.push(dir);
+  const runs = join(dir, "runs");
+  // Each app-server lives long enough that two started together would overlap.
+  const s = await supervisor({ FAKE_CODEX_RUNS: runs, FAKE_CODEX_INIT_DELAY: "150" });
+  const before = await s.credential.read();
+  // Another source on the same store, as a re-enrollment leaves one.
+  const other = new CodexSubscription({ ...s.options, identity: identityDigest("user-1", "acct-1"), onSignInNeeded: vi.fn(), onServesAgain: vi.fn() });
+  await writeFile(runs, "");
+  const enrolled = s.subscriptions.enroll("codex", "c".repeat(32), (msg) => {
+    queueMicrotask(() => s.subscriptions.enrolled({ type: "subscription.enrolled", askId: msg.askId, enrollmentId: "enr_2" }));
+    return true;
+  });
+  await Promise.all([s.subscriptions.status(), s.credential.read(), s.credential.renew(before!), other.read(), s.subscriptions.status(), enrolled]);
+  // Status twice, enroll's status, three reads, the renewal and its read: never two app-servers at once.
+  expect(await readFile(runs, "utf8")).toBe("+-".repeat(8));
 });
 
 test("requests refused with the same token share one renewal", async () => {
@@ -213,18 +338,4 @@ test("requests refused with the same token share one renewal", async () => {
   expect(renewed).toEqual([expect.objectContaining({ authorization: `Bearer ${NEW}` }), expect.objectContaining({ authorization: `Bearer ${NEW}` })]);
   // The second finds the token the first renewal put in the store.
   expect(await s.refreshes()).toBe(1);
-});
-
-test("a denied renewal produces one sign-in request", async () => {
-  const s = await supervisor({ FAKE_CODEX_REFRESH: "fail" });
-  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-  const before = await s.credential.read();
-  // The CLI resends its request after each refusal: each one asks for a renewal again.
-  for (let i = 0; i < RENEWAL_ATTEMPTS + 3; i++) {
-    expect(await s.credential.renew(before!)).toBeUndefined();
-    expect(await s.credential.read()).toBeUndefined();
-  }
-  expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
-  expect(logged).toHaveBeenCalledTimes(1);
-  expect(await s.refreshes()).toBe(RENEWAL_ATTEMPTS);
 });

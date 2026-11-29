@@ -14,3 +14,4 @@ apps/web/public/runner/
 .data/
 apps/web/playwright/.auth/
 .vitest/
+bench/load/results/

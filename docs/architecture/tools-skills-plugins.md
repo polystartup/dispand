@@ -50,7 +50,7 @@
   guard; redirects only within the request's origin, the SDK's rule). Plain columns say what the
   page shows without opening the seal: `oauth_status` (`authorize`, `connected`,
   `reauthorize`), `oauth_client_id` (`enteredClientId` in views), and `oauth_state_hash` (SHA-256 of the flow's `state`).
-  `tools.authorize` (with an optional entered client) starts a flow with fresh discovery and no
+  `tools.authorize` (any member; an entered client, which erases the stored tokens, a manager's only) starts a flow with fresh discovery and no
   token and returns the authorization URL; `GET /oauth/callback` (`handleToolOAuthCallback`,
   the owner's session) finds the flow by its state's hash among the owner's tools, compares the
   state, uses it up (10 minutes at most), hands the parameters to the transport's `finishAuth`,
@@ -118,7 +118,7 @@
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
   the runner" carries its `catalog_id` (`tools.create` takes a runner entry's id). A tool pointed
   at another URL, transport or runner tool loses its `catalog_id`.
-- **Skills:** a skill package (`skill_packages`, owner-scoped) holds one or more skills, a folder
+- **Skills:** a skill package (`skill_packages`, a workspace's) holds one or more skills, a folder
   each with its `SKILL.md` (YAML frontmatter `name`, equal to the folder, and `description`), and
   their files (`skill_files`, `bytea`, keyed by package and `<skill>/<path>`); `skills` lists each
   package's skills. `validatePackage` (`packages/domain/src/skills/package.ts`, pure) is the one
@@ -136,7 +136,7 @@
   packages (a row expands to its skills) and edits user-made ones in a sheet.
 - **Plugins:** Settings › Plugins has Discover (every marketplace's entries, searchable, and the
   Marketplaces list: add any by `https://` Git URL or GitHub `owner/repo`, sync, last error) and Installed. A marketplace
-  (`marketplaces`, owner-scoped; `claude-plugins-official` and `anthropics/skills` are built in,
+  (`marketplaces`, a workspace's; `claude-plugins-official` and `anthropics/skills` are built in,
   seeded at setup and by migration 0017, not removable) is a Git repository with a
   `.claude-plugin/marketplace.json`; a sync (`plugins/git.ts` `fetchGit`, then
   `marketplace.ts` `parseMarketplace`) stores its entries, and a failed one keeps them and stores

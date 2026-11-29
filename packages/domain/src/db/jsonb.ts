@@ -6,7 +6,7 @@ import { BUNDLES, type TableScope } from "../platform/bundles.ts";
 // check where the engine acts on a stored value, so a writer and a reader can't drift.
 
 /** Why an action can't spend its subscription now (`runners/grants.ts`). */
-export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker"]);
+export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant"]);
 export type Paused = z.infer<typeof Paused>;
 
 /**

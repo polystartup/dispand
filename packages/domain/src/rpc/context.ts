@@ -375,15 +375,37 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
 });
 
 /**
+ * Refuses a Job: what follows is a person's own act, from their own session, never an agent's.
+ * It comes after the gate that admits the caller, so whoever may not call at all gets that gate's
+ * answer first. The one way a procedure refuses a Job as such (`rpc/scopes.test.ts`).
+ */
+export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
+  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  return next();
+});
+
+// Each procedure starts from the base named for whom it admits, so its gate reads where it is defined.
+/** Anyone signed in, a person or a Job (`signedIn`): the procedure checks its own resource. */
+export const signedInProcedure = base.use(signedIn);
+/** A member of the workspace the request names, or a Job in its run's (`member`). */
+export const memberProcedure = base.use(member);
+/** A member who manages the workspace, or a Job while the person behind it does (`manager`). */
+export const managerProcedure = base.use(manager);
+/** The owner of the organization the request names, never a Job (`orgOwner`). */
+export const orgOwnerProcedure = base.use(orgOwner);
+
+/**
  * A stream's body runs in whoever calls `next()`, with no scope, long after the middlewares
  * returned: each of its reads re-admits the caller first. The session must still be the one that
  * opened the stream (a Job's call has none to check), then `admit`, under the person alone, gives
  * the workspace the read runs in, or throws. So a stream ends on its next read once either is gone.
+ * Once a first `admit` admitted the person to a workspace, a later one may re-admit them in that
+ * workspace's scope (`runs.stream`, in one statement). `read` gets what `admit` gave.
  */
-export async function inStreamScope<T>(
+export async function inStreamScope<T, P extends Place>(
   context: InitialContext & { ownerId: string },
-  admit: () => Promise<{ organizationId: string; workspaceId: string }>,
-  read: () => Promise<T>,
+  admit: () => Promise<P>,
+  read: (admitted: P) => Promise<T>,
 ): Promise<T> {
   if (!context.job) {
     // Checked, never renewed: a stream can't hand the browser a refreshed cookie.
@@ -394,7 +416,7 @@ export async function inStreamScope<T>(
   // Only once admitted: an outsider keeps getting what `admit` answers.
   const refused = organizationRefusal(context.db, placed.organizationId, "stream");
   if (refused) throw refused;
-  return inScope({ userId: context.ownerId, ...placed }, read);
+  return inScope({ userId: context.ownerId, organizationId: placed.organizationId, workspaceId: placed.workspaceId }, () => read(placed));
 }
 
 /** How often an open stream asks the install again whether its organization is refused, while no event comes. */

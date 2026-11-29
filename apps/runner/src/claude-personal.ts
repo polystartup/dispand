@@ -17,6 +17,8 @@ export type ClaudeSubscriptionOptions = {
   identity: string;
   /** Called once each time the token stops serving (refused, or another sign-in), until it serves again. */
   onSignInNeeded: () => void;
+  /** Called once each time the token serves again after `onSignInNeeded`. */
+  onServesAgain: () => void;
 };
 
 export class ClaudeSubscription {
@@ -31,6 +33,7 @@ export class ClaudeSubscription {
   async read(): Promise<ClaudeCredential | undefined> {
     const login = readClaudeLogin(this.o.configDir);
     if (!login || claudeIdentity(login) !== this.o.identity || (await this.o.subscriptions.givenUp("claude-code"))) return this.deny();
+    if (this.denied) this.o.onServesAgain();
     this.denied = false;
     return { authorization: `Bearer ${login.token}` };
   }

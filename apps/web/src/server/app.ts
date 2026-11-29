@@ -23,6 +23,7 @@ import {
   resealSecrets,
   resealToolHeaders,
   RunnerHub,
+  starterHop,
   Scheduler,
   startTelemetry,
   stopTelemetry,
@@ -126,6 +127,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
   // Job's session gets Dispand's own tools, called in process (the app is read at call time).
   const app = {} as App;
   const files = options.files ?? localFiles(config.filesDir);
+  if (config.starterHopMs) starterHop.ms = config.starterHopMs;
   const engine = createEngine(db, hub, secrets, dataEvents, {
     connector: tools,
     tools: platformToolCaller(() => app),

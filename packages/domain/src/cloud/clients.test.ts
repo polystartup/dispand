@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { expect, test } from "vitest";
 import { SecretError } from "../secrets.ts";
-import { MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
+import { contextTooLong, MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
 
 const failure = (status: number | undefined, headers: Record<string, string> = {}) =>
   Object.assign(new Error("provider"), { status, headers: new Headers(headers) });
@@ -52,4 +52,24 @@ test("only what the SDKs retry is transient, unless the provider says otherwise"
   expect(retryDelay(new SecretError(), 0)).toBeUndefined();
   expect(retryDelay(new Error("The model's stream ended before the response did"), 0)).toBeUndefined();
   expect(retryDelay(undefined, 0)).toBeUndefined();
+});
+
+test("a provider's context-length refusal is told from any other 400", () => {
+  const anthropic = (status: number, message: string) =>
+    Anthropic.APIError.generate(status, { type: "error", error: { type: "invalid_request_error", message } }, undefined, new Headers());
+  const openai = (status: number, error: Record<string, unknown>) => OpenAI.APIError.generate(status, { error }, undefined, new Headers());
+  expect(contextTooLong(anthropic(400, "prompt is too long: 215000 tokens > 200000 maximum"))).toBe(true);
+  expect(contextTooLong(openai(400, { message: "Your input exceeds the context window of this model.", code: "context_length_exceeded" }))).toBe(true);
+  // vLLM, llama.cpp, Mistral and Gemini behind the OpenAI-compatible API.
+  for (const message of [
+    "This model's maximum context length is 4096 tokens. However, you requested 5000 tokens.",
+    "the request exceeds the available context size, try increasing it",
+    "Prompt contains 40000 tokens, too large for model with 32768 maximum context length",
+    "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).",
+  ])
+    expect(contextTooLong(openai(400, { message, code: null })), message).toBe(true);
+  expect(contextTooLong(anthropic(400, "max_tokens: 200000 > 128000, which is the maximum allowed"))).toBe(false);
+  expect(contextTooLong(anthropic(429, "prompt is too long"))).toBe(false);
+  expect(contextTooLong(failure(400))).toBe(false);
+  expect(contextTooLong(Object.assign(new Error("prompt is too long"), { status: 400 }))).toBe(false);
 });

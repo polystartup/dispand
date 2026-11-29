@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
 import { refreshRun, useRunWatch } from "../../lib/run-watch.ts";
+import { StoppedWork } from "../chat/StoppedWork.tsx";
 import { ChatThread, turnActionKey } from "../chat/Thread.tsx";
 import { useStored } from "@/lib/message";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
@@ -26,7 +27,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     session.getOptions,
   );
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
-  const { state: run, interrupted } = useRunWatch(active ? runId : null);
+  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const version = run?.run.version;
   const versionDef = useQuery({
     ...orpc.workflows.get.queryOptions({ input: { id: workflowId ?? "", version: version ?? 0 } }),
@@ -75,7 +76,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   );
   const chatField = runDef?.trigger.field.type === "chat" ? runDef.trigger.field.id : undefined;
   const chatStep = run?.steps.find((s) => s.interactive) ?? run?.steps.find((s) => s.nodeId === (run.run.continuationNodeId ?? chatField));
-  const open = !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
+  const open = !unavailable && (!runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status)));
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
   const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
@@ -199,7 +200,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const view = (
     <div className="flex min-h-0 flex-1 flex-col">
       <p role="status" className="mx-auto w-full max-w-3xl shrink-0 px-4 py-2 text-[13px] text-muted empty:py-0">
-        {interrupted ? t("reconnecting") : null}
+        {unavailable ? t("unavailable") : interrupted ? t("reconnecting") : null}
       </p>
       <ChatThread
         runtime={runtime}
@@ -261,6 +262,7 @@ function AfterChat({ run, chatStepId, def }: { run: RunSnapshot | null; chatStep
         </p>
       )}
       {chatStep?.status === "succeeded" && run && <Progress run={run} steps={followUps} def={def} />}
+      {run && (chatStep?.status === "failed" || run.run.status === "failed") && <StoppedWork run={run} def={def} />}
     </>
   );
 }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -72,6 +73,27 @@ test("a break in live updates keeps the transcript and focused draft until fresh
   expect(document.activeElement).toBe(box());
 });
 
+test("a conversation refused to its reader shows nothing of it and takes no more messages", async () => {
+  const run = snapshot("run_1");
+  run.messages = [{ id: "msg_1", runId: "run_1", stepRunId: "run_1_chat", role: "user", text: "Check this case", createdAt: at }];
+  const revoke = deferred<void>();
+  fake.runs.stream.mockImplementationOnce(async () =>
+    (async function* () {
+      yield { type: "snapshot", ...run };
+      await revoke.promise;
+      throw new ORPCError("NOT_FOUND");
+    })(),
+  );
+  mountSession();
+  await screen.findByText("Check this case");
+  await act(async () => revoke.resolve());
+  const notice = await screen.findByText("This conversation isn't available any more.");
+  expect(notice.getAttribute("role")).toBe("status");
+  expect(screen.queryByText("Check this case")).toBeNull();
+  expect(box().disabled).toBe(true);
+  expect(fake.runs.stream).toHaveBeenCalledTimes(1);
+});
+
 test("explicit New disposes unreachable fresh runtimes after an upload settles", async () => {
   const upload = deferred<ReturnType<typeof attachment>>();
   fake.files.hold.mockReturnValue(upload.promise);
@@ -109,9 +131,9 @@ test("another visible widget keeps the shared run watcher until it also leaves",
   await waitFor(() => expect(fake.runs.stream).toHaveBeenCalledOnce());
   const signal = fake.runs.stream.mock.calls[0]![1]!.signal as AbortSignal;
   show([{ surfaceKey: "right", runId: "run_1" }]);
-  expect(signal!.aborted).toBe(false);
+  expect(signal.aborted).toBe(false);
   show([]);
-  await waitFor(() => expect(signal!.aborted).toBe(true));
+  await waitFor(() => expect(signal.aborted).toBe(true));
 });
 
 test("reactivation waits for a current run snapshot before sending a retained draft", async () => {

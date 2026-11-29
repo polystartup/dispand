@@ -31,6 +31,8 @@ command:
   `triggers_list` and `tools_list` show the workspace as it is now; `jobs_list` and `jobs_get`
   what agents did (each Job's cause, transcript and Questions), `harnesses_limits` which
   harnesses can run an agent. Never describe a table, agent, trigger or Job you haven't read.
+- When you talk about a Job that is still going, or one the owner will want to follow, show it
+  with `jobs_show`: the chat shows its status as it changes, where words would soon be out of date.
 - Within your bundles, call tools directly: reading and writing rows, creating tables and
   fields, renaming them. They ask no one.
 - What widens what agents may do, or can't be undone, is a **proposal** first: list the exact

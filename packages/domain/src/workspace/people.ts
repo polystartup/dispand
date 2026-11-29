@@ -5,16 +5,12 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { organizationMembers, organizations, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
-import { base, signedIn } from "../rpc/context.ts";
+import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, listMine } from "./authorize.ts";
 import { refuseOrganization } from "./gate.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
-export const person = base.use(signedIn).use(async ({ context, next }) => {
-  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
-  return next();
-});
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
 
@@ -53,35 +49,64 @@ export async function asManager<T>(db: Db, actorId: string, scope: z.infer<typeo
 }
 
 /** The workspaces the person can open, with their role in each: what a page lists to choose from. */
-export const mine = person.handler(({ context }) => listMine(context.db, context.ownerId));
+export const mine = signedInProcedure.use(notJob).handler(({ context }) => listMine(context.db, context.ownerId));
 
-export const managed = person.handler(({ context }) =>
-  managedWorkspaces(context.db, context.ownerId).orderBy(asc(workspaces.organizationId), asc(workspaces.id)),
-);
+export const managed = signedInProcedure
+  .use(notJob)
+  .handler(({ context }) => managedWorkspaces(context.db, context.ownerId).orderBy(asc(workspaces.organizationId), asc(workspaces.id)));
 
-export const people = person.input(Scope).handler(({ context, input }) =>
-  asManager(context.db, context.ownerId, input, async () => {
-    const db = context.db;
-    const rows = await db
-      .select({
-        userId: user.id,
-        name: user.name,
-        email: user.email,
-        organizationRole: organizationMembers.role,
-        workspaceRole: workspaceMembers.role,
-      })
-      .from(organizationMembers)
-      .innerJoin(user, eq(organizationMembers.userId, user.id))
-      .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, input.workspaceId), eq(workspaceMembers.userId, user.id)))
-      .where(and(eq(organizationMembers.organizationId, input.organizationId), or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId))))
-      .orderBy(asc(user.name), asc(user.id));
-    if (!rows.length) throw missing(); // An authorized caller is always in the directory.
-    return rows.map(({ organizationRole, workspaceRole, ...person }) => ({
-      ...person,
-      role: organizationRole === "owner" ? organizationRole : workspaceRole!,
-    }));
-  }),
-);
+/**
+ * Whom a person with no workspace to open asks for one: the owner of each organization they belong
+ * to. Memberships are read under the person alone; each owner, in that organization's scope. It
+ * answers for an organization the install refuses too: the person still needs someone to ask.
+ * Every organization has one owner, never an archived person.
+ */
+export const contacts = signedInProcedure.use(notJob).handler(async ({ context }) => {
+  const memberships = await context.db
+    .select({ organizationId: organizations.id, organizationName: organizations.name })
+    .from(organizationMembers)
+    .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+    .where(eq(organizationMembers.userId, context.ownerId))
+    .orderBy(asc(organizations.name), asc(organizations.id));
+  return Promise.all(
+    memberships.map((m) =>
+      inScope({ userId: context.ownerId, organizationId: m.organizationId }, () =>
+        context.db
+          .select({ name: user.name, email: user.email })
+          .from(organizationMembers)
+          .innerJoin(user, eq(user.id, organizationMembers.userId))
+          .where(and(eq(organizationMembers.organizationId, m.organizationId), eq(organizationMembers.role, "owner"))),
+      ).then(([owner]) => ({ ...m, owner: owner! })),
+    ),
+  );
+});
+
+export const people = signedInProcedure
+  .use(notJob)
+  .input(Scope)
+  .handler(({ context, input }) =>
+    asManager(context.db, context.ownerId, input, async () => {
+      const db = context.db;
+      const rows = await db
+        .select({
+          userId: user.id,
+          name: user.name,
+          email: user.email,
+          organizationRole: organizationMembers.role,
+          workspaceRole: workspaceMembers.role,
+        })
+        .from(organizationMembers)
+        .innerJoin(user, eq(organizationMembers.userId, user.id))
+        .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, input.workspaceId), eq(workspaceMembers.userId, user.id)))
+        .where(and(eq(organizationMembers.organizationId, input.organizationId), or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId))))
+        .orderBy(asc(user.name), asc(user.id));
+      if (!rows.length) throw missing(); // An authorized caller is always in the directory.
+      return rows.map(({ organizationRole, workspaceRole, ...person }) => ({
+        ...person,
+        role: organizationRole === "owner" ? organizationRole : workspaceRole!,
+      }));
+    }),
+  );
 
 /**
  * Removes a person's assignment to a workspace of the organization (`workspaces` names one or
@@ -119,20 +144,23 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
   return removed.map((r) => r.workspaceId);
 }
 
-export const removePerson = person.input(Scope.extend({ userId: z.string().min(1) })).handler(({ context, input }) =>
-  asManager(context.db, context.ownerId, input, () =>
-    context.db.transaction(async (tx) => {
-      const workspace = await requireManager(tx, context.ownerId, input);
-      if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, context.ownerId)).length) throw missing();
-      await recordAudit(tx, {
-        workspaceId: workspace.id,
-        ownerId: context.ownerId,
-        actor: { type: "user", userId: context.ownerId },
-        action: "workspace.memberRemoved",
-        resource: { type: "workspace", id: workspace.id },
-        details: { userId: input.userId },
-      });
-      return { removed: true };
-    }),
-  ),
-);
+export const removePerson = signedInProcedure
+  .use(notJob)
+  .input(Scope.extend({ userId: z.string().min(1) }))
+  .handler(({ context, input }) =>
+    asManager(context.db, context.ownerId, input, () =>
+      context.db.transaction(async (tx) => {
+        const workspace = await requireManager(tx, context.ownerId, input);
+        if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, context.ownerId)).length) throw missing();
+        await recordAudit(tx, {
+          workspaceId: workspace.id,
+          ownerId: context.ownerId,
+          actor: { type: "user", userId: context.ownerId },
+          action: "workspace.memberRemoved",
+          resource: { type: "workspace", id: workspace.id },
+          details: { userId: input.userId },
+        });
+        return { removed: true };
+      }),
+    ),
+  );

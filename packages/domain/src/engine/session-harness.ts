@@ -1,4 +1,4 @@
-import { and, eq, exists, isNull } from "drizzle-orm";
+import { and, eq, exists, isNull, type Placeholder } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
 import { agents, harnesses, runners, runs, stepRuns } from "../db/schema.ts";
@@ -13,7 +13,7 @@ import type { Placement } from "../db/schema.ts";
 import type { RunRow, StepRow } from "./views.ts";
 
 /** Whether the run being read belongs to this runner. Cloud sessions use the internal source. */
-export function runnerForRun(db: Db | Tx, runnerId: string | typeof stepRuns.runnerId) {
+export function runnerForRun(db: Db | Tx, runnerId: string | Placeholder | typeof stepRuns.runnerId) {
   return exists(
     db
       .select({ id: runners.id })
@@ -23,7 +23,7 @@ export function runnerForRun(db: Db | Tx, runnerId: string | typeof stepRuns.run
 }
 
 /** The persisted session and its job must both belong to the source of a runner event. */
-export function sessionSource(db: Db | Tx, runnerId: string) {
+export function sessionSource(db: Db | Tx, runnerId: string | Placeholder) {
   return and(
     eq(stepRuns.runnerId, runnerId),
     runnerId === CLOUD_SOURCE

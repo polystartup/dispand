@@ -27,6 +27,7 @@ import { useFormat } from "../../lib/format.ts";
 import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
+  JOB_TOOL,
   heldAttachments,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -44,6 +45,7 @@ import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
+import { JobPart } from "./JobPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 
 type Question = RunSnapshot["questions"][number];
@@ -251,6 +253,8 @@ function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value
   function cancel() {
     setFeedback(null);
     trigger.current?.focus({ preventScroll: true });
+    // Back into view if the person scrolled away from it, moving no further than that takes.
+    trigger.current?.scrollIntoView({ block: "nearest" });
   }
   return (
     <>
@@ -309,7 +313,8 @@ function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value
             <Button type="submit" disabled={busy || !message || tooLong}>
               {t("proposal.sendFeedback")}
             </Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>
+            {/* On the editor's `soft` panel, a ghost button's own `soft` hover would not show. */}
+            <Button type="button" variant="ghost" className="hover:bg-surface" disabled={busy} onClick={cancel}>
               {t("common:actions.cancel")}
             </Button>
           </div>
@@ -391,6 +396,7 @@ const toolConfig = AuiConfig({
       [TRACE_TOOL]: { type: "backend", render: Trace },
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
+      [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },
       [CONSULT_TOOL]: { type: "backend", display: "standalone", render: ConsultPart },
     },
@@ -534,7 +540,7 @@ function ChatThreadView({
                           {() => (
                             <SuggestionPrimitive.Trigger
                               send={false}
-                              className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                              className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
                             >
                               <SuggestionPrimitive.Title />
                             </SuggestionPrimitive.Trigger>

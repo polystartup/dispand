@@ -1137,10 +1137,19 @@ test("an owner can preview and apply an unused workspace skill through the runne
   await runner.opened;
   runner.send(hello);
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // The package as the harness list shows it: an install carries its key.
+  const [listed] = await call(router.runners.workspaceSkills, undefined, { context });
   for (const dryRun of [true, false]) {
     const pending = call(
       router.runners.workspacePlugin,
-      { harnessIds: ["h_native"], resource: { kind: "skill", id: packageId }, action: "add", dryRun, ...(!dryRun ? { revision: "reviewed-native" } : {}) },
+      {
+        harnessIds: ["h_native"],
+        resource: { kind: "skill", id: packageId },
+        action: "add",
+        dryRun,
+        sourceKey: listed!.sourceKey,
+        ...(!dryRun ? { revision: "reviewed-native" } : {}),
+      },
       { context },
     );
     const inventory = await runner.next();
@@ -1377,6 +1386,24 @@ test("a sign-in the runner reports as needed shows to the subscriber and to mana
   // Signed in again: it clears, and the enrollment holds.
   runner.send(signedIn(identityA));
   await vi.waitFor(async () => expect((await listed(mia))[0]).toMatchObject({ id: enrollmentId, signInNeeded: false }));
+});
+
+test("a runner's unasked report of a subscription that stopped serving, or serves again, shows at once, and changes nothing else", async () => {
+  const { context, runner, mia, runnerId, confirm } = await subscriberRunner();
+  const { challenge } = await call(router.runners.startEnrollment, { runnerId }, { context: mia });
+  const { enrollmentId } = (await confirm(challenge)) as { enrollmentId: string };
+  const stopped = [{ harness: "codex" as const, identity: identityA, signInNeeded: true }];
+  // No subscriptions in it: ignored, as every unasked reply is.
+  runner.send({ type: "clis.replied", requestId: "unasked-1", clis: {} });
+  runner.send({ type: "clis.replied", requestId: "unasked-2", clis: { codex: { version: "9.9.9", signedIn: false }, subscriptions: stopped } });
+  const listed = async () => call(router.runners.subscriptions, undefined, { context: mia });
+  await vi.waitFor(async () => expect(await listed()).toEqual([expect.objectContaining({ id: enrollmentId, signInNeeded: true })]));
+  // Signed in again: the runner's next unasked report puts the card back to enrolled.
+  runner.send({ type: "clis.replied", requestId: "unasked-3", clis: { subscriptions: [{ ...stopped[0]!, signInNeeded: false }] } });
+  await vi.waitFor(async () => expect(await listed()).toEqual([expect.objectContaining({ id: enrollmentId, signInNeeded: false })]));
+  // The stored inventory is the hello's: an unasked report updates the subscriptions only.
+  const [row] = await context.db.select({ clis: runners.clis }).from(runners).where(eq(runners.id, runnerId));
+  expect(row?.clis).toEqual({ codex: { version: "0.50.0", signedIn: true } });
 });
 
 test("an owner who hands the organization over loses their subscriptions in workspaces they aren't assigned to", async () => {

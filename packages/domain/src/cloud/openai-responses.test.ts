@@ -131,6 +131,6 @@ describe("openai responses client", () => {
   it("returns the provider's token counts", async () => {
     const { fetch } = fakeFetch("responses-end.sse");
     const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
-    expect(turn.usage).toEqual({ input: 40, output: 6 });
+    expect(turn.usage).toEqual({ input: 40, output: 6, cacheRead: 32 });
   });
 });

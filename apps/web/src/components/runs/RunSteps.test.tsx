@@ -223,6 +223,14 @@ test("a personal step lists the native plugins its session got; a workspace step
   expect(within(none!).queryByText(/Native plugins/)).toBeNull();
 });
 
+test("a cloud step shows its model tokens; a step without any doesn't", () => {
+  seconds = 0;
+  show([row("s0", "n_brief", 0, { usage: { input: 12_345, output: 678, cacheRead: 10_000, cacheWrite: 90 } }), row("s1", "n_wrap", 0)]);
+  const [cloud, other] = screen.getAllByRole("region", { name: /./ });
+  expect(within(cloud!).getByText("Model tokens: 12,345 in, 678 out · cache: 10,000 read, 90 written")).toBeTruthy();
+  expect(within(other!).queryByText(/Model tokens/)).toBeNull();
+});
+
 test("a step's question waiting for its subscriber shows the consent prompt, open", () => {
   seconds = 0;
   const waiting = {

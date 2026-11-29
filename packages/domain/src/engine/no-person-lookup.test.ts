@@ -177,6 +177,21 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
+  // `jobs_show`: what its Job may read is its person's Jobs (`readableRun`, the Job's own reader), and the person written on its message.
+  [
+    "jobs/show.ts",
+    "showJob",
+    'const [shown] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.id, input.id), eq(runs.source, "agent"), readableRun({ db: tx, ownerId: job.ownerId, job })));',
+    1,
+    "identity",
+  ],
+  [
+    "jobs/show.ts",
+    "showJob",
+    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step!.id, role: "tool", text: "jobs_show", result }).returning();',
+    1,
+    "copy",
+  ],
   [
     "engine/engine.ts",
     "Engine.chatInput",
