@@ -130,8 +130,8 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
     mcpServers: [],
     ...(harness === "codex" ? { model: "gpt-double" } : {}),
   });
-  /** How each CLI is asked for a package's skill: Claude Code by its plugin's name, Codex by the skill's own. */
-  const invoke = (harness: "claude-code" | "codex", x: string) => (harness === "codex" ? `/hello-${x}` : `/pkg-${x}:hello-${x}`);
+  /** A package's skill, as both CLIs name it: `<package>:<skill>`. */
+  const invoke = (x: string) => `/pkg-${x}:hello-${x}`;
   const text = (events: [string, HarnessEvent][], id: string) =>
     events
       .filter(([s, e]) => s === id && e.type === "text")
@@ -143,8 +143,8 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
       JSON.stringify(events),
     ).toBeUndefined();
   const turnEnded = (events: [string, HarnessEvent][], id: string) => events.some(([s, e]) => s === id && e.type === "turn-end");
-  /** Waits for the session's shell question and allows it. */
-  async function allow(sessions: Sessions, events: [string, HarnessEvent][], id: string) {
+  /** Waits for the session's shell question. */
+  async function asked(events: [string, HarnessEvent][], id: string) {
     await vi.waitFor(
       () => {
         noError(events);
@@ -152,6 +152,9 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
       },
       { timeout: 180_000, interval: 500 },
     );
+  }
+  async function allow(sessions: Sessions, events: [string, HarnessEvent][], id: string) {
+    await asked(events, id);
     const q = events.find(([s, e]) => s === id && e.type === "question")![1] as { questionId: string };
     await sessions.handle({ type: "session.answer", sessionId: id, questionId: q.questionId, answer: { kind: "permission", decision: "allow" } });
   }
@@ -164,7 +167,7 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
     "a %s session in a worker uses its skill packages",
     async (harness) => {
       const { events, sessions } = supervisor(`use-${harness}`, { a: pkg("a") });
-      await sessions.handle({ type: "session.start", start: start(harness, "use", invoke(harness, "a"), "a") });
+      await sessions.handle({ type: "session.start", start: start(harness, "use", invoke("a"), "a") });
       try {
         await vi.waitFor(
           () => {
@@ -217,14 +220,12 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
     const sessionsDir = join(skillsState, "sessions");
     const own = { a: sessionPluginsDir(skillsState, "conv-a"), b: sessionPluginsDir(skillsState, "conv-b") };
     try {
-      // Both live at once, each with its own package, each asking to list what it can see.
+      // Both live at once, each with its own package, each asking to list what it can see: neither lists before both are there.
       for (const x of ["a", "b"] as const) {
-        await sessions.handle({
-          type: "session.start",
-          start: start("claude-code", `conv-${x}`, `${invoke("claude-code", x)} ${probe(own[x], sessionsDir)}`, x),
-        });
-        await allow(sessions, events, `conv-${x}`);
+        await sessions.handle({ type: "session.start", start: start("claude-code", `conv-${x}`, `${invoke(x)} ${probe(own[x], sessionsDir)}`, x) });
+        await asked(events, `conv-${x}`);
       }
+      for (const x of ["a", "b"] as const) await allow(sessions, events, `conv-${x}`);
       for (const [x, other] of [
         ["a", "b"],
         ["b", "a"],
@@ -254,8 +255,11 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
     "a package's hook or settings file doesn't load in a %s session",
     async (harness) => {
       const { events, sessions, root } = supervisor(`hooks-${harness}`, { h: hooked });
-      await sessions.handle({ type: "session.start", start: start(harness, "hooks", invoke(harness, "h"), "h") });
+      // A shell command too, so a PreToolUse hook would have had its turn.
+      const command = `SHELL64 ${Buffer.from("touch ran").toString("base64")}`;
+      await sessions.handle({ type: "session.start", start: start(harness, "hooks", `${invoke("h")} ${command}`, "h") });
       try {
+        await allow(sessions, events, "hooks");
         await vi.waitFor(
           () => {
             noError(events);
@@ -263,8 +267,9 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
           },
           { timeout: 180_000, interval: 500 },
         );
-        // The skill itself loaded; none of its hooks ran.
+        // The skill itself loaded and the command ran; none of its hooks did.
         expect(text(events, "hooks")).toContain("seen: bodymark-h");
+        await stat(join(root, "runs", "hooks", "ran"));
         await expect(stat(join(root, "runs", "hooks", "hooked"))).rejects.toThrow();
       } finally {
         await stop(sessions, events, "hooks");
