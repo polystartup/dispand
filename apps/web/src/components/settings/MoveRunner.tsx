@@ -16,7 +16,7 @@ import { FormField } from "./parts.tsx";
 export function RunnerWork({ runner }: { runner: Runner }) {
   const { t } = useTranslation("harnesses");
   const { data } = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
-  if (!data || (!data.work.length && !data.otherWork)) return null;
+  if (!data || (!data.work.length && !data.otherWork && !data.tools.length)) return null;
   return (
     <section aria-labelledby="runner-work" className="space-y-2 text-[14px]">
       <h3 id="runner-work" className="text-[13px] font-medium text-muted">
@@ -33,6 +33,7 @@ export function RunnerWork({ runner }: { runner: Runner }) {
         ))}
       </ul>
       {data.otherWork && <p className="text-muted">{t("move.otherWork")}</p>}
+      {data.tools.length > 0 && <p className="text-muted">{t("move.toolsHere", { names: data.tools.map((tool) => tool.name).join(", ") })}</p>}
     </section>
   );
 }

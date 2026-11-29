@@ -248,9 +248,17 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  const [updated] = await db.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
-  if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  return updated;
+  // Only while the tool still stands for what was asked: a reply from a runner it has left (moved,
+  // re-pointed since) never overwrites what its new runner listed.
+  const [updated] = await db
+    .update(toolsTable)
+    .set(values)
+    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.runnerId, row.runnerId!), eq(toolsTable.permissionRevision, row.permissionRevision)))
+    .returning();
+  if (updated) return updated;
+  const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
+  if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  return current;
 }
 
 /** Lists the tool's actions again, however it is reached. */

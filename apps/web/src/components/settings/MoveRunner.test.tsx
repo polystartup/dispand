@@ -39,7 +39,7 @@ function sheet() {
 }
 
 test("MoveRunner › a manager moves the harnesses to another runner, asked once, and is told what moved and what to check there", async () => {
-  fake.runners.work.mockResolvedValue({ work: [], otherWork: false });
+  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
   fake.runners.move.mockResolvedValue({
     harnesses: [
       { id: "h1", name: "Claude" },
@@ -72,7 +72,7 @@ test("MoveRunner › a manager moves the harnesses to another runner, asked once
 
 test("MoveRunner › the card lists what still runs on the runner, and the delete confirmation says work remains; a member can't move", async () => {
   workspace.role = "member";
-  fake.runners.work.mockResolvedValue({ work: [{ runId: "run_1", agentName: "Writer", status: "running", live: true }] });
+  fake.runners.work.mockResolvedValue({ work: [{ runId: "run_1", agentName: "Writer", status: "running", live: true }], tools: [] });
   const user = userEvent.setup();
   sheet();
   expect((await screen.findByText("Writer")).textContent).toBe("Writer");

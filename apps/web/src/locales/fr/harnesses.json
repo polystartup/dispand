@@ -356,6 +356,7 @@
       "question": "une question à son sujet est ouverte",
       "job": "un Job lancé par son relevé est ouvert",
       "poll": "son relevé a des éléments en attente ou un parcours en cours"
-    }
+    },
+    "toolsHere": "Outils encore sur ce runner : {{names}}. Déplacez à nouveau quand ce qui les retient sera fini."
   }
 }

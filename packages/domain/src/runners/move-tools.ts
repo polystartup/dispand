@@ -1,7 +1,21 @@
 import { and, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentSkills, agentTools, harnesses, pollItems, questions, runs, skillPackages, stepRuns, tools, triggers } from "../db/schema.ts";
+import {
+  agents,
+  agentSkills,
+  agentSkillToolPermissions,
+  agentTools,
+  harnesses,
+  pollItems,
+  questions,
+  runs,
+  skillPackages,
+  stepRuns,
+  tools,
+  triggers,
+} from "../db/schema.ts";
+import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_STEP } from "../engine/step-lifecycle.ts";
@@ -54,6 +68,13 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .where(and(eq(tools.id, candidate.id), eq(tools.runnerId, source.id)))
           .for("update");
         if (!tool) return null;
+        // Its poll triggers locked before their state is read: a poll recording a page (which locks its
+        // trigger) waits, so no Job, deferred item or walk lands between this check and the reset.
+        await tx
+          .select({ id: triggers.id })
+          .from(triggers)
+          .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${tool.id}`))
+          .for("update");
         const reasons = await holds(tx, tool.id, workspaceId, target.id, live.has(tool.id));
         if (reasons.length) return { reasons };
         const [row] = await tx
@@ -62,6 +83,11 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .where(eq(tools.id, tool.id))
           .returning();
         await askAgain(tx, tool.id);
+        // A skill's choices are bound to the tool's target: its Off choices go with it to the new one, its Run grants don't.
+        await tx
+          .update(agentSkillToolPermissions)
+          .set({ target: toolPermissionTarget(row!), unasked: [] })
+          .where(and(eq(agentSkillToolPermissions.toolId, tool.id), eq(agentSkillToolPermissions.target, toolPermissionTarget(tool))));
         const reset = await tx
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })
@@ -148,11 +174,14 @@ async function holds(tx: Tx, toolId: string, workspaceId: string, targetId: stri
     .limit(1);
   if (elsewhere) reasons.push("harnessElsewhere");
   if (live) reasons.push("session");
+  // Still owed to an open Job: an answer given after its Job stopped is owed to nothing.
   const [question] = await tx
     .select({ id: questions.id })
     .from(questions)
+    .innerJoin(runs, eq(runs.id, questions.runId))
     .where(
       and(
+        inArray(runs.status, ACTIVE_RUN),
         sql`${questions.about} ->> 'toolId' = ${toolId}`,
         or(eq(questions.status, "pending"), and(eq(questions.status, "answered"), isNull(questions.deliveredAt))),
       ),

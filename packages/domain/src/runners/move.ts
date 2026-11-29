@@ -128,7 +128,14 @@ const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(a
     )
     .orderBy(asc(stepRuns.startedAt), asc(stepRuns.id));
   const manager = context.access.role === "owner" || context.access.role === "manager";
+  // Its runner tools still here: a tool left by a move (a poll's walk, its items) stops working once the runner is revoked.
+  const left = await context.db
+    .select({ id: tools.id, name: tools.name })
+    .from(tools)
+    .where(and(eq(tools.workspaceId, context.access.workspaceId), eq(tools.kind, "runner"), eq(tools.runnerId, input.runnerId)))
+    .orderBy(asc(tools.name));
   return {
+    tools: left,
     work: rows.filter((r) => r.readable).map(({ runId, agentName, status, live }) => ({ runId, agentName, status, live })),
     ...(manager ? { otherWork: rows.some((r) => !r.readable) } : {}),
   };

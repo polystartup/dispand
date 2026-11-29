@@ -1,7 +1,23 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, agentTools, audit, harnesses, pollItems, questions, runners, runs, stepRuns, subscriptionEnrollments, tools, triggers } from "../db/schema.ts";
+import {
+  agents,
+  agentSkillToolPermissions,
+  agentTools,
+  audit,
+  harnesses,
+  pollItems,
+  questions,
+  runners,
+  runs,
+  skillPackages,
+  stepRuns,
+  subscriptionEnrollments,
+  tools,
+  triggers,
+} from "../db/schema.ts";
+import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -133,11 +149,11 @@ test("runners.work › the card lists only readable work; a manager's says other
   // The owner's Assistant chat: theirs alone to read.
   await pinnedJob(s, true);
   expect(await call(router.runners.work, { runnerId: s.source }, { context: s.context })).toMatchObject({ otherWork: false, work: [{ live: false }] });
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ work: [], otherWork: true });
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: pat })).toEqual({ work: [] });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: pat })).toEqual({ tools: [], work: [] });
   // Moved, the chat's session stays pinned where it ran, and the card still says so.
   await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ work: [], otherWork: true });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
 });
 
 test("runners.move › a chat continued after the move starts on the target, told the conversation", async () => {
@@ -253,6 +269,8 @@ test("runners.move › leaves a runner tool whose poll has a walk under way or a
     .insert(pollItems)
     .values({ id: "item_deferred", ownerId: s.context.ownerId, triggerId: trigger.id, itemId: "m2", content: "{}", firstSeen: new Date(), status: "deferred" });
   expect((await moveTo(s)).tools).toEqual({ moved: [], left: [{ id: "tool_mail", name: "Local mail", reasons: ["poll"] }] });
+  // The card says so, for the delete confirmation to warn of it.
+  expect((await call(router.runners.work, { runnerId: s.source }, { context: s.context })).tools).toEqual([{ id: "tool_mail", name: "Local mail" }]);
   // The harnesses moved all the same; the tool stays where its walk and its item are.
   expect((await s.context.db.select({ runnerId: tools.runnerId }).from(tools).where(eq(tools.id, "tool_mail")))[0]!.runnerId).toBe(s.source);
   // The walk ends and the item goes, but a Job its poll started is open and asked about the tool.
@@ -300,4 +318,35 @@ test("runners.move › refuses a target that doesn't report a moved tool's serve
   await s.context.db.update(runners).set({ tools: [] }).where(eq(runners.id, s.target));
   await expect(moveTo(s)).rejects.toMatchObject({ data: { key: "tools.runnerNoServer", values: { runnerTool: "mail" } } });
   expect((await s.context.db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, s.harness.id)))[0]!.runnerId).toBe(s.source);
+});
+
+test("runners.move › a tool a skill package gives keeps its Off choices on the new runner, never its Run grants", async () => {
+  const s = await setup();
+  const { agent, trigger } = await withTool(s);
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  await s.context.db
+    .insert(skillPackages)
+    .values({ id: "pkg_mail", workspaceId: s.context.workspaceId, name: "Mail desk", description: "Mail.", requiredToolIds: ["tool_mail"] });
+  const [before] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
+  await s.context.db.insert(agentSkillToolPermissions).values({
+    agentId: agent.id,
+    skillPackageId: "pkg_mail",
+    toolId: "tool_mail",
+    target: toolPermissionTarget(before!),
+    unasked: ["list-mail"],
+    denied: ["delete"],
+  });
+  await moveTo(s);
+  const [after] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
+  expect(
+    (
+      await s.context.db
+        .select({ target: agentSkillToolPermissions.target, unasked: agentSkillToolPermissions.unasked, denied: agentSkillToolPermissions.denied })
+        .from(agentSkillToolPermissions)
+    )[0],
+  ).toEqual({
+    target: toolPermissionTarget(after!),
+    unasked: [],
+    denied: ["delete"],
+  });
 });
