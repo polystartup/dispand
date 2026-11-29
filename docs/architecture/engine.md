@@ -102,7 +102,10 @@
   `onHarnessEvent` only writes and returns; replays are dropped per step run by `event_seq`
   (the highest runner seq handled, raised in the same transaction as the event's effects), and
   only the session's own runner may report on it. Starts, answers and chat messages
-  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them. An answer or a chat
+  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them; a chat message also
+  keeps `written_at`, its first write, when a lost session's delivery is forgotten, so a chat that
+  starts fresh elsewhere is told only the messages written before the agent's last answer began
+  (`retell`) and is sent the others again. An answer or a chat
   message is claimed right before it goes (`claimInputs` sets `delivering` where it is still
   undelivered and unclaimed): of the paths that decided on a row read earlier, only the first to
   claim it sends it. A resume's prompt claims what it carries the same way, taking over writes

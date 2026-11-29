@@ -815,6 +815,9 @@ export const messages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     // User messages: when the hub wrote them to the runner (null: resent on recovery).
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    // User messages: when the hub first wrote them to a session, kept when a lost session's delivery is
+    // forgotten (`unconfirm`): a fresh session is told only those written before the agent's last answer.
+    writtenAt: timestamp("written_at", { withTimezone: true }),
     // The delivery under way that claimed it (`Engine.claimInputs`): its engine's id, then its own.
     delivering: text("delivering"),
   },

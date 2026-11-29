@@ -1,6 +1,6 @@
 {
-  "id": "9b02013e-02f5-4a47-ad56-3e8d99a8bc6e",
-  "prevId": "f70ab94e-4184-49c3-8b1d-cf967f4407f0",
+  "id": "352be3e6-e9a4-42dc-b6d9-c1a977e62724",
+  "prevId": "af2cbfbe-07a1-4afd-9652-e33c590a2d60",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3020,6 +3020,12 @@
         },
         "delivered_at": {
           "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "written_at": {
+          "name": "written_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -8444,6 +8450,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "invited": {
+          "name": "invited",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -8477,19 +8489,20 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "workspace_invitations_token_hash_unique": {
-          "name": "workspace_invitations_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        },
         "workspace_invitations_workspace_id_email_unique": {
           "name": "workspace_invitations_workspace_id_email_unique",
           "nullsNotDistinct": false,
           "columns": [
             "workspace_id",
             "email"
+          ]
+        },
+        "workspace_invitations_token_hash_workspace_id_unique": {
+          "name": "workspace_invitations_token_hash_workspace_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash",
+            "workspace_id"
           ]
         }
       },
