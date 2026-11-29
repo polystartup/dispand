@@ -8,16 +8,16 @@ import { ownerContext, recordScopes, refusing } from "../runners/test-support.ts
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "./authorize.ts";
 
-async function fixture() {
-  const context = await ownerContext();
-  const { db, organizationId, workspaceId } = context;
-  const email = "pat@example.test";
-  const password = "this is pat's password";
+/** A person with an account, signed in: the owner's context with their session. */
+async function signedIn(context: Awaited<ReturnType<typeof ownerContext>>, id: string, name: string, email: string) {
+  const password = `this is ${id}'s password`;
   const auth = await context.auth.$context;
-  await db.insert(user).values({ id: "pat", name: "Pat", email });
-  await db.insert(account).values({ id: "acct_pat", accountId: "pat", userId: "pat", providerId: "credential", password: await auth.password.hash(password) });
+  await context.db.insert(user).values({ id, name, email });
+  await context.db
+    .insert(account)
+    .values({ id: `acct_${id}`, accountId: id, userId: id, providerId: "credential", password: await auth.password.hash(password) });
   const login = await context.auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
-  const pat = {
+  return {
     ...context,
     headers: new Headers({
       cookie: login.headers
@@ -26,6 +26,12 @@ async function fixture() {
         .join("; "),
     }),
   };
+}
+
+async function fixture() {
+  const context = await ownerContext();
+  const { organizationId, workspaceId } = context;
+  const pat = await signedIn(context, "pat", "Pat", "pat@example.test");
   const scope = { organizationId, workspaceId };
   const api = router.workspace;
   const issue = (where = scope) => call(api.invite, { ...where, email: "PAT@example.test", role: "member" }, { context });
@@ -367,8 +373,9 @@ test("an invitation to several workspaces stands only while its inviter owns the
   );
   // The owner hands the organization over (and still manages Design): their invitation to several no longer stands,
   // even once Design is all that is left of it, nor says anything of an organization the install refuses.
-  const { token, invitations: rows } = await inviteTo(picked);
-  await call(api.revokeInvitation, { ...scope, workspaceId: "finance", id: rows.find((r) => r.workspaceId === "finance")!.id }, { context });
+  const { token } = await inviteTo(picked);
+  const pruned = await inviteTo(picked, "sam@example.test");
+  await call(api.revokeInvitation, { ...scope, workspaceId: "finance", id: pruned.invitations.find((r) => r.workspaceId === "finance")!.id }, { context });
   const later = await inviteTo(picked, "later@example.test");
   await db.update(organizationMembers).set({ role: "member" }).where(eq(organizationMembers.userId, ownerId));
   await db.insert(workspaceMembers).values({ workspaceId: scope.workspaceId, userId: ownerId, role: "manager" });
@@ -378,6 +385,11 @@ test("an invitation to several workspaces stands only while its inviter owns the
   await expect(preview(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(accept(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await rolesOf("pat")).toEqual([]);
+  // Sam's, down to Design alone, still needs the organization's owner.
+  const sam = await signedIn(context, "sam", "Sam", "sam@example.test");
+  await expect(call(api.invitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(api.acceptInvitation, { token: pruned.token }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await rolesOf("sam")).toEqual([]);
   await expect(
     call(
       api.registerInvitation,
@@ -386,8 +398,8 @@ test("an invitation to several workspaces stands only while its inviter owns the
     ),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await db.select({ id: user.id }).from(user).where(eq(user.email, "later@example.test"))).toEqual([]);
-  // Nothing was claimed: both invitations are still there.
-  expect(await db.select().from(workspaceInvitations)).toHaveLength(3);
+  // Nothing was claimed: the three invitations are still there.
+  expect(await db.select().from(workspaceInvitations)).toHaveLength(5);
 });
 
 test(
