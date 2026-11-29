@@ -561,8 +561,9 @@
         "other": "La session ne peut pas démarrer : un de ses éléments dépasse ce qu’un runner accepte."
       },
       "codexMissing": "Codex n’est pas installé sur {{runner}}.",
-      "personalOnly": "La CLI de {{runner}} n'exécute que les Jobs de la personne qui y a inscrit son abonnement : ajoutez une clé de modèle de l'espace de travail à ce runner pour les autres.",
+      "personalOnly": "La CLI de {{runner}} n'exécute que les Jobs de la personne qui y a inscrit son abonnement : pour les autres, définissez la clé de modèle du runner avec `dispand-runner model-key {{provider}}` sur ce runner.",
       "codexSignIn": "Connectez-vous à Codex sur {{runner}} : lancez `codex login` là-bas, puis actualisez les CLI dans les paramètres du runner.",
+      "modelKeyMissing": "{{runner}} n’a pas de clé de modèle {{provider}}, nécessaire à toute exécution sur ce runner, sauf aux Jobs qu’une personne y lance sur son propre abonnement : définissez-la avec `dispand-runner model-key {{provider}}` sur ce runner.",
       "scope": {
         "poll": "L’agent ne peut plus lire l’action de l’outil qui a trouvé cet élément.",
         "table": "L’agent ne peut plus lire la table qui a changé.",
