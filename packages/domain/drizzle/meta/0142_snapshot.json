@@ -1,6 +1,6 @@
 {
-  "id": "41c4199e-57e4-4d29-a734-49da08910dfd",
-  "prevId": "af2cbfbe-07a1-4afd-9652-e33c590a2d60",
+  "id": "eb96a6d0-8f34-4ffd-a929-022f1bd999af",
+  "prevId": "fa3b5770-d5f8-4ce4-a989-b958c1de9e3e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1383,7 +1383,7 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
@@ -1982,9 +1982,31 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "content_removed_at": {
+          "name": "content_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "events_content_idx": {
+          "name": "events_content_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"content_removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "events_unprocessed_idx": {
           "name": "events_unprocessed_idx",
           "columns": [
@@ -3024,6 +3046,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "written_at": {
+          "name": "written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "delivering": {
           "name": "delivering",
           "type": "text",
@@ -3259,6 +3287,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 730
+        },
+        "content_retention_days": {
+          "name": "content_retention_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 90
         }
       },
       "indexes": {},
@@ -3274,6 +3309,10 @@
         "organizations_audit_retention_range": {
           "name": "organizations_audit_retention_range",
           "value": "\"organizations\".\"audit_retention_days\" between 1 and 3650"
+        },
+        "organizations_content_retention_range": {
+          "name": "organizations_content_retention_range",
+          "value": "\"organizations\".\"content_retention_days\" between 1 and 3650"
         }
       },
       "isRLSEnabled": false
@@ -4082,9 +4121,31 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "content_removed_at": {
+          "name": "content_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "poll_items_content_idx": {
+          "name": "poll_items_content_idx",
+          "columns": [
+            {
+              "expression": "first_seen",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"poll_items\".\"content_removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "poll_items_deferred_idx": {
           "name": "poll_items_deferred_idx",
           "columns": [
@@ -5661,6 +5722,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "content_removed_at": {
+          "name": "content_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -5681,6 +5748,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runs_content_idx": {
+          "name": "runs_content_idx",
+          "columns": [
+            {
+              "expression": "finished_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"runs\".\"content_removed_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

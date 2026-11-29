@@ -55,6 +55,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personPurged",
   "workspace.personRestored",
   "workspace.retentionChanged",
+  "workspace.contentRemoved",
   "workspace.invited",
   "workspace.invitationRevoked",
   "workspace.invitationAccepted",
