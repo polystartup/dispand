@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, notExists, sql, type Table } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, ne, notExists, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -138,10 +138,9 @@ export const RUN_ROWS_DELETED = [messageParts, cloudSessions] as const;
 
 /**
  * A run whose content its organization's period has passed: not emptied yet, over, ended before the
- * period, and nothing of it live: no step still running or waiting (a failed run's other branch may
- * go on; a pending step of an ended run never starts), no question still to answer (a checkpoint's
- * Approval outlives its stopped run). Once emptied, it is never reopened (`continuationNode`), so it
- * is emptied once.
+ * period, and no step of it still running or waiting (a failed run's other branch may go on; a
+ * pending step of an ended run never starts). Once emptied, nothing goes into it again
+ * (`continuationNode`, `reopen`, `Engine.chatInput`), so it is emptied once.
  */
 export const runContentDue = (now: Date) => {
   const days = sql`(select ${organizations.contentRetentionDays} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${runs.workspaceId})`;
@@ -150,7 +149,6 @@ export const runContentDue = (now: Date) => {
     inArray(runs.status, ["succeeded", "failed"]),
     lt(runs.finishedAt, sql`${now.toISOString()}::timestamptz - make_interval(days => ${days})`),
     notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
-    notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
   );
 };
 
@@ -200,7 +198,9 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx
       .update(questions)
       .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
-      .where(eq(questions.runId, runId));
+      // A question still to answer stays as it is: only a checkpoint's Approval outlives its run,
+      // and it holds the root's kind, agents' names and counts (`roots.ts`), no one's words.
+      .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

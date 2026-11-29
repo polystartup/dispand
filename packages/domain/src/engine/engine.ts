@@ -840,7 +840,8 @@ export class Engine {
       // Lock the root before the chat step, as checkpoint answers do. Completion and this
       // message serialize on the step: a message racing completion either sends or reopens.
       let going = await rootGoingLocked(tx, runId, this.refused);
-      await lockRun(tx, runId);
+      // Emptied by retention (`retention/runs.ts`, under this lock): nothing more goes into it.
+      if ((await lockRun(tx, runId))?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
       let text: string, skillId: string | undefined, files: MessageFile[] | undefined, id: string | undefined;

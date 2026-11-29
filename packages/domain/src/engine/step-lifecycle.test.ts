@@ -46,7 +46,7 @@ async function chat() {
     });
     return { result, out };
   };
-  return { context, runId, first, emit, step, within };
+  return { context, engine, runId, first, emit, step, within };
 }
 
 test("a step ends once: its turn is over, and a second end changes nothing", async () => {
@@ -123,7 +123,7 @@ test("a chat whose transcript is gone continues in a fresh session, its unanswer
 });
 
 test("a chat whose content retention removed stays closed for good", async () => {
-  const { context, runId, emit, within } = await chat();
+  const { context, engine, runId, emit, within } = await chat();
   await emit({ type: "error", message: "Disconnected" });
   const [ended] = await context.db.select().from(runs).where(eq(runs.id, runId));
   expect(runView(ended!)).toHaveProperty("continuationNodeId");
@@ -136,6 +136,13 @@ test("a chat whose content retention removed stays closed for good", async () =>
     code: "CLOSED",
     message: expect.stringContaining("Retention removed"),
   });
+  // Nor does the owner's message reach it, checked on the locked run.
+  const messagesBefore = await context.db.select().from(messages).where(eq(messages.runId, runId));
+  await expect(engine.sendChat(runId, "More", undefined, [], true)).rejects.toMatchObject({
+    code: "CLOSED",
+    message: expect.stringContaining("Retention removed"),
+  });
+  expect(await context.db.select().from(messages).where(eq(messages.runId, runId))).toEqual(messagesBefore);
   expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]).toMatchObject({ status: "failed" });
 });
 

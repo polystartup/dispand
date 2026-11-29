@@ -233,30 +233,34 @@ test("a run's content goes once it has been over for its organization's content 
   expect(await sweepContent(db, new Date(now.getTime() + 2 * DAY))).toEqual({ runs: 1 });
 });
 
-test("a run keeps its content while something of it is live: a step still going on, a question still to answer", async () => {
+test("a run keeps its content while a step of it still goes on; a checkpoint still to answer stays as it is", async () => {
   const { db, ownerId, workspaceId } = await ownerContext();
   await pastRun(db, "run_branch", { workspaceId, ownerId }, daysAgo(91));
   // Its other branch is still running.
   await db.insert(stepRuns).values({ id: "run_branch_other", runId: "run_branch", nodeId: "other", status: "running" });
   await pastRun(db, "run_asked", { workspaceId, ownerId }, daysAgo(91));
-  // A checkpoint's Approval outlives its stopped run.
-  await db.update(questions).set({ status: "pending", answer: null }).where(eq(questions.id, "run_asked_choice"));
+  // A checkpoint's Approval outlives its stopped run: names and counts, no one's words.
+  const checkpoint = { kind: "permission", toolName: "checkpoint", input: { rootKind: "event", jobs: 10, agents: ["Clerk"] }, canAlwaysAllow: true };
+  await db
+    .update(questions)
+    .set({ status: "pending", answer: null, payload: checkpoint as never })
+    .where(eq(questions.id, "run_asked_permission"));
   // Stopped, with a step its failure left pending, which never starts.
   await pastRun(db, "run_stopped", { workspaceId, ownerId }, daysAgo(91));
   await db.update(runs).set({ error: STOPPED }).where(eq(runs.id, "run_stopped"));
   await db.insert(stepRuns).values({ id: "run_stopped_next", runId: "run_stopped", nodeId: "next", status: "pending" });
-  expect(await sweepContent(db, now)).toEqual({ runs: 1 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 2 });
   expect(
     (await db.select({ id: runs.id, error: runs.error, at: runs.contentRemovedAt }).from(runs).orderBy(runs.id)).map((r) => [r.id, r.error, r.at]),
   ).toEqual([
-    ["run_asked", "The tool said: account 42 is overdrawn", null],
+    ["run_asked", null, now],
     ["run_branch", "The tool said: account 42 is overdrawn", null],
     // A stop keeps its marker: nobody needs to see to it.
     ["run_stopped", STOPPED, now],
   ]);
+  expect((await db.select({ payload: questions.payload }).from(questions).where(eq(questions.id, "run_asked_permission")))[0]!.payload).toEqual(checkpoint);
   await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, "run_branch_other"));
-  await db.update(questions).set({ status: "answered" }).where(eq(questions.id, "run_asked_choice"));
-  expect(await sweepContent(db, now)).toEqual({ runs: 2 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 1 });
 });
 
 test("each organization's runs keep their content for its own period, which its owner sets", async () => {
