@@ -477,10 +477,12 @@
     "section": "Failed",
     "tag": "Failed",
     "label": "Failure of {{from}}",
-    "at": "Failed on {{when}}",
+    "at_one": "Failed on {{when}}",
+    "at_other": "Failed {{count}} times, last on {{when}}",
     "acknowledge": "Acknowledge",
     "acknowledgeFailed": "Could not acknowledge it. Try again.",
-    "hint": "It leaves the Inbox; the run stays failed.",
+    "hint_one": "It leaves the Inbox; the run stays failed.",
+    "hint_other": "They leave the Inbox; the runs stay failed.",
     "loadFailed": "Could not load your failed runs."
   }
 }

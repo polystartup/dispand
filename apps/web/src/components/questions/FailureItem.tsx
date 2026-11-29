@@ -10,8 +10,10 @@ import { useStored } from "../../lib/message.ts";
 export type FailureEntry = Awaited<ReturnType<typeof api.runs.failures>>[number];
 
 /**
- * A run of the person's that failed by itself: what failed, when and why, a link to it, and
- * Acknowledge, which takes it out of the Inbox and the bell and leaves the run failed.
+ * The person's runs that failed by themselves, one item per source (a schedule or a trigger that
+ * keeps failing): what failed, how many times, when and why the latest did, a link to it, and
+ * Acknowledge, which takes every failure the item shows out of the Inbox and the bell and leaves
+ * the runs failed.
  */
 export function FailureItem({ failure }: { failure: FailureEntry }) {
   const { t } = useTranslation("questions");
@@ -35,7 +37,7 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
         <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-danger">{t("failure.tag")}</span>
         <span>{from}</span>
         <span aria-hidden>·</span>
-        <span>{t("failure.at", { when: format.dateTime(failure.finishedAt ?? failure.createdAt) })}</span>
+        <span>{t("failure.at", { count: failure.count, when: format.dateTime(failure.finishedAt ?? failure.createdAt) })}</span>
         <span aria-hidden>·</span>
         <Link to="/settings/workflows/runs/$runId" params={{ runId: failure.id }} className="text-accent hover:underline">
           {t("openRun")}
@@ -43,10 +45,10 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
       </p>
       {failure.error && <p className="whitespace-pre-wrap break-words text-[14px]">{stored(failure.error)}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button variant="outline" disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ runId: failure.id })}>
+        <Button variant="outline" disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ runId: failure.id, earlier: true })}>
           {t("failure.acknowledge")}
         </Button>
-        <span className="text-[13px] text-muted">{t("failure.hint")}</span>
+        <span className="text-[13px] text-muted">{t("failure.hint", { count: failure.count })}</span>
       </div>
       {acknowledge.isError && (
         <p role="alert" className="mt-2 text-[13px] text-danger">

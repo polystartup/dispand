@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { closeDb, migrateDb, openDb } from "../db/client.ts";
 import { migrateTo } from "../db/upgrade-fixture.ts";
-import { audit, runs } from "../db/schema.ts";
+import { audit, runs, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -45,8 +45,16 @@ async function setup() {
   };
   const count = (as: typeof context) => call(router.questions.count, undefined, { context: as });
   const failures = async (as: typeof context) => (await call(router.runs.failures, undefined, { context: as })).map((f) => f.id);
-  const acknowledge = (as: typeof context, runId: string) => call(router.runs.acknowledge, { runId }, { context: as });
-  return { context, harness, agent, adapter, runnerId, max, mia, bob, run, count, failures, acknowledge };
+  const acknowledge = (as: typeof context, runId: string, earlier?: boolean) => call(router.runs.acknowledge, { runId, earlier }, { context: as });
+  /** The shared agent's schedule trigger, of `ownerId`, and how its Jobs are stored: each of its fires is one source's. */
+  const schedule = async (ownerId = context.ownerId) => {
+    const id = `trigger_${++n}`;
+    await context.db
+      .insert(triggers)
+      .values({ id, ownerId, agentId: agent.id, kind: "schedule", name: "Daily", config: { kind: "schedule", cron: "0 8 * * *", timezone: "UTC" } });
+    return { ownerId, triggerId: id, trigger: { type: "schedule" as const, scheduledFor: "2026-11-29T08:00:00.000Z" } };
+  };
+  return { context, harness, agent, adapter, runnerId, max, mia, bob, run, count, failures, acknowledge, schedule };
 }
 
 test("a run that failed by itself needs its person, once, in the bell and the Inbox; a stopped, consulted, finished, acknowledged or someone else's doesn't", async () => {
@@ -212,4 +220,70 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const elsewhere = await s.run({ workspaceId: "ws_other", agentId: null });
   expect(await access(here, elsewhere)).toMatchObject({ canAcknowledge: true });
   expect(await s.acknowledge(here, elsewhere)).toEqual({ acknowledged: true });
+});
+
+test("repeated failures from one source are one item, with how many and the latest's details, counted once; its Acknowledge sees to them all and the next failure starts a new item", async () => {
+  const s = await setup();
+  const daily = await s.schedule();
+  const first = await s.run(daily);
+  const second = await s.run({ ...daily, error: "engine.fail.other" });
+  const third = await s.run({ ...daily, error: "engine.fail.last" });
+  // A Job started by hand is its own item.
+  const alone = await s.run();
+  const items = () => call(router.runs.failures, undefined, { context: s.context });
+  expect(await items()).toMatchObject([
+    { id: alone, count: 1 },
+    { id: third, count: 3, error: "engine.fail.last", agent: { name: "Clerk" } },
+  ]);
+  expect(await s.count(s.context)).toEqual({ count: 2 });
+  // On its page, one run only: the item counts one less.
+  expect(await s.acknowledge(s.context, first)).toEqual({ acknowledged: true });
+  expect(await items()).toMatchObject([
+    { id: alone, count: 1 },
+    { id: third, count: 2 },
+  ]);
+  // The item's Acknowledge: every failure it stands for, each with its own Audit row, as each run's Audit lists them.
+  expect(await s.acknowledge(s.context, third, true)).toEqual({ acknowledged: true });
+  expect(await s.failures(s.context)).toEqual([alone]);
+  expect(await s.count(s.context)).toEqual({ count: 1 });
+  const rows = await s.context.db.select({ jobId: audit.jobId }).from(audit).where(eq(audit.action, "job.failureAcknowledged"));
+  expect(rows.map((r) => r.jobId).sort()).toEqual([first, second, third]);
+  expect((await s.context.db.select().from(runs).where(eq(runs.id, second)))[0]).toMatchObject({ status: "failed", failureAcknowledgedBy: s.context.ownerId });
+  // The same schedule fails again: a new item, of one.
+  const fourth = await s.run(daily);
+  expect(await items()).toMatchObject([
+    { id: fourth, count: 1 },
+    { id: alone, count: 1 },
+  ]);
+  expect(await s.count(s.context)).toEqual({ count: 2 });
+});
+
+test("an item's Acknowledge leaves a failure that came after the one it showed last, and sees to the rest even once that one was acknowledged on its page", async () => {
+  const s = await setup();
+  const daily = await s.schedule();
+  await s.run(daily);
+  const shown = await s.run(daily);
+  // Fails while the Inbox shows `shown` as the item's latest.
+  const after = await s.run(daily);
+  expect(await s.acknowledge(s.context, shown, true)).toEqual({ acknowledged: true });
+  expect(await call(router.runs.failures, undefined, { context: s.context })).toMatchObject([{ id: after, count: 1 }]);
+  const latest = await s.run(daily);
+  expect(await s.acknowledge(s.context, latest)).toEqual({ acknowledged: true });
+  expect(await s.count(s.context)).toEqual({ count: 1 });
+  expect(await s.acknowledge(s.context, latest, true)).toEqual({ acknowledged: true });
+  expect(await s.count(s.context)).toEqual({ count: 0 });
+  expect(await s.acknowledge(s.context, latest, true)).toEqual({ acknowledged: false });
+});
+
+test("an item is one person's: a manager sees to a member's from its latest Job, never another person's failures from the same trigger, and a plain member to none", async () => {
+  const s = await setup();
+  const daily = await s.schedule("user_mia");
+  const [, latest] = [await s.run(daily), await s.run(daily)];
+  // The owner's Job of the same trigger (say before it changed hands): another person's.
+  const owners = await s.run({ ...daily, ownerId: s.context.ownerId });
+  expect(await s.count(s.mia)).toEqual({ count: 1 });
+  await expect(s.acknowledge(s.bob, latest, true)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.acknowledge(s.max, latest, true)).toEqual({ acknowledged: true });
+  expect(await s.count(s.mia)).toEqual({ count: 0 });
+  expect(await s.failures(s.context)).toEqual([owners]);
 });

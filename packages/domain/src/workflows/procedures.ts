@@ -714,23 +714,24 @@ const listRuns = memberProcedure
     }));
   });
 
-/** The caller's failures that need them in this workspace, newest first: the Inbox's Needs you (`jobs/failures.ts`). */
+/** The caller's failures that need them in this workspace, one item per source, newest first: the Inbox's Needs you (`jobs/failures.ts`). */
 const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(context), context.access.workspaceId));
 
 /**
  * Acknowledges a run's failure (`acknowledgeFailure`): its person, or a manager of its workspace who
  * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
+ * With `earlier`, the Inbox's item it is the latest of: the earlier failures from its source too.
  * Its person's streams then hear that what needs them changed.
  */
 const acknowledge = signedInProcedure
   .use(notJob)
-  .input(runInput)
+  .input(runInput.extend({ earlier: z.boolean().optional() }))
   .handler(async ({ input, context }) => {
     // In the run's own workspace, with the caller's role there, as `runs.access` offers it.
     const placed = await placeOfRun(context.db, input.runId);
     const done = await inPlacedScope(context, placed, runNotFound, async () => {
       const role = await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId);
-      return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId);
+      return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId, input.earlier);
     });
     if (!done) throw runNotFound();
     if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);

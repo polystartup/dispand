@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions as questionsTable, runs, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
 import { answerText } from "../engine/answers.ts";
-import { attentionKey, failureNeedsYou } from "../jobs/failures.ts";
+import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
@@ -77,9 +77,9 @@ const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, u
 const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
 
 /**
- * How many items need the person: after the Inbox's own check at use, what waits for them, and their
- * failures (`jobs/failures.ts`), each read with the predicate its list reads, so the bell never
- * counts an item the Inbox wouldn't show.
+ * How many items need the person: after the Inbox's own check at use, what waits for them, and the
+ * items their failures make (`jobs/failures.ts`, one per source), each read with the predicate and
+ * the grouping its list reads, so the bell never counts an item the Inbox wouldn't show.
  */
 async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<RunReader, "job">) {
   await checkListed(context);
@@ -88,11 +88,8 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
     .from(questionsTable)
     .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
     .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
-  const [failed] = await context.db
-    .select({ n: count() })
-    .from(runs)
-    .where(failureNeedsYou({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId));
-  return { count: row!.n + failed!.n };
+  const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
+  return { count: row!.n + failed };
 }
 
 /**

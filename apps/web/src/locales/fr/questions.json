@@ -477,10 +477,12 @@
     "section": "En échec",
     "tag": "Échec",
     "label": "Échec de {{from}}",
-    "at": "Échec le {{when}}",
+    "at_one": "Échec le {{when}}",
+    "at_other": "{{count}} échecs, le dernier le {{when}}",
     "acknowledge": "Prendre en compte",
     "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez.",
-    "hint": "Il quitte la boîte de réception ; l’exécution reste en échec.",
+    "hint_one": "Il quitte la boîte de réception ; l’exécution reste en échec.",
+    "hint_other": "Ils quittent la boîte de réception ; les exécutions restent en échec.",
     "loadFailed": "Impossible de charger vos exécutions en échec."
   }
 }
