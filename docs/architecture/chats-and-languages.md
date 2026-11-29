@@ -26,7 +26,8 @@ another runner, its next session starts that way on the harness's runner, with o
 explicit continuation, and also when an open chat's lost session gets its next message or a skill
 replaces its session (`followHarness`). An open chat whose gone session still has a question
 open, or an answer given after the agent's last message, resumes where it ran instead: only that
-transcript can take it. A live session is never moved. Its visible messages, attachments, and questions keep
+transcript can take it. A personal step follows only when its owner continues it explicitly,
+which chooses its credential again. A live session is never moved. Its visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
 that already ran, or a finished run's skipped branches, don't run again. A send racing a failure
 keeps its draft for the owner to edit or resend. A message queued before a run failed or was
