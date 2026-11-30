@@ -1,9 +1,10 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, events, pollItems, runs, triggers, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { afterRun, type RunCursor, runCursor, runOrder } from "./period.ts";
 import { removeRunContent, runContentDue } from "./runs.ts";
 import { removeRunRecords, runRecordDue } from "./records.ts";
 import { eventContentDue, pollContentDue, removeEventContent, removePollContent } from "./triggers.ts";
@@ -38,7 +39,7 @@ export async function contentSweepScopes(db: Db, now: Date): Promise<Scope[]> {
  * Removes the content past each organization's content period (`organizations.content_retention_days`),
  * keeping the records (`docs/architecture/retention.md`): per workspace (`eachScope`; once, as is, on a
  * single-tenant database), each due run in its own transaction (`removeRunContent`), through the runs
- * in id order, `RUN_BATCH` at a time, so a run it skips (locked) waits for the next sweep instead of
+ * in the order of their end (`afterRun`), `RUN_BATCH` at a time, so a run it skips (locked) waits for the next sweep instead of
  * holding this one. Each run emptied gets its Audit row in the same transaction. Then the values of
  * due events and the content of due polled items, in batches (`triggers.ts`), and last the runs past
  * the Audit's period, deleted with every row of them (`records.ts`).
@@ -51,13 +52,13 @@ export async function sweepContent(db: Db, now: Date): Promise<{ runs: number; e
       db,
       (db) => contentSweepScopes(db, now),
       async () => {
-        let after = "";
+        let after: RunCursor | null = null;
         for (;;) {
           const due = await db
-            .select({ id: runs.id })
+            .select(runCursor)
             .from(runs)
-            .where(and(runContentDue(now), gt(runs.id, after)))
-            .orderBy(asc(runs.id))
+            .where(and(runContentDue(now), afterRun(after)))
+            .orderBy(...runOrder)
             .limit(RUN_BATCH);
           // Counted as each commits: a later failure leaves what was removed counted.
           for (const { id } of due)
@@ -66,7 +67,7 @@ export async function sweepContent(db: Db, now: Date): Promise<{ runs: number; e
               counts.counter("dispand.retention.removed").add(1, { "dispand.retention.kind": "run" });
             }
           if (due.length < RUN_BATCH) break;
-          after = due.at(-1)!.id;
+          after = due.at(-1)!;
         }
         // Each phase in a span of its own, so a failure says which kind it stopped at.
         const events = await inSpan(traces, "retention.events", {}, errorKind, () => removeEventContent(db, now));

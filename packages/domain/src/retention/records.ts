@@ -1,8 +1,8 @@
-import { and, asc, gt, inArray, notExists, sql } from "drizzle-orm";
+import { and, inArray, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { audit, eventFires, events, pollItems, questions, roots, runs } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
-import { pastRecordPeriod, runPast } from "./period.ts";
+import { afterRun, pastRecordPeriod, type RunCursor, runCursor, runOrder, runPast } from "./period.ts";
 import { audited } from "./triggers.ts";
 
 // A run's record is kept 730 days (`MIN_RECORD_DAYS`), or as long as the Audit's rows when its
@@ -55,15 +55,15 @@ export const runRecordDue = (now: Date) =>
  */
 export async function removeRunRecords(db: Db, now: Date): Promise<number> {
   let removed = 0;
-  // Through the due runs in id order: a run it reads and keeps (held since) isn't read again.
-  let after = "";
+  // Through the due runs in the order of their end (`afterRun`): a run it reads and keeps (held since) isn't read again.
+  let after: RunCursor | null = null;
   for (;;) {
     const { read, gone, last } = await db.transaction(async (tx) => {
       const due = await tx
-        .select({ id: runs.id, workspaceId: runs.workspaceId })
+        .select({ ...runCursor, workspaceId: runs.workspaceId })
         .from(runs)
-        .where(and(runRecordDue(now), gt(runs.id, after)))
-        .orderBy(asc(runs.id))
+        .where(and(runRecordDue(now), afterRun(after)))
+        .orderBy(...runOrder)
         .limit(RECORD_BATCH)
         .for("update", { skipLocked: true });
       if (due.length === 0) return { read: 0, gone: 0, last: after };
@@ -80,7 +80,7 @@ export async function removeRunRecords(db: Db, now: Date): Promise<number> {
         )
         .returning({ workspaceId: runs.workspaceId });
       await audited(tx, gone, (jobs) => ({ jobs }));
-      return { read: due.length, gone: gone.length, last: due.at(-1)!.id };
+      return { read: due.length, gone: gone.length, last: due.at(-1)! };
     });
     // Counted as each batch commits: a later failure leaves what was removed counted.
     if (gone > 0) counts.counter("dispand.retention.removed").add(gone, { "dispand.retention.kind": "run_record" });
