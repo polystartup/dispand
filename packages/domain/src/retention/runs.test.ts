@@ -271,6 +271,17 @@ test("a run keeps its content while a step of it still goes on; a checkpoint sti
   expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
 });
 
+test("a failed run's branch that ended later keeps the run's content until the period has passed since that end", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  // The run failed 91 days ago; its other branch went on, writing, and ended 10 days ago.
+  await pastRun(db, "run_late", { workspaceId, ownerId }, daysAgo(91));
+  await db.insert(stepRuns).values({ id: "run_late_other", runId: "run_late", nodeId: "other", status: "succeeded", finishedAt: daysAgo(10) });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
+  // The organization's 90 days, counted from the branch's end.
+  expect(await sweepContent(db, new Date(now.getTime() + 79 * DAY))).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
+  expect(await sweepContent(db, new Date(now.getTime() + 81 * DAY))).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
+});
+
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
 test.skipIf(!onPostgres)("an answer under way holds its run out of the sweep; once it is in, the next sweep empties its words too", async () => {
   const { db, ownerId, workspaceId } = await ownerContext();

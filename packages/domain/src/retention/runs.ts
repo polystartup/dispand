@@ -1,9 +1,9 @@
-import { and, count, eq, inArray, isNull, ne, notExists, sql, type Table } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, questions, runs, stepRuns } from "../db/schema.ts";
-import { pastContentPeriod } from "./period.ts";
+import { pastContentPeriod, runPast } from "./period.ts";
 
 // A run's content, and what retention does with it (`docs/architecture/retention.md`). Every
 // column of a run's rows is either part of its record (kept) or content (removed); a table whose
@@ -138,18 +138,11 @@ export const RUN_ROWS = [
 export const RUN_ROWS_DELETED = [messageParts, cloudSessions] as const;
 
 /**
- * A run whose content its organization's period has passed: not emptied yet, over, ended before the
- * period, and no step of it still running or waiting (a failed run's other branch may go on; a
- * pending step of an ended run never starts). Once emptied, nothing goes into it again
- * (`continuationNode`, `reopen`, `Engine.chatInput`), so it is emptied once.
+ * A run whose content its organization's period has passed: not emptied yet, and over and last
+ * active before the period (`runPast`: a pending step of an ended run never starts). Once emptied,
+ * nothing goes into it again (`continuationNode`, `reopen`, `Engine.chatInput`), so it is emptied once.
  */
-export const runContentDue = (now: Date) =>
-  and(
-    isNull(runs.contentRemovedAt),
-    inArray(runs.status, ["succeeded", "failed"]),
-    pastContentPeriod(runs.finishedAt, runs.workspaceId, now),
-    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
-  );
+export const runContentDue = (now: Date) => and(isNull(runs.contentRemovedAt), runPast(pastContentPeriod, now));
 
 /** `payloadWithoutWords` (`words.ts`), in the database, so a run's questions are rewritten in one statement; `runs.test.ts` holds the two to the same result. */
 const payloadKept = sql`case ${questions.payload}->>'kind'

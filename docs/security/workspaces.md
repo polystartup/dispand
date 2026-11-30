@@ -27,7 +27,9 @@
   The purge, like the Audit, attachment and content sweeps, runs for an organization its install refuses
   too: retention never waits for an organization to be allowed again.
 - **A run's content is kept no longer than its organization's content period.** Once a run has
-  ended longer ago than `organizations.content_retention_days` (90 by default), the content sweep
+  ended, no step of it is running or waiting, and the last end recorded on the run or a step of it
+  is older than `organizations.content_retention_days` (90 by default; a failed run's branch that
+  went on ends after the run, and a step left pending records none), the content sweep
   empties its messages, streamed parts, queued messages, artifacts, its questions' and answers'
   words, its steps' prompts, outputs and errors, its error and what its trigger gave it, and deletes
   its cloud sessions' history, in one transaction with its Audit row; its record (ids, statuses,
