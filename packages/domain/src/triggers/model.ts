@@ -51,12 +51,12 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
         .max(3),
       fields: z.array(z.string().max(100)).min(1).max(100).optional(),
     })
-    .refine((c) => c.tableId !== INTERACTION, { message: "triggers.invalid.interaction" satisfies MessageKey, path: ["tableId"] })
+    .refine((c) => c.tableId !== INTERACTION, { error: "triggers.invalid.interaction" satisfies MessageKey, path: ["tableId"] })
     .refine((c) => c.operations.every((o) => operationsOf(c.tableId).includes(o)), {
-      message: "triggers.invalid.operations" satisfies MessageKey,
+      error: "triggers.invalid.operations" satisfies MessageKey,
       path: ["operations"],
     })
-    .refine((c) => c.tableId !== JOB || !c.fields, { message: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] }),
+    .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] }),
   /**
    * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
    * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
