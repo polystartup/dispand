@@ -499,7 +499,7 @@ const viewOf = (db: Db | Tx, job: boolean) =>
   db
     .select({
       admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("organizationId"), slot("workspaceId"))}`,
-      readable: sql<boolean>`(${readableRun({ db: db as Db, ownerId: slot("ownerId"), job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("workspaceId") } : undefined })}) is true`,
+      readable: sql<boolean>`(${readableRun({ db, ownerId: slot("ownerId"), job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("workspaceId") } : undefined })}) is true`,
       ownerId: runsTable.ownerId,
     })
     .from(runsTable)
