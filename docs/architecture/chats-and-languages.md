@@ -12,7 +12,9 @@ chat continued, its end, its transcript gone) are `engine/step-lifecycle.ts`'s, 
 guard (continuing a chat with its Audit row, span and stream events too); the engine calls them.
 
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
-or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished.
+or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,
+unless another of its steps failed after it started (that step never runs again, so the run could
+never finish).
 Its definition identifies the chat step even when the harness failed before creating a session.
 The owner's message and, for a Job, its fresh token and root and the `job.reopened` Audit row,
 commit together. An explicit continuation checks current harness settings. A compatible session

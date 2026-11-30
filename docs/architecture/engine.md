@@ -102,7 +102,10 @@
   `onHarnessEvent` only writes and returns; replays are dropped per step run by `event_seq`
   (the highest runner seq handled, raised in the same transaction as the event's effects), and
   only the session's own runner may report on it. Starts, answers and chat messages
-  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them. An answer or a chat
+  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them; a chat message also
+  keeps `written_at`, its first write, when a lost session's delivery is forgotten, so a chat that
+  starts fresh elsewhere is told only the messages written before the agent's last answer began
+  (`retell`) and is sent the others again. An answer or a chat
   message is claimed right before it goes (`claimInputs` sets `delivering` where it is still
   undelivered and unclaimed): of the paths that decided on a row read earlier, only the first to
   claim it sends it. A resume's prompt claims what it carries the same way, taking over writes
@@ -117,7 +120,9 @@
   carrying every answer and chat message written since its start or last resume (no event proves
   which of them it read, so it may get some twice; a write still under way then gives its row
   back; pending questions become `orphaned`: their
-  answer goes as a message); start never written → sent once. It decides on each step once no
+  answer goes as a message); start never written → sent once. A session of a run that has ended
+  goes on only while live with its turn under way (its permissions narrowed, what it missed sent),
+  and its step closes otherwise (see Harness slots). It decides on each step once no
   start of it is under way (it waits for one that is), under its own claim of the session's start
   (`claimSettled`). Each start records the runner connection it was written on
   (`start_connection`, from `RunnerHub.send`; the cloud runner's own for a cloud session), and the
@@ -207,7 +212,7 @@
   the Assistant answers from them. A transcript or a definition holds whatever its Job read,
   so only a Job on every table reads one (its tool names the table `*`, which no list holds); a
   poll item's id stays out of `cause`; `runs.*` stay the owner's.
-  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the caller's own runs of the workspace it is called in, newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
+  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the caller's own runs of the workspace it is called in, newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Your work (`/work`, `routes/_app.work.tsx`, in the sidebar under Stem) is that list unfiltered: every run of the person's in the workspace, of every kind (workflow runs, an archived workflow's included, the Jobs they or their triggers started, their chats named by their first message), with its state in words; the All runs tab links to it. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
   path for `agents.delete` and agents selected in `plugins.uninstall`): in the deleting transaction it takes the consult
   lock, then locks the agent's triggers and the agent (`createJob` and the scheduler take them in
   the same order, so a Job being created at that moment is seen or then finds no agent), stops
@@ -433,7 +438,20 @@
   (class, then oldest first), marked working; once that commits, `handOver` does what each
   waited for: its run advances (a start), or its undelivered answers and messages go, or its
   session resumes. A run that fails takes its queued steps out of the queue before its slot is
-  handed on. The cloud harness goes through the same paths: it emits `turn-end` only once no
+  handed on. Once a run has ended nothing hands its steps a slot again, so a step of it goes on
+  only while its turn is under way: a session running on its slot with nothing handed to it still
+  to do (`turnUnderWay`), or a Tool step's call. Every other step of it still running or waiting
+  closes in the failure's transaction (`closeEnded`), failed with `RUN_ENDED` ("Its run ended
+  before this step could go on"), giving back its slot or its place in the queue, its session told
+  to end: a branch waiting on a question (expired with the run), one queued for its answer or a
+  message, one handed a slot it can no longer use, a loop. A step left pending never starts and
+  stays pending. A branch that goes on closes as it ends (its result, its error), or as soon as it
+  would need more: it asks a question (nobody is asked), its session is lost (it doesn't resume),
+  a reconcile finds its session gone or not on a turn (a live one is told to end), or a restart
+  finds it with no session (a Tool step the restart cut fails as any, then what else can't go on
+  closes, in `recover()`). A stop fails every step itself. A Job has one step, so none of a Job's
+  steps closes so but in the transaction that records its end (`job.failed`), and a workflow's
+  steps write no Audit row. Each close is counted in `dispand.engine.ended_steps` and is an `engine.ended` span event (run and step ids). The cloud harness goes through the same paths: it emits `turn-end` only once no
   message waits in its turn. `recover()` hands the free slots to the queued steps first, then
   advances every active run, which starts the steps handed a slot before the process stopped,
   and hands over again those handed one to deliver or resume. Migration 0041 charges the open agent steps and marks working those with a

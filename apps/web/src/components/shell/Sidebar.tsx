@@ -4,6 +4,7 @@ import {
   Activity,
   Bot,
   Brain,
+  Briefcase,
   CircleHelp,
   Cpu,
   Database,
@@ -74,6 +75,7 @@ export function Sidebar({ user, onNavigate }: { user: { name: string; email: str
       <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
         <div className="flex flex-col gap-px">
           <NavLink to="/assistant" label={t("messages:agent.assistant.name")} Icon={MessageCircle} onNavigate={onNavigate} />
+          <NavLink to="/work" label={t("nav.work")} Icon={Briefcase} onNavigate={onNavigate} />
           <NavLink to="/" label={t("nav.home")} Icon={House} onNavigate={onNavigate} />
           <NavLink to="/audit" label={t("nav.audit")} Icon={ScrollText} onNavigate={onNavigate} />
           <NewPageRow className={`${row} !text-muted`} onNavigate={onNavigate} />

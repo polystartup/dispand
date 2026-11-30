@@ -140,6 +140,8 @@ test("a stream wakes for its own workspace's questions, never for another worksp
 const PUBLISHED: [string, string, string][] = [
   ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(workspaceId, true);"],
   ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
+  // One person's streams alone, when a failure of theirs comes or is acknowledged (`jobs/failures.ts`).
+  ["engine/engine.ts", "Engine.attentionChanged", "this.questionChanges.publish(attentionKey(workspaceId, userId), true);"],
 ];
 
 test("every question change is published through `questionChanged`, with its workspace", () => {

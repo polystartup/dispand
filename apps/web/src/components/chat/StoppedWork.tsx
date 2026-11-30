@@ -84,7 +84,11 @@ function Details({ run, def }: { run: RunSnapshot; def: WorkflowDef | undefined 
   return (
     <>
       <Part title={stoppedAt ? t("stoppedWork.stoppedAt", { when: format.dateTimeSeconds(stoppedAt) }) : t("stoppedWork.stopped")}>
-        {reasons.length === 0 ? <p>{t("stoppedWork.noReason")}</p> : reasons.map((reason) => <p key={reason}>{stored(reason)}</p>)}
+        {reasons.length === 0 ? (
+          <p>{t(run.run.contentRemovedAt ? "stoppedWork.reasonRemoved" : "stoppedWork.noReason")}</p>
+        ) : (
+          reasons.map((reason) => <p key={reason}>{stored(reason)}</p>)
+        )}
       </Part>
       <Part title={t("stoppedWork.completed")}>
         {completed.length === 0 ? (
@@ -130,7 +134,9 @@ function Activity({ run, name }: { run: RunSnapshot; name: (step: Step) => strin
   const message = (m: RunSnapshot["messages"][number]) => {
     if (m.role === "user") return t("stoppedWork.sent");
     if (m.role === "assistant") return t("stoppedWork.replied");
-    return m.result && "artifactId" in m.result ? t("stoppedWork.shown", { title: m.result.title }) : t("stoppedWork.called", { name: m.text });
+    if (m.result && "artifactId" in m.result) return t("stoppedWork.shown", { title: m.result.title });
+    // Retention removed its name with the rest of the content.
+    return m.text ? t("stoppedWork.called", { name: m.text }) : t("stoppedWork.calledRemoved");
   };
   const events = [
     ...run.steps.flatMap((s) => [

@@ -268,12 +268,16 @@ test("the organization's owner sets its data retention under People, kept after 
   await expect(section).toBeVisible();
   await expect(section.getByLabel("Permanently delete users and their data")).toHaveValue("90");
   await expect(section.getByLabel("Prune audit records older than")).toHaveValue("730");
+  const content = "Remove run transcripts, row change values and polled items older than";
+  await expect(section.getByLabel(content)).toHaveValue("90");
   await section.getByLabel("Prune audit records older than").fill("365");
+  await section.getByLabel(content).fill("30");
   const saved = page.waitForResponse((res) => res.url().includes("/api/rpc/organization/setRetention") && res.ok());
   await section.getByRole("button", { name: "Save" }).click();
   await saved;
   await page.reload();
   await expect(page.getByRole("region", { name: "Data retention" }).getByLabel("Prune audit records older than")).toHaveValue("365");
+  await expect(page.getByRole("region", { name: "Data retention" }).getByLabel(content)).toHaveValue("30");
   const shown = page.getByRole("region", { name: "Data retention" });
   await shown.screenshot({ path: test.info().outputPath("data-retention-light.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "dark" });

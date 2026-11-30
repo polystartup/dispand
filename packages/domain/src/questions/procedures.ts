@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions as questionsTable, runs, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
 import { answerText } from "../engine/answers.ts";
+import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
@@ -12,6 +13,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, memberProcedure } from "../rpc/context.ts";
+import type { RunReader } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
@@ -74,15 +76,20 @@ const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, u
 /** What waits for the person, as the Inbox lists it and the bell counts it: their pending items, and the answers awaiting their consent. */
 const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
 
-/** How many items wait for the person: after the Inbox's own check at use, so the bell never counts an item the Inbox wouldn't list. */
-async function pendingCount(context: Parameters<typeof checkListed>[0]) {
+/**
+ * How many items need the person: after the Inbox's own check at use, what waits for them, and the
+ * items their failures make (`jobs/failures.ts`, one per source), each read with the predicate and
+ * the grouping its list reads, so the bell never counts an item the Inbox wouldn't show.
+ */
+async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<RunReader, "job">) {
   await checkListed(context);
   const [row] = await context.db
     .select({ n: count() })
     .from(questionsTable)
     .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
     .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
-  return { count: row!.n };
+  const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
+  return { count: row!.n + failed };
 }
 
 /**
@@ -236,8 +243,21 @@ const countPending = memberProcedure.handler(({ context }) => pendingCount(conte
 /** The pending count as it is, then again after every change while the client listens. */
 const stream = memberProcedure.handler(async function* ({ context, signal }) {
   const { organizationId, workspaceId } = context.access;
-  // Its workspace's changes only, subscribed before the first count is read, so no change falls between them.
-  const changes = context.engine.questionChanges.subscribe(workspaceId, { signal });
+  // Its workspace's changes, and the person's own (`Engine.attentionChanged`), heard from before the
+  // first count is read, so no change falls between them.
+  let changed = false;
+  let wake: (() => void) | undefined;
+  const heard = () => {
+    changed = true;
+    wake?.();
+  };
+  const unsubscribe = [workspaceId, attentionKey(workspaceId, context.actorId)].map((key) => context.engine.questionChanges.subscribe(key, heard));
+  // Once aborted, nothing is heard any more, even if the stream is left suspended at a yield.
+  const stop = () => {
+    for (const off of unsubscribe.splice(0)) off();
+    wake?.();
+  };
+  signal?.addEventListener("abort", stop);
   // Before every count, the person's role there, read again: removed, the stream ends.
   const admit = async () => {
     if (!context.job && !(await authorize(context.db, context.actorId, organizationId, workspaceId)))
@@ -248,9 +268,17 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   try {
     yield await currentCount();
     const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {});
-    while (!(await untilRefused(context, () => organizationId, readmit, changes.next())).done) yield await currentCount();
+    while (!signal?.aborted) {
+      if (!changed) {
+        await untilRefused(context, () => organizationId, readmit, new Promise<void>((resolve) => (wake = resolve)));
+        continue;
+      }
+      changed = false;
+      yield await currentCount();
+    }
   } finally {
-    await changes.return(undefined);
+    stop();
+    signal?.removeEventListener("abort", stop);
   }
 });
 

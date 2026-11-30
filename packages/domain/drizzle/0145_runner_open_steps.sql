@@ -1,0 +1,1 @@
+CREATE INDEX "step_runs_runner_open_idx" ON "step_runs" USING btree ("runner_id") WHERE "step_runs"."status" in ('running', 'waiting');

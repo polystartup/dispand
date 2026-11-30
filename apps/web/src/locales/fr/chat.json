@@ -43,17 +43,20 @@
   "over": "Cette conversation est terminée",
   "answerAbove": "Répondez à la question ci-dessus pour continuer.",
   "draftWhileWaiting": "Vous pouvez rédiger un message ici. Vous pourrez l’envoyer une fois que chaque proposition aura reçu une réponse.",
+  "answerAboveOver": "Votre réponse ci-dessus décide si le travail lancé par cette conversation continue.",
   "newConversation": "Nouvelle conversation",
   "send": "Envoyer",
   "hintSend": "Entrée pour envoyer · Maj+Entrée pour un retour à la ligne",
   "stopped": "La conversation s’est arrêtée : {{error}}",
   "retryChat": "{{error}} Vous pouvez envoyer un autre message ici.",
   "stoppedAgent": "La conversation s’est arrêtée : l’agent a échoué.",
+  "stoppedRemoved": "La conversation s’est arrêtée. La conservation des données a effacé sa raison avec son contenu.",
   "stoppedWork": {
     "open": "Voir ce qui s’est passé",
     "stopped": "Arrêté",
     "stoppedAt": "Arrêté le {{when}}",
     "noReason": "Aucune raison n’a été enregistrée.",
+    "reasonRemoved": "La conservation des données a effacé la raison avec le contenu.",
     "completed": "Travail terminé",
     "nothing": "Aucune étape terminée ni aucun artefact n’a été enregistré.",
     "activity": "Activité enregistrée",
@@ -63,6 +66,7 @@
     "sent": "Message envoyé",
     "replied": "L’agent a répondu",
     "called": "Outil appelé : {{name}}",
+    "calledRemoved": "Outil appelé",
     "shown": "Artefact affiché : {{title}}",
     "asked": "Question posée et répondue",
     "unanswered": "Question posée, sans réponse",
@@ -143,5 +147,6 @@
   "jobOpen": "Ouvrir",
   "jobStale": "Pas à jour : dernière réception à {{time}}",
   "jobLastActivity": "Dernière activité le {{time}}",
-  "jobEnded": "Terminé le {{time}}"
+  "jobEnded": "Terminé le {{time}}",
+  "contentRemoved": "La conservation des données a effacé le contenu de cette conversation le {{when}}. Commencez une nouvelle conversation pour continuer."
 }
