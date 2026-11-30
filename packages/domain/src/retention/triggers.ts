@@ -82,10 +82,9 @@ export async function removeEventContent(db: Db, now: Date): Promise<number> {
             due.map((e) => e.id),
           ),
         );
-      // Only the row changes had values to remove: a record-only event is counted nowhere.
-      const changes = due.filter((e) => e.tableId !== JOB && e.tableId !== INTERACTION);
-      await audited(tx, changes, (events) => ({ events }));
-      return { n: due.length, emptied: changes.length };
+      // The Audit row counts every event the batch marked; the metric, only those that had values to remove.
+      await audited(tx, due, (events) => ({ events }));
+      return { n: due.length, emptied: due.filter((e) => e.tableId !== JOB && e.tableId !== INTERACTION).length };
     });
     // Counted as each batch commits: a later failure leaves what was removed counted.
     if (emptied > 0) counts.counter("dispand.retention.removed").add(emptied, { "dispand.retention.kind": "event" });

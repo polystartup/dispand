@@ -59,7 +59,7 @@ test("a row change's values go once past the content period, unless it is waitin
   const fire = (id: string, eventId: string, status: "deferred" | "started") => ({ id, triggerId: "trg_1", eventId, status, createdAt: daysAgo(91) });
   await db.insert(eventFires).values([fire("fire_1", "evt_deferred", "deferred"), fire("fire_2", "evt_started", "started")]);
 
-  // The two record-only events are only marked: they hold nothing to remove, and count nowhere.
+  // The two record-only events are only marked: they hold nothing to remove, and the Audit row counts them.
   expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 2, items: 0 });
   const rows = await db.select().from(events).orderBy(asc(events.id));
   expect(rows.map((e) => [e.id, e.before, e.after, e.contentRemovedAt])).toEqual([
@@ -78,7 +78,7 @@ test("a row change's values go once past the content period, unless it is waitin
       .select({ details: audit.details, resourceType: audit.resourceType, actor: audit.actor })
       .from(audit)
       .where(eq(audit.action, "workspace.contentRemoved")),
-  ).toEqual([{ details: { events: 2 }, resourceType: "workspace", actor: { type: "scheduler" } }]);
+  ).toEqual([{ details: { events: 4 }, resourceType: "workspace", actor: { type: "scheduler" } }]);
 
   // Nothing more to do until the deferred fire starts.
   expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0 });
