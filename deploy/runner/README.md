@@ -3,7 +3,13 @@
 A runner runs Dispand's CLI sessions (Claude Code, Codex) on a machine you control. Here, it is
 one container image, `ghcr.io/polystartup/dispand-runner` (the supervisor, see
 [`apps/runner/README.md`](../../apps/runner/README.md)), which starts one sandboxed worker per
-conversation. Every target below runs that image the same way, from `cloud-init.sh`.
+conversation. Every target below runs that image the same way, from `cloud-init.sh`, in a container
+named `dispand-runner`.
+
+The targets: [any Linux VM](#any-cloud-vm-cloud-initsh) (`cloud-init.sh`),
+[Docker Compose](compose/README.md) (a home server, a NAS), [AWS](aws/README.md),
+[Azure](azure/README.md), [DigitalOcean](digitalocean/README.md) and the [VM images](images/README.md)
+(qcow2, OVA).
 
 Nothing here holds a secret or your server's address: user data can be read back through the
 cloud provider's API, and a link lands in browser history. You pair the runner afterwards, in
@@ -30,10 +36,32 @@ the workers. Nothing else does: the workers never get it. Keep other workloads o
 Workers never reach the machine's own addresses: the supervisor reads them at each check, so an
 address the machine gains later is refused too.
 
-The script runs the `latest` tag. That image is built and pushed only by this repository's
-workflow on `main`, the branch the script itself comes from, so a tag can't run anything a
-change to `main` couldn't. To hold a version, pull a `<version>` or `sha-<sha>` tag and
-retag it as `latest` before running the script.
+### Which image
+
+Run the image Dispand names when you add a runner: the one built from your Dispand's own commit
+(`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`). A runner and its server must
+speak exactly the same protocol, and `latest` follows `main`, so it can be ahead of your Dispand.
+Give the image as `DISPAND_RUNNER_IMAGE`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=<image> bash
+```
+
+As user data, where nothing can set it, give these lines instead of the script (they hold no
+secret and no server address either):
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
+```
+
+A machine started from one of the [VM images](images/README.md) reads it from
+`/etc/dispand-runner/image`, which its cloud-init seed can write. Without either, the script runs
+`latest`. These images are built and pushed only by this repository's workflows on `main` (and
+`<version>` on a release), so a tag can't run anything a change to `main` couldn't. The image you
+give runs next to the Docker socket: give only one of `ghcr.io/polystartup/dispand-runner`, or an
+image you build yourself from it.
 
 ## Pair it
 
@@ -90,9 +118,10 @@ update Dispand: a runner older than personal subscriptions refuses the Jobs plac
 
 ## Update or remove it
 
-Update to the latest image: `sudo docker pull ghcr.io/polystartup/dispand-runner:latest`,
-`sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner`, then run
-`cloud-init.sh` again. The volume keeps the pairing and the model keys.
+Update to the image Dispand names (Settings shows it, with the commands, once the runner is out of
+date): `sudo docker pull <image> && sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner`,
+then run `cloud-init.sh` again with that image as `DISPAND_RUNNER_IMAGE`. The volume keeps the
+pairing and the model keys.
 
 Remove it: `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner`, then
 revoke the runner in Dispand.

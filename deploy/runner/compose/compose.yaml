@@ -5,7 +5,11 @@ name: dispand-runner
 
 services:
   runner:
-    image: ghcr.io/polystartup/dispand-runner:latest
+    # The image Dispand names when you add a runner, built from its own commit (`DISPAND_RUNNER_IMAGE`
+    # in `.env`), or `latest`.
+    image: "${DISPAND_RUNNER_IMAGE:-ghcr.io/polystartup/dispand-runner:latest}"
+    # The name every target gives it, so one `docker exec -it dispand-runner …` works on all of them.
+    container_name: dispand-runner
     restart: always
     # The group that owns the Docker socket on this host (`stat -c %g /var/run/docker.sock`).
     group_add:

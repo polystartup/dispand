@@ -10,7 +10,9 @@ The images hold no user and no credential, and SSH refuses passwords. You give y
 through cloud-init when you create the VM:
 
 - **KVM hypervisors with a cloud-init drive**: import `runner.qcow2` as the VM's disk, add a
-  cloud-init drive, and set a user and your SSH public key on it.
+  cloud-init drive, and set a user and your SSH public key on it. To run the image Dispand names
+  rather than `latest`, give the drive the whole `user-data` below as custom user data instead:
+  custom user data replaces the user and key the drive would set.
 - **ESXi, Synology Virtual Machine Manager and others**: deploy `runner.ova` (or import
   `runner.qcow2`), then attach a seed ISO as the CD-ROM. Make it from a `user-data` file:
 
@@ -20,6 +22,10 @@ through cloud-init when you create the VM:
     - name: dispand
       sudo: ALL=(ALL) NOPASSWD:ALL
       ssh_authorized_keys: ["ssh-ed25519 AAAA... you@example.com"]
+  # The runner image Dispand names when you add a runner, built from its own commit; `latest` without it.
+  write_files:
+    - path: /etc/dispand-runner/image
+      content: ghcr.io/polystartup/dispand-runner:sha-<commit>
   ```
 
   with `printf 'instance-id: dispand-runner\n' > meta-data` and
