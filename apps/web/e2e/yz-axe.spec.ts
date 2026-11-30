@@ -189,6 +189,7 @@ const ROUTES = [
   "/",
   "/assistant?run=new",
   "/inbox",
+  "/work",
   "/audit",
   "/help",
   "/settings/agents",

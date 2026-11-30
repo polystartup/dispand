@@ -10,7 +10,10 @@
   release 20261123.1, whose default (Docker's) would stop Codex's sandbox (bubblewrap) from making
   its namespaces. Under runc, Docker's default profile stays. Each mounts only its session's run
   folder (at the path the supervisor uses) and that conversation's transcripts
-  (`<roots[0]>/cli/<runKey>`: Claude Code's `projects/`, Codex's `sessions/`), and read-only, its
+  (`<roots[0]>/cli/<runKey>`: Claude Code's `projects/`, Codex's `sessions/`), plus, read-only at
+  `/opt/claude-code`, the Claude Code the supervisor installed on its volume at its first start
+  (`apps/runner/src/claude-code.ts`: the image's own lockfile, each package checked against its
+  integrity hash by `npm ci`; no image holds it), its
   session's own skill packages (their folder in the supervisor's state, at the same path: never
   another session's, nor the rest of the state; see [plugins.md](plugins.md)) and its granted native
   plugins; each CLI's home is a fresh tmpfs at every launch, so nothing a worker wrote

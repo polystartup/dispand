@@ -271,6 +271,20 @@ test("a poll's Job whose trigger was edited while it ran keeps its item: it may 
   expect((await s.itemsOf(trigger.id)).map((i) => [i.status, i.runId])).toEqual([["started", runId]]);
 });
 
+test("a poll's Job whose item retention emptied while it ran keeps its item: another Job would be told nothing of it", async () => {
+  const s = await setup();
+  const emptied: Script = async () => {
+    await s.context.db.update(pollItems).set({ content: "", contentRemovedAt: s.time.now() }).where(eq(pollItems.triggerId, trigger.id));
+    return busy({} as never);
+  };
+  const { engine, trigger, scheduler } = await cloudWatch(s, emptied, say("never"));
+  const [runId] = await scheduler.tick();
+  expect(await runEnded(engine, runId!)).toMatchObject({ status: "failed", error: stored("cloud.fail.rateLimited") });
+  s.time.add(MINUTE);
+  expect(await scheduler.tick()).toEqual([]);
+  expect((await s.itemsOf(trigger.id)).map((i) => [i.status, i.runId])).toEqual([["started", runId]]);
+});
+
 test("an item handed back is never told under another tool or action, however its trigger came to read one", async () => {
   const s = await setup();
   const { engine, trigger, scheduler } = await cloudWatch(s, busy, say("never"));

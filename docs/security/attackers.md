@@ -79,7 +79,10 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 - tools: their address, transport, headers and an OAuth tool's entered client; runners: registering one, whose machine then receives
   the sessions of the agents set on it; plugins, marketplaces and native plugin grants, which bring
   instructions and, on runners that allow it, code;
-- the workspace's settings, its Audit and who is in it.
+- the workspace's settings, its Audit and who is in it;
+- acknowledging the failure of a Job it may read, another member's too (`runs.acknowledge`): the
+  failure leaves that member's Inbox and bell, the run stays failed, and an Audit row names the
+  manager. Never another person's Assistant chat or workflow run, which it can't read.
 
 **Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.

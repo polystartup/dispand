@@ -1,6 +1,6 @@
 {
-  "id": "426b33cf-03e1-406d-a150-058a865b119b",
-  "prevId": "af2cbfbe-07a1-4afd-9652-e33c590a2d60",
+  "id": "8e0ac08b-b8f5-48c3-9fef-1feda01a34f2",
+  "prevId": "26a1584a-3160-41c8-a415-6ea53543fa6b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -968,6 +968,36 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "artifacts_step_idx": {
+          "name": "artifacts_step_idx",
+          "columns": [
+            {
+              "expression": "step_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "artifacts_message_idx": {
+          "name": "artifacts_message_idx",
+          "columns": [
+            {
+              "expression": "message_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1383,7 +1413,7 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
@@ -1701,7 +1731,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "cloud_sessions_step_idx": {
+          "name": "cloud_sessions_step_idx",
+          "columns": [
+            {
+              "expression": "step_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "cloud_sessions_step_run_id_step_runs_id_fk": {
           "name": "cloud_sessions_step_run_id_step_runs_id_fk",
@@ -1788,6 +1834,22 @@
         }
       },
       "indexes": {
+        "event_fires_run_idx": {
+          "name": "event_fires_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"event_fires\".\"run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "event_fires_deferred_idx": {
           "name": "event_fires_deferred_idx",
           "columns": [
@@ -1982,9 +2044,63 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "content_removed_at": {
+          "name": "content_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "events_content_idx": {
+          "name": "events_content_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"content_removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_root_pending_idx": {
+          "name": "events_root_pending_idx",
+          "columns": [
+            {
+              "expression": "root_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"processed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_writer_idx": {
+          "name": "events_writer_idx",
+          "columns": [
+            {
+              "expression": "(\"actor\"->>'runId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"processed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "events_unprocessed_idx": {
           "name": "events_unprocessed_idx",
           "columns": [
@@ -3024,6 +3140,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "written_at": {
+          "name": "written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "delivering": {
           "name": "delivering",
           "type": "text",
@@ -3259,6 +3381,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 730
+        },
+        "content_retention_days": {
+          "name": "content_retention_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 90
         }
       },
       "indexes": {},
@@ -3274,6 +3403,10 @@
         "organizations_audit_retention_range": {
           "name": "organizations_audit_retention_range",
           "value": "\"organizations\".\"audit_retention_days\" between 1 and 3650"
+        },
+        "organizations_content_retention_range": {
+          "name": "organizations_content_retention_range",
+          "value": "\"organizations\".\"content_retention_days\" between 1 and 3650"
         }
       },
       "isRLSEnabled": false
@@ -4082,9 +4215,47 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "content_removed_at": {
+          "name": "content_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "poll_items_run_idx": {
+          "name": "poll_items_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"poll_items\".\"run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "poll_items_content_idx": {
+          "name": "poll_items_content_idx",
+          "columns": [
+            {
+              "expression": "first_seen",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"poll_items\".\"content_removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "poll_items_deferred_idx": {
           "name": "poll_items_deferred_idx",
           "columns": [
@@ -4832,6 +5003,22 @@
         }
       },
       "indexes": {
+        "questions_step_idx": {
+          "name": "questions_step_idx",
+          "columns": [
+            {
+              "expression": "step_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"questions\".\"step_run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "questions_run_idx": {
           "name": "questions_run_idx",
           "columns": [
@@ -5117,6 +5304,22 @@
         }
       },
       "indexes": {
+        "roots_run_idx": {
+          "name": "roots_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"roots\".\"run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "roots_paused_idx": {
           "name": "roots_paused_idx",
           "columns": [
@@ -5649,6 +5852,24 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "failure_acknowledged_at": {
+          "name": "failure_acknowledged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure_acknowledged_by": {
+          "name": "failure_acknowledged_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_removed_at": {
+          "name": "content_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -5669,6 +5890,38 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runs_content_idx": {
+          "name": "runs_content_idx",
+          "columns": [
+            {
+              "expression": "finished_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"runs\".\"content_removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runs_finished_idx": {
+          "name": "runs_finished_idx",
+          "columns": [
+            {
+              "expression": "finished_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"runs\".\"finished_at\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5714,6 +5967,39 @@
           "columns": [
             {
               "expression": "root_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runs_owner_idx": {
+          "name": "runs_owner_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5803,6 +6089,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "runs_failure_acknowledged_by_user_id_fk": {
+          "name": "runs_failure_acknowledged_by_user_id_fk",
+          "tableFrom": "runs",
+          "tableTo": "user",
+          "columnsFrom": [
+            "failure_acknowledged_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5882,7 +6181,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "schedule_fires_run_idx": {
+          "name": "schedule_fires_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"schedule_fires\".\"run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "schedule_fires_owner_id_user_id_fk": {
           "name": "schedule_fires_owner_id_user_id_fk",
@@ -6723,6 +7039,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "step_runs_runner_open_idx": {
+          "name": "step_runs_runner_open_idx",
+          "columns": [
+            {
+              "expression": "runner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"step_runs\".\"status\" in ('running', 'waiting')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7549,7 +7881,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "trigger_fires_run_idx": {
+          "name": "trigger_fires_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"trigger_fires\".\"run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "trigger_fires_owner_id_user_id_fk": {
           "name": "trigger_fires_owner_id_user_id_fk",

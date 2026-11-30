@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
+import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
@@ -113,6 +114,12 @@ function RunPage() {
         {run.error && (
           <p role="alert" className="mt-3 whitespace-pre-wrap rounded-xl bg-surface px-4 py-3 text-[14px] text-danger shadow-card">
             {stored(run.error)}
+          </p>
+        )}
+        {check.data && <RunFailure runId={run.id} access={check.data} />}
+        {run.contentRemovedAt && (
+          <p role="status" className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] text-muted shadow-card">
+            {t("page.contentRemoved", { when: format.date(run.contentRemovedAt) })}
           </p>
         )}
       </header>

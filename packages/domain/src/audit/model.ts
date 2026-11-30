@@ -19,6 +19,7 @@ export const AUDIT_ACTIONS = [
   "job.finished",
   "job.failed",
   "job.skipped",
+  "job.failureAcknowledged",
   "checkpoint.reached",
   "checkpoint.answered",
   "question.asked",
@@ -56,6 +57,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personPurged",
   "workspace.personRestored",
   "workspace.retentionChanged",
+  "workspace.contentRemoved",
   "workspace.invited",
   "workspace.invitationRevoked",
   "workspace.invitationAccepted",
@@ -95,7 +97,7 @@ export type AuditResult = (typeof AUDIT_RESULTS)[number];
 
 /**
  * Who did it: a person, a Job, or an agent's unattended work outside a Job (a trigger's firing,
- * a poll). `scheduler` is only on older rows that name no agent. A workflow step never writes a row.
+ * a poll). `scheduler` is on retention's rows (a purge, content removed) and older rows that name no agent. A workflow step never writes a row.
  */
 export type AuditActor = Exclude<EventActor, { type: "step" }> | { type: "agent"; agentId: string } | { type: "scheduler" };
 

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import {
   agents,
@@ -78,6 +78,8 @@ export const idleChat = and(
     (${chatQueue.state} in ('pending', 'steering') or (${chatQueue.state} = 'dispatched' and ${chatQueue.ackedAt} is null)))`,
   sql`not exists (select 1 from ${stepRuns} other where other.run_id = ${stepRuns.runId} and other.id <> ${stepRuns.id} and other.status not in ('succeeded', 'skipped'))`,
 );
+/** A step of a run that has ended, left running or waiting with no session to close it: a loop, or a Tool step a restart cut (`Engine.closeEnded`). */
+export const sessionlessEnded = and(not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
 /** Handed a slot to deliver answers and messages, or to resume. */
 export const handedStep = and(eq(stepRuns.working, true), sql`${stepRuns.pendingAction}->>'kind' in ('deliver', 'resume')`);
 /** Held while its root was paused, the root gone on since (`roots` joined). */
@@ -199,6 +201,7 @@ export function recoverScopes(db: Db): Promise<Scope[]> {
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(queuedStep),
     () => ofRuns(db).where(activeRun),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(handedStep),
+    () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(sessionlessEnded),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(heldStep),
     () => ofRuns(db).innerJoin(questions, eq(questions.consultRunId, runs.id)).where(unansweredConsult),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).innerJoin(cloudSessions, eq(cloudSessions.stepRunId, stepRuns.id)).where(liveCloudStep),

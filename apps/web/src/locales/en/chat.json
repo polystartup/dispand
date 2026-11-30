@@ -43,17 +43,20 @@
   "over": "This conversation is over",
   "answerAbove": "Answer the question above to continue.",
   "draftWhileWaiting": "You can draft a message here. Send it after each proposal has a decision.",
+  "answerAboveOver": "Your answer above decides whether the work this conversation started goes on.",
   "newConversation": "New conversation",
   "send": "Send",
   "hintSend": "Enter to send · Shift+Enter for a new line",
   "stopped": "The conversation stopped: {{error}}",
   "retryChat": "{{error}} You can send another message here.",
   "stoppedAgent": "The conversation stopped: the agent failed.",
+  "stoppedRemoved": "The conversation stopped. Retention removed its reason with its content.",
   "stoppedWork": {
     "open": "Inspect what happened",
     "stopped": "Stopped",
     "stoppedAt": "Stopped on {{when}}",
     "noReason": "No reason was recorded.",
+    "reasonRemoved": "Retention removed the reason with the content.",
     "completed": "Completed work",
     "nothing": "No finished step or artifact was recorded.",
     "activity": "Recorded activity",
@@ -63,6 +66,7 @@
     "sent": "Message sent",
     "replied": "The agent replied",
     "called": "Tool called: {{name}}",
+    "calledRemoved": "Tool called",
     "shown": "Artifact shown: {{title}}",
     "asked": "Question asked and answered",
     "unanswered": "Question asked, with no answer",
@@ -143,5 +147,6 @@
   "jobOpen": "Open",
   "jobStale": "Not up to date: last received at {{time}}",
   "jobLastActivity": "Last activity {{time}}",
-  "jobEnded": "Ended {{time}}"
+  "jobEnded": "Ended {{time}}",
+  "contentRemoved": "Retention removed this conversation's content on {{when}}. Start a new conversation to go on."
 }

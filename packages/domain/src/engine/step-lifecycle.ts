@@ -1,5 +1,5 @@
 import { endStepGrants } from "../runners/grants.ts";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { harnesses, messages, questions, runners, runs, stepRuns } from "../db/schema.ts";
@@ -79,12 +79,14 @@ const freshSession = (runnerId: string | null) => ({
 
 /**
  * A fresh session is told the conversation through the agent's last answer (`deliveredTranscript`):
- * the owner's messages before it count as delivered, even those a lost session's resume would have
- * carried again (`unconfirm`); those after it go to the new session as messages again, with their files.
+ * the owner's messages written to the old session before that answer began count as delivered, even
+ * those a lost session's resume would have carried again (`unconfirm`). Any other goes to the new
+ * session as a message again, with its files: one written later, or never (held while the session
+ * started), though it sits before the answer, which it never had.
  */
 async function retell(tx: Tx, stepId: string) {
   const [answer] = await tx
-    .select({ position: messages.position })
+    .select({ position: messages.position, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "assistant")))
     .orderBy(desc(messages.position))
@@ -93,7 +95,21 @@ async function retell(tx: Tx, stepId: string) {
     await tx
       .update(messages)
       .set({ deliveredAt: new Date() })
-      .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`));
+      .where(
+        and(
+          eq(messages.stepRunId, stepId),
+          eq(messages.role, "user"),
+          isNull(messages.deliveredAt),
+          sql`${messages.position} < ${answer.position}`,
+          lt(messages.writtenAt, answer.createdAt),
+        ),
+      );
+  // A message delivered (not forgotten) yet written after the answer began is not one it answered either.
+  if (answer)
+    await tx
+      .update(messages)
+      .set({ deliveredAt: null })
+      .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), gte(messages.writtenAt, answer.createdAt)));
   await tx
     .update(messages)
     .set({ deliveredAt: null })
@@ -206,11 +222,21 @@ export async function reopen(
   expectRunLocked(tx, step.runId);
   const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
   const def = run && (await defOf(run, tx));
+  // Retention emptied it (`retention/runs.ts`, under this run's lock): it stays over for good.
+  if (run?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
   if (!run || !def || continuationNode(run, def) !== step.nodeId || step.status !== run.status || (run.tokenSealed && !secrets))
     throw new EngineError("CLOSED", message("engine.chatOver"));
   // Retain automatic continuation for a successful chat with history. A failure racing an
   // initial send needs a new submission from the owner before starting work again.
   if (!continueChat && !(run.status === "succeeded" && step.cliSessionId)) throw new EngineError("CLOSED", message("engine.chatOver"));
+  // Another step that failed after it started never waits again (only those that never started
+  // do, below): the run could never finish, so it stays over (`canReopen` in the web app agrees).
+  const [started] = await tx
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, run.id), ne(stepRuns.id, step.id), eq(stepRuns.status, "failed"), isNotNull(stepRuns.startedAt)))
+    .limit(1);
+  if (started) throw new EngineError("CLOSED", message("engine.chatOver"));
   let harness = step.harness;
   let sameHarness = true;
   let placement = step.placement;
@@ -248,6 +274,9 @@ export async function reopen(
       status: "running",
       error: null,
       finishedAt: null,
+      // Going again: a later failure needs its person anew (`jobs/failures.ts`).
+      failureAcknowledgedAt: null,
+      failureAcknowledgedBy: null,
       ...(job ? { rootId: await newRoot(tx, run.ownerId, run.workspaceId, "chat", run.id) } : {}),
       ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}),
     })

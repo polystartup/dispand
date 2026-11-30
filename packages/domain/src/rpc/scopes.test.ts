@@ -129,6 +129,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "profile.update",
     "runners.endSubscription",
     "runners.startEnrollment",
+    "runs.acknowledge",
     "runs.editQueued",
     "runs.interruptChat",
     "runs.removeQueued",
