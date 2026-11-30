@@ -5,6 +5,7 @@
   "sidebar": "Barre latérale",
   "main": "Principal",
   "nav": {
+    "work": "Votre travail",
     "home": "Accueil",
     "audit": "Audit",
     "settings": "Paramètres",

@@ -87,6 +87,14 @@ test("nothing said yet invites to start; a conversation that failed before a wor
   expect(screen.queryByText("Say hello to start.")).toBeNull();
 });
 
+test("a conversation whose content retention removed says so in place of its messages, and invites nothing", () => {
+  const emptied = run([message("m1", "user", "", 1), message("m2", "assistant", "", 2)], [], "succeeded");
+  mount({ ...emptied, run: { ...emptied.run, status: "succeeded", contentRemovedAt: new Date(Date.UTC(2026, 3, 1)) } } as unknown as RunSnapshot);
+  expect(screen.getByRole("status").textContent).toMatch(/^Retention removed this conversation's content on .*2026.*Start a new conversation to go on\.$/);
+  expect(screen.queryAllByRole("listitem")).toEqual([]);
+  expect(screen.queryByText("Say hello to start.")).toBeNull();
+});
+
 test("a question of the chat is answered in place through questions.answer, and reads as answered once the run says so", async () => {
   fake.questions.answer.mockResolvedValue(undefined);
   const asked = run([message("m1", "user", "Plan my day", 1)], [question("q1", 2)]);

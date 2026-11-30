@@ -26,6 +26,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
+import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -454,17 +455,34 @@ const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFo
 /** `read` in the run's workspace, once the caller may open it there (`inPlacedScope`). */
 const inRunPlace = async <T>(context: RunReader & Parameters<typeof inPlacedScope>[0], runId: string, read: () => Promise<T>) =>
   inPlacedScope(context, await placeOfRun(context.db, runId), runNotFound, read);
-const access = signedInProcedure.input(runInput).handler(({ input, context }) =>
-  inRunPlace(context, input.runId, async () => {
+/**
+ * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
+ * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
+ * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
+ * run page, so an acknowledgement made elsewhere shows there.
+ */
+const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
+  const placed = await placeOfRun(context.db, input.runId);
+  return inPlacedScope(context, placed, runNotFound, async () => {
     const [row] = await context.db
       .select({ ownerId: runsTable.ownerId })
       .from(runsTable)
       .where(and(eq(runsTable.id, input.runId), readableRun(context)));
     if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-    // Its own person manages the run (stop, consults, its Audit), as `stop` checks.
-    return { canManage: row.ownerId === context.ownerId };
-  }),
-);
+    const failure = await failureOf(context.db, input.runId);
+    // Its person and its workspace's managers see to a failure, and only they see who did and when;
+    // a Job never does (`runs.acknowledge` refuses it).
+    const may =
+      !!failure &&
+      !context.job &&
+      mayAcknowledge(row, context.ownerId, await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId));
+    return {
+      canManage: row.ownerId === context.ownerId,
+      acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
+      canAcknowledge: may && !!failure?.open,
+    };
+  });
+});
 
 const getRun = signedInProcedure
   .input(runInput)
@@ -696,4 +714,42 @@ const listRuns = memberProcedure
     }));
   });
 
-export const runs = { access, start, sendChat, steerQueued, editQueued, removeQueued, interruptChat, stop, get: getRun, stream, list: listRuns };
+/** The caller's failures that need them in this workspace, one item per source, newest first: the Inbox's Needs you (`jobs/failures.ts`). */
+const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(context), context.access.workspaceId));
+
+/**
+ * Acknowledges a run's failure (`acknowledgeFailure`): its person, or a manager of its workspace who
+ * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
+ * With `earlier`, the Inbox's item it is the latest of: the earlier failures from its source too.
+ * Its person's streams then hear that what needs them changed.
+ */
+const acknowledge = signedInProcedure
+  .use(notJob)
+  .input(runInput.extend({ earlier: z.boolean().optional() }))
+  .handler(async ({ input, context }) => {
+    // In the run's own workspace, with the caller's role there, as `runs.access` offers it.
+    const placed = await placeOfRun(context.db, input.runId);
+    const done = await inPlacedScope(context, placed, runNotFound, async () => {
+      const role = await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId);
+      return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId, input.earlier);
+    });
+    if (!done) throw runNotFound();
+    if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
+    return { acknowledged: done.acknowledged };
+  });
+
+export const runs = {
+  access,
+  start,
+  sendChat,
+  steerQueued,
+  editQueued,
+  removeQueued,
+  interruptChat,
+  stop,
+  get: getRun,
+  stream,
+  list: listRuns,
+  failures,
+  acknowledge,
+};

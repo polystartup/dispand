@@ -2,7 +2,8 @@
 # Smoke test of the app image: `.github/smoke-app-image.sh <image> [previous-image]`.
 # Starts the image as deploy/compose.yaml does, on an empty PostgreSQL, and checks it answers:
 # /api/health (the app migrates at boot), / and /login redirecting to /setup (no account yet),
-# /setup. Then starts it again on the same database (migrations are idempotent on restart). With a
+# /setup. Then starts it again on the same database (migrations are idempotent on restart), and
+# checks its third-party notices. With a
 # previous image (the published `latest`), it then starts that one on a new database, seeds it
 # through its API (the first account, an agent with a schedule and its Job, a data table with a row,
 # a page) and starts the image over it: its migrations must run on those rows, sign-in must work and
@@ -172,6 +173,12 @@ unchanged() {
 postgres
 start "$image"
 start "$image"
+# Its third-party notices list what it installs (pg), what each bundle holds (the client's react,
+# the server's @tanstack/start-server-core) and what the stylesheet takes in (tailwindcss, the font).
+notices=$(docker run --rm --entrypoint cat "$image" /usr/share/doc/dispand/THIRD_PARTY_NOTICES.md)
+for pkg in pg react @tanstack/start-server-core tailwindcss @fontsource-variable/hanken-grotesk; do
+  grep -q "^## $pkg [0-9]" <<<"$notices" || { echo "::error::$image's third-party notices don't list $pkg"; exit 1; }
+done
 if [ -n "$previous" ]; then
   postgres
   start "$previous"

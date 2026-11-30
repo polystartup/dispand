@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { FailureItem } from "../components/questions/FailureItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { selectClass } from "../components/data/NewFieldPopover.tsx";
 import { Empty } from "../components/settings/parts.tsx";
@@ -18,7 +19,10 @@ export const Route = createFileRoute("/_app/inbox")({
   validateSearch: z.object({ item: z.string().optional(), actor: z.string().optional() }),
 });
 
-/** Every Question and Approval: what waits first, answerable in place, then what is done. Or an agent's inbox, read-only. */
+/**
+ * What needs you: every Question and Approval that waits, answerable in place, and your runs that
+ * failed by themselves until you acknowledge them; then what is done. Or an agent's inbox, read-only.
+ */
 function Inbox() {
   const { t } = useTranslation("questions");
   const { item, actor } = Route.useSearch();
@@ -30,6 +34,9 @@ function Inbox() {
   const open = items.data?.filter(waiting) ?? [];
   const done = items.data?.filter((q) => !waiting(q)) ?? [];
   const loaded = !!items.data;
+  // Your own failures, not an agent's inbox's.
+  const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
+  const failed = actor ? [] : (failures.data ?? []);
   // What answers to a plugin update's items couldn't make, by question: kept here, as an answered Approval moves from Waiting to Done.
   const [notices, setNotices] = useState<Record<string, string[]>>({});
   const noticesOf = (id: string) => ({
@@ -58,7 +65,7 @@ function Inbox() {
           {t("inbox.failed")}
         </p>
       )}
-      {items.data && open.length === 0 && (
+      {items.data && open.length === 0 && failed.length === 0 && (actor || failures.data) && (
         <Empty title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")} text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}>
           <span />
         </Empty>
@@ -69,6 +76,23 @@ function Inbox() {
             {open.map((q) => (
               <li key={q.id} id={`item-${q.id}`}>
                 <InboxItem item={q} {...noticesOf(q.id)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!actor && failures.error && !failures.data && (
+        <p role="alert" className="mt-6 text-[14px] text-danger">
+          {t("failure.loadFailed")}
+        </p>
+      )}
+      {failed.length > 0 && (
+        <section aria-label={t("failure.section")} className="mt-10">
+          <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>
+          <ul className="flex flex-col gap-4">
+            {failed.map((f) => (
+              <li key={f.id}>
+                <FailureItem failure={f} />
               </li>
             ))}
           </ul>

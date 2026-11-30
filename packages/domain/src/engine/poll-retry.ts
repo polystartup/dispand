@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { messages, pollItems, questions, runs, triggers } from "../db/schema.ts";
@@ -48,7 +48,16 @@ export async function retryPollItem(tx: Tx, run: typeof runs.$inferSelect): Prom
   const [item] = await tx
     .select()
     .from(pollItems)
-    .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.itemId, itemId), eq(pollItems.runId, run.id), eq(pollItems.status, "started")))
+    // Not one whose content retention removed: another Job would be told nothing of it.
+    .where(
+      and(
+        eq(pollItems.triggerId, triggerId),
+        eq(pollItems.itemId, itemId),
+        eq(pollItems.runId, run.id),
+        eq(pollItems.status, "started"),
+        isNull(pollItems.contentRemovedAt),
+      ),
+    )
     .for("update");
   // Edited since its Job began (the same clock stamps both): its source may have changed.
   if (!item?.startedAt || trigger.updatedAt >= item.startedAt) return;

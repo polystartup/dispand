@@ -877,6 +877,9 @@ export const NOT_TOOLS: string[] = [
   "runs.access",
   "runs.stream",
   "runs.list",
+  // A person's failures that need them, and seeing to one: a person's acts, never a Job's.
+  "runs.failures",
+  "runs.acknowledge",
   "jobs.start",
   "jobs.consults",
   "questions.list",

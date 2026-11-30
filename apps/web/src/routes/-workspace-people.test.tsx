@@ -33,7 +33,7 @@ type Workspace = { organizationId: string; workspaceId: string; name: string; ro
 
 function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: "owner" }]) {
   // The organization's data retention, shown to its owner below the directory.
-  if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730 });
+  if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
   workspace.invitations.mockResolvedValue([]);
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
@@ -138,7 +138,7 @@ test("the organization's owner deletes a person after a confirmation that says h
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  organization.retention.mockResolvedValue({ personDays: 30, auditDays: 730 });
+  organization.retention.mockResolvedValue({ personDays: 30, auditDays: 730, contentDays: 90 });
   organization.archived.mockResolvedValue([]);
   organization.archiveMember.mockResolvedValue({ archived: true });
   // Delete is in the organization's members list.

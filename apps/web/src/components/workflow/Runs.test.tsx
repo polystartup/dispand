@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { agentRow, runRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
 const { RunList } = await import("./Runs.tsx");
+const { orpc } = await import("../../lib/api.ts");
 
 afterEach(() => {
   cleanup();
@@ -36,6 +37,19 @@ test("the runs list names each Job's agent, and a deleted one as “<name> (Dele
   );
   expect(await screen.findByText("Clerk")).toBeTruthy();
   expect(screen.getByText("Order drafter (Deleted)")).toBeTruthy();
+});
+
+test("a run whose content retention removed is still listed, and says so", async () => {
+  fake.runs.list.mockResolvedValue([{ ...job("run_1", "agent_1", null), contentRemovedAt: new Date("2026-04-01T09:00:00Z") }, job("run_2", "agent_1", null)]);
+  fake.workflows.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findAllByText("Clerk")).toHaveLength(2);
+  expect(screen.getAllByText("· Content removed")).toHaveLength(1);
 });
 
 test("the runs list is in French, and shows the built-in agent as Stem", async () => {
@@ -97,4 +111,63 @@ test("a refresh that fails says the runs could not load, as before", async () =>
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("alert")).toBeTruthy();
+});
+
+test("a conversation is named by its first message, and a page may say its own words when nothing ran", async () => {
+  fake.runs.list.mockResolvedValueOnce([{ ...job("run_1", "agent_1", null), title: "Draft the reply to the client" }]).mockResolvedValueOnce([]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Draft the reply to the client")).toBeTruthy();
+  expect(screen.queryByText("Manual")).toBeNull();
+  unmount();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList empty={{ title: "Nothing has run yet", text: "It shows up here." }} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Nothing has run yet")).toBeTruthy();
+});
+
+test("following a run still going reads the first page and its page again, not the older finished ones until a change makes them stale", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  let finishedAt: Date | null = null;
+  fake.runs.list.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+    if (!cursor) return [{ ...job("run_1", null, "First"), next: "cursor_2" }];
+    if (cursor === "cursor_2") return [{ ...job("run_2", null, "Second"), next: "cursor_3" }];
+    return [{ ...job("run_3", null, "Third"), status: finishedAt ? "succeeded" : "waiting", finishedAt }];
+  });
+  fake.agents.list.mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  await screen.findByText("Second");
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await screen.findByText("waiting");
+
+  const read = () => fake.runs.list.mock.calls.map(([input]) => (input as { cursor?: string }).cursor ?? "first");
+  fake.runs.list.mockClear();
+  finishedAt = new Date("2026-01-01T09:02:00Z");
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  await vi.waitFor(() => expect(screen.queryByText("waiting")).toBeNull());
+  expect(screen.getByText("succeeded")).toBeTruthy();
+  expect(read()).toEqual(["first", "cursor_3"]);
+  expect(screen.getByText("Second")).toBeTruthy();
+
+  // Every run finished: nothing more to follow.
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(read()).toEqual(["first", "cursor_3"]);
+
+  // A change (a stop, an acknowledgement) reads every page again.
+  fake.runs.list.mockClear();
+  await act(() => client.invalidateQueries({ queryKey: orpc.runs.list.key() }));
+  expect(read()).toEqual(["first", "cursor_2", "cursor_3"]);
 });
