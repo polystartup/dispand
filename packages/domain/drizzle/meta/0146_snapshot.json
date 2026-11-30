@@ -1,6 +1,6 @@
 {
-  "id": "26a1584a-3160-41c8-a415-6ea53543fa6b",
-  "prevId": "406e7136-073f-4028-b847-113ce81b1d2b",
+  "id": "d58e4009-ea6b-4e54-a9d1-c2ab545bee95",
+  "prevId": "8e0ac08b-b8f5-48c3-9fef-1feda01a34f2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1413,7 +1413,7 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
@@ -7036,6 +7036,22 @@
           ],
           "isUnique": false,
           "where": "\"step_runs\".\"working\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "step_runs_runner_open_idx": {
+          "name": "step_runs_runner_open_idx",
+          "columns": [
+            {
+              "expression": "runner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"step_runs\".\"status\" in ('running', 'waiting')",
           "concurrently": false,
           "method": "btree",
           "with": {}
