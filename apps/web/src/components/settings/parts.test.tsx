@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { FormField } from "./parts.tsx";
+import { FormField, OutdatedRunners } from "./parts.tsx";
 
 afterEach(() => {
   cleanup();
@@ -107,4 +107,30 @@ test("a control's own description is kept, before the field's", () => {
   );
   const input = screen.getByLabelText("Name");
   expect([description(input), input.getAttribute("aria-invalid")]).toEqual([["Own", "A hint"], "true"]);
+});
+
+test("an outdated runner's card names the image built for this Dispand, with each target's command, and install.sh only for a runner that may be bare", () => {
+  const imageUpdate = { image: "ghcr.io/polystartup/dispand-runner:sha-0123456", compose: "compose-command", vm: "vm-command" };
+  render(
+    <OutdatedRunners
+      runners={[
+        { id: "c", name: "Box", status: "outdated", ahead: false, imageUpdate },
+        { id: "u", name: "Old", status: "outdated", ahead: true, imageUpdate, updateCommand: "install-command" },
+        { id: "o", name: "Fine", status: "online" },
+      ]}
+    />,
+  );
+  const [box, old] = screen.getAllByRole("status");
+  expect(screen.getAllByRole("status")).toHaveLength(2);
+  expect(box!.textContent).toContain("The runner Box needs an update before it can connect.");
+  expect(box!.textContent).toContain("Run the runner image built for this Dispand, ghcr.io/polystartup/dispand-runner:sha-0123456, on its machine:");
+  expect(screen.getByLabelText("Docker Compose update command for Box").textContent).toBe("compose-command");
+  expect(screen.getByLabelText("cloud-init.sh update command for Box").textContent).toBe("vm-command");
+  expect(screen.queryByLabelText("Update command for Box")).toBeNull();
+  expect(old!.textContent).toContain("The runner Old is newer than this Dispand and can't connect");
+  expect(old!.textContent).toContain("If it runs in a container, run the runner image built for this Dispand");
+  expect(screen.getByLabelText("Update command for Old").textContent).toBe("install-command");
+  expect(screen.getAllByRole("link", { name: "How other setups update" })[0]!.getAttribute("href")).toBe(
+    "https://github.com/polystartup/dispand/blob/main/deploy/README.md#runner-protocol-changes",
+  );
 });

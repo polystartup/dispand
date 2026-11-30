@@ -8,6 +8,7 @@ import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
+import { imageUpdate } from "./image.ts";
 import { createRunner, revokeRunner } from "./pairing.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { workspacePlugin, workspaceSkills } from "./workspace-plugin.ts";
@@ -25,10 +26,10 @@ const create = managerProcedure.input(z.object({ name: Name })).handler(async ({
 
 /**
  * The workspace's live runners, each with its status as this process's hub sees it: online,
- * outdated (too old to connect, with the command that updates it) or offline, and the protocol it
- * last connected with or was refused for as too old (null if neither). Only the workspace's own runners are asked about.
+ * outdated (refused for another protocol, with what to run instead) or offline, and the protocol it
+ * last connected with or was refused for (null if neither). Only the workspace's own runners are asked about.
  */
-export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: Auth; access: { workspaceId: string } }) {
+export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: Auth; access: { workspaceId: string }; commit?: string }) {
   const rows = await context.db
     .select({
       id: runnersTable.id,
@@ -42,15 +43,26 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
     .orderBy(asc(runnersTable.createdAt), asc(runnersTable.id));
-  // An outdated runner can't connect (the hub answers 426) until it is updated in place: its config and token stay.
+  // An outdated runner can't connect (the hub answers 426, or 400 to one ahead of it) until it runs
+  // this server's build, updated in place: its config and token stay. The container runner pulls the
+  // image built from this server's commit; the bare install installs the build this server serves.
+  const update = imageUpdate(context.commit);
   const updateCommand = `curl -fsSL ${context.auth.options.baseURL}/runner/install.sh | sh -s -- --update`;
   return Promise.all(
     rows.map(async ({ protocolVersion, ...row }) => {
       const r = { ...row, runnerUpdate: await context.hub.updates.status(row.id) };
       const runner = context.hub.isOnline(r.id)
         ? { ...r, status: "online" as const }
-        : protocolVersion !== null && protocolVersion < PROTOCOL_VERSION
-          ? { ...r, status: "outdated" as const, updateCommand }
+        : protocolVersion !== null && protocolVersion !== PROTOCOL_VERSION
+          ? {
+              ...r,
+              status: "outdated" as const,
+              ahead: protocolVersion > PROTOCOL_VERSION,
+              imageUpdate: update,
+              // `sandboxed` at its last hello: the container runner. Any other may be either, since only
+              // a hello at this protocol tells the bare install apart: it gets both ways.
+              ...(r.clis.sandboxed ? {} : { updateCommand }),
+            }
           : { ...r, status: "offline" as const };
       return { runner, protocolVersion };
     }),

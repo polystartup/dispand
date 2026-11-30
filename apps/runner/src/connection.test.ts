@@ -1004,3 +1004,28 @@ test.each([
   await vi.waitFor(() => expect(kept).toHaveLength(2), { timeout: 5000 });
   expect(waits.slice(8)).toEqual([20, 40, 80, 20]);
 });
+
+test("a container runner refused with 426 logs the image update, and the bare install install.sh --update", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  cleanup.push(() => logged.mockRestore());
+  for (const container of [true, false]) {
+    logged.mockClear();
+    const { server, kept } = await scriptedServer([{ status: 426 }]);
+    const conn = new Connection({
+      server,
+      token: "tok",
+      seqPath: await seqFile(),
+      hello,
+      onMessage: () => {},
+      backoff: { initialMs: 10, maxMs: 50 },
+      container,
+    });
+    cleanup.push(() => conn.close());
+    conn.start();
+    await vi.waitFor(() => expect(kept).toHaveLength(1));
+    const line = logged.mock.calls.map(([l]) => String(l)).find((l) => l.includes("426"));
+    if (container) expect(line).toMatch(/needs another runner image, run the one Settings › Harnesses › Runners names/);
+    else expect(line).toMatch(/update it with install\.sh --update/);
+    expect(line).not.toMatch(container ? /install\.sh/ : /runner image/);
+  }
+});

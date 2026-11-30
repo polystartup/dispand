@@ -55,6 +55,8 @@ export type ConnectionOptions = {
   onBacklogFull?: () => void;
   /** Called each time the connection to Dispand is lost: nothing that needs its word goes on meanwhile. */
   onDisconnect?: () => void;
+  /** The container supervisor (`DISPAND_WORKER_IMAGE`): refused as outdated, it is told to run another image, not `install.sh --update`. */
+  container?: boolean;
 };
 
 /** The largest frame the hub reads (its `maxPayload`). */
@@ -230,8 +232,11 @@ export class Connection {
       // catch-up (a hub failing the hello or its caught-up handler closes within moments, 1011).
       this.caughtUp();
     });
-    // 426: this Dispand speaks a newer protocol; the runner keeps retrying until it is updated.
-    const outdated = ": Dispand needs a newer runner, update it with install.sh --update (the command is in Settings)";
+    // 426: this Dispand speaks a newer protocol; the runner keeps retrying until it is updated. Only
+    // Settings knows the image built for that Dispand (from its commit), so the log points there.
+    const outdated = this.options.container
+      ? ": Dispand needs another runner image, run the one Settings › Harnesses › Runners names (the commands that recreate this container are there)"
+      : ": Dispand needs a newer runner, update it with install.sh --update (the command is in Settings)";
     ws.on("error", (err) => {
       if (err.message.endsWith(" 503")) refused = true;
       console.error(`dispand-runner: connection error: ${err.message}${err.message.endsWith(" 426") ? outdated : ""}`);

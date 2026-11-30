@@ -44,6 +44,7 @@ import {
   type ToolConnector,
 } from "@dispand/domain";
 import type { BetterAuthRateLimitStorage } from "better-auth";
+import { COMMIT } from "./build-id.ts";
 import { loadServerConfig, type ServerConfig } from "./config.ts";
 
 export type App = {
@@ -62,6 +63,8 @@ export type App = {
   files: FileStore;
   gitFileUrls: boolean;
   traceUrl?: string;
+  /** The commit this build was made from, if it recorded one: Settings names the runner image built from it. */
+  commit?: string;
   /** The app's public URL: OAuth tools' callback and client metadata document are there. */
   appUrl: string;
   /** Fires schedules and polls (`engine/scheduler.ts`). */
@@ -150,6 +153,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     files,
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,
+    commit: COMMIT,
     appUrl: config.baseURL,
     // Polls call HTTP tools through the same connector, and runner tools through their runner.
     scheduler: new Scheduler(db, engine, { polls: pollCaller(new InstalledTools(db, secrets, tools), hub) }),

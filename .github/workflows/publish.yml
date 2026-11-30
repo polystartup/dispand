@@ -53,6 +53,8 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           tags: dispand:smoke
+          # Settings names the runner image of this commit; the same here and in the push below, which reuses this build.
+          build-args: DISPAND_COMMIT=${{ inputs.sha || github.sha }}
           cache-from: ${{ matrix.cache }}
       # Over `latest`'s schema on main only: a release's commit may be older than `latest`.
       - run: .github/smoke-app-image.sh dispand:smoke ${{ matrix.previous && inputs.tag == '' && format('ghcr.io/{0}:latest', github.repository) || '' }}
@@ -67,6 +69,7 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: DISPAND_COMMIT=${{ inputs.sha || github.sha }}
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           # An SBOM attached to the image, beside the provenance buildx attaches by default.
           sbom: true
