@@ -1,8 +1,8 @@
-import { and, inArray, notExists, sql } from "drizzle-orm";
+import { and, asc, gt, inArray, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { audit, eventFires, events, pollItems, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { audit, eventFires, events, pollItems, questions, roots, runs } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
-import { pastRecordPeriod } from "./period.ts";
+import { pastRecordPeriod, runPast } from "./period.ts";
 import { audited } from "./triggers.ts";
 
 // A run's record is kept 730 days (`MIN_RECORD_DAYS`), or as long as the Audit's rows when its
@@ -17,9 +17,10 @@ const counts = meter("retention");
 export const RECORD_BATCH = 100;
 
 /**
- * A run whose record is past its organization's record period (`pastRecordPeriod`): ended before
- * it, no Audit row about it left (a row written since it ended, as its content's removal or a
- * failure seen to, goes with the Audit's own sweep first), and nothing of it live. No step still running or waiting; no question still to answer (a checkpoint's Approval,
+ * A run whose record is past its organization's record period (`pastRecordPeriod`): over and last
+ * active before it (`runPast`), no Audit row about it left (a row written since it ended, as its
+ * content's removal or a failure seen to, goes with the Audit's own sweep first), and nothing else
+ * of it live. No question still to answer (a checkpoint's Approval,
  * which its root waits on); no row change it wrote still to match or with a fire deferred (the
  * scheduler reads its writer: never a Job of the agent whose own write it was); no chat root it
  * started with a Job still going, a change still to match or a fire deferred (a checkpoint of that
@@ -29,10 +30,8 @@ export const RECORD_BATCH = 100;
  */
 export const runRecordDue = (now: Date) =>
   and(
-    inArray(runs.status, ["succeeded", "failed"]),
-    pastRecordPeriod(runs.finishedAt, runs.workspaceId, now),
+    runPast(pastRecordPeriod, now),
     notExists(sql`(select 1 from ${audit} where ${audit.workspaceId} = ${runs.workspaceId} and ${audit.jobId} = ${runs.id})`),
-    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
     notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
     notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actor}->>'runId' = ${runs.id})`),
     notExists(
@@ -56,15 +55,18 @@ export const runRecordDue = (now: Date) =>
  */
 export async function removeRunRecords(db: Db, now: Date): Promise<number> {
   let removed = 0;
+  // Through the due runs in id order: a run it reads and keeps (held since) isn't read again.
+  let after = "";
   for (;;) {
-    const { read, gone } = await db.transaction(async (tx) => {
+    const { read, gone, last } = await db.transaction(async (tx) => {
       const due = await tx
         .select({ id: runs.id, workspaceId: runs.workspaceId })
         .from(runs)
-        .where(runRecordDue(now))
+        .where(and(runRecordDue(now), gt(runs.id, after)))
+        .orderBy(asc(runs.id))
         .limit(RECORD_BATCH)
         .for("update", { skipLocked: true });
-      if (due.length === 0) return { read: 0, gone: 0 };
+      if (due.length === 0) return { read: 0, gone: 0, last: after };
       const gone = await tx
         .delete(runs)
         .where(
@@ -78,11 +80,12 @@ export async function removeRunRecords(db: Db, now: Date): Promise<number> {
         )
         .returning({ workspaceId: runs.workspaceId });
       await audited(tx, gone, (jobs) => ({ jobs }));
-      return { read: due.length, gone: gone.length };
+      return { read: due.length, gone: gone.length, last: due.at(-1)!.id };
     });
     // Counted as each batch commits: a later failure leaves what was removed counted.
     if (gone > 0) counts.counter("dispand.retention.removed").add(gone, { "dispand.retention.kind": "run_record" });
     removed += gone;
     if (read < RECORD_BATCH) return removed;
+    after = last;
   }
 }

@@ -29,12 +29,16 @@ by any of this.
 ## Runs
 
 `sweepContent` (`retention/sweep.ts`, span `retention.sweep`, counted in `dispand.retention.removed`
-by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once the run
-has ended (succeeded or failed) longer ago than its organization's content period, retention hasn't
-emptied it (`runs.content_removed_at`, null until then, with a partial index on the runs still holding
-theirs, which the shortest period of any organization bounds before each run's own is checked:
-`period.ts`), and no step of it is still running or waiting (a failed run's other branch may go
-on; a step an ended run left pending never starts). An emptied run is over for good: its page
+by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once retention
+hasn't emptied it (`runs.content_removed_at`, null until then, with a partial index on the runs still
+holding theirs, which the shortest period of any organization bounds before each run's own is
+checked: `period.ts`) and the run is over and was last active longer ago than its organization's
+content period (`runPast`): it ended (succeeded or failed), no step of it is still running or
+waiting (a failed run's branch whose turn is under way goes on, and closes once it ends or can't go
+on: `Engine.closeEnded`; a step an ended run left pending never starts), and neither the run nor any
+step of it ended within the period. The period counts from whatever of it ended last,
+`greatest(runs.finished_at, max(step_runs.finished_at))`, so a branch that went on after its run
+failed keeps the run's content as long as its own. An emptied run is over for good: its page
 offers no chat to continue (`continuationNode`), continuing it or sending it a message is refused
 (`reopen`, `Engine.chatInput`, under the run's lock, which the sweep takes too), and a message it
 still had queued is closed (`removed`), so nothing is sent, edited, delivered, approved or written
@@ -104,9 +108,9 @@ left (a row written after it ended, as its content's removal or a failure seen t
 Audit's own sweep first). So the Audit never lists rows about a run that is gone, no run goes before 730 days, and lowering the Audit's period prunes only the Audit. Past its
 record period, a run is deleted with every row of it, by the same sweep after the content phases (span `retention.records`, counted as
 `run_record`): its steps, messages, streamed parts, queued messages, artifacts, questions and their
-pushes, and cloud sessions (their foreign keys cascade). A run is due once it ended longer ago
-than its organization's record period (an index on `finished_at`, bounded first by the shortest
-record period of any organization) and nothing of it is live: no step still running or waiting, no
+pushes, and cloud sessions (their foreign keys cascade). A run is due once it is over and was last active longer ago
+than its organization's record period (`runPast`, as for its content: an index on `finished_at`,
+bounded first by the shortest record period of any organization) and nothing else of it is live: no
 question still to answer, no row change it wrote still to match or with a fire deferred (the
 scheduler reads its writer, so a Job's own write never starts a Job of its agent; an index on the
 writer of the changes still to match finds them). An organization its install refuses keeps the
@@ -116,7 +120,7 @@ going, a change still to match or a fire deferred (a checkpoint of that root ask
 another root's asks in the Job that reaches it), and a poll's Job while its item is deferred, or
 started with a Job still going (`retryPollItem` counts the item's Jobs). Its content keeps to the
 content period all the same, which no Audit period changes. Runs are
-deleted 100 at a time, each batch locked first (skipping any another transaction holds), then
+deleted 100 at a time, in id order (a run read and kept isn't read again), each batch locked first (skipping any another transaction holds), then
 deleted while still due, checked again in that statement, and recorded with one Audit row per
 workspace for what went (`workspace.contentRemoved`, the count as `jobs`), in one transaction.
 Every column the delete clears or cascades through is indexed (migration 0144), so it reads no

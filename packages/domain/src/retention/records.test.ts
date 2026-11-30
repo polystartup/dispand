@@ -99,6 +99,18 @@ test("a run keeps its record while something of it is live, and the sweep goes t
   expect(await ids(db, runs)).toEqual(["run_asked", "run_branch"]);
 });
 
+test("a failed run's branch that ended later keeps the run's record until the record period has passed since that end", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  // The run ended 800 days ago; its other branch went on and ended 100 days ago.
+  await endedRun(db, "run_late", { workspaceId, ownerId }, daysAgo(800));
+  await db.insert(stepRuns).values({ id: "run_late_other", runId: "run_late", nodeId: "other", status: "failed", finishedAt: daysAgo(100) });
+  expect(await sweepContent(db, now)).toMatchObject({ records: 0 });
+  // 730 days, counted from the branch's end.
+  expect(await sweepContent(db, new Date(now.getTime() + 629 * DAY))).toMatchObject({ records: 0 });
+  expect(await sweepContent(db, new Date(now.getTime() + 631 * DAY))).toMatchObject({ records: 1 });
+  expect(await ids(db, runs)).toEqual([]);
+});
+
 test("a chat keeps its record while a Job of its root still goes on, and a poll's Job while its item waits for another", async () => {
   const context = await ownerContext();
   const { db, ownerId, workspaceId } = context;
