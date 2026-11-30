@@ -38,7 +38,7 @@
     "subtitle": "Les machines sur lesquelles tournent vos harnais.",
     "failed": "Impossible de charger les runners.",
     "emptyTitle": "Aucun runner pour l’instant",
-    "emptyText": "Un runner est un petit service sur une machine où une CLI comme Claude Code est installée.",
+    "emptyText": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "updateAvailable": "Mise à jour disponible",
     "updating": "Mise à jour…",
     "noneDetected": "Aucune CLI détectée",
@@ -53,7 +53,7 @@
     "newCli": "Nouveau harnais CLI",
     "where": "Là où tournent vos agents.",
     "cloudDescription": "L’API d’un fournisseur (Anthropic, OpenAI ou un serveur compatible OpenAI), avec votre clé d’API.",
-    "runnerDescription": "Un runner est un petit service sur la machine où Claude Code ou Codex est installé.",
+    "runnerDescription": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "cliDescription": "Claude Code ou Codex sur l’une de vos machines, via un runner.",
     "type": {
       "cloud": {
@@ -81,6 +81,8 @@
     "addRunnerOption": "Ajouter un runner…",
     "permissions": "Permissions",
     "bypassHint": "Sur la machine du runner, réglez allowBypass sur true dans ~/.config/dispand-runner/config.json, puis redémarrez dispand-runner.service.",
+    "bypassHintContainer": "Sur la machine du runner, réglez allowBypass sur true dans /var/lib/dispand-runner/.config/dispand-runner/config.json de son conteneur, puis lancez sudo docker restart dispand-runner.",
+    "bypassHintEither": "Sur la machine du runner, réglez allowBypass sur true : dans un conteneur, dans /var/lib/dispand-runner/.config/dispand-runner/config.json, puis lancez sudo docker restart dispand-runner ; installé avec install.sh, dans ~/.config/dispand-runner/config.json, puis redémarrez dispand-runner.service.",
     "models": "Modèles disponibles",
     "pickModel": "Choisir un modèle",
     "modelsFailed": "Impossible de lister les modèles. Vous pouvez saisir un identifiant de modèle ci-dessous.",
@@ -129,16 +131,60 @@
   },
   "addRunner": {
     "createFailed": "Impossible de créer le runner. Vérifiez le nom et réessayez.",
-    "copyFailed": "Impossible de copier. Sélectionnez la commande et copiez-la à la main.",
     "name": "Nom du runner",
-    "nameHint": "La machine qui fera tourner Claude Code, par exemple son nom d’hôte.",
-    "getCommand": "Obtenir la commande d’installation",
+    "nameHint": "La machine qui exécutera Claude Code, par exemple son nom d’hôte.",
+    "create": "Ajouter le runner",
     "back": "Retour",
-    "runThis": "Lancez ceci sur la machine. Le code ne sert qu’une fois et expire dans 15 minutes.",
-    "native": "Activer l’installation native de plugins",
-    "nativeText": "Les plugins approuvés peuvent lancer des hooks, des commandes et des serveurs MCP avec les accès du compte de cette machine.",
-    "command": "Commande d’installation",
-    "copy": "Copier la commande",
+    "setUp": "1. Préparer une machine",
+    "imageText": "Chaque installation lance l’image du runner construite pour ce Dispand, <0>{{image}}</0>. Choisissez où va le runner :",
+    "target": "Où va le runner",
+    "image": "Image du runner",
+    "readme": "Plus de détails dans son README",
+    "vm": {
+      "label": "Toute VM Linux",
+      "text": "Une VM Debian ou Ubuntu (amd64 ou arm64), sur tout cloud qui lance cloud-init : donnez-lui ces lignes comme user data, ou lancez la commande dessus.",
+      "userData": "User data",
+      "command": "Commande à lancer sur la VM"
+    },
+    "compose": {
+      "label": "Docker Compose",
+      "text": "Un serveur domestique ou un NAS Linux avec Docker Compose : lancez ceci dans un nouveau dossier.",
+      "commands": "Commandes à lancer dans un nouveau dossier",
+      "desktop": "Avec Docker Desktop ou Docker rootless, ajoutez aussi les adresses de la machine à .env (DISPAND_HOST_ADDRESSES) : le README explique comment."
+    },
+    "aws": {
+      "label": "AWS",
+      "text": "Dans la console CloudFormation, choisissez Create stack, puis Upload a template file, et prenez runner.yaml. Donnez-lui votre paire de clés, les adresses autorisées à joindre SSH (la vôtre, en <adresse>/32) et cette image du runner comme RunnerImage.",
+      "template": "Télécharger runner.yaml",
+      "cli": "Ou avec l’AWS CLI",
+      "noButton": "Un bouton Launch Stack en un clic demande que le modèle soit hébergé sur Amazon S3, ce que Dispand ne fait pas encore."
+    },
+    "azure": {
+      "label": "Azure",
+      "deploy": "Déployer sur Azure",
+      "text": "Choisissez un groupe de ressources, puis donnez votre clé publique SSH, les adresses autorisées à joindre SSH (la vôtre, en <adresse>/32) et cette image du runner comme runnerImage."
+    },
+    "digitalocean": {
+      "label": "DigitalOcean",
+      "open": "Ouvrir le formulaire de Droplet",
+      "text": "Choisissez Ubuntu 24.04 (LTS) x64, une offre avec 2 vCPU et 4 Go de mémoire et votre clé SSH. Sous Additional Options, activez Startup scripts et collez ce user data.",
+      "userData": "User data",
+      "cli": "Ou avec doctl, le user data enregistré dans user-data.sh",
+      "noButton": "DigitalOcean n’a pas de lien qui crée un Droplet avec un user data : pas de bouton de déploiement."
+    },
+    "images": {
+      "label": "Image de VM",
+      "download": "Télécharger runner.qcow2 ou runner.ova",
+      "text": "Créez une VM depuis runner.qcow2 (KVM) ou runner.ova (ESXi, Synology Virtual Machine Manager) avec 2 vCPU, 4 Gio de mémoire et un accès à Internet, et donnez-lui ce user data cloud-init, avec votre clé SSH.",
+      "userData": "User data cloud-init"
+    },
+    "pair": "2. L’appairer",
+    "codeText": "Le code d’appairage ne sert qu’une fois et expire dans 15 minutes.",
+    "code": "Code d’appairage",
+    "pairText": "Une fois la machine prête, lancez ceci dessus. La commande demande le code.",
+    "pairCommand": "Commande d’appairage",
+    "modelKeyText": "Puis donnez-lui la clé du fournisseur qu’utilisent ses workers (anthropic ou openai ; la commande demande la clé), et redémarrez-le :",
+    "modelKey": "Commande de la clé de modèle",
     "waiting": "En attente de la connexion du runner…"
   },
   "runnerSheet": {
@@ -147,7 +193,7 @@
     "refreshFailed": "Impossible de vérifier les CLI. Vérifiez que le runner est en ligne et réessayez.",
     "edit": "Modifier le runner",
     "add": "Ajouter un runner",
-    "description": "Un runner est un petit service sur la machine où Claude Code est installé.",
+    "description": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "saveFailed": "Impossible d’enregistrer le runner. Vérifiez le nom et réessayez.",
     "inUse": "Un harnais utilise ce runner. Supprimez ou déplacez d’abord le harnais.",
     "deleteFailed": "Impossible de supprimer le runner.",
@@ -255,6 +301,7 @@
   "subscription": {
     "title": "Votre abonnement",
     "hint": "Votre propre abonnement {{cli}} exécute vos propres actions suivies sur ce runner. Tout le reste continue d’utiliser l’identifiant de l’espace de travail.",
+    "runnerTools": "Les outils de ce runner ({{tools}}) lancent leurs commandes à côté de la connexion de l’abonnement, sur la machine : ne l’inscrivez que si vous leur faites confiance.",
     "notEnrolled": "Non enregistré.",
     "revoked": "Votre enregistrement a été révoqué.",
     "start": "Enregistrer mon abonnement",

@@ -1,5 +1,7 @@
-import { type AriaAttributes, cloneElement, isValidElement, type ReactNode, useId } from "react";
+import { type AriaAttributes, cloneElement, isValidElement, type ReactNode, useId, useState } from "react";
+import { Check as Copied, Copy } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** The shared look of a settings list: one rounded card of rows. */
@@ -96,6 +98,77 @@ export function OutdatedRunners({
         )}
       </section>
     ));
+}
+
+/** A value to copy (a command, a code), with its copy button. */
+export function CopyField({ label, value }: { label: string; value: string }) {
+  const { t } = useTranslation("harnesses");
+  const [state, setState] = useState<"copied" | "failed" | null>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setState("copied");
+      setTimeout(() => setState(null), 2000);
+    } catch {
+      setState("failed");
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <div className="relative">
+        <pre
+          aria-label={label}
+          className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-bg p-3 pr-12 font-mono text-[12.5px] leading-relaxed"
+        >
+          {value}
+        </pre>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`${t("subscription.copy")} ${label}`}
+          className="absolute right-2 top-2"
+          onClick={() => void copy()}
+        >
+          {state === "copied" ? <Copied /> : <Copy />}
+        </Button>
+      </div>
+      {state === "failed" && (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("subscription.copyFailed")}
+        </p>
+      )}
+    </div>
+  );
+}
+/** How a runner runs its own commands: the container runner in its container, the bare install as itself. */
+export type RunnerKind = "container" | "bare" | "unknown";
+
+/**
+ * A `dispand-runner` command to run on a runner's machine, the way its kind runs it: in the
+ * container every setup target names `dispand-runner`, on the bare install as it is, and both
+ * ways for a runner of unknown kind.
+ */
+export function RunnerCommand({ kind, command, label }: { kind: RunnerKind; command: string; label: string }) {
+  const { t } = useTranslation("settings");
+  const container = `sudo docker exec -it dispand-runner dispand-runner ${command}`;
+  const bare = `dispand-runner ${command}`;
+  if (kind === "bare") return <CopyField label={label} value={bare} />;
+  return (
+    <div className="space-y-2">
+      {kind === "unknown" && <p className="text-[13px] text-muted">{t("runnerCommand.container")}</p>}
+      <CopyField label={label} value={container} />
+      <p className="text-[12.5px] text-muted">
+        <Trans t={t} i18nKey="runnerCommand.compose" components={[<code className="font-mono" />]} />
+      </p>
+      {kind === "unknown" && (
+        <>
+          <p className="text-[13px] text-muted">{t("runnerCommand.bare")}</p>
+          <CopyField label={`${label} (install.sh)`} value={bare} />
+        </>
+      )}
+    </div>
+  );
 }
 
 type ControlProps = AriaAttributes & { id?: string; children?: ReactNode };

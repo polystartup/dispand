@@ -32,13 +32,16 @@ export const tableRow = (given: Partial<Outputs["tables"]["list"][number]> = {})
   ...given,
 });
 
-export const runnerRow = (given: { id?: string; name?: string; tools?: string[] } = {}): Outputs["runners"]["list"][number] => ({
+export const runnerRow = (
+  given: { id?: string; name?: string; tools?: string[]; kind?: "container" | "bare" | "unknown" } = {},
+): Outputs["runners"]["list"][number] => ({
   id: "runner_1",
   name: "Workstation",
   status: "online",
+  kind: "container",
   runnerUpdate: "current",
   lastSeenAt: null,
-  clis: {},
+  clis: { sandboxed: true },
   tools: [],
   ...given,
 });

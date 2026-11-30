@@ -939,9 +939,9 @@ test("runners.list › an outdated container runner gets the image update for th
     ahead: false,
     imageUpdate: {
       image: IMAGE,
-      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && docker compose up -d --pull never -t 30`,
+      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${IMAGE} >> .env && DISPAND_RUNNER_IMAGE=${IMAGE} docker compose up -d --pull never -t 30`,
       // The script of the server's commit, fetched before the runner stops; a run cut short is safe to run again.
-      vm: `f="$(mktemp)" && curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh -o "$f" && sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo bash "$f"; }; rm -f "$f"`,
+      vm: `f="$(mktemp)" && curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh -o "$f" && sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo env DISPAND_RUNNER_IMAGE=${IMAGE} bash "$f"; }; rm -f "$f"`,
     },
   });
   expect(container).not.toHaveProperty("updateCommand");
@@ -992,6 +992,19 @@ test("runners.list › a runner one protocol version ahead of the server shows t
   const [offline] = await call(router.runners.list, undefined, { context });
   expect(offline).toMatchObject({ status: "offline" });
   expect(offline).not.toHaveProperty("imageUpdate");
+});
+
+test("runners.list › each runner's kind: the container's from its sandboxed hello, the bare install's only from a hello at this protocol, unknown otherwise", async () => {
+  const { context, runnerId } = await pairedRunner();
+  const kindOf = async (clis: { claude?: string; sandboxed?: boolean }, protocolVersion: number | null) => {
+    await context.db.update(runners).set({ clis, protocolVersion }).where(eq(runners.id, runnerId));
+    return ((await call(router.runners.list, undefined, { context })) as { kind: string }[])[0]!.kind;
+  };
+  expect(await kindOf({}, null)).toBe("unknown");
+  expect(await kindOf({ claude: "2.1.0" }, PROTOCOL_VERSION)).toBe("bare");
+  expect(await kindOf({ claude: "2.1.0" }, PROTOCOL_VERSION - 1)).toBe("unknown");
+  expect(await kindOf({ claude: "2.1.0", sandboxed: true }, PROTOCOL_VERSION)).toBe("container");
+  expect(await kindOf({ claude: "2.1.0", sandboxed: true }, PROTOCOL_VERSION - 1)).toBe("container");
 });
 
 test("runners.list › a server built without a recorded commit names the latest runner image", async () => {

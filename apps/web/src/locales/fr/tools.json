@@ -152,8 +152,6 @@
     "digest": "Empreinte des fichiers du plugin",
     "allow": "Pour l’autoriser, lancez sur la machine du runner",
     "notAFile": "Sa commande n’est pas un des fichiers du plugin : l’autoriser couvre la ligne de commande, pas ce que cette commande exécute ou télécharge.",
-    "copy": "Copier",
-    "copied": "Copié",
     "noServerDescription": "Un serveur stdio que son plugin ne propose plus, ou dont il ne garde pas les fichiers : mettez le plugin à jour, ou faites pointer cet outil vers un des serveurs MCP du runner."
   }
 }

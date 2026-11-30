@@ -29,7 +29,7 @@ test("a person enrolls their subscription from Settings, sees when it needs a fr
   // Waiting for confirmation: the command holds no secret, the challenge is its own value.
   await card.getByRole("button", { name: "Enroll my subscription" }).click();
   await expect(card.getByText("Waiting for you to confirm it on the runner.")).toBeVisible();
-  await expect(card.getByLabel("Command", { exact: true })).toHaveText("dispand-runner enroll codex");
+  await expect(card.getByLabel("Command", { exact: true })).toHaveText("sudo docker exec -it dispand-runner dispand-runner enroll codex");
   const challenge = (await card.getByLabel("Challenge", { exact: true }).innerText()).trim();
   expect(challenge).toMatch(/^[A-Za-z0-9_-]{16,}$/);
   await expect(card.getByLabel("Command", { exact: true })).not.toContainText(challenge);
@@ -47,7 +47,7 @@ test("a person enrolls their subscription from Settings, sees when it needs a fr
   const asked = await runner.waitFor("clis.request");
   runner.reply({ type: "clis.replied", requestId: asked.requestId, clis: reported(true) });
   await expect(card.getByText(/A fresh sign-in is needed/)).toBeVisible();
-  await expect(card.getByLabel("Command", { exact: true })).toHaveText("dispand-runner sign-in codex");
+  await expect(card.getByLabel("Command", { exact: true })).toHaveText("sudo docker exec -it dispand-runner dispand-runner sign-in codex -- --device-auth");
   await expect(card.getByRole("link")).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("subscription-sign-in-needed.png") });
   await page.keyboard.press("Escape");

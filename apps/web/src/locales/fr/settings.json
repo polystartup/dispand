@@ -18,6 +18,11 @@
     "bare": "S’il a été installé avec install.sh, lancez ceci sur sa machine :",
     "command": "Commande de mise à jour de {{name}}"
   },
+  "runnerCommand": {
+    "container": "Dans un conteneur :",
+    "bare": "Installé avec install.sh :",
+    "compose": "Retirez sudo là où votre utilisateur lance Docker lui-même (Docker Compose, Docker rootless, Docker Desktop). Installé avec Docker Compose avant que son conteneur s’appelle dispand-runner ? Dans son dossier, lancez plutôt <0>docker compose exec runner dispand-runner …</0>."
+  },
   "memory": {
     "title": "Mémoire",
     "subtitle": "Ce que chaque agent de l’espace de travail lit au début de ses Jobs."

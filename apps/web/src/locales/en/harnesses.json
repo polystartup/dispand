@@ -38,7 +38,7 @@
     "subtitle": "The machines your harnesses run on.",
     "failed": "Could not load the runners.",
     "emptyTitle": "No runner yet",
-    "emptyText": "A runner is a small service on a machine where a CLI like Claude Code is installed.",
+    "emptyText": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "updateAvailable": "Update available",
     "updating": "Updating…",
     "noneDetected": "No CLIs detected",
@@ -53,7 +53,7 @@
     "newCli": "New CLI harness",
     "where": "Where your agents run.",
     "cloudDescription": "A provider's API (Anthropic, OpenAI or an OpenAI-compatible server), with your API key.",
-    "runnerDescription": "A runner is a small service on the machine where Claude Code or Codex is installed.",
+    "runnerDescription": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "cliDescription": "Claude Code or Codex on one of your machines, through a runner.",
     "type": {
       "cloud": {
@@ -81,6 +81,8 @@
     "addRunnerOption": "Add a runner…",
     "permissions": "Permissions",
     "bypassHint": "On the runner machine, set allowBypass to true in ~/.config/dispand-runner/config.json, then restart dispand-runner.service.",
+    "bypassHintContainer": "On the runner's machine, set allowBypass to true in its container's /var/lib/dispand-runner/.config/dispand-runner/config.json, then run sudo docker restart dispand-runner.",
+    "bypassHintEither": "On the runner's machine, set allowBypass to true: in a container, in /var/lib/dispand-runner/.config/dispand-runner/config.json, then run sudo docker restart dispand-runner; installed with install.sh, in ~/.config/dispand-runner/config.json, then restart dispand-runner.service.",
     "models": "Available models",
     "pickModel": "Pick a model",
     "modelsFailed": "Could not list models. You can enter a model ID below.",
@@ -129,16 +131,60 @@
   },
   "addRunner": {
     "createFailed": "Could not create the runner. Check the name and try again.",
-    "copyFailed": "Could not copy. Select the command and copy it by hand.",
     "name": "Runner name",
     "nameHint": "The machine that will run Claude Code, for example its host name.",
-    "getCommand": "Get the install command",
+    "create": "Add the runner",
     "back": "Back",
-    "runThis": "Run this on the machine. The code works once and expires in 15 minutes.",
-    "native": "Enable native plugin installation",
-    "nativeText": "Approved plugins may run hooks, commands and MCP servers with this machine account’s access.",
-    "command": "Install command",
-    "copy": "Copy command",
+    "setUp": "1. Set up a machine",
+    "imageText": "Each setup runs the runner image built for this Dispand, <0>{{image}}</0>. Pick where the runner goes:",
+    "target": "Where the runner goes",
+    "image": "Runner image",
+    "readme": "More in its README",
+    "vm": {
+      "label": "Any Linux VM",
+      "text": "A Debian or Ubuntu VM (amd64 or arm64), on any cloud that runs cloud-init: give it these lines as its user data, or run the command on it.",
+      "userData": "User data",
+      "command": "Command to run on the VM"
+    },
+    "compose": {
+      "label": "Docker Compose",
+      "text": "A Linux home server or NAS with Docker Compose: run these in a new folder.",
+      "commands": "Commands to run in a new folder",
+      "desktop": "With Docker Desktop or rootless Docker, also add the machine's addresses to .env (DISPAND_HOST_ADDRESSES): the README says how."
+    },
+    "aws": {
+      "label": "AWS",
+      "text": "In the CloudFormation console, choose Create stack, then Upload a template file, and pick runner.yaml. Give it your key pair, the addresses allowed to reach SSH (yours, as <address>/32) and this runner image as RunnerImage.",
+      "template": "Download runner.yaml",
+      "cli": "Or with the AWS CLI",
+      "noButton": "A one-click Launch Stack button needs the template hosted on Amazon S3, which Dispand doesn't do yet."
+    },
+    "azure": {
+      "label": "Azure",
+      "deploy": "Deploy to Azure",
+      "text": "Pick a resource group, then give your SSH public key, the addresses allowed to reach SSH (yours, as <address>/32) and this runner image as runnerImage."
+    },
+    "digitalocean": {
+      "label": "DigitalOcean",
+      "open": "Open the Droplet form",
+      "text": "Choose Ubuntu 24.04 (LTS) x64, a plan with 2 vCPUs and 4 GB of memory and your SSH key. Under Additional Options, turn on Startup scripts and paste this user data.",
+      "userData": "User data",
+      "cli": "Or with doctl, the user data saved as user-data.sh",
+      "noButton": "DigitalOcean has no link that creates a Droplet with user data, so there is no deploy button."
+    },
+    "images": {
+      "label": "VM image",
+      "download": "Download runner.qcow2 or runner.ova",
+      "text": "Create a VM from runner.qcow2 (KVM) or runner.ova (ESXi, Synology Virtual Machine Manager) with 2 vCPUs, 4 GiB of memory and Internet access, and give it this cloud-init user data, with your SSH key.",
+      "userData": "Cloud-init user data"
+    },
+    "pair": "2. Pair it",
+    "codeText": "The pairing code works once and expires in 15 minutes.",
+    "code": "Pairing code",
+    "pairText": "Once the machine is up, run this on it. It asks for the code.",
+    "pairCommand": "Pair command",
+    "modelKeyText": "Then give it the provider key its workers use (anthropic or openai; it asks for the key), and restart it:",
+    "modelKey": "Model key command",
     "waiting": "Waiting for the runner to come online…"
   },
   "runnerSheet": {
@@ -147,7 +193,7 @@
     "refreshFailed": "Could not check the CLIs. Make sure the runner is online and try again.",
     "edit": "Edit runner",
     "add": "Add a runner",
-    "description": "A runner is a small service on the machine where Claude Code is installed.",
+    "description": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "saveFailed": "Could not save the runner. Check the name and try again.",
     "inUse": "A harness uses this runner. Delete or move the harness first.",
     "deleteFailed": "Could not delete the runner.",
@@ -255,6 +301,7 @@
   "subscription": {
     "title": "Your subscription",
     "hint": "Your own {{cli}} subscription runs your own attended actions on this runner. Everything else keeps using the workspace's credential.",
+    "runnerTools": "Runner tools of this runner ({{tools}}) run their commands next to the subscription's sign-in, on the machine: enroll only if you trust them with it.",
     "notEnrolled": "Not enrolled.",
     "revoked": "Your enrollment was revoked.",
     "start": "Enroll my subscription",
