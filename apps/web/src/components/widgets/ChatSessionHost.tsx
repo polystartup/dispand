@@ -18,6 +18,29 @@ import { useChatSessions } from "../../lib/chat-sessions-context.ts";
 
 type Step = RunSnapshot["steps"][number];
 
+/** What the server answers a message for a chat that is over: an ended chat, or one retention emptied. */
+const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
+
+/**
+ * Whether the server refused a send because the chat is over. Its page reads it again: it may have
+ * been emptied while it was open, and then says so where its messages were.
+ */
+function closedBy(err: unknown, runId: string | null | undefined): boolean {
+  const closed = CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "");
+  // A failed read leaves the page as it was: the refusal is already shown.
+  if (closed && runId) refreshRun(runId).catch(() => {});
+  return closed;
+}
+
+/**
+ * Whether the chat takes a message: a new one, or one going or that may continue. Never once
+ * retention removed its content, whatever its steps were left as.
+ */
+function takesMessages(run: RunSnapshot | null, runId: string | null | undefined, chatStep: Step | undefined) {
+  if (run?.run.contentRemovedAt) return false;
+  return !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
+}
+
 /** Mounted until sign-out: background operations remain attached to their original composer. */
 export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
@@ -76,7 +99,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   );
   const chatField = runDef?.trigger.field.type === "chat" ? runDef.trigger.field.id : undefined;
   const chatStep = run?.steps.find((s) => s.interactive) ?? run?.steps.find((s) => s.nodeId === (run.run.continuationNodeId ?? chatField));
-  const open = !unavailable && (!runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status)));
+  const open = !unavailable && takesMessages(run, runId, chatStep);
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
   const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
@@ -135,7 +158,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
-      setError((err as { data?: { key?: string } } | null)?.data?.key === "engine.chatOver" ? { closed: true } : reason);
+      setError(closedBy(err, runId) ? { closed: true } : reason);
       // The library returns the submitted draft, including files and quote, without losing newer typing.
       throw new MessageNotSentError(reason);
     } finally {

@@ -48,6 +48,11 @@ empties it with the rest, or waits for the sweep and finds the run emptied. Each
 emptied run gets an Audit row in the same transaction (`workspace.contentRemoved`, about the Job,
 by the scheduler, no details): the run's Audit says when its content went.
 
+What people see of an emptied run: its page says when retention removed its content, and lists its
+steps with their status, times and token counts, each step's transcript as a count of messages;
+a chat says it in place of its messages, with no composer; Your work lists it with "Content
+removed"; its Audit lists `workspace.contentRemoved`.
+
 `retention/runs.ts` lists every column of a run's rows as removed or kept, and a test fails on a
 column it doesn't list, or on a table pointing at a run's rows that isn't listed.
 

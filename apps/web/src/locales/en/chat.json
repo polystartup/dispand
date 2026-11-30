@@ -143,5 +143,6 @@
   "jobOpen": "Open",
   "jobStale": "Not up to date: last received at {{time}}",
   "jobLastActivity": "Last activity {{time}}",
-  "jobEnded": "Ended {{time}}"
+  "jobEnded": "Ended {{time}}",
+  "contentRemoved": "Retention removed this conversation's content on {{when}}. Start a new conversation to go on."
 }

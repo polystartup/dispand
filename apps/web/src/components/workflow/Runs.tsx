@@ -124,6 +124,7 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
               )}
               {/* A conversation is named by its first message, as the Assistant's list names it. */}
               <span className="min-w-0 truncate text-[13px] text-muted">{r.title ?? triggerText(r.trigger)}</span>
+              {r.contentRemovedAt && <span className="shrink-0 text-[13px] text-muted">· {t("list.contentRemoved")}</span>}
             </span>
             <span className="shrink-0 text-[13px] text-muted">
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("stillGoing")}

@@ -26,7 +26,8 @@
     "run": "Exécution",
     "version": "Version {{version}}",
     "started": "Démarrée {{when}}",
-    "took": "a duré {{duration}}"
+    "took": "a duré {{duration}}",
+    "contentRemoved": "La conservation des données a effacé le contenu de cette exécution le {{when}}. Ce qui s’est passé reste : ses étapes, ses heures, qui ou quoi l’a lancée et ses jetons."
   },
   "list": {
     "failed": "Impossible de charger les exécutions.",
@@ -34,7 +35,8 @@
     "emptyText": "Les exécutions lancées depuis l’Accueil apparaissent ici, avec ce qu’a fait chaque étape.",
     "workflow": "Workflow",
     "job": "Job",
-    "loadMore": "Charger plus"
+    "loadMore": "Charger plus",
+    "contentRemoved": "Contenu effacé"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",
@@ -78,5 +80,7 @@
     "acknowledge": "Prendre en compte",
     "hint": "Il quitte la boîte de réception de sa personne ; l’exécution reste en échec.",
     "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez."
-  }
+  },
+  "transcriptRemoved_one": "{{count}} message, effacé par la conservation des données",
+  "transcriptRemoved_other": "{{count}} messages, effacés par la conservation des données"
 }
