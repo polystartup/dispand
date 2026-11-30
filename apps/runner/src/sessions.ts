@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  GRANT_ENDED,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -20,7 +21,8 @@ import type { HarnessSession } from "./outcome.ts";
 import { codexMcpServers, mcpConfigFor, ToolRefused, withJobServer } from "./mcp.ts";
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
 import { fetchPackages, removeSkills, sessionPluginsDir, type SkillPackage, writeSkills } from "./skills.ts";
-import { NothingToResume, resolveWorkdir } from "./workdir.ts";
+import { resolveWorkdir } from "./workdir.ts";
+import { failure, Told } from "./failure.ts";
 import { fallbackPackages, nativeSkillAliases, resolveSkillAlias } from "./native-skills.ts";
 import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
@@ -38,9 +40,6 @@ import {
 } from "./sandbox/native-plugins.ts";
 import { unverified } from "./sandbox/verified.ts";
 import { type CredentialSource, type GrantChecks, GrantRelay, SUBSCRIPTION_PROVIDERS, type SubscriptionHarness } from "./subscriptions/relay.ts";
-
-/** What a sandboxed runner can't give a worker yet. */
-export const SANDBOX_UNSUPPORTED = "this runner's workers can't load skills yet: start it without them";
 
 type Emit = (sessionId: string, event: HarnessEvent) => void;
 
@@ -78,8 +77,8 @@ export type SessionsOptions = {
 
 /** A personal action runs only in the container runner, in a gVisor worker: never on the bare install or under runc. */
 export const PERSONAL_NEEDS_GVISOR = "this runner can't run this personal action: personal subscriptions run only in the container runner under gVisor";
-/** A grant's session ends when its grant does: Dispand pauses the action. */
-export const GRANT_ENDED = "this action's personal grant ended";
+/** A grant's session ends when its grant does (its words: the protocol's): Dispand pauses the action. */
+export { GRANT_ENDED };
 /** How long a grant waits for the runtime to confirm its run's previous worker is gone before it stays paused. */
 export const TEARDOWN_WAIT_MS = 60_000;
 
@@ -430,11 +429,7 @@ export class Sessions {
     if (start.permissionMode === "bypassPermissions" && !this.config.allowBypass) {
       return emit({ type: "error", message: new BypassRefused().message });
     }
-    // shortcut: a worker has no route yet to runner tools, MCP servers, skills or Codex's Job server; the supervisor relays them in the next slice.
     const sandbox = this.options.sandbox;
-    if (sandbox && start.skills.length > 0) {
-      return emit({ type: "error", message: SANDBOX_UNSUPPORTED });
-    }
     // A personal action: only in a gVisor worker whose one model route is its grant's relay, on an enrollment this runner holds.
     let personal:
       { grant: SessionStart["grant"] & object; harness: SubscriptionHarness; credential: CredentialSource; since: { mono: number; wall: number } } | undefined;
@@ -500,7 +495,7 @@ export class Sessions {
     try {
       prepareMcp();
     } catch (err) {
-      return emit({ type: "error", message: (err as Error).message });
+      return emit(failure("start", err, start.sessionId));
     }
     const stops = this.stops;
     const resuming = this.resumes.resumable(start);
@@ -556,11 +551,21 @@ export class Sessions {
       const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start.skills) : [];
       const cwd = await resolveWorkdir(this.config, start.cwd, this.options.forbidden, resuming);
       if (!resuming) created = cwd;
+      // Native installations (Skillshare) are the bare install's: in a worker, every package is written as files.
+      const native =
+        !sandbox && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins ? await this.options.nativePlugins.request({ action: "list" }) : {};
+      const fallback = fallbackPackages(packages, start.harness, native);
+      const aliases = nativeSkillAliases(packages, start.harness, native);
+      // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
+      const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
+      start.prompt = resolve(start.prompt);
+      // Written before the worker exists: it mounts this folder read-only, at the same path, and nothing else of the state dir.
+      const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
       // Its worker mounts the run folder and the conversation's CLI home, next to the runs.
       // A personal one: a fresh worker for its grant, whose only model route is that grant's relay.
       if (personal) {
         // Ended, or taken by another start, while this one prepared: checked as it is reserved, with no wait in between.
-        if (this.endedGrants.has(personal.grant.id) || this.grants.has(personal.grant.id)) throw new Error(GRANT_ENDED);
+        if (this.endedGrants.has(personal.grant.id) || this.grants.has(personal.grant.id)) throw new Told(GRANT_ENDED);
         relay = new GrantRelay({
           grant: personal.grant,
           harness: personal.harness,
@@ -584,7 +589,7 @@ export class Sessions {
       // Their hooks run only as managed hooks of Codex's requirements, the supervisor's file the worker mounts read-only.
       const requirements = market ? await codexRequirementsFile(viewsDir!) : undefined;
       worker = sandbox
-        ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), [], {
+        ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), pluginsDir ? [pluginsDir] : [], {
             plugins,
             ...(market ? { marketplace: market.dir } : {}),
             ...(requirements ? { requirements: requirements.dir } : {}),
@@ -593,7 +598,7 @@ export class Sessions {
         : undefined;
       if (relay) {
         this.grants.get(relay.grantId)!.worker = worker;
-        if (relay.revoked || relay.expired) throw new Error(GRANT_ENDED);
+        if (relay.revoked || relay.expired) throw new Told(GRANT_ENDED);
       }
       // A Job's memory as Dispand sent it now (a resume gets it again, as it is), gone when the session ends.
       if (start.jobToken !== undefined && !start.restricted) {
@@ -609,19 +614,6 @@ export class Sessions {
       if (this.options.accepting && !this.options.accepting()) {
         void cleanUp();
         return emit({ type: "error", message: refusal });
-      }
-      const native = packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins ? await this.options.nativePlugins.request({ action: "list" }) : {};
-      const fallback = fallbackPackages(packages, start.harness, native);
-      const aliases = nativeSkillAliases(packages, start.harness, native);
-      // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
-      const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
-      start.prompt = resolve(start.prompt);
-      const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
-      // Writing them took time: check again that the runner may still launch.
-      if (this.shuttingDown) return cleanUp();
-      if (this.stops !== stops || (this.options.accepting && !this.options.accepting())) {
-        void cleanUp();
-        return emit({ type: "error", message: this.stops !== stops ? this.stopMessage : refusal });
       }
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();
@@ -644,7 +636,7 @@ export class Sessions {
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
       // Ended, or past its first deadline, while it prepared: it never launches.
-      if (relay && (relay.revoked || relay.expired)) throw new Error(GRANT_ENDED);
+      if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =
         start.harness === "codex"
           ? startCodexSession(start, cwd, emit, {
@@ -746,12 +738,8 @@ export class Sessions {
     } catch (err) {
       void worker?.remove().catch(() => undefined);
       void cleanUp();
-      // WorkdirRefused and the like: the server learns why the session didn't start.
-      emit({
-        type: "error",
-        ...(err instanceof NothingToResume ? { kind: "cannot-resume" as const } : {}),
-        message: err instanceof Error ? err.message : String(err),
-      });
+      // The server learns why the session didn't start, in words that hold nothing of this machine.
+      emit(failure("start", err, start.sessionId));
     } finally {
       this.starting.delete(start.sessionId);
     }

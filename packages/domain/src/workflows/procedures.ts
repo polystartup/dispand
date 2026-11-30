@@ -19,14 +19,18 @@ import {
   workflowVersions,
 } from "../db/schema.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
+import { messageRow } from "../engine/message-parts.ts";
 import { runIssues } from "../engine/problems.ts";
 import { awaitsConsentOf, messageView, questionView, queuedView, runView, stepView, type RowEvent, type RunEvent } from "../engine/views.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { base, type InitialContext, inPlacedScope, inStreamScope, member, signedIn, untilRefused } from "../rpc/context.ts";
-import { authorize, placeOfRun } from "../workspace/authorize.ts";
+import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
+import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
+import { prepared } from "../db/prepared.ts";
+import { inScope } from "../db/scope.ts";
+import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { tableIdsOf } from "./data-steps.ts";
@@ -36,11 +40,12 @@ import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 
-const owner = base.use(member);
-
 /** A member procedure's caller, as the run checks (`readableRun`) take a reader: its person is the actor. */
-const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: string }): RunReader => ({ db: context.db, job: context.job, ownerId: context.actorId });
-const reader = base.use(signedIn);
+const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: string }): RunReader => ({
+  db: context.db,
+  job: context.job,
+  ownerId: context.actorId,
+});
 
 const Name = z.string().trim().min(1).max(100);
 
@@ -53,9 +58,7 @@ function toWorkflow(w: WorkflowRow, def: WorkflowDef) {
 /** JSON with sorted keys: jsonb doesn't keep key order, so compare defs through this. */
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) =>
-    v && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : v,
+    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
   );
 }
 
@@ -77,7 +80,9 @@ async function find(context: { db: Db; access: { workspaceId: string } }, id: st
   const [row] = await context.db
     .select()
     .from(workflowsTable)
-    .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, context.access.workspaceId), archived ? undefined : isNull(workflowsTable.archivedAt)));
+    .where(
+      and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, context.access.workspaceId), archived ? undefined : isNull(workflowsTable.archivedAt)),
+    );
   if (!row) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
   return row;
 }
@@ -118,27 +123,24 @@ export async function agentInUse(db: Db | Tx, workspaceId: string, agentId: stri
   const current = await db
     .select({ def: workflowVersions.def })
     .from(workflowsTable)
-    .innerJoin(
-      workflowVersions,
-      and(eq(workflowVersions.workflowId, workflowsTable.id), eq(workflowVersions.version, workflowsTable.currentVersion)),
-    )
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflowsTable.id), eq(workflowVersions.version, workflowsTable.currentVersion)))
     .where(and(eq(workflowsTable.workspaceId, workspaceId), isNull(workflowsTable.archivedAt)));
   const running = await db
     .select({ def: workflowVersions.def })
     .from(runsTable)
-    .innerJoin(
-      workflowVersions,
-      and(eq(workflowVersions.workflowId, runsTable.workflowId), eq(workflowVersions.version, runsTable.version)),
-    )
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, runsTable.workflowId), eq(workflowVersions.version, runsTable.version)))
     .where(and(eq(runsTable.workspaceId, workspaceId), inArray(runsTable.status, ["running", "waiting"])));
   return [...current, ...running].some(({ def }) => agentIdsOf(def).includes(agentId));
 }
 
-const create = owner.input(z.object({ name: Name })).handler(async ({ input, context }) => {
+const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ input, context }) => {
   const id = newId("wf");
   const def = defaultWorkflowDef(newId("node"));
   const row = await context.db.transaction(async (tx) => {
-    const [row] = await tx.insert(workflowsTable).values({ id, ownerId: context.actorId, workspaceId: context.access.workspaceId, name: input.name, currentVersion: 1 }).returning();
+    const [row] = await tx
+      .insert(workflowsTable)
+      .values({ id, ownerId: context.actorId, workspaceId: context.access.workspaceId, name: input.name, currentVersion: 1 })
+      .returning();
     await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: context.actorId, def });
     return row!;
   });
@@ -146,7 +148,7 @@ const create = owner.input(z.object({ name: Name })).handler(async ({ input, con
 });
 
 /** Saves the name, and the definition as a new version when it changed (runs keep theirs). */
-const update = owner.input(z.object({ id: z.string(), name: Name, def: WorkflowDef })).handler(async ({ input, context }) => {
+const update = memberProcedure.input(z.object({ id: z.string(), name: Name, def: WorkflowDef })).handler(async ({ input, context }) => {
   const workflow = await find(context, input.id);
   const [broken] = structuralIssues(input.def);
   if (broken) throw new ORPCError("BAD_REQUEST", message(broken.message.key, broken.message.values));
@@ -215,7 +217,7 @@ async function syncSchedule(tx: Tx, ownerId: string | null, workflowId: string, 
 }
 
 /** Pauses or resumes the workflow's schedule; resumed, it fires from now on (no catch-up for the pause). */
-const setScheduleEnabled = owner.input(z.object({ id: z.string(), enabled: z.boolean() })).handler(async ({ input, context }) => {
+const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enabled: z.boolean() })).handler(async ({ input, context }) => {
   await find(context, input.id);
   const now = (context.now ?? (() => new Date()))();
   await context.db.transaction(async (tx) => {
@@ -223,7 +225,10 @@ const setScheduleEnabled = owner.input(z.object({ id: z.string(), enabled: z.boo
     if (!s) throw new ORPCError("NOT_FOUND", message("workflows.noSchedule"));
     if (s.enabled === input.enabled) return;
     const resumed = input.enabled ? { nextFireAt: nextFireAfter(s.cron, s.timezone, now), lastCheckedAt: now } : {};
-    await tx.update(schedules).set({ enabled: input.enabled, ...resumed }).where(eq(schedules.workflowId, input.id));
+    await tx
+      .update(schedules)
+      .set({ enabled: input.enabled, ...resumed })
+      .where(eq(schedules.workflowId, input.id));
   });
 });
 
@@ -231,7 +236,7 @@ const setScheduleEnabled = owner.input(z.object({ id: z.string(), enabled: z.boo
  * Deletes the workflow for its owner: archived, it no longer lists, opens or runs, its schedule
  * and its widgets go, and its runs stay as history. Refused while one of its runs is going.
  */
-const remove = owner.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await find(context, input.id);
   await context.db.transaction(async (tx) => {
     await lockSchedule(tx, input.id);
@@ -249,7 +254,7 @@ const remove = owner.input(z.object({ id: z.string() })).handler(async ({ input,
   });
 });
 
-const list = owner.handler(async ({ context }) => {
+const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
     .from(workflowsTable)
@@ -259,7 +264,7 @@ const list = owner.handler(async ({ context }) => {
 });
 
 /** The workflow with its current definition, or the definition of `version` (what a run started on). */
-const get = owner.input(z.object({ id: z.string(), version: z.number().int().min(1).optional() })).handler(async ({ input, context }) => {
+const get = memberProcedure.input(z.object({ id: z.string(), version: z.number().int().min(1).optional() })).handler(async ({ input, context }) => {
   // A version asked for is a run's: its history reads on once the workflow is deleted.
   const row = await find(context, input.id, input.version !== undefined);
   const version = input.version ?? row.currentVersion;
@@ -273,7 +278,9 @@ export const workflows = { create, update, delete: remove, list, get, setSchedul
 
 /** Changing a run still requires the legacy owner as well as access to its workspace. */
 async function requireOwnedRun(context: RunReader, runId: string) {
-  const [row] = await context.db.select({ id: runsTable.id }).from(runsTable)
+  const [row] = await context.db
+    .select({ id: runsTable.id })
+    .from(runsTable)
     .where(and(eq(runsTable.id, runId), eq(runsTable.ownerId, context.ownerId), readableRun(context)));
   if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
 }
@@ -287,7 +294,10 @@ export async function runQuestion(db: Db, ownerId: string, q: ReturnType<typeof 
 }
 
 async function readRun(context: RunReader, runId: string) {
-  const [run] = await context.db.select().from(runsTable).where(and(eq(runsTable.id, runId), readableRun(context)));
+  const [run] = await context.db
+    .select()
+    .from(runsTable)
+    .where(and(eq(runsTable.id, runId), readableRun(context)));
   if (!run) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return run;
 }
@@ -297,9 +307,15 @@ async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$infer
   const runId = run.id;
   const [steps, transcript, asked, queued] = await Promise.all([
     db.select().from(stepRuns).where(eq(stepRuns.runId, runId)),
-    db.select().from(messages).where(eq(messages.runId, runId)).orderBy(asc(messages.position)),
+    db.select(messageRow).from(messages).where(eq(messages.runId, runId)).orderBy(asc(messages.position)),
     db.select().from(questions).where(eq(questions.runId, runId)).orderBy(asc(questions.createdAt)),
-    ownerId !== run.ownerId ? [] : db.select().from(chatQueue).where(and(eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"]))).orderBy(asc(chatQueue.position)),
+    ownerId !== run.ownerId
+      ? []
+      : db
+          .select()
+          .from(chatQueue)
+          .where(and(eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"])))
+          .orderBy(asc(chatQueue.position)),
   ]);
   // A workflow run keeps no def: its version's says whether its chat can continue.
   const def = run.def ?? (run.workflowId ? await defOf(db, run.workflowId, run.version) : null);
@@ -309,10 +325,12 @@ async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$infer
     messages: transcript.map(messageView),
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
-    questions: await Promise.all(asked.map((q) => {
-      const step = steps.find((s) => s.id === q.stepRunId);
-      return runQuestion(db, ownerId, { ...questionView(q, step), ...(awaitsConsentOf(q, step, ownerId) ? { yoursToConsent: true as const } : {}) });
-    })),
+    questions: await Promise.all(
+      asked.map((q) => {
+        const step = steps.find((s) => s.id === q.stepRunId);
+        return runQuestion(db, ownerId, { ...questionView(q, step), ...(awaitsConsentOf(q, step, ownerId) ? { yoursToConsent: true as const } : {}) });
+      }),
+    ),
   };
 }
 
@@ -333,7 +351,7 @@ async function reread(db: Db, runId: string, rows: Extract<RunEvent, { type: "ch
       if (!step) return undefined;
       if (step.runId === runId) events.push({ type: "step", step: stepView(step) });
     } else if (kind === "message") {
-      const [row] = await db.select().from(messages).where(eq(messages.id, id));
+      const [row] = await db.select(messageRow).from(messages).where(eq(messages.id, id));
       if (!row) return undefined;
       if (row.runId === runId) events.push({ type: "message", message: messageView(row) });
     } else if (kind === "question") {
@@ -358,7 +376,7 @@ export function engineError(err: unknown): never {
   throw new ORPCError(code, passOn(err));
 }
 
-const start = owner.input(z.object({ workflowId: z.string() })).handler(async ({ input, context }) => {
+const start = memberProcedure.input(z.object({ workflowId: z.string() })).handler(async ({ input, context }) => {
   const workflow = await find(context, input.workflowId);
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
@@ -373,8 +391,16 @@ const start = owner.input(z.object({ workflowId: z.string() })).handler(async ({
   return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
 });
 
-const sendChat = owner
-  .input(z.object({ runId: z.string(), text: StorableText(100_000).trim().min(1), continueChat: z.boolean().optional(), skillId: z.string().max(64).optional(), attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional() }))
+const sendChat = memberProcedure
+  .input(
+    z.object({
+      runId: z.string(),
+      text: StorableText(100_000).trim().min(1),
+      continueChat: z.boolean().optional(),
+      skillId: z.string().max(64).optional(),
+      attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
+    }),
+  )
   .handler(async ({ input, context }) => {
     await requireOwnedRun(asReader(context), input.runId);
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
@@ -384,34 +410,42 @@ const sendChat = owner
   });
 
 /** The owner sends a pending queued message now, into the agent's running turn (`Engine.steerQueued`). */
-const steerQueued = owner.input(z.object({ runId: z.string(), queuedId: z.string().max(64) })).handler(async ({ input, context }) => {
-  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
-  await requireOwnedRun(asReader(context), input.runId);
-  await context.engine.steerQueued(input.runId, input.queuedId).catch(engineError);
-});
+const steerQueued = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), queuedId: z.string().max(64) }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    await context.engine.steerQueued(input.runId, input.queuedId).catch(engineError);
+  });
 
 /** The owner changes a message queued while the chat was busy, while it is still pending. */
-const editQueued = owner.input(z.object({ runId: z.string(), queuedId: z.string().max(64), text: StorableText(100_000).trim().min(1) })).handler(async ({ input, context }) => {
-  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
-  await requireOwnedRun(asReader(context), input.runId);
-  await context.engine.editQueued(input.runId, input.queuedId, input.text).catch(engineError);
-});
+const editQueued = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), queuedId: z.string().max(64), text: StorableText(100_000).trim().min(1) }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    await context.engine.editQueued(input.runId, input.queuedId, input.text).catch(engineError);
+  });
 
 /** The owner takes back a queued message not sent yet (pending, or failed). */
-const removeQueued = owner.input(z.object({ runId: z.string(), queuedId: z.string().max(64) })).handler(async ({ input, context }) => {
-  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
-  await requireOwnedRun(asReader(context), input.runId);
-  await context.engine.removeQueued(input.runId, input.queuedId).catch(engineError);
-});
+const removeQueued = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), queuedId: z.string().max(64) }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    await context.engine.removeQueued(input.runId, input.queuedId).catch(engineError);
+  });
 
-const interruptChat = owner.input(z.object({ runId: z.string(), turnId: z.string().min(1).max(256) })).handler(async ({ input, context }) => {
-  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
-  await requireOwnedRun(asReader(context), input.runId);
-  return context.engine.interruptChat(input.runId, input.turnId).catch(engineError);
-});
+const interruptChat = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), turnId: z.string().min(1).max(256) }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    return context.engine.interruptChat(input.runId, input.turnId).catch(engineError);
+  });
 
 /** Stops a run or a Job still going: its open steps fail with "Stopped" and its sessions end. */
-const stop = owner.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
+const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
   await requireOwnedRun(asReader(context), input.runId);
   await context.engine.stopRun(input.runId).catch(engineError);
 });
@@ -421,30 +455,79 @@ const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFo
 /** `read` in the run's workspace, once the caller may open it there (`inPlacedScope`). */
 const inRunPlace = async <T>(context: RunReader & Parameters<typeof inPlacedScope>[0], runId: string, read: () => Promise<T>) =>
   inPlacedScope(context, await placeOfRun(context.db, runId), runNotFound, read);
-const access = reader.input(runInput).handler(({ input, context }) => inRunPlace(context, input.runId, async () => {
-  const [row] = await context.db.select({ ownerId: runsTable.ownerId }).from(runsTable)
-    .where(and(eq(runsTable.id, input.runId), readableRun(context)));
-  if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-  // Its own person manages the run (stop, consults, its Audit), as `stop` checks.
-  return { canManage: row.ownerId === context.ownerId };
-}));
+/**
+ * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
+ * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
+ * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
+ * run page, so an acknowledgement made elsewhere shows there.
+ */
+const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
+  const placed = await placeOfRun(context.db, input.runId);
+  return inPlacedScope(context, placed, runNotFound, async () => {
+    const [row] = await context.db
+      .select({ ownerId: runsTable.ownerId })
+      .from(runsTable)
+      .where(and(eq(runsTable.id, input.runId), readableRun(context)));
+    if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+    const failure = await failureOf(context.db, input.runId);
+    // Its person and its workspace's managers see to a failure, and only they see who did and when;
+    // a Job never does (`runs.acknowledge` refuses it).
+    const may =
+      !!failure &&
+      !context.job &&
+      mayAcknowledge(row, context.ownerId, await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId));
+    return {
+      canManage: row.ownerId === context.ownerId,
+      acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
+      canAcknowledge: may && !!failure?.open,
+    };
+  });
+});
 
-const getRun = reader.input(runInput).handler(({ input, context }) => inRunPlace(context, input.runId, async () => snapshot(context, await readRun(context, input.runId))));
+const getRun = signedInProcedure
+  .input(runInput)
+  .handler(({ input, context }) => inRunPlace(context, input.runId, async () => snapshot(context, await readRun(context, input.runId))));
+
+/** A placeholder where a condition takes an id: the prepared statement fills it in at each call. */
+const slot = (name: string) => sql.placeholder(name) as unknown as string;
+/**
+ * In one statement, in the run's place: whether its reader still holds a role there (`authorize`),
+ * and whether `readableRun` still lets them read the run. No row: the run is no longer there. A
+ * Job's reads are another shape (`readableRun`), so another statement.
+ */
+const viewOf = (db: Db | Tx, job: boolean) =>
+  db
+    .select({
+      admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("organizationId"), slot("workspaceId"))}`,
+      readable: sql<boolean>`(${readableRun({ db: db as Db, ownerId: slot("ownerId"), job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("workspaceId") } : undefined })}) is true`,
+      ownerId: runsTable.ownerId,
+    })
+    .from(runsTable)
+    .where(and(eq(runsTable.id, slot("runId")), eq(runsTable.workspaceId, slot("workspaceId"))));
+const personView = prepared("runs.view", (db) => viewOf(db, false));
+const jobView = prepared("runs.view.job", (db) => viewOf(db, true));
+const readerOfRun = ({ db, ownerId, job }: RunReader, runId: string, place: { organizationId: string; workspaceId: string }) =>
+  job ? jobView(db, { runId, ownerId, ...place, jobId: job.runId, agentId: job.agentId }) : personView(db, { runId, ownerId, ...place });
 
 /** The run as it is, then every change to it while the client listens. */
-const stream = reader.input(runInput).handler(async function* ({ input, context, signal }) {
-  const allowed = () => context.db.select({ ownerId: runsTable.ownerId }).from(runsTable)
-    .where(and(eq(runsTable.id, input.runId), readableRun(context)));
-  // The run's workspace, under SYSTEM; then the person's membership there, live, before every read.
-  // Its organization, kept from the snapshot's admission for the idle re-checks: a run never moves.
-  let organizationId = "";
+const stream = signedInProcedure.input(runInput).handler(async function* ({ input, context, signal }) {
+  // Before every read, the person's access, live. At the first, the run's workspace under SYSTEM,
+  // then their membership there under them alone. A run never moves: once admitted, each next
+  // read re-admits them and checks the run in that workspace, in one statement (`readerOfRun`).
+  let place: { organizationId: string; workspaceId: string } | undefined;
   const admit = async () => {
+    if (place) {
+      const at = place;
+      const [view] = await inScope({ userId: context.ownerId, ...at }, () => readerOfRun(context, input.runId, at));
+      if (!view?.admitted) throw runNotFound();
+      return { ...at, view };
+    }
     const placed = await placeOfRun(context.db, input.runId);
-    if (!placed || !(await authorize(context.db, context.ownerId, placed.organizationId, placed.workspaceId))) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-    organizationId = placed.organizationId;
-    return placed;
+    if (!placed || !(await authorize(context.db, context.ownerId, placed.organizationId, placed.workspaceId))) throw runNotFound();
+    place = placed;
+    return { ...placed, view: undefined };
   };
-  const scoped = <T>(read: () => Promise<T>) => inStreamScope(context, admit, read);
+  const scoped = <T>(read: (admitted: Awaited<ReturnType<typeof admit>>) => Promise<T>) => inStreamScope(context, admit, read);
   // Subscribed before the snapshot is read, so no change falls between them. A client that falls
   // more than STREAM_BUFFER changes behind gets a fresh snapshot instead: nothing is dropped unseen.
   const queue: RunEvent[] = [];
@@ -480,15 +563,20 @@ const stream = reader.input(runInput).handler(async function* ({ input, context,
           }
           continue;
         }
-        const out = await scoped(async () => {
-          const [row] = await allowed();
-          if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-          if (change.type === "queued" && row.ownerId !== context.ownerId) return null;
+        // A row event comes after the snapshot, so `admit` has checked the run (fails closed otherwise).
+        const out = await scoped(async ({ view }) => {
+          if (!view?.readable) throw runNotFound();
+          if (change.type === "queued" && view.ownerId !== context.ownerId) return null;
           return change.type === "question" ? { ...change, question: await runQuestion(context.db, context.ownerId, change.question) } : change;
         });
         if (out) yield out;
-      }
-      else await untilRefused(context, () => organizationId, () => scoped(async () => {}), new Promise<void>((resolve) => (wake = resolve)));
+      } else
+        await untilRefused(
+          context,
+          () => place?.organizationId ?? "",
+          () => scoped(async () => {}),
+          new Promise<void>((resolve) => (wake = resolve)),
+        );
     }
   } finally {
     unsubscribe();
@@ -502,66 +590,166 @@ export const STREAM_BUFFER = 1000;
 /** How many characters of a conversation's first message name it in a list. */
 export const TITLE_LENGTH = 80;
 
+/** How many runs `runs.list` gives at a time. */
+export const RUNS_PAGE = 50;
+
+/**
+ * Where the next page of runs starts: the last run's `created_at` as PostgreSQL prints it (a
+ * JavaScript date would lose its microseconds, and skip the runs of that millisecond) and its id.
+ */
+const RunCursorFields = z.object({
+  // A real instant PostgreSQL takes: a date that rolls over (30 February) or year 0 would fail its cast instead.
+  at: z
+    .string()
+    .regex(/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/)
+    .refine((at) => new Date(at).toISOString().slice(0, 19) === at.slice(0, 19)),
+  id: z.string().regex(/^[\w-]{1,200}$/),
+});
+const RunCursor = z
+  .string()
+  .max(400)
+  .transform((cursor, ctx) => {
+    try {
+      return RunCursorFields.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Invalid cursor" });
+      return z.NEVER;
+    }
+  });
+
 /**
  * The latest runs of one workflow, the latest Jobs of one agent or of one trigger, or the owner's
- * latest runs of both kinds when none is given. `kind: "chat"` keeps the Jobs that are
- * conversations (their own definition opens with a chat); `title` is the first words of a
- * conversation's first message, null before it has one. `waitingOn` and `consultedBy`: the agent a
- * Job's pending consult waits on, and the agent that consulted it (`jobs/consults.ts`).
+ * latest runs of both kinds when none is given, in the workspace it is called in: `RUNS_PAGE` at a
+ * time, newest first, and when more follow, the last run carries `next`, the next page's `cursor`.
+ * `kind: "chat"` keeps the Jobs that are conversations (their own definition opens with a chat);
+ * `title` is the first words of a conversation's first message, null before it has one.
+ * `waitingOn` and `consultedBy`: the agent a Job's pending consult waits on, and the agent that
+ * consulted it (`jobs/consults.ts`).
  */
-const listRuns = owner.input(z.object({ workflowId: z.string().optional(), agentId: z.string().optional(), triggerId: z.string().optional(), kind: z.literal("chat").optional() })).handler(async ({ input, context }) => {
-  if (input.triggerId) {
-    const [trigger] = await context.db
-      .select({ id: triggers.id })
-      .from(triggers)
-      .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
-    if (!trigger) throw new ORPCError("NOT_FOUND", message("workflows.triggerNotFound"));
-  }
-  if (input.workflowId) await find(context, input.workflowId, true);
-  if (input.agentId) {
-    const [agent] = await context.db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
-    if (!agent) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
-  }
-  const rows = await context.db
-    .select()
-    .from(runsTable)
-    .where(
-      and(
-        eq(runsTable.ownerId, context.actorId),
-        readableRun(asReader(context)),
-        input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
-        input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
-        input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
-        input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
-      ),
-    )
-    .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
-    .limit(50);
-  // The runs with a step waiting for a slot of its harness (`engine/slots.ts`).
-  const ids = rows.map((r) => r.id);
-  const queued = ids.length
-    ? new Set((await context.db.selectDistinct({ runId: stepRuns.runId }).from(stepRuns).where(and(inArray(stepRuns.runId, ids), isNotNull(stepRuns.queuedAt)))).map((r) => r.runId))
-    : new Set<string>();
-  // Each run's first message of the owner, cut in the database: a message can be long.
-  const firsts = ids.length
-    ? await context.db
-        .selectDistinctOn([messages.runId], { runId: messages.runId, text: sql<string>`left(${messages.text}, ${TITLE_LENGTH})` })
-        .from(messages)
-        .where(and(inArray(messages.runId, ids), eq(messages.role, "user")))
-        .orderBy(messages.runId, asc(messages.position))
-    : [];
-  const titles = new Map(firsts.map((m) => [m.runId, m.text.replace(/\s+/g, " ").trim() || null]));
-  const marks = await consultMarks(context.db, rows);
-  // Each workflow run's workflow name, a deleted workflow's included: the list names its runs.
-  const workflowIds = [...new Set(rows.flatMap((r) => r.workflowId ?? []))];
-  const names = new Map(
-    workflowIds.length ? (await context.db.select({ id: workflowsTable.id, name: workflowsTable.name }).from(workflowsTable).where(inArray(workflowsTable.id, workflowIds))).map((w) => [w.id, w.name]) : [],
-  );
-  return rows.map((r) => ({ ...runView(r), workflowName: r.workflowId ? (names.get(r.workflowId) ?? null) : null, queued: queued.has(r.id), title: titles.get(r.id) ?? null, ...marks.get(r.id)! }));
-});
+const listRuns = memberProcedure
+  .input(
+    z.object({
+      workflowId: z.string().optional(),
+      agentId: z.string().optional(),
+      triggerId: z.string().optional(),
+      kind: z.literal("chat").optional(),
+      cursor: RunCursor.optional(),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    if (input.triggerId) {
+      const [trigger] = await context.db
+        .select({ id: triggers.id })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+      if (!trigger) throw new ORPCError("NOT_FOUND", message("workflows.triggerNotFound"));
+    }
+    if (input.workflowId) await find(context, input.workflowId, true);
+    if (input.agentId) {
+      const [agent] = await context.db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
+      if (!agent) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+    }
+    const found = await context.db
+      .select({ run: runsTable, at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')` })
+      .from(runsTable)
+      .where(
+        and(
+          eq(runsTable.ownerId, context.actorId),
+          eq(runsTable.workspaceId, context.access.workspaceId),
+          readableRun(asReader(context)),
+          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
+          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
+          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
+          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
+          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+        ),
+      )
+      .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
+      .limit(RUNS_PAGE + 1);
+    const rows = found.slice(0, RUNS_PAGE).map((f) => f.run);
+    const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
+    const next = last ? Buffer.from(JSON.stringify({ at: last.at, id: last.run.id })).toString("base64url") : null;
+    // The runs with a step waiting for a slot of its harness (`engine/slots.ts`).
+    const ids = rows.map((r) => r.id);
+    const queued = ids.length
+      ? new Set(
+          (
+            await context.db
+              .selectDistinct({ runId: stepRuns.runId })
+              .from(stepRuns)
+              .where(and(inArray(stepRuns.runId, ids), isNotNull(stepRuns.queuedAt)))
+          ).map((r) => r.runId),
+        )
+      : new Set<string>();
+    // Each run's first message of the owner, cut in the database: a message can be long.
+    const firsts = ids.length
+      ? await context.db
+          .selectDistinctOn([messages.runId], { runId: messages.runId, text: sql<string>`left(${messages.text}, ${TITLE_LENGTH})` })
+          .from(messages)
+          .where(and(inArray(messages.runId, ids), eq(messages.role, "user")))
+          .orderBy(messages.runId, asc(messages.position))
+      : [];
+    const titles = new Map(firsts.map((m) => [m.runId, m.text.replace(/\s+/g, " ").trim() || null]));
+    const marks = await consultMarks(context.db, rows);
+    // Each workflow run's workflow name, a deleted workflow's included: the list names its runs.
+    const workflowIds = [...new Set(rows.flatMap((r) => r.workflowId ?? []))];
+    const names = new Map(
+      workflowIds.length
+        ? (
+            await context.db.select({ id: workflowsTable.id, name: workflowsTable.name }).from(workflowsTable).where(inArray(workflowsTable.id, workflowIds))
+          ).map((w) => [w.id, w.name])
+        : [],
+    );
+    return rows.map((r) => ({
+      ...runView(r),
+      workflowName: r.workflowId ? (names.get(r.workflowId) ?? null) : null,
+      queued: queued.has(r.id),
+      title: titles.get(r.id) ?? null,
+      ...marks.get(r.id)!,
+      ...(next && r.id === last!.run.id ? { next } : {}),
+    }));
+  });
 
-export const runs = { access, start, sendChat, steerQueued, editQueued, removeQueued, interruptChat, stop, get: getRun, stream, list: listRuns };
+/** The caller's failures that need them in this workspace, one item per source, newest first: the Inbox's Needs you (`jobs/failures.ts`). */
+const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(context), context.access.workspaceId));
+
+/**
+ * Acknowledges a run's failure (`acknowledgeFailure`): its person, or a manager of its workspace who
+ * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
+ * With `earlier`, the Inbox's item it is the latest of: the earlier failures from its source too.
+ * Its person's streams then hear that what needs them changed.
+ */
+const acknowledge = signedInProcedure
+  .use(notJob)
+  .input(runInput.extend({ earlier: z.boolean().optional() }))
+  .handler(async ({ input, context }) => {
+    // In the run's own workspace, with the caller's role there, as `runs.access` offers it.
+    const placed = await placeOfRun(context.db, input.runId);
+    const done = await inPlacedScope(context, placed, runNotFound, async () => {
+      const role = await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId);
+      return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId, input.earlier);
+    });
+    if (!done) throw runNotFound();
+    if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
+    return { acknowledged: done.acknowledged };
+  });
+
+export const runs = {
+  access,
+  start,
+  sendChat,
+  steerQueued,
+  editQueued,
+  removeQueued,
+  interruptChat,
+  stop,
+  get: getRun,
+  stream,
+  list: listRuns,
+  failures,
+  acknowledge,
+};

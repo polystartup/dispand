@@ -537,6 +537,7 @@
     "rootNotFound": "This root cause doesn't exist.",
     "runOver": "This run is over.",
     "chatOver": "The chat is over.",
+    "chatRemoved": "Retention removed this chat's content: start a new chat.",
     "queuedGone": "This queued message was already sent or removed.",
     "steerUnavailable": "This message can't join the agent's turn now: it goes when the turn ends.",
     "chatRunnerGone": "The chat's runner is no longer available.",
@@ -547,6 +548,8 @@
       "stopped": "Stopped.",
       "toolRestarted": "Dispand restarted during this tool call: check the tool before running again.",
       "runnerRevoked": "The agent's runner was revoked.",
+      "runEnded": "Its run ended before this step could go on.",
+      "stateUnreadable": "This step's saved state can't be read, so it can't go on.",
       "noOutputs": "The agent finished without its outputs.",
       "toolFailed": "The tool call failed.",
       "agentGone": "The step's agent no longer exists.",
@@ -560,8 +563,9 @@
         "other": "The session can't start: something in it is outside what a runner accepts."
       },
       "codexMissing": "Codex isn't installed on {{runner}}.",
-      "personalOnly": "The CLI on {{runner}} runs only its subscriber's own Jobs: add a workspace model key to that runner for the others.",
+      "personalOnly": "The CLI on {{runner}} runs only its subscriber's own Jobs: for the others, set the runner's model key there, with `dispand-runner model-key anthropic` for Claude Code or `dispand-runner model-key openai` for Codex.",
       "codexSignIn": "Sign in to Codex on {{runner}}: run `codex login` there, then refresh the CLIs in runner settings.",
+      "modelKeyMissing": "{{runner}} has no {{provider}} model key, which every run there needs except the Jobs a subscriber starts on their own subscription: set it with `dispand-runner model-key {{provider}}` on that runner.",
       "scope": {
         "poll": "The agent may no longer read the tool's action that found this item.",
         "table": "The agent may no longer read the table that changed.",
@@ -623,7 +627,9 @@
   "auth": {
     "signIn": "Sign in to continue.",
     "setupRefused": "Setup is not allowed.",
-    "ownerOnly": "Only the owner can do this, not an agent."
+    "setupThrottled": "Too many wrong setup codes: wait a few minutes and try again.",
+    "ownerOnly": "Only the owner can do this.",
+    "personOnly": "Only a person can do this, not an agent."
   },
   "audit": {
     "badCursor": "This cursor isn't valid: start the list again.",
@@ -775,7 +781,7 @@
     "tooLarge": ".claude-plugin/marketplace.json is larger than 5 MiB.",
     "notJson": ".claude-plugin/marketplace.json isn't valid JSON.",
     "invalid": ".claude-plugin/marketplace.json needs a name and a list of plugins.",
-    "neither": "This repository has neither a .claude-plugin/marketplace.json nor a skills/ folder.",
+    "neither": "This repository has none of a .claude-plugin/marketplace.json, a skills/ folder, a .claude-plugin/plugin.json or a SKILL.md.",
     "source": {
       "pathLong": "Its path is too long.",
       "unreadable": "Its source isn't readable.",
@@ -793,6 +799,7 @@
       "harnessGone": "The agent's harness no longer exists.",
       "refused": "The model refused to answer.",
       "tokenLimit": "The model's answer reached its token limit.",
+      "contextTooLong": "The conversation no longer fits in what the model takes in, even with earlier messages left out.",
       "keyNotOpened": "The harness's API key couldn't be opened.",
       "keyRefused": "The provider refused the key.",
       "rateLimited": "The provider is limiting requests for this key: try again later.",

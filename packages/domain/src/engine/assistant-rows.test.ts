@@ -8,7 +8,7 @@ import { messages, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
-import type { HarnessAdapter } from "./harness.ts";
+import { FakeAdapter } from "./test-support.ts";
 import type { RunEvent } from "./views.ts";
 
 async function claudeChat() {
@@ -16,12 +16,7 @@ async function claudeChat() {
   const { runnerId } = await runnerWithClis(context, "Runner");
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const agent = await call(router.agents.create, { name: "Assistant", harnessId: harness.id, systemPrompt: "" }, { context });
-  const adapter: HarnessAdapter = {
-    start: vi.fn<HarnessAdapter["start"]>().mockResolvedValue(true),
-    send: vi.fn<HarnessAdapter["send"]>().mockResolvedValue(true),
-    answer: vi.fn<HarnessAdapter["answer"]>().mockResolvedValue(true),
-    stop: vi.fn<HarnessAdapter["stop"]>().mockResolvedValue(true),
-  };
+  const adapter = new FakeAdapter();
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const trigger = await call(
@@ -84,17 +79,28 @@ test("deltas of one message still join its row", async () => {
   expect((await c.transcript()).at(-1)).toEqual(["assistant", "One reply."]);
 });
 
-// Appending to a stored row is where a reply glues onto the one before it: the only append is the
-// `text` event's, and it honors the harness's message boundary. A new one fails here until it does too.
-test("the only append to a message row's text honors newMessage", () => {
+// Appending to a stored message is where a reply glues onto the one before it. A message's text grows in
+// two places only: the `text` event (`Engine.text`) adds a part to the message under way, honoring the harness's message
+// boundary, and `foldParts` moves a message's own parts into its text. A new one fails here until it does too.
+test("the only appends to a message's text honor newMessage", () => {
   const src = join(import.meta.dirname, "..");
-  const appends = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-    .flatMap((f) => {
-      const text = readFileSync(join(src, f), "utf8");
-      return [...text.matchAll(/\$\{messages\.text\}\s*\|\|/g)].map((m) => ({ f, at: m.index, text }));
-    });
-  expect(appends.map((a) => a.f)).toEqual([join("engine", "engine.ts")]);
-  const { text, at } = appends[0]!;
-  expect(text.slice(text.lastIndexOf('case "text":', at), at)).toContain("!event.newMessage");
+  const found = (re: RegExp) =>
+    readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+      .flatMap((f) => {
+        const text = readFileSync(join(src, f), "utf8");
+        return [...text.matchAll(re)].map((m) => ({ f, what: m[0], at: m.index, text }));
+      });
+  const appends = found(/\$\{messages\.text\}\s*\|\||insert\(messageParts\)|"text"\s*=\s*\w+\."text"\s*\|\|/g);
+  expect(appends.map((a) => [a.f, a.what])).toEqual([
+    [join("engine", "message-parts.ts"), "insert(messageParts)"],
+    [join("engine", "message-parts.ts"), '"text" = m."text" ||'],
+  ]);
+  const [part, fold] = appends;
+  // The part's insert is `addPart`'s, which only the `text` event runs.
+  expect(part!.text.slice(part!.text.lastIndexOf("export const ", part!.at), part!.at)).toMatch(/^export const addPart = /);
+  const adds = found(/\baddPart\(/g);
+  expect(adds.map((a) => a.f)).toEqual([join("engine", "engine.ts")]);
+  expect(adds[0]!.text.slice(adds[0]!.text.lastIndexOf("private async text(", adds[0]!.at), adds[0]!.at)).toContain("!event.newMessage");
+  expect(fold!.text.slice(fold!.at)).toMatch(/^[^;]*where m\."id" = folded\."message_id"/);
 });

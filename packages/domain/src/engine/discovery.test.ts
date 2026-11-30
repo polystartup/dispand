@@ -7,7 +7,7 @@ import { inScope, setTenancy, shared, SYSTEM, type Scope } from "../db/scope.ts"
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, recordScopes, secondWorkspace } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
-import type { HarnessAdapter } from "./harness.ts";
+import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { eventScopes, pollScopes, recoverScopes, scheduledScopes } from "./discovery.ts";
 
@@ -34,7 +34,7 @@ async function twoWorkspaces() {
   let n = 0;
   const id = (prefix: string) => `${prefix}_${++n}`;
   /** A run in B, with `status`, and a step of it. */
-  const run = async (status: "running" | "succeeded", step: Partial<typeof stepRuns.$inferInsert> = {}) => {
+  const run = async (status: "running" | "succeeded" | "failed", step: Partial<typeof stepRuns.$inferInsert> = {}) => {
     const runId = id("run");
     await base.db.insert(runs).values({ id: runId, workspaceId: b.workspaceId, ownerId, workflowId: inB.workflowId, version: 1, status });
     const stepId = id("step");
@@ -114,14 +114,15 @@ const cases: [string, Listing, (f: Fixture) => Promise<unknown>][] = [
       await f.db.insert(chatQueue).values({ id: f.id("queued"), ownerId: f.ownerId, runId, stepRunId: stepId, text: "Hi" });
     },
   ],
-  ["a step queued for a slot", recoverScopes, async (f) => f.run("succeeded", { queuedAt: PAST })],
+  ["a step queued for a slot", recoverScopes, async (f) => f.run("succeeded", { queuedAt: PAST, queueClass: "new" })],
   ["a step handed a slot to deliver", recoverScopes, async (f) => f.run("succeeded", { working: true, pendingAction: { kind: "deliver" } as never })],
+  ["a step an ended run left running with no session", recoverScopes, async (f) => f.run("failed", { status: "running" })],
   [
     "a held step of a root that went on",
     recoverScopes,
     async (f) => {
       const rootId = f.id("root");
-      await f.db.insert(roots).values({ id: rootId, workspaceId: f.b.workspaceId, ownerId: f.ownerId, kind: "person" as never });
+      await f.db.insert(roots).values({ id: rootId, workspaceId: f.b.workspaceId, ownerId: f.ownerId, kind: "user" });
       const { runId } = await f.run("succeeded", { status: "waiting", sessionId: "ses_held", pendingAction: { kind: "start" } as never });
       await f.db.update(runs).set({ rootId }).where(eq(runs.id, runId));
     },
@@ -161,21 +162,6 @@ for (const [name, listing, make] of cases) {
     await make(f);
     expect(await listing(f.db, NOW)).toEqual([f.b]);
   });
-}
-
-class FakeAdapter implements HarnessAdapter {
-  async start() {
-    return true;
-  }
-  async send() {
-    return true;
-  }
-  async answer() {
-    return true;
-  }
-  async stop() {
-    return true;
-  }
 }
 
 /** Like `shared` (work once, as is), but it calls each listing and keeps what it returned. */

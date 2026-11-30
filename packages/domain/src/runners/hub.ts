@@ -1,16 +1,11 @@
 import { RunnerUpdates, type UpdateStates } from "./updates.ts";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
-import {
-  type HarnessEvent,
-  parseRunnerMessage,
-  PROTOCOL_VERSION,
-  type RunnerToServer,
-  type ServerToRunner,
-} from "@dispand/runner-protocol";
-import { and, eq, isNull } from "drizzle-orm";
+import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
+import { prepared } from "../db/prepared.ts";
 import { detached, inScope, type Scope } from "../db/scope.ts";
 import { runners } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
@@ -42,6 +37,14 @@ type CaughtUpHandler = (runnerId: string, liveSessions: string[], connection: st
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
 const MAX_PENDING_MESSAGES = 1000;
 const MAX_PENDING_BYTES = 8 * 1024 * 1024;
+
+/** The runner's last event handled, written after each one. */
+const handled = prepared("runners.handled", (db) =>
+  db
+    .update(runners)
+    .set({ lastSeq: sql`${sql.placeholder("seq")}` })
+    .where(eq(runners.id, sql.placeholder("runnerId"))),
+);
 
 type CliReply = Extract<RunnerToServer, { type: "clis.replied" }>;
 type Reply = Extract<RunnerToServer, { requestId: string }>;
@@ -160,7 +163,7 @@ export class RunnerHub {
       if (path === null) return refuseUpgrade(socket, 400);
       if (path !== RUNNER_WS_PATH) return refuseUpgrade(socket, 404);
       const refused = this.refusal();
-      if (refused) return connected("refused"), refuseUpgrade(socket, refused);
+      if (refused) return (connected("refused"), refuseUpgrade(socket, refused));
       this.accept(req, socket, head).catch((err: unknown) => {
         logError("runner upgrade failed", err);
         refuseUpgrade(socket, 500);
@@ -215,7 +218,9 @@ export class RunnerHub {
         span.setAttribute("dispand.result", result);
         span.end();
         counts.counter("dispand.runner.tool_calls").add(1, { "dispand.result": result });
-        counts.histogram("dispand.runner.tool_call.duration", { unit: "ms", description: "From a poll's call to the runner's reply" }).record(performance.now() - started, { "dispand.result": result });
+        counts
+          .histogram("dispand.runner.tool_call.duration", { unit: "ms", description: "From a poll's call to the runner's reply" })
+          .record(performance.now() - started, { "dispand.result": result });
       }
     });
   }
@@ -229,7 +234,7 @@ export class RunnerHub {
     return traces.startActiveSpan("runner.commands", { attributes: { "dispand.runner.id": runnerId } }, async (span) => {
       let result = "failed";
       try {
-        const reply = await this.ask(runnerId, msg, 25_000) as CommandsReply;
+        const reply = (await this.ask(runnerId, msg, 25_000)) as CommandsReply;
         result = reply.error ? "error" : "ok";
         return reply;
       } catch (err) {
@@ -248,7 +253,7 @@ export class RunnerHub {
     return traces.startActiveSpan("runner.models", { attributes: { "dispand.runner.id": runnerId } }, async (span) => {
       let result = "failed";
       try {
-        const reply = await this.ask(runnerId, msg, 25_000) as ModelsReply;
+        const reply = (await this.ask(runnerId, msg, 25_000)) as ModelsReply;
         result = reply.error ? "error" : "ok";
         return reply;
       } catch (err) {
@@ -268,7 +273,7 @@ export class RunnerHub {
     return traces.startActiveSpan("runner.plugins", { attributes: { "dispand.runner.id": runnerId } }, async (span) => {
       let result = "failed";
       try {
-        const reply = await this.ask(runnerId, msg, 135_000) as PluginReply;
+        const reply = (await this.ask(runnerId, msg, 135_000)) as PluginReply;
         result = reply.report.error ? "error" : "ok";
         return reply;
       } catch (err) {
@@ -369,25 +374,34 @@ export class RunnerHub {
   private async accept(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const [scheme, token] = (req.headers.authorization ?? "").split(" ");
     const runner = scheme === "Bearer" && token ? await findRunnerByToken(this.db, token) : null;
-    if (!runner) return connected("unauthorized"), refuseUpgrade(socket, 401);
+    if (!runner) return (connected("unauthorized"), refuseUpgrade(socket, 401));
     const refused = this.refusal(runner.id);
-    if (refused) return connected("refused"), refuseUpgrade(socket, refused);
+    if (refused) return (connected("refused"), refuseUpgrade(socket, refused));
     const protocol = req.headers["dispand-protocol"];
     if (typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) && Number(protocol) < PROTOCOL_VERSION) {
       // An older runner: Settings shows it as outdated, with the command that updates it.
-      await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: Number(protocol) }).where(eq(runners.id, runner.id)));
+      await inScope(runner.scope, () =>
+        this.db
+          .update(runners)
+          .set({ protocolVersion: Number(protocol) })
+          .where(eq(runners.id, runner.id)),
+      );
       connected("outdated");
       return refuseUpgrade(socket, 426, "update the runner");
     }
-    if (protocol !== String(PROTOCOL_VERSION)) return connected("bad-protocol"), refuseUpgrade(socket, 400);
+    if (protocol !== String(PROTOCOL_VERSION)) return (connected("bad-protocol"), refuseUpgrade(socket, 400));
     let handoff: number | undefined;
     if (this.admission) {
       handoff = this.handoffs.get(runner.id) ?? 0;
-      if (!(await this.admission({ id: runner.id, tokenHash: runner.tokenHash }))) return connected("not-admitted"), refuseUpgrade(socket, 503);
+      if (!(await this.admission({ id: runner.id, tokenHash: runner.tokenHash }))) return (connected("not-admitted"), refuseUpgrade(socket, 503));
       // Admitted now, still with the token it presented: its seq as the process that held it before left it.
-      const [now] = await inScope(runner.scope, () => this.db.select({ lastSeq: runners.lastSeq }).from(runners)
-        .where(and(eq(runners.id, runner.id), eq(runners.tokenHash, runner.tokenHash), isNull(runners.revokedAt))));
-      if (!now) return connected("unauthorized"), refuseUpgrade(socket, 401);
+      const [now] = await inScope(runner.scope, () =>
+        this.db
+          .select({ lastSeq: runners.lastSeq })
+          .from(runners)
+          .where(and(eq(runners.id, runner.id), eq(runners.tokenHash, runner.tokenHash), isNull(runners.revokedAt))),
+      );
+      if (!now) return (connected("unauthorized"), refuseUpgrade(socket, 401));
       runner.lastSeq = now.lastSeq;
     }
     connected("accepted");
@@ -401,8 +415,14 @@ export class RunnerHub {
     // A malformed frame (unmasked, bad opcode…) makes `ws` emit `error` (without a listener it would
     // crash the process) and close the socket itself.
     // Listeners run with no scope, whoever fires them (`detached`): the work they start sets its own.
-    ws.on("error", detached(() => this.retire(conn)));
-    ws.on("close", detached(() => this.retire(conn)));
+    ws.on(
+      "error",
+      detached(() => this.retire(conn)),
+    );
+    ws.on(
+      "close",
+      detached(() => this.retire(conn)),
+    );
     // `ws` may complete the handshake later than the check above: check once more.
     if (this.refusal(runner.id)) return this.retire(conn, 1008, "refused");
     if (handoff !== undefined && (this.handoffs.get(runner.id) ?? 0) !== handoff) return this.retire(conn, 1013, "handed off");
@@ -420,18 +440,21 @@ export class RunnerHub {
     const replaced = this.connections.get(runner.id);
     if (replaced) this.retire(replaced, 4000, "replaced by a new connection");
     this.connections.set(runner.id, conn);
-    ws.on("message", detached((data: WebSocket.RawData) => {
-      if (conn.retired) return;
-      // ws hands a message, text or binary, as one Buffer (binaryType is left at nodebuffer).
-      const raw = (data as Buffer).toString();
-      const bytes = Buffer.byteLength(raw);
-      if (runnerState.pending.length >= MAX_PENDING_MESSAGES || runnerState.pendingBytes + bytes > MAX_PENDING_BYTES) {
-        return this.retire(conn, 1008, "too many pending messages");
-      }
-      runnerState.pending.push({ conn, raw, bytes });
-      runnerState.pendingBytes += bytes;
-      this.drain(runnerState).catch((err: unknown) => logError("runner inbox failed", err, { runnerId: runner.id }));
-    }));
+    ws.on(
+      "message",
+      detached((data: WebSocket.RawData) => {
+        if (conn.retired) return;
+        // ws hands a message, text or binary, as one Buffer (binaryType is left at nodebuffer).
+        const raw = (data as Buffer).toString();
+        const bytes = Buffer.byteLength(raw);
+        if (runnerState.pending.length >= MAX_PENDING_MESSAGES || runnerState.pendingBytes + bytes > MAX_PENDING_BYTES) {
+          return this.retire(conn, 1008, "too many pending messages");
+        }
+        runnerState.pending.push({ conn, raw, bytes });
+        runnerState.pendingBytes += bytes;
+        this.drain(runnerState).catch((err: unknown) => logError("runner inbox failed", err, { runnerId: runner.id }));
+      }),
+    );
   }
 
   /** The runner's one drain loop: takes the next pending message and handles it, until none is left. */
@@ -466,10 +489,7 @@ export class RunnerHub {
         this.connections.delete(conn.runnerId);
         // Its replies can't come any more.
         for (const w of [...this.waiting.values()]) if (w.runnerId === conn.runnerId) w.reject(new RunnerRequestFailed("runner offline"));
-        const write = inScope(conn.scope, () => this.db
-          .update(runners)
-          .set({ lastSeenAt: new Date() })
-          .where(eq(runners.id, conn.runnerId)))
+        const write = inScope(conn.scope, () => this.db.update(runners).set({ lastSeenAt: new Date() }).where(eq(runners.id, conn.runnerId)))
           .catch((err: unknown) => logError("runner last seen update failed", err, { runnerId: conn.runnerId }))
           .finally(() => this.lastSeenWrites.delete(write));
         this.lastSeenWrites.add(write);
@@ -553,9 +573,7 @@ export class RunnerHub {
   /** The runner confirms an enrollment challenge (`subscriptions.ts`): one reply, the same error whatever bound nothing. */
   private async enroll(conn: Connection, msg: Extract<RunnerToServer, { type: "subscription.enroll" }>) {
     const { organizationId, workspaceId } = conn.scope;
-    const enrollmentId = organizationId && workspaceId
-      ? await confirmEnrollment(this.db, { id: conn.runnerId, organizationId, workspaceId }, msg)
-      : null;
+    const enrollmentId = organizationId && workspaceId ? await confirmEnrollment(this.db, { id: conn.runnerId, organizationId, workspaceId }, msg) : null;
     const reply: ServerToRunner = enrollmentId
       ? { type: "subscription.enrolled", askId: msg.askId, enrollmentId }
       : { type: "subscription.enrolled", askId: msg.askId, error: "This enrollment code is unknown, used or expired. Start a new enrollment in Dispand." };
@@ -571,13 +589,24 @@ export class RunnerHub {
     conn.catchUp = { lastSeq: msg.lastSeq, liveSessions: msg.liveSessions };
   }
 
-  /** A reply resolves only a request of its kind sent to the runner that answers it. */
+  /**
+   * A reply resolves only a request of its kind sent to the runner that answers it. Unasked, a
+   * `clis.replied` that carries subscriptions (the runner sends one when a subscription stops
+   * serving, and when it serves again) updates only them, as its `hello` would: never the
+   * inventory, and it resolves nothing.
+   */
   private async reply(conn: Connection, msg: Reply) {
     const w = this.waiting.get(msg.requestId);
-    if (w?.runnerId !== conn.runnerId || w.type !== msg.type) return;
+    if (w?.runnerId !== conn.runnerId || w.type !== msg.type) {
+      if (!w && msg.type === "clis.replied" && msg.clis?.subscriptions) await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions);
+      return;
+    }
     // Serialize inventory writes with hello on this runner's drain loop, including across reconnects.
     if (msg.type === "clis.replied" && msg.clis) {
-      await this.db.update(runners).set({ clis: sharedClis(msg.clis) }).where(eq(runners.id, conn.runnerId));
+      await this.db
+        .update(runners)
+        .set({ clis: sharedClis(msg.clis) })
+        .where(eq(runners.id, conn.runnerId));
       await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
     }
     w.resolve(msg);
@@ -605,7 +634,7 @@ export class RunnerHub {
         if (!isDataError(err)) throw err;
         logError("runner event not storable, dropped", err, { runnerId: conn.runnerId });
       }
-      await this.db.update(runners).set({ lastSeq: msg.seq }).where(eq(runners.id, conn.runnerId));
+      await handled(this.db, { seq: msg.seq, runnerId: conn.runnerId });
       state.lastSeq = msg.seq;
     }
     if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, { type: "ack", seq: msg.seq });

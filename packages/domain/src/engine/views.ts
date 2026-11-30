@@ -16,17 +16,21 @@ export type QueuedRow = typeof chatQueue.$inferSelect;
  */
 export function continuationNode(run: RunRow, def: WorkflowDef | null = run.def) {
   if (def?.trigger.field.type !== "chat" || (run.status !== "failed" && run.status !== "succeeded")) return undefined;
+  // Emptied by retention (`retention/runs.ts`): over for good.
+  if (run.contentRemovedAt) return undefined;
   if (run.source === "agent" && !run.agentId) return undefined;
   return def.trigger.field.id;
 }
 
 export function runView(r: RunRow, def: WorkflowDef | null = r.def) {
-  const { id, source, workflowId, version, agentId, triggerId, status, trigger, error, createdAt, finishedAt } = r;
+  const { id, source, workflowId, version, agentId, triggerId, status, trigger, error, createdAt, finishedAt, contentRemovedAt } = r;
   // A Job whose agent was deleted names it as it kept it: "Order drafter (Deleted)".
   const deletedAgentName = agentId === null && r.agentName !== null ? deletedAgent(r.agentName) : null;
   const chatNode = continuationNode(r, def);
   return {
     ...(chatNode ? { continuationNodeId: chatNode } : {}),
+    // When retention removed its content (`retention/runs.ts`): what it holds now is its record.
+    ...(contentRemovedAt ? { contentRemovedAt } : {}),
     id,
     source,
     workflowId,
@@ -75,6 +79,7 @@ export function stepView(s: StepRow) {
   const { id, runId, nodeId, iteration, status, outputs, error, startedAt, finishedAt, queuedAt, turnStatus, turnId, interruptible } = s;
   // prompt: as the step got it, values filled in (for the owner to debug a run); null until started.
   // `credential`: the kind of its placement only, never whose subscription.
+  // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
   return {
     id,
@@ -94,12 +99,15 @@ export function stepView(s: StepRow) {
     prompt: s.start?.prompt ?? null,
     ...(s.placement ? { credential: s.placement.kind } : {}),
     ...(s.nativePlugins?.length ? { nativePlugins: s.nativePlugins.map((p) => p.name) } : {}),
+    ...(s.inputTokens !== null
+      ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
+      : {}),
     ...(paused ? { paused } : {}),
     ...(s.cliSessionId ? { resumable: true as const } : {}),
     ...(s.start?.interactive && s.harness ? { steering: steering(s.harness) } : {}),
   };
 }
-export function messageView(m: MessageRow) {
+export function messageView(m: Pick<MessageRow, "id" | "runId" | "stepRunId" | "role" | "text" | "createdAt" | "files" | "result">) {
   const { id, runId, stepRunId, role, text, createdAt, files, result } = m;
   return { id, runId, stepRunId, role, text, createdAt, ...(files?.length ? { files } : {}), ...(result ? { result } : {}) };
 }
@@ -111,6 +119,8 @@ export function queuedView(q: QueuedRow) {
 /**
  * `step`: its step's row, when the reader has it. `recovery`: its answer is recorded but its personal
  * action paused before taking it (`Engine.personalAnswer`), so it waits for that action's recovery.
+ * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
+ * `ended` once its step ended before they consented, so nothing continues with it.
  */
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
@@ -129,7 +139,7 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     proposalId,
     rootId,
     ...(recovery ? { recovery } : {}),
-    ...(q.consent ? { consent: q.consent.state } : {}),
+    ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
     ...(q.remember
       ? {

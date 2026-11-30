@@ -4,6 +4,10 @@ What Dispand is and for whom: `docs/PRODUCT.md`. How it is built: `docs/ARCHITEC
 Work in progress: the GitHub issues. Design documents, plans and task contracts live outside
 this repository.
 
+Security: `SECURITY.md` holds the policy and the invariants with their tests, `docs/security/`
+who can attack and the model per trust boundary. A change to the security model updates
+`SECURITY.md` or `docs/security/`.
+
 Public repository: nothing identifying anyone goes in. Commits and pull requests carry no
 personal e-mail address and no detail of private infrastructure. Workflows run on GitHub-hosted
 runners.
@@ -37,8 +41,8 @@ and their description follows the sections of `.github/pull_request_template.md`
 What a real problem looks like here (report it with the file, the line, what triggers it and
 what happens then):
 
-- An API procedure without the authorization it needs, or a public (OpenAPI) procedure that
-  wasn't meant to be public.
+- An API procedure without the authorization it needs, or a public one (outside the gates,
+  below) that wasn't meant to be public.
 - Input not validated by the procedure's Zod schema, or an error leaking internals to clients.
 - A database migration that can't run on the existing data. While Dispand is a prototype, a
   migration may rewrite or delete existing rows instead of preserving them: don't report that.
@@ -60,9 +64,9 @@ what happens then):
   (a row value, a prompt, a message, a tool's arguments or result, an answer) or an error's
   message: only ids, names, counts, durations and kinds; a metric attribute not listed in
   `telemetry/metrics.ts`.
-- A migration that re-creates or replaces `dispand_workspace_limit()` or `dispand_purge_person()`:
-  only the migration that adds each may define it.
-- A `SECURITY DEFINER` function other than those two, or one whose `search_path` isn't pinned
+- A migration that re-creates or replaces `dispand_workspace_limit()` (a trigger function) or
+  `dispand_purge_person()`: only the migration that adds each may define it.
+- A `SECURITY DEFINER` function other than `dispand_purge_person()`, or one whose `search_path` isn't pinned
   (`pg_catalog, public, pg_temp`), whose names aren't schema-qualified, or that doesn't re-check
   inside it every condition its caller would (who may be acted on, and when).
 - A path that changes state without its Audit row (a Job's life, checkpoints, Questions,

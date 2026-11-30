@@ -135,8 +135,13 @@ export async function firstHop(tx: Tx, runId: string, to: string | undefined): P
 
 /** How long each hop has to answer before the sweep moves the question on. */
 export const HOP_MS = 72 * 60 * 60 * 1000;
-/** The deadline of a hop starting now. */
-export const answerBy = (now = new Date()) => new Date(now.getTime() + HOP_MS);
+/**
+ * How long the person who started the run (hop 0) has: `HOP_MS`, unless a development app shortened
+ * it for its end-to-end tests (`DISPAND_STARTER_HOP_MS`), so a question reaches its next hop at once.
+ */
+export const starterHop = { ms: HOP_MS };
+/** The deadline of hop `hop` starting now. */
+export const answerBy = (hop: Route["hop"], now = new Date()) => new Date(now.getTime() + (hop === 0 ? starterHop.ms : HOP_MS));
 
 /** What a question that no hop can take any more is answered, in each of its questions' slot. */
 export const NOBODY_TEXT = "Nobody answered this question: decide, or end with what you have";

@@ -5,17 +5,10 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
-const fake = vi.hoisted(() => ({
-  questions: { list: vi.fn(), answer: vi.fn() },
-  plugins: { resolveConflict: vi.fn() },
-  agents: { list: vi.fn() },
-  tools: {},
-  triggers: {},
-}));
-vi.mock("../lib/api.ts", async () => {
-  const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
-  return { api: fake, orpc: createTanstackQueryUtils(fake as never) };
-});
+vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
+const { fake } = await import("../test/fake-api.ts");
+type Question = import("../test/fake-api.ts").Outputs["questions"]["list"][number];
+const { agentRow } = await import("../test/fixtures.ts");
 const { search, navigate } = vi.hoisted(() => {
   const search: { actor?: string } = {};
   return { search, navigate: vi.fn() };
@@ -32,7 +25,7 @@ afterEach(() => {
   delete search.actor;
 });
 
-const table = {
+const table: NonNullable<Question["update"]>["items"][number] = {
   id: "c1",
   kind: "table",
   elementId: "tbl_1",
@@ -44,7 +37,7 @@ const table = {
   merged: { keys: ["remove:Conclusions"], values: { "remove:Conclusions": { count: 1, shown: [["row_1", "Settled."]], digest: "d" } } },
   reviewed: "r_c1",
 };
-const approval = (status: string, items: unknown[]) => ({
+const approval = (status: Question["status"], items: NonNullable<Question["update"]>["items"]): Question => ({
   id: "q_1",
   runId: "run_1",
   stepRunId: null,
@@ -63,6 +56,11 @@ const approval = (status: string, items: unknown[]) => ({
   answeredAt: status === "answered" ? new Date("2026-11-16T09:05:00Z") : null,
   answeredBy: status === "answered" ? { type: "user", userId: "u" } : null,
   proposal: null,
+  escalation: null,
+  consultRunId: null,
+  about: null,
+  proposalId: null,
+  rootId: null,
   update: { plugin: { id: "plugin_1", name: "law-firm" }, items },
 });
 
@@ -84,16 +82,13 @@ test("what an answer to a plugin update's last item couldn't make stays said onc
 
 test("an agent's inbox shows read-only, filtered by actor, and the actor stays in the address", async () => {
   search.actor = "agent_expert";
-  fake.agents.list = vi.fn().mockResolvedValue([
-    { id: "agent_expert", name: "Expert" },
-    { id: "agent_other", name: "Other" },
-  ]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_expert", name: "Expert" }), agentRow({ id: "agent_other", name: "Other" })]);
   fake.questions.list.mockResolvedValue([
     {
       ...approval("pending", []),
       id: "q_c",
       kind: "consult",
-      agent: { id: "agent_asker", name: "Asker" },
+      agent: { id: "agent_asker", name: "Asker", builtIn: null },
       step: { name: "Asker" },
       update: null,
       consultRunId: "run_c",
@@ -116,4 +111,81 @@ test("an agent's inbox shows read-only, filtered by actor, and the actor stays i
   expect(navigate).toHaveBeenLastCalledWith({ search: { actor: "agent_other" } });
   await userEvent.selectOptions(select, "");
   expect(navigate).toHaveBeenLastCalledWith({ search: {} });
+});
+
+test("your runs that failed by themselves wait with what you are asked, until you acknowledge them; nothing else waits then", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures
+    .mockResolvedValueOnce([
+      {
+        id: "run_f",
+        count: 1,
+        source: "agent",
+        error: "Something broke.",
+        createdAt: new Date("2026-11-16T09:00:00Z"),
+        finishedAt: new Date("2026-11-16T09:01:00Z"),
+        workflow: null,
+        agent: { id: "agent_clerk", name: "Clerk", builtIn: null },
+      },
+    ])
+    .mockResolvedValue([]);
+  fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const failed = await screen.findByRole("region", { name: "Failed" });
+  const item = within(failed).getByRole("article", { name: "Failure of Clerk" });
+  expect(within(item).getByText("Something broke.")).toBeTruthy();
+  expect(screen.queryByText("Nothing waits for you")).toBeNull();
+  await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
+  expect(fake.runs.acknowledge.mock.calls[0]![0]).toEqual({ runId: "run_f", earlier: true });
+  expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
+});
+
+test("repeated failures from one source are one item that says how many, and its Acknowledge sees to all it shows", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([
+    {
+      id: "run_latest",
+      count: 3,
+      source: "workflow",
+      error: "The model refused its key.",
+      createdAt: new Date("2026-11-16T09:00:00Z"),
+      finishedAt: new Date("2026-11-16T09:01:00Z"),
+      workflow: { id: "wf_nightly", name: "Nightly report" },
+      agent: null,
+    },
+  ]);
+  fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const item = await screen.findByRole("article", { name: "Failure of Nightly report" });
+  expect(within(item).getByText(/^Failed 3 times, last on /)).toBeTruthy();
+  expect(within(item).getByText("They leave the Inbox; the runs stay failed.")).toBeTruthy();
+  await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
+  expect(fake.runs.acknowledge.mock.calls[0]![0]).toEqual({ runId: "run_latest", earlier: true });
+});
+
+test("when your failures can't be read, the Inbox says so instead of saying nothing waits", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockRejectedValue(new Error("offline"));
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Could not load your failed runs.")).toBeTruthy();
+  expect(screen.queryByText("Nothing waits for you")).toBeNull();
 });

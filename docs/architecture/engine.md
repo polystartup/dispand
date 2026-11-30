@@ -3,15 +3,25 @@
 - **Workflows and the engine:** a workflow (`packages/domain/src/workflows`) is a manual
   trigger (Button or Chat) or a schedule trigger (a 5-field cron read in an IANA timezone,
   Europe/Paris by default, that gives `scheduled_for`; `schedule.ts` checks it, finds its fires
-  with `cron-parser`, a 02:30 that a DST change skips or repeats firing at most once that day,
-  and maps it to the editor's presets) and steps (agent, condition, data) joined by edges; edges out of a condition carry
+  with `croner`, and maps it to the editor's presets. Across a DST change, a time the cron names
+  (a 02:30, or one in a list or range) fires once: on its first pass when the hour comes twice,
+  at the end of the gap (03:00 in Paris) when it never comes, unless the gap runs to midnight
+  (Nuuk's, from 23:00), which skips it that day as cron-parser did; a cron with `*` or a step in its
+  minute or hour fires in real time, on both passes of a repeated hour and never in a skipped
+  one. `asSaved` reads the forms cron-parser, used before, accepted as it did: names as its
+  numbers (`SUN` is 0), `5/15` runs to the field's end, and a step longer than its field keeps
+  only its start, and `*#2` is `0-6#2`; `cronProblem` refuses a colon, which croner reads as a
+  one-time date. croner looks 50 years ahead, or back, at most: past the longest gap between two
+  fires (40 years, a 29 February on a given weekday), and a bound on the CPU a cron whose times
+  all fall in DST gaps costs) and steps (agent, condition, data) joined by edges; edges out of a condition carry
   its `branch` (`then` or `else`) and it gives `matched`, from `evaluateCondition` (`condition.ts`) on an
   upstream value. `workflows.delete` (the editor's menu, behind a confirmation) archives it
   (`archived_at`), refused while one of its runs is going: it no longer lists, opens or runs, its
   schedule and widgets go, and its runs stay as history (`workflows.get` with a run's `version`
   still reads it, and `runs.list` names it). Each save that changes it is a new
   row of `workflow_versions`, and a run keeps the version it started on. Prompts reference
-  upstream outputs as `{{key.field}}` (`template.ts`); an agent-driven node's expected outputs are derived
+  upstream outputs as `{{key.field}}` (`template.ts`), filled by `renderPrompt`
+  (`engine/prompt-data.ts`), which puts each value someone else wrote in a data block; an agent-driven node's expected outputs are derived
   from those references and the values conditions compare (`derive.ts`; other nodes give a fixed list, `sourceFields`), and `validateWorkflow` refuses unknown or non-upstream
   references and cycles before a run starts. A for-each loop step (`loop.ts`) runs its body, the
   steps whose `loopId` is its id, once per item of a list from upstream (`parseList`: a JSON array
@@ -92,7 +102,10 @@
   `onHarnessEvent` only writes and returns; replays are dropped per step run by `event_seq`
   (the highest runner seq handled, raised in the same transaction as the event's effects), and
   only the session's own runner may report on it. Starts, answers and chat messages
-  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them. An answer or a chat
+  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them; a chat message also
+  keeps `written_at`, its first write, when a lost session's delivery is forgotten, so a chat that
+  starts fresh elsewhere is told only the messages written before the agent's last answer began
+  (`retell`) and is sent the others again. An answer or a chat
   message is claimed right before it goes (`claimInputs` sets `delivering` where it is still
   undelivered and unclaimed): of the paths that decided on a row read earlier, only the first to
   claim it sends it. A resume's prompt claims what it carries the same way, taking over writes
@@ -107,7 +120,9 @@
   carrying every answer and chat message written since its start or last resume (no event proves
   which of them it read, so it may get some twice; a write still under way then gives its row
   back; pending questions become `orphaned`: their
-  answer goes as a message); start never written → sent once. It decides on each step once no
+  answer goes as a message); start never written → sent once. A session of a run that has ended
+  goes on only while live with its turn under way (its permissions narrowed, what it missed sent),
+  and its step closes otherwise (see Harness slots). It decides on each step once no
   start of it is under way (it waits for one that is), under its own claim of the session's start
   (`claimSettled`). Each start records the runner connection it was written on
   (`start_connection`, from `RunnerHub.send`; the cloud runner's own for a cloud session), and the
@@ -140,7 +155,9 @@
   steps created in the same transaction (`Engine.createRun`, with `runs.trigger` `{ type:
   "schedule", scheduledFor }`). Each fire has its own savepoint: one that fails leaves its
   schedule due, and the next tick tries the same time again; otherwise `next_fire_at` moves past
-  now. After the commit each started run goes on (`continueRun`, retried every tick until it
+  now. A row keeps the `next_fire_at` it was stored with: one stored by cron-parser, before
+  croner read schedules, waits for that time, which differs from croner's only on a DST change
+  (a Paris 02:30 skipped in spring then fires at 03:30, for 03:00, once). After the commit each started run goes on (`continueRun`, retried every tick until it
   succeeds), without waiting for the tick's polls; if the process stops first, the next boot's `recover()` does. The schedule trigger completes with `scheduled_for` (ISO 8601
   with the schedule's offset; the run's start time for a manual start). Sessions of runs fired at
   boot start when their runner says hello.
@@ -195,7 +212,7 @@
   the Assistant answers from them. A transcript or a definition holds whatever its Job read,
   so only a Job on every table reads one (its tool names the table `*`, which no list holds); a
   poll item's id stays out of `cause`; `runs.*` stay the owner's.
-  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
+  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the caller's own runs of the workspace it is called in, newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Your work (`/work`, `routes/_app.work.tsx`, in the sidebar under Stem) is that list unfiltered: every run of the person's in the workspace, of every kind (workflow runs, an archived workflow's included, the Jobs they or their triggers started, their chats named by their first message), with its state in words; the All runs tab links to it. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
   path for `agents.delete` and agents selected in `plugins.uninstall`): in the deleting transaction it takes the consult
   lock, then locks the agent's triggers and the agent (`createJob` and the scheduler take them in
   the same order, so a Job being created at that moment is seen or then finds no agent), stops
@@ -421,7 +438,20 @@
   (class, then oldest first), marked working; once that commits, `handOver` does what each
   waited for: its run advances (a start), or its undelivered answers and messages go, or its
   session resumes. A run that fails takes its queued steps out of the queue before its slot is
-  handed on. The cloud harness goes through the same paths: it emits `turn-end` only once no
+  handed on. Once a run has ended nothing hands its steps a slot again, so a step of it goes on
+  only while its turn is under way: a session running on its slot with nothing handed to it still
+  to do (`turnUnderWay`), or a Tool step's call. Every other step of it still running or waiting
+  closes in the failure's transaction (`closeEnded`), failed with `RUN_ENDED` ("Its run ended
+  before this step could go on"), giving back its slot or its place in the queue, its session told
+  to end: a branch waiting on a question (expired with the run), one queued for its answer or a
+  message, one handed a slot it can no longer use, a loop. A step left pending never starts and
+  stays pending. A branch that goes on closes as it ends (its result, its error), or as soon as it
+  would need more: it asks a question (nobody is asked), its session is lost (it doesn't resume),
+  a reconcile finds its session gone or not on a turn (a live one is told to end), or a restart
+  finds it with no session (a Tool step the restart cut fails as any, then what else can't go on
+  closes, in `recover()`). A stop fails every step itself. A Job has one step, so none of a Job's
+  steps closes so but in the transaction that records its end (`job.failed`), and a workflow's
+  steps write no Audit row. Each close is counted in `dispand.engine.ended_steps` and is an `engine.ended` span event (run and step ids). The cloud harness goes through the same paths: it emits `turn-end` only once no
   message waits in its turn. `recover()` hands the free slots to the queued steps first, then
   advances every active run, which starts the steps handed a slot before the process stopped,
   and hands over again those handed one to deliver or resume. Migration 0041 charges the open agent steps and marks working those with a
@@ -436,3 +466,25 @@
   (`harnesses_set_limit`, a grant; `harnesses_limits` reads them). Raising a limit hands the
   freed slots out at once, in the same transaction (`Engine.setLimit`); lowering it stops nothing, and new turns wait
   until fewer work.
+- **Why the engine is not built on a durable-execution library.** Its state is rows in the
+  app's own database, advanced in transactions, and none of the libraries that do this fits
+  that (checked against their docs on 2026-11-28):
+  - DBOS keeps its state in a PostgreSQL system database, and its docs name no embedded option:
+    Dispand also runs on PGlite (`DATABASE_URL=pglite:///<directory>`), and its tests run on both.
+  - Temporal and Restate each need a server of their own beside the app; Dispand deploys the app and its database
+    (`deploy/compose.yaml`) and nothing else.
+  - Recovery is tied to the code that started the work. DBOS resumes a workflow only on a
+    process running the same application version, Temporal replays deterministic workflow code
+    (changing it needs patching or worker versioning), and Restate keeps a call on the
+    deployment it began on. A Job that waits days for an answer outlives several deploys.
+  - Steps are at least once by default in DBOS and Temporal: after a crash a step may run
+    again, and the libraries ask for idempotent steps. The engine's rule is the other way: a Tool
+    step cut by a restart fails and is never called again (`docs/PRODUCT.md`), so each step would
+    need its retries turned off, which is the recovery these libraries are for.
+  - graphile-worker doesn't backfill missed cron fires unless asked; with `fill` it backfills a
+    time window, only for tasks it already knew, and can't limit it otherwise. The engine fires a
+    schedule once, for the latest time missed.
+
+  pg-boss needs no server of its own beyond PostgreSQL, and its docs say it runs on PGlite. It is
+  the one slice worth reconsidering: timers, cron, sweeps and the daily purge, if the scheduler
+  is reworked anyway. Not before, and not for the engine's steps.

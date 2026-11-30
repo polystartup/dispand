@@ -1,15 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-
-/** Signs in as the owner created by auth.spec.ts. */
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  // Home, or the Assistant's page before settings.spec.ts has started it.
-  await expect(page).toHaveURL(/\/(assistant)?$/);
-}
+import { hydrated } from "./hydrated.ts";
+import { openApp } from "./session.ts";
 
 async function addField(page: Page, name: string, type: string) {
   await page.getByRole("button", { name: "Add a field" }).click();
@@ -19,7 +10,7 @@ async function addField(page: Page, name: string, type: string) {
   await expect(page.getByRole("columnheader", { name: new RegExp(name) })).toBeVisible();
 }
 
-const cell = (page: Page, field: string, row = 0) => page.getByRole("gridcell", { name: field, exact: true }).nth(row);
+const cell = (page: Page, field: string, row = 0) => page.locator(`[role=gridcell][data-field="${field}"]`).nth(row);
 const headers = (page: Page) => page.getByRole("columnheader").allInnerTexts();
 
 async function shots(page: Page, name: string) {
@@ -37,9 +28,9 @@ async function shots(page: Page, name: string) {
 }
 
 test("a table: fields, inline edits, rename, move, retype and delete", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   await page.goto("/settings/data");
-  await page.waitForLoadState("networkidle");
+  await hydrated(page);
   await page.getByRole("button", { name: "New table" }).click();
   await page.getByRole("textbox", { name: "Table name" }).fill("Projects");
   await page.getByRole("button", { name: "Create" }).click();
@@ -75,7 +66,7 @@ test("a table: fields, inline edits, rename, move, retype and delete", async ({ 
   await page.reload();
   await expect(cell(page, "Name")).toHaveText("Dispand");
   await expect(cell(page, "Short description")).toHaveText("Agents and workflows");
-  await shots(page, "task-5-grid");
+  await shots(page, "table-grid");
 
   // Rename a field, then move it left.
   await page.getByRole("button", { name: "Field menu: Website URL" }).click();
@@ -113,7 +104,7 @@ test("a table: fields, inline edits, rename, move, retype and delete", async ({ 
   await page.getByRole("menuitem", { name: "Change type" }).click();
   await page.getByLabel("New type").selectOption({ label: "Number" });
   await expect(page.getByRole("dialog").getByRole("status")).toHaveText("1 value will be converted, 1 can't be and will be cleared.");
-  await shots(page, "task-5-retype");
+  await shots(page, "table-retype");
   await page.getByRole("button", { name: "Change type" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(cell(page, "Budget")).toHaveText("12");
@@ -127,13 +118,13 @@ test("a table: fields, inline edits, rename, move, retype and delete", async ({ 
   await page.getByRole("checkbox", { name: "Select row" }).nth(1).check();
   await page.getByRole("button", { name: "Delete 1 row" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("gridcell", { name: "Name", exact: true })).toHaveCount(1);
+  await expect(page.locator(`[role=gridcell][data-field="Name"]`)).toHaveCount(1);
   await expect(page.getByText("1 row", { exact: true })).toBeVisible();
 
   // The list shows the table and its rows.
   await page.getByRole("link", { name: "Data" }).first().click();
   await expect(page.getByRole("link", { name: /Projects/ })).toContainText("1 row");
-  await shots(page, "task-5-tables");
+  await shots(page, "tables-list");
 });
 
 // A 1×1 PNG, and an SVG that would run a script if it were shown inline.
@@ -141,9 +132,9 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 test("sort, filter, row detail and files", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   await page.goto("/settings/data");
-  await page.waitForLoadState("networkidle");
+  await hydrated(page);
   await page.getByRole("button", { name: "New table" }).click();
   await page.getByRole("textbox", { name: "Table name" }).fill("Launches");
   await page.getByRole("button", { name: "Create" }).click();
@@ -162,7 +153,7 @@ test("sort, filter, row detail and files", async ({ page }) => {
     await page.getByRole("button", { name: "Create row" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     // The row shows once: it reaches the grid from the list only.
-    await expect(page.getByRole("gridcell", { name: "Name", exact: true }).filter({ hasText: name! })).toHaveCount(1);
+    await expect(page.locator(`[role=gridcell][data-field="Name"]`).filter({ hasText: name! })).toHaveCount(1);
   }
 
   // Filter: Name contains "Disp" shows 1 of 2 rows, and a reload keeps it. A row selected and
@@ -206,7 +197,7 @@ test("sort, filter, row detail and files", async ({ page }) => {
   await detail.getByLabel("Upload to Logo").setInputFiles({ name: "evil.svg", mimeType: "image/svg+xml", buffer: SVG });
   await expect(detail.getByRole("link", { name: "evil.svg" })).toBeVisible();
   await expect(detail.getByRole("img", { name: "evil.svg" })).toHaveCount(0);
-  await shots(page, "task-6-row-detail");
+  await shots(page, "row-detail");
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
   await expect(cell(page, "Mission statement", 1)).toHaveText("Let agents do the busywork.");
@@ -218,5 +209,5 @@ test("sort, filter, row detail and files", async ({ page }) => {
   const src = await logo.getByRole("img", { name: "logo.png" }).getAttribute("src");
   const res = await page.request.get(src!);
   expect(res.headers()["content-type"]).toBe("image/png");
-  await shots(page, "task-6-grid");
+  await shots(page, "sorted-filtered-grid");
 });

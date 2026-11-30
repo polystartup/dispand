@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
+  Activity,
   Bot,
   Brain,
+  Briefcase,
   CircleHelp,
   Cpu,
   Database,
@@ -70,9 +72,10 @@ export function Sidebar({ user, onNavigate }: { user: { name: string; email: str
       </div>
       <WorkspaceSwitcherSlot />
 
-      <nav aria-label={t("main")} className="min-h-0 flex-1 overflow-y-auto">
+      <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
         <div className="flex flex-col gap-px">
           <NavLink to="/assistant" label={t("messages:agent.assistant.name")} Icon={MessageCircle} onNavigate={onNavigate} />
+          <NavLink to="/work" label={t("nav.work")} Icon={Briefcase} onNavigate={onNavigate} />
           <NavLink to="/" label={t("nav.home")} Icon={House} onNavigate={onNavigate} />
           <NavLink to="/audit" label={t("nav.audit")} Icon={ScrollText} onNavigate={onNavigate} />
           <NewPageRow className={`${row} !text-muted`} onNavigate={onNavigate} />
@@ -84,7 +87,10 @@ export function Sidebar({ user, onNavigate }: { user: { name: string; email: str
         </div>
         <Group label={t("nav.settings")}>
           {managed.data?.some((m) => m.workspaceId === current?.workspaceId) && (
-            <NavLink to="/settings/people" label={t("nav.people")} Icon={Users} onNavigate={onNavigate} />
+            <>
+              <NavLink to="/settings/people" label={t("nav.people")} Icon={Users} onNavigate={onNavigate} />
+              <NavLink to="/settings/system" label={t("nav.system")} Icon={Activity} onNavigate={onNavigate} />
+            </>
           )}
           {settings.map((s) => (
             <NavLink key={s.to} to={s.to} label={t(s.label)} Icon={s.Icon} onNavigate={onNavigate} />

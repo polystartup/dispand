@@ -1,7 +1,9 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { lastResult, startFakeModel, type FakeModel } from "./fake-model.ts";
 import { FakeRunner } from "./fake-runner.ts";
+import { hydrated } from "./hydrated.ts";
 
 // The day-one acceptance: the lawyer's first conversation, from a fresh install to the mail
 // tool's page, and the studio's setup in a second one, on a fresh install of its own (see
@@ -41,13 +43,29 @@ async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
   return ((await res.json()) as { json: T }).json;
 }
 
+/**
+ * `page.goto`, again when the app reloads the page under it: Playwright's Firefox and WebKit reload a page
+ * once, with the dev server, when a module they asked for first was optimized meanwhile (`chunk-reload.ts`).
+ */
+async function visit(page: Page, url: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.goto(url);
+    } catch (error) {
+      if (attempt === 3 || !/interrupted|NS_BINDING_ABORTED/.test(String(error))) throw error;
+    }
+  }
+}
+
 async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
+  await visit(page, "/login");
+  await hydrated(page);
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/$/);
+  // Home itself, not only its address: WebKit lets its load interrupt the next navigation.
+  await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
 }
 
 type Applied = { items: { $item: number; tool: string; outcome: string; id?: string; error?: string }[]; next: string };
@@ -94,14 +112,14 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
   // Fresh install: the owner signs up and lands on the Assistant, which asks where it runs.
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
-  await page.waitForLoadState("networkidle");
+  await hydrated(page);
   await page.getByLabel("Name").fill("Ada");
   await page.getByLabel("Setup code").fill("dev-setup-code-0123456789");
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
-  await page.waitForLoadState("networkidle");
+  await hydrated(page);
   await page.getByRole("button", { name: "Add a harness" }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("button", { name: /^Cloud/ }).click();
@@ -783,7 +801,8 @@ const ARTIFACT = `<style>body{font-family:system-ui,sans-serif;margin:0;padding:
   document.getElementById("chart").innerHTML = days.map((n, i) => '<rect x="' + (i * 60 + 10) + '" y="' + (110 - n * 16) + '" width="40" height="' + n * 16 + '" fill="#4f6bed"/>').join("");
   const r = { external: typeof window.probeLoaded };
   const attempt = (key, f) => { try { f(); r[key] = "open"; } catch (e) { r[key] = e.name; } };
-  attempt("cookie", () => document.cookie);
+  // Chromium throws for an opaque origin's cookies, WebKit answers with none: the page's own cookie below must stay out of sight.
+  try { r.cookie = document.cookie === "" ? "empty" : "visible"; } catch (e) { r.cookie = e.name; }
   attempt("storage", () => localStorage.length);
   attempt("parent", () => parent.document.body);
   fetch("/api/rpc/artifact-probe").then(() => "reached", () => "blocked").then((rpc) => { document.getElementById("out").textContent = JSON.stringify({ ...r, rpc }); });
@@ -820,9 +839,11 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
     if (request.url().endsWith("/api/rpc/artifacts/get")) codeReads++;
   });
 
+  // A cookie the page can read: what a frame that shares its origin would see.
+  await context.addCookies([{ name: "page-cookie", value: "1", url: SERVER }]);
   const before = model!.requests.length;
   model!.script(use("artifact_show", { title: "Weekly tasks", format: "html", code: ARTIFACT }, "Here is the chart."), () => ({ text: "The chart is above." }));
-  const response = await page.goto("/assistant?run=new");
+  const response = await visit(page, "/assistant?run=new");
   // The page policy the frame inherits, as served: what the checks below rest on.
   expect(response!.headers()["content-security-policy"]).toContain("script-src 'self' 'unsafe-inline'");
   expect(response!.headers()["content-security-policy"]).toContain("style-src 'self' 'unsafe-inline'");
@@ -834,6 +855,8 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   await expect(chat.getByText("The chart is above.", { exact: true })).toBeVisible();
   const card = chat.getByRole("region", { name: "Weekly tasks", exact: true });
   await expect(card).toBeVisible();
+  // The card says the call happened: no trace line of it beside the card.
+  await expect(chat.getByText("artifact_show", { exact: true })).toHaveCount(0);
   await expect(card.getByText(/^HTML · /)).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
   expect(codeReads).toBe(0);
@@ -858,9 +881,13 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   const frame = card.frameLocator("iframe");
   // The inline bootstrap and the artifact's inline script ran under the page policy; nothing reached out.
   await expect(frame.locator("#out")).not.toHaveText("pending");
-  expect(JSON.parse((await frame.locator("#out").textContent())!)).toEqual({
+  const probed = JSON.parse((await frame.locator("#out").textContent())!) as { cookie: string };
+  expect(["SecurityError", "empty"]).toContain(probed.cookie);
+  // The page does read the cookie: an empty answer is the frame's isolation, not a cookie missing.
+  expect(await page.evaluate(() => document.cookie)).toContain("page-cookie=1");
+  expect({ ...probed, cookie: "" }).toEqual({
     external: "undefined",
-    cookie: "SecurityError",
+    cookie: "",
     storage: "SecurityError",
     parent: "SecurityError",
     rpc: "blocked",
@@ -909,10 +936,18 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   await expect(page.frameLocator("#bare").locator("#ran")).toHaveText("inline only");
   await page.waitForTimeout(500);
   expect(reached).toEqual([]);
-  // The probe host would have answered: a page that may load it does.
+  // The probe host would have answered, a sandboxed frame too: a page that may load it does, from its own
+  // frame, which shows the browser's requests from such a frame are seen here.
   const control = await context.newPage();
   await control.goto(`${PROBE}/control`);
   expect(reached).toEqual([`${PROBE}/control`]);
+  await control.evaluate((probe) => {
+    const framed = document.createElement("iframe");
+    framed.setAttribute("sandbox", "allow-scripts");
+    framed.srcdoc = `<script src="${probe}/control.js"></script>`;
+    document.body.appendChild(framed);
+  }, PROBE);
+  await expect.poll(() => reached).toEqual([`${PROBE}/control`, `${PROBE}/control.js`]);
   await control.close();
 
   // From history: the card again, nothing run, no tool call; Run renders the stored code.
@@ -948,7 +983,7 @@ test("a running artifact expands to most of the window, follows the theme, and c
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);
   model!.script(use("artifact_show", { title: "Weekly tasks", format: "html", code: THEMED }, "Here is the chart."), () => ({ text: "The chart is above." }));
-  await page.goto("/assistant?run=new");
+  await visit(page, "/assistant?run=new");
   const chat = page.getByRole("region", { name: "Stem", exact: true });
   await chat.getByLabel("Message", { exact: true }).fill("Chart my week again.");
   await chat.getByRole("button", { name: "Send", exact: true }).click();
@@ -984,6 +1019,28 @@ test("a running artifact expands to most of the window, follows the theme, and c
   await expect(expanded).toContainText("Generated by the agent. Don't enter passwords or secrets in it.");
   await page.screenshot({ path: testInfo.outputPath("chat-artifact-expanded-light-desktop.png"), animations: "disabled" });
 
+  // The expanded frame follows the window, shrinking and growing, and the artifact doesn't start over.
+  const frameHeight = async () => (await expanded.locator("iframe").boundingBox())!.height;
+  const tall = await frameHeight();
+  await frame.locator("body").evaluate((body) => body.setAttribute("data-kept", "yes"));
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect.poll(frameHeight).toBeLessThan(600);
+  await expect.poll(frameHeight).toBeGreaterThan(450);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await expect.poll(frameHeight).toBe(tall);
+  await expect(frame.locator("body")).toHaveAttribute("data-kept", "yes");
+  await expect(frame.locator("html")).toHaveCSS("overflow-y", "auto");
+
+  // A script of the artifact that fails while it is expanded says so in the dialog.
+  await expect(expanded.getByRole("status")).toHaveCount(0);
+  await frame.locator("body").evaluate(
+    () =>
+      void setTimeout(() => {
+        throw new Error("broken chart");
+      }),
+  );
+  await expect(expanded.getByRole("status")).toHaveText("This artifact didn't render as expected. Its code may have an error.");
+
   // The theme changes under a running frame: it is told, and shows it.
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   await expect(frame.locator("#scheme")).toHaveText("dark #1c1c1e");
@@ -1010,6 +1067,62 @@ test("a running artifact expands to most of the window, follows the theme, and c
   await expect(expand).toBeFocused();
 });
 
+test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await signIn(page);
+  // An earlier conversation of the Assistant: a Job still going, as a chat stays open until it is stopped.
+  const chats = await rpc<{ id: string; status: string; title: string | null }[]>(page, "runs/list", { agentId: ids.assistant, kind: "chat" });
+  const earlier = chats.find((c) => c.status === "running" || c.status === "waiting")!;
+  expect(earlier).toBeTruthy();
+  model!.script(use("jobs_show", { id: earlier.id }, "Here is that conversation."), use("jobs_show", { id: earlier.id }), () => ({
+    text: "Both cards follow it.",
+  }));
+  await visit(page, "/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  const box = chat.getByLabel("Message", { exact: true });
+  await box.fill("Where is my chart conversation?");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat.getByText("Both cards follow it.", { exact: true })).toBeVisible();
+  const cards = chat.getByRole("region", { name: "Job by Stem", exact: true });
+  await expect(cards).toHaveCount(2);
+  for (const card of await cards.all()) {
+    await expect(card.getByRole("status")).toHaveText(/^(running|waiting)$/);
+    await expect(card.getByText(earlier.title!, { exact: true })).toBeVisible();
+  }
+  // Each card says its call happened: no trace line of it beside them.
+  await expect(chat.getByText("jobs_show", { exact: true })).toHaveCount(0);
+
+  // Both themes: no WCAG issue in the cards, and the captures for review.
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+    // Buttons fade to the new theme (`transition-all`): read their colors once the fade is over.
+    await page.evaluate(() => Promise.all(document.getAnimations().flatMap((animation) => (animation instanceof CSSTransition ? [animation.finished] : []))));
+    const scan = await new AxeBuilder({ page })
+      .include('section[aria-label="Job by Stem"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(scan.violations).toEqual([]);
+    await cards.first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`chat-job-cards-${colorScheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // The Job is stopped elsewhere: both cards follow, and the draft keeps the focus.
+  await box.fill("A draft I am still writing");
+  await box.focus();
+  await rpc(page, "runs/stop", { runId: earlier.id });
+  for (const card of await cards.all()) await expect(card.getByRole("status")).toContainText("failed");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("A draft I am still writing");
+  await page.screenshot({ path: testInfo.outputPath("chat-job-cards-stopped.png"), animations: "disabled" });
+
+  // Open goes to the Job's page.
+  await cards.first().getByRole("link", { name: "Open", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/settings/workflows/runs/${earlier.id}$`));
+});
+
 test.describe("French browser", () => {
   test.use({ locale: "fr-FR" });
 
@@ -1019,7 +1132,7 @@ test.describe("French browser", () => {
       data: { email: "ada@example.com", password: "correct horse battery" },
     });
     expect(login.ok()).toBe(true);
-    await page.goto("/assistant?run=new");
+    await visit(page, "/assistant?run=new");
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
     const chat = page.getByRole("region", { name: "Stem", exact: true });
     const box = chat.getByRole("textbox", { name: "Message", exact: true });

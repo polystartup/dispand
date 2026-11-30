@@ -1,3 +1,4 @@
+import { TOOL_TEXTS } from "@dispand/runner-protocol";
 import { storedSentence } from "../messages/index.ts";
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { recordToolCall } from "../audit/tool-call.ts";
@@ -10,7 +11,7 @@ import { askedName, exposedTools } from "./exposed.ts";
 import type { PlatformApp } from "./call.ts";
 import { inScope } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { jobOf, jobOfRequest, RESTART_HINT } from "./mcp.ts";
+import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
 // sessions. The call runs here, on the server, where the tool's sealed headers stay; the session
@@ -23,8 +24,6 @@ const VERSION = "1.0.0";
 const GONE = "This tool is not available.";
 const NEEDS_APPROVAL =
   "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments changed since. If you were not asked, don't retry: say that the call needs the owner's approval.";
-
-const FILES_FAILED = "The call ran, but the files it returned couldn't be kept.";
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError: true } : {}) });
 
@@ -41,13 +40,16 @@ function toolsHandler(app: PlatformApp) {
         // (it comes from a server the owner configured; the tool validates its own arguments).
         const server = new Server({ name: "dispand-tools", version: VERSION }, { capabilities: { tools: {} }, instructions: RESTART_HINT });
         const job = jobOf(ctx.authInfo);
-        server.setRequestHandler("tools/list", async () => ({
-          tools: (job ? await exposedTools(app.db, job) : []).map(({ name, description, inputSchema }) => ({
-            name,
-            description,
-            inputSchema: inputSchema as { type: "object" },
-          })),
-        }));
+        server.setRequestHandler("tools/list", async () => {
+          if (job) refuseListing(app, job);
+          return {
+            tools: (job ? await exposedTools(app.db, job) : []).map(({ name, description, inputSchema }) => ({
+              name,
+              description,
+              inputSchema: inputSchema as { type: "object" },
+            })),
+          };
+        });
         server.setRequestHandler("tools/call", async (call) => {
           // Per call, as a tool error: a 401 would send the session's client looking for a sign-in.
           const refused = job && organizationRefusal(app.db, job.scope.organizationId, "job_call");
@@ -71,7 +73,7 @@ function toolsHandler(app: PlatformApp) {
             logError("tool files not kept", err, { ref: job.runId });
             return null;
           });
-          return result ? text(result.text, result.isError) : text(FILES_FAILED, true);
+          return result ? text(result.text, result.isError) : text(TOOL_TEXTS.filesNotKept, true);
         });
         return server;
       },

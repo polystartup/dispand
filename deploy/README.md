@@ -1,9 +1,20 @@
 # Self-hosting Dispand
 
 `compose.yaml` is the reference Compose project: the app's Docker image from
-`ghcr.io/polystartup/dispand` and PostgreSQL, with their data in two named volumes
+`ghcr.io/polystartup/dispand` (amd64 and arm64) and PostgreSQL, with their data in two named volumes
 (`dispand-files` for attachments, `dispand-postgres` for the database). It runs on any host
 with Docker Compose, behind a reverse proxy that terminates TLS.
+
+Every published image (the app's and the runner's) carries an SBOM and signed build provenance.
+To run only an image this repository's workflows built from `main`, verify its digest:
+
+```sh
+digest="$(docker buildx imagetools inspect ghcr.io/polystartup/dispand:latest --format '{{json .Manifest.Digest}}' | tr -d '"')"
+gh attestation verify "oci://ghcr.io/polystartup/dispand@${digest}" -R polystartup/dispand --source-ref refs/heads/main
+```
+
+Once it passes, set `DISPAND_IMAGE_TAG=latest@<that digest>` in `.env` (not in the shell, which
+would win over it), so Compose runs that digest. Do it again before each update.
 
 ## Variables
 
@@ -14,11 +25,12 @@ file out of version control and readable only by the account that runs Compose.
 | --- | --- | --- |
 | `DISPAND_HOST` | yes | The name the app is served at, without a scheme (`dispand.example.com`). The app's URL is `https://<DISPAND_HOST>`. |
 | `DISPAND_AUTH_SECRET` | yes | Signs sessions: a random string of at least 32 characters (`openssl rand -base64 32`). |
-| `DISPAND_SECRET_KEY` | yes | Seals the API keys and tool headers stored in the database: 32 bytes, base64 (`openssl rand -base64 32`). Losing it loses those secrets; changing it makes them unreadable. |
-| `DISPAND_SETUP_CODE` | yes | One-time code asked when the owner account is created on the first visit: at least 16 characters. |
+| `DISPAND_SECRET_KEY` | yes | Seals the secrets stored in the database (API keys, tool headers and addresses, OAuth sign-ins, push keys, Job tokens): 32 bytes, base64 (`openssl rand -base64 32`). Losing it loses those secrets; to change it, see Rotate the secret key. |
+| `DISPAND_SECRET_KEY_PREVIOUS` | no | Only while rotating the secret key: the key `DISPAND_SECRET_KEY` held before, which still opens what it sealed. Unset otherwise. |
+| `DISPAND_SETUP_CODE` | yes | One-time code asked when the owner account is created on the first visit: a random string of at least 16 characters (`openssl rand -base64 24`). After 5 wrong codes from one address, or 20 in all, every code is refused for 15 minutes. |
 | `DISPAND_POSTGRES_PASSWORD` | yes | Password of the `dispand` database user. |
 | `DISPAND_IMAGE_TAG` | no | Image tag to run; `latest` by default. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Where to send traces, metrics and logs over OTLP/HTTP (`http://collector:4318`). Unset: nothing is sent. Logs always also go to the container's output. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Where to send traces, metrics and logs over OTLP/HTTP (`http://collector:4318`). Unset: nothing is sent. Logs always also go to the container's output. [otel/](otel/README.md) is an example stack that receives them, with a dashboard and alerts. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | no | Headers for the collector, such as its API key (`authorization=Bearer …`). |
 | `OTEL_SERVICE_NAME` | no | The service name telemetry carries; `dispand` by default. |
 | `DISPAND_TRACE_URL` | no | Where a trace is opened in your tracing tool, an `http(s)` URL with `{traceId}` in it (`https://traces.example.com/trace/{traceId}`). Set, the Audit page links each row's trace id there; unset, it shows the id to copy. |
@@ -112,6 +124,34 @@ docker volume rm dispand-check_dispand-postgres
 `/api/health` answers 200 while the app is up: its database answers and its scheduler
 completed a tick in the last 5 minutes. Compose marks the container unhealthy otherwise
 (`docker compose ps`).
+In the app, a workspace's managers see the same tick on the System page (Settings), with the
+workspace's runners and their protocol against the server's, and the poll triggers whose latest
+poll failed.
+
+## Rotate the secret key
+
+To change `DISPAND_SECRET_KEY` (it leaked, or someone who knew it left), keep the old key for a
+start, as `DISPAND_SECRET_KEY_PREVIOUS`:
+
+1. Back up (above). The secrets in that dump open only with the old key: keep it as long as the
+   dump, apart from it.
+2. In `.env`, set `DISPAND_SECRET_KEY_PREVIOUS` to the current key and `DISPAND_SECRET_KEY` to a
+   new one (`openssl rand -base64 32`), then run `docker compose up -d`.
+3. As it starts, the app seals every stored secret again under the new key, and logs
+   `secrets.reseal done: every stored secret is under the current key` (`docker compose logs app`).
+4. Remove `DISPAND_SECRET_KEY_PREVIOUS` from `.env` and run `docker compose up -d` again.
+
+If the log says `secrets.reseal left secrets the current key doesn't seal` instead, keep
+`DISPAND_SECRET_KEY_PREVIOUS`: some secrets open under neither key (a wrong previous key, say) or
+couldn't be written. Nothing was changed or deleted: correct the key and start again, and the
+next start goes on from there. Removing the previous key before then loses those secrets, as
+losing the key would. A dump taken before a rotation restores the same way: with its key as
+`DISPAND_SECRET_KEY_PREVIOUS`.
+
+A rotation revokes nothing: it protects what is sealed from then on. If the old key leaked with a
+dump or a copy of the database, every secret in that copy is exposed (providers' API keys, tools'
+credentials and OAuth sign-ins, the tokens of Jobs still going, the push keys) and has to be
+replaced where it was made. This guide doesn't cover that incident response.
 
 ## One app per database
 
@@ -132,6 +172,11 @@ SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND c
   AND objid = 1885433444 AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
 ```
 
+That lock, and the statements the app runs most (named prepared statements, which PostgreSQL
+keeps per connection), need the app's connections to be its own: connect it to PostgreSQL
+directly, as the reference deployment does, or through a pooler in session mode, never in
+transaction mode.
+
 ## Upgrades
 
 Dispand is a prototype with no production data, so upgrades are plain rewrites: a migration
@@ -143,6 +188,37 @@ back to their defaults; set them again after the upgrade. Tools connected by OAu
 out and their actions ask again: connect them again, knowing that the account then serves the
 whole workspace. The files limit becomes the organization's and starts again at 10 GiB: set it again
 after the upgrade.
+
+## Runner protocol changes
+
+The app and its runners must speak exactly the same protocol version (`PROTOCOL_VERSION`), and any
+update of the app may change it. The app refuses an older runner with HTTP 426, and Settings ›
+Harnesses › Runners shows it as needing an update; it refuses a newer one with HTTP 400. A refused
+runner keeps retrying, and no session reaches it until the versions match.
+
+Update the app first (Run it, above), then each runner:
+
+| Runner | How it updates |
+|---|---|
+| Installed with `install.sh` | Settings › Harnesses › Runners, open it, **Update runner** when offered. Or, on its machine: `curl -fsSL https://<your Dispand>/runner/install.sh \| sh -s -- --update`. Both install the build your app serves. |
+| [Docker Compose](runner/compose/README.md) | In its folder: `docker compose pull && docker compose up -d -t 30` |
+| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, the VM images) | On the VM: `sudo docker pull ghcr.io/polystartup/dispand-runner:latest`, `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again |
+| A container you started with `docker run` | Pull the image, `docker stop -t 30` the container, remove it and run it again with the same volume and options |
+| Built from source and started by hand | Build the app's commit and restart it |
+
+The volume or the config directory keeps the pairing, so nothing is paired again. Give a runner the
+time to stop (it takes up to 10 s): killed, it loses the output it hadn't saved yet.
+
+The container runner's `latest` image and the app's are published separately from `main`, so one
+can be ahead for a while. A runner still refused after an update logs which way: on 426 it is
+behind, so update it again once its image is published; on 400 it is usually ahead of the app, so
+update the app again (Run it, above) once its image is published. A 400 that stays with both up to
+date has another cause: check what the [reverse proxy](#reverse-proxy) must pass to `/runner/ws`.
+
+An install that holds the app at a `sha-<sha>` tag (`DISPAND_IMAGE_TAG`) gives its container runners
+the `sha-<sha>` tag of the same commit. With Docker Compose, set it as `services.runner.image` in the
+runner's `compose.yaml` before pulling, which `DISPAND_IMAGE_TAG` doesn't change; on a
+`cloud-init.sh` VM, pull it and retag it as `latest` before running the script.
 
 ## Existing runner placement
 
@@ -179,7 +255,8 @@ The app listens on port 3000 over plain HTTP. Put a reverse proxy in front of it
 - terminates TLS for `DISPAND_HOST` and forwards to port 3000;
 - sets `X-Real-IP` to the client address it saw, overwriting any value the client sent: the app
   reads that header alone for its sign-in rate limit;
-- supports WebSockets on `/runner/ws`, where runners connect;
+- supports WebSockets on `/runner/ws`, where runners connect, and passes their `Authorization`
+  and `Dispand-Protocol` headers on;
 - turns response buffering off and allows a read timeout above 30 s: run and question streams
   are server-sent events with a heartbeat every 25 s, and a runner pings its WebSocket as often;
 - serves HTTP/2, so several browser tabs with live streams don't exhaust the browser's

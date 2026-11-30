@@ -5,6 +5,7 @@
   "sidebar": "Barre latérale",
   "main": "Principal",
   "nav": {
+    "work": "Votre travail",
     "home": "Accueil",
     "audit": "Audit",
     "settings": "Paramètres",
@@ -17,7 +18,8 @@
     "memory": "Mémoire",
     "workflows": "Workflows",
     "help": "Aide",
-    "people": "Personnes"
+    "people": "Personnes",
+    "system": "Système"
   },
   "newPage": {
     "button": "Nouvelle page",
@@ -62,5 +64,17 @@
     "title": "Organisation indisponible",
     "link": "Voir que faire",
     "retry": "Réessayer"
+  },
+  "noWorkspace": {
+    "title": "Aucun espace de travail",
+    "subtitle": "Vous êtes connecté·e, mais vous n’êtes affecté·e à aucun espace de travail.",
+    "ask": "Demandez au propriétaire de {{organization}} de vous en attribuer un :",
+    "noOrganization": "Vous ne faites partie d’aucune organisation. Demandez une nouvelle invitation à la personne qui vous a invité·e.",
+    "madeOwner": "{{name}} est désormais propriétaire de l’organisation.",
+    "failed": "Impossible de charger qui contacter."
+  },
+  "newVersion": {
+    "message": "Une nouvelle version est disponible.",
+    "reload": "Recharger"
   }
 }

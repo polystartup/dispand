@@ -3,7 +3,20 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { agentEscalations, agents, audit, organizationMembers, pushSubscriptions, questions, type Route, user, workspaceMembers } from "../db/schema.ts";
+import {
+  agentEscalations,
+  agents,
+  audit,
+  organizationMembers,
+  pushSubscriptions,
+  questions,
+  type Route,
+  runs,
+  triggers,
+  user,
+  workflows,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { subscriptionKeysAad } from "../push/keys.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
@@ -19,7 +32,7 @@ const SRC = join(import.meta.dirname, "..");
 
 /** The uses: each file, what it does with an escalation. Each calls `checkEscalation` before going on. */
 const USES: Record<string, string[]> = {
-  "questions/procedures.ts": ["listing"],
+  "questions/procedures.ts": ["listing", "counting (the bell and its stream)"],
   "push/sender.ts": ["notifying, and each retry"],
 };
 
@@ -36,6 +49,7 @@ const NOT_USES: Record<string, string> = {
   "engine/roots.ts": "writes a checkpoint's Approval, which is no escalation",
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",
+  "retention/runs.ts": "lists the column among what retention keeps of a question: never reads, answers or notifies one",
 };
 
 function files(dir: string): string[] {
@@ -94,7 +108,7 @@ async function setup() {
   const row = async (id: string) => (await context.db.select().from(questions).where(eq(questions.id, id)))[0]!;
   const actions = async (id: string) => (await context.db.select().from(audit).where(eq(audit.resourceId, id))).map((r) => [r.action, r.details]);
   const setAgent = (values: Partial<typeof agents.$inferInsert>) => context.db.update(agents).set(values).where(eq(agents.id, agent.id));
-  return { context, agentId: agent.id, escalation, row, actions, setAgent };
+  return { context, agentId: agent.id, step, escalation, row, actions, setAgent };
 }
 
 describe("escalation uses", () => {
@@ -107,6 +121,109 @@ describe("escalation uses", () => {
     expect(await call(router.questions.list, { status: "pending" }, { context: s.context })).toEqual([]);
     expect(await s.row(id)).toMatchObject({ status: "answered", answer: { kind: "choice", answers: { "Which region?": REFUSED_TEXT } } });
     expect(await s.actions(id)).toContainEqual(["question.unanswered", { from: s.context.ownerId, hop: 2, reason: "not_allowed", hops: 1 }]);
+  });
+
+  test("counting: the bell and its stream settle an escalation its agent may no longer send to a person first, so they count what the Inbox lists", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    const route = { hop: 2 as const, reason: "noFit" as const, tried: [s.context.ownerId] };
+    const first = await s.escalation(s.context.ownerId, route);
+    const second = await s.escalation(s.context.ownerId, route);
+    expect(await call(router.questions.count, undefined, { context: s.context })).toEqual({ count: 2 });
+    await s.setAgent({ escalateMode: "disabled" });
+    expect(await call(router.questions.count, undefined, { context: s.context })).toEqual({ count: 0 });
+    for (const id of [first, second]) expect(await s.row(id)).toMatchObject({ status: "answered", answer: { answers: { "Which region?": REFUSED_TEXT } } });
+    // The stream's counts settle it the same way.
+    await s.setAgent({ escalateMode: "auto" });
+    const third = await s.escalation(s.context.ownerId, route);
+    await s.setAgent({ escalateMode: "disabled" });
+    const abort = new AbortController();
+    onTestFinished(() => abort.abort());
+    const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+    expect((await stream.next()).value).toEqual({ count: 0 });
+    expect(await s.row(third)).toMatchObject({ status: "answered" });
+    expect(await call(router.questions.list, { status: "pending" }, { context: s.context })).toEqual([]);
+  });
+
+  test("the bell counts each item the Inbox shows as waiting or failed, once, and nothing else", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    await s.escalation(s.context.ownerId, { hop: 2, reason: "noFit", tried: [s.context.ownerId] });
+    const { step } = s;
+    let n = 0;
+    // Every kind, status, place and addressee an item can have: only a pending person's item addressed to the caller waits for them.
+    for (const kind of ["question", "approval", "consult"] as const)
+      for (const status of ["pending", "answered", "expired"] as const)
+        for (const placement of ["chat", "notifications"] as const)
+          for (const to of [s.context.ownerId, "user_bob"]) {
+            await s.context.db.insert(questions).values({
+              id: `q_all_${++n}`,
+              ownerId: to,
+              addresseeId: kind === "consult" ? null : to,
+              addresseeAgentId: kind === "consult" ? s.agentId : null,
+              runId: step.runId,
+              stepRunId: step.id,
+              sessionId: step.sessionId,
+              runnerQuestionId: `rq_all_${n}`,
+              placement,
+              kind,
+              payload: choice,
+              status,
+            });
+          }
+    // And failures: every source, firing, trigger kept or deleted, acknowledgement and person a run can have, twice each.
+    const { db, ownerId, workspaceId } = s.context;
+    const trigger = async (config: typeof triggers.$inferInsert.config) => {
+      const id = `trigger_${config.kind}`;
+      await db.insert(triggers).values({ id, ownerId, agentId: s.agentId, kind: config.kind, name: config.kind, config });
+      return id;
+    };
+    await db.insert(workflows).values({ id: "wf_nightly", workspaceId, ownerId, name: "Nightly", currentVersion: 1 });
+    const scheduledFor = "2026-11-29T08:00:00.000Z";
+    const event = { type: "event" as const, eventId: "event_1", outputs: {} };
+    const firings: Partial<typeof runs.$inferInsert>[] = [
+      { triggerId: await trigger({ kind: "schedule", cron: "0 8 * * *", timezone: "UTC" }), trigger: { type: "schedule", scheduledFor } },
+      { triggerId: await trigger({ kind: "primitive", tableId: "table_1", operations: ["created"] }), trigger: event },
+      {
+        triggerId: await trigger({ kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 300 }),
+        trigger: { type: "poll", triggerId: "trigger_poll", itemId: "item_1", toolId: "tool_1", action: "list", outputs: {} },
+      },
+      { source: "workflow", agentId: null, workflowId: "wf_nightly", trigger: { type: "schedule", scheduledFor } },
+      // One each: a chat or a button's Job, a workflow's Start, a Job whose trigger was deleted, a Stem Job.
+      { triggerId: await trigger({ kind: "manual", placement: "button" }), trigger: { type: "manual" } },
+      { source: "workflow", agentId: null, workflowId: "wf_nightly", trigger: { type: "manual" } },
+      { triggerId: null, trigger: event },
+      { triggerId: null, trigger: { type: "stem", pluginId: "plugin_1", outputs: {} } },
+    ];
+    let r = 0;
+    for (const firing of firings)
+      for (const acknowledged of [false, true])
+        for (const owner of [ownerId, "user_bob"])
+          for (let twice = 0; twice < 2; twice++)
+            await db.insert(runs).values({
+              id: `run_all_${++r}`,
+              workspaceId,
+              ownerId: owner,
+              source: "agent",
+              agentId: s.agentId,
+              version: 1,
+              status: "failed",
+              error: "engine.fail.toolRestarted",
+              finishedAt: new Date(Date.now() + r),
+              failureAcknowledgedAt: acknowledged ? new Date() : null,
+              ...firing,
+            });
+    const listed = (await call(router.questions.list, { status: "all" }, { context: s.context })).filter((q) => q.status === "pending" || q.yoursToConsent);
+    const ids = listed.map((q) => q.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The escalation, and the four pending questions and approvals addressed to the owner (in a chat or not).
+    expect(ids).toHaveLength(5);
+    const failed = await call(router.runs.failures, undefined, { context: s.context });
+    expect(new Set(failed.map((f) => f.id)).size).toBe(failed.length);
+    // The owner's open failures, two of each firing: one item for each of the first four sources, one per run for the other four.
+    expect(failed).toHaveLength(4 + 4 * 2);
+    expect(failed.reduce((n, f) => n + f.count, 0)).toBe(firings.length * 2);
+    expect(await call(router.questions.count, undefined, { context: s.context })).toEqual({ count: ids.length + failed.length });
   });
 
   test("answering: an escalation whose addressee may no longer be asked moves on, and the answer is refused", async () => {

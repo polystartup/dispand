@@ -1,35 +1,15 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { FakeRunner } from "./fake-runner.ts";
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  // Home redirects to Assistant until first-launch setup is complete.
-  await expect(page).toHaveURL(/\/(assistant)?$/);
-}
-
-/** Calls an API procedure as the signed-in owner (setup that has no screen worth driving). */
-async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
-  const res = await page.request.post(`/api/rpc/${path}`, {
-    // Retries only ECONNRESET: a reused keep-alive socket the server closed while idle.
-    maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
-    data: input === undefined ? {} : { json: input },
-  });
-  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
-  return ((await res.json()) as { json: T }).json;
-}
+import { openApp } from "./session.ts";
+import { rpc } from "./fixtures.ts";
 
 // Runs last (file order): it adds an agent and a workflow, which the earlier specs expect not to exist.
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
 test("questions of three kinds reach the Inbox and the answers reach their sessions", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Asker" });
   runner = await FakeRunner.pair(page, created.pairingCode.toLowerCase());
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
@@ -83,7 +63,7 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
   await page.setViewportSize({ width: 1100, height: 1500 });
   await expect(waiting.getByRole("article")).toHaveCount(3);
   await expect(page.getByTestId("pending-badge").first()).toHaveText("3");
-  await page.screenshot({ path: test.info().outputPath("task-9-notifications-light.png"), fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("inbox-questions-light.png"), fullPage: true });
 
   // Answer the choice question: the answer reaches its session and the badge counts down.
   const choice = waiting.getByRole("article").filter({ hasText: "Which tone" });
@@ -120,7 +100,7 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
 });
 
 test("tool approvals offer run-only and future-run memory and deliver the selected scope", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Mail test" });
   const local = await FakeRunner.pair(page, created.pairingCode, { claude: "2.1.0" }, ["mail"]);
   try {
@@ -179,7 +159,7 @@ test("tool approvals offer run-only and future-run memory and deliver the select
 });
 
 test("Codex native approvals remember Allow and keep Deny on the current call", async ({ page }) => {
-  await signIn(page);
+  await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Native test" });
   const local = await FakeRunner.pair(page, created.pairingCode, { codex: { version: "0.167.0", signedIn: true } });
   try {

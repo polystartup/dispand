@@ -27,6 +27,7 @@ import { useFormat } from "../../lib/format.ts";
 import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
+  JOB_TOOL,
   heldAttachments,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -44,6 +45,7 @@ import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
+import { JobPart } from "./JobPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 
 type Question = RunSnapshot["questions"][number];
@@ -251,6 +253,8 @@ function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value
   function cancel() {
     setFeedback(null);
     trigger.current?.focus({ preventScroll: true });
+    // Back into view if the person scrolled away from it, moving no further than that takes.
+    trigger.current?.scrollIntoView({ block: "nearest" });
   }
   return (
     <>
@@ -309,7 +313,8 @@ function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value
             <Button type="submit" disabled={busy || !message || tooLong}>
               {t("proposal.sendFeedback")}
             </Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>
+            {/* On the editor's `soft` panel, a ghost button's own `soft` hover would not show. */}
+            <Button type="button" variant="ghost" className="hover:bg-surface" disabled={busy} onClick={cancel}>
               {t("common:actions.cancel")}
             </Button>
           </div>
@@ -391,6 +396,7 @@ const toolConfig = AuiConfig({
       [TRACE_TOOL]: { type: "backend", render: Trace },
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
+      [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },
       [CONSULT_TOOL]: { type: "backend", display: "standalone", render: ConsultPart },
     },
@@ -488,8 +494,11 @@ function ChatThreadView({
   starterPrompts,
 }: Props & { runtime: AssistantRuntime }) {
   const { t } = useTranslation("chat");
+  const format = useFormat();
+  // Emptied by retention: what it said is gone, and the thread says so where it was.
+  const removed = run?.run.contentRemovedAt;
   // Nothing said yet, and nothing went wrong: the invitation to start.
-  const empty = threadMessages(run, chatStepId).length === 0 && run?.steps.find((s) => s.id === chatStepId)?.status !== "failed";
+  const empty = !!removed || (threadMessages(run, chatStepId).length === 0 && run?.steps.find((s) => s.id === chatStepId)?.status !== "failed");
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
   // An artifact's prompt goes after the draft, as the owner's words given back do (`ChatSessionHost`).
   const draft = useCallback(
@@ -516,7 +525,11 @@ function ChatThreadView({
               {empty && (
                 <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-3 px-4 text-center text-muted">
                   {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
-                  {welcome ? (
+                  {removed ? (
+                    <p role="status" className="max-w-md text-sm">
+                      {t("contentRemoved", { when: format.date(removed) })}
+                    </p>
+                  ) : welcome ? (
                     <>
                       <p className="text-balance text-[23px] leading-tight font-medium tracking-[-0.025em] text-fg sm:text-[25px]">{t("howCanIHelp")}</p>
                       <p className="max-w-md text-sm">{welcome}</p>
@@ -527,14 +540,14 @@ function ChatThreadView({
                       <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
                     </>
                   )}
-                  {starterPrompts && canSend && (
+                  {starterPrompts && canSend && !removed && (
                     <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
                       <div className="flex flex-wrap justify-center gap-2 px-4">
                         <ThreadPrimitive.Suggestions>
                           {() => (
                             <SuggestionPrimitive.Trigger
                               send={false}
-                              className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                              className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
                             >
                               <SuggestionPrimitive.Title />
                             </SuggestionPrimitive.Trigger>

@@ -8,6 +8,7 @@ import {
   type ThreadSuggestion,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
+import { JOB_SERVER_NAME } from "@dispand/runner-protocol";
 import type { RunSnapshot } from "./run-state.ts";
 
 // The one place Dispand's runs meet assistant-ui. Dispand keeps its own messages, questions and
@@ -25,6 +26,8 @@ export const TRACE_TOOL = "dispand_trace";
 export const RECORD_TOOL = "rows_get";
 /** A generated artifact (`artifact_show`): its stored reference; the code is fetched when the owner runs or reads it. */
 export const ARTIFACT_TOOL = "artifact_show";
+/** A Job shown in the chat (`jobs_show`): its id only; each reader reads the Job itself. */
+export const JOB_TOOL = "jobs_show";
 /** A question of the chat: a tool call with no result while it waits, its answer as the result after. */
 export const QUESTION_TOOL = "dispand_question";
 /** A consult of the chat's agent: one line naming the agent it asks, with nothing to answer. */
@@ -47,6 +50,9 @@ function ofMessage(m: Message): ThreadMessageLike {
         createdAt,
         content: [{ type: "tool-call", toolCallId: m.result.artifactId, toolName: ARTIFACT_TOOL, args: {}, result: m.result }],
       };
+    // By the message's id: the same Job may be shown more than once.
+    if (m.result && "kind" in m.result && m.result.kind === "job")
+      return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: JOB_TOOL, args: {}, result: m.result }] };
     if (m.result && "record" in m.result)
       return {
         id: m.id,
@@ -113,18 +119,66 @@ function kept<T extends object>(row: T, make: (row: T) => ThreadMessageLike): Th
   return message;
 }
 
+/** The card each showing tool makes (its result's `kind`), by the session's own trace line of a call: its name in the cloud, through the Job's server in a CLI. */
+const SHOW_TRACES = new Map(
+  (
+    [
+      [ARTIFACT_TOOL, "artifact"],
+      [JOB_TOOL, "job"],
+    ] as const
+  ).flatMap(([tool, kind]) => [
+    [tool, kind],
+    [`mcp__${JOB_SERVER_NAME}__${tool}`, kind],
+  ]),
+);
+
+/**
+ * A card (an artifact, a Job) says its call happened, so one trace line of its tool is left out for
+ * each card: the latest one before it, or the next one when the card was stored first. A call that
+ * made no card keeps a line. One pass: a model can make a long run of these calls.
+ */
+function withoutShownTraces(rows: Message[]): Message[] {
+  const shown = new Set<Message>();
+  const traces = new Map<string, Message[]>();
+  const cards = new Map<string, number>();
+  for (const row of rows) {
+    if (row.role !== "tool") continue;
+    const card = row.result && "kind" in row.result ? row.result.kind : undefined;
+    const traced = row.result ? undefined : SHOW_TRACES.get(row.text);
+    if (card) {
+      const trace = traces.get(card)?.pop();
+      if (trace) shown.add(trace);
+      else cards.set(card, (cards.get(card) ?? 0) + 1);
+    } else if (traced) {
+      const waiting = cards.get(traced) ?? 0;
+      if (waiting > 0) {
+        cards.set(traced, waiting - 1);
+        shown.add(row);
+      } else if (traces.has(traced)) traces.get(traced)!.push(row);
+      else traces.set(traced, [row]);
+    }
+  }
+  return rows.filter((row) => !shown.has(row));
+}
+
 /**
  * The chat of a run as a thread: the chat step's messages and its questions (but those that
  * expired), in the order they came. A consult is a line, not a question.
  */
 export function threadMessages(run: RunSnapshot | null, chatStepId: string | undefined): ThreadMessageLike[] {
   if (!run || !chatStepId) return [];
+  // Its content retention removed: the thread says so in their place (`ChatThreadView`), and
+  // keeps only what still waits for an answer (a checkpoint's Approval asked in it).
+  const removed = !!run.run.contentRemovedAt;
   return groupTraces(
     [
-      ...run.messages.filter((m) => m.stepRunId === chatStepId).map((m) => ({ at: new Date(m.createdAt).getTime(), message: kept(m, ofMessage) })),
+      ...(removed ? [] : withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId))).map((m) => ({
+        at: new Date(m.createdAt).getTime(),
+        message: kept(m, ofMessage),
+      })),
       // A consult asks nothing of the owner: it shows as a line, with nothing to answer.
       ...run.questions
-        .filter((q) => q.stepRunId === chatStepId && q.status !== "expired")
+        .filter((q) => q.stepRunId === chatStepId && (removed ? q.status === "pending" : q.status !== "expired"))
         .map((q) => ({ at: new Date(q.createdAt).getTime(), message: kept(q, q.payload.kind === "consult" ? ofConsult : ofQuestion) })),
     ]
       .sort((a, b) => a.at - b.at)
@@ -217,7 +271,8 @@ function queueOf(
   running: boolean,
   actions: QueueActions | undefined,
 ): ExternalThreadQueueAdapter | undefined {
-  const items = (run?.queue ?? [])
+  // Emptied by retention: its queued messages kept no words, and none goes any more.
+  const items = (run?.run.contentRemovedAt ? [] : (run?.queue ?? []))
     .filter((q) => q.stepRunId === chatStepId)
     .map((q) => {
       let item = queueItems.get(q);

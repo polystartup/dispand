@@ -4,28 +4,11 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { eventFires, events, questions, roots, runs, workspaceSettings } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, approveAs, asCli, launchedStep, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, approveAs, asCli, launchedStep, ownerContext, inDataBlock } from "../runners/test-support.ts";
 import { JOB } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
-import type { Harness, HarnessAdapter, StartParams } from "./harness.ts";
+import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
-
-class FakeAdapter implements HarnessAdapter {
-  starts: { harness: Harness; start: StartParams }[] = [];
-  async start(harness: Harness, start: StartParams) {
-    this.starts.push({ harness, start });
-    return true;
-  }
-  async send() {
-    return true;
-  }
-  async answer() {
-    return true;
-  }
-  async stop() {
-    return true;
-  }
-}
 
 /** Content a Job's end carries: none of it may reach an event or another agent's prompt. */
 const RESULT = "The merger is signed at 4.2 million";
@@ -108,7 +91,9 @@ test("a trigger on Jobs failed, for an agent with no bundle, starts its Job when
   expect(started).toBeDefined();
   await vi.waitFor(() => expect(s.adapter.starts.some((st) => st.start.prompt?.includes("Look into it."))).toBe(true));
   const prompt = s.adapter.starts.find((st) => st.start.prompt?.includes("Look into it."))!.start.prompt;
-  expect(prompt).toContain(`A Job of the agent Worker (${s.worker.id}) was failed: ${job}, status failed.`);
+  expect(prompt).toContain(`- Job: ${job}, failed, status failed`);
+  expect(prompt).toContain(`- Agent: ${s.worker.id}, named `);
+  expect(prompt).toMatch(inDataBlock("Worker"));
   expect(prompt).not.toContain("merger");
   expect(prompt).not.toContain("sk-sentinel");
   const [watching] = await s.jobsOf(trigger.id);

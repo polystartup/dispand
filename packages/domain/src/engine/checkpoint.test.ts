@@ -11,30 +11,10 @@ import { INTERACTION, JOB } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { STOPPED } from "./errors.ts";
 import { ROOT_STOPPED } from "./roots.ts";
-import type { Harness, HarnessAdapter, StartParams } from "./harness.ts";
+import { FakeAdapter as Fake } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 
-class FakeAdapter implements HarnessAdapter {
-  starts: { harness: Harness; start: StartParams }[] = [];
-  sent: [string, string][] = [];
-  answers: [string, string, Answer][] = [];
-  stops: string[] = [];
-  async start(harness: Harness, start: StartParams) {
-    this.starts.push({ harness, start });
-    return true;
-  }
-  async send(sessionId: string, text: string) {
-    this.sent.push([sessionId, text]);
-    return true;
-  }
-  async answer(sessionId: string, questionId: string, answer: Answer) {
-    this.answers.push([sessionId, questionId, answer]);
-    return true;
-  }
-  async stop(sessionId: string) {
-    this.stops.push(sessionId);
-    return true;
-  }
+class FakeAdapter extends Fake {
   /** Everything sent to a runner so far, to compare before and after. */
   get all() {
     return this.starts.length + this.sent.length + this.answers.length;
@@ -211,6 +191,19 @@ test("a loop of two agents pauses at the checkpoint with one Approval; approving
   expect(rest.length).toBeGreaterThanOrEqual(10);
   expect(await s.rootOf(made[0]!)).toMatchObject({ state: "going", dontAsk: true });
   expect(await s.approvals()).toHaveLength(2);
+});
+
+test("a checkpoint answered after retention emptied its run keeps the decision, not the words", async () => {
+  const s = await setup(4);
+  await s.personWrites();
+  const made = await relay(s, 10);
+  const [asked] = await s.approvals();
+  await s.context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, asked!.runId));
+  await s.engine.answer(asked!.id, { kind: "permission", decision: "deny", message: "Stop: the salary table is wrong" }, by(s));
+  const [answered] = await s.context.db.select().from(questions).where(eq(questions.id, asked!.id));
+  expect(answered).toMatchObject({ status: "answered", answer: { kind: "permission", decision: "deny" } });
+  expect(answered!.answer).not.toHaveProperty("message");
+  expect((await s.rootOf(made[0]!)).state).toBe("stopped");
 });
 
 test("a checkpoint's Approval is announced once, even by two announcements running at once", async () => {

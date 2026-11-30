@@ -25,9 +25,10 @@ async function supervisor() {
   writeClaudeLogin(configDir, TOKEN);
   const subscriptions = new Subscriptions({ configDir, codexPath: () => undefined, env: {} });
   const onSignInNeeded = vi.fn();
-  const credential = new ClaudeSubscription({ subscriptions, configDir, identity: claudeIdentity(readClaudeLogin(configDir)!), onSignInNeeded });
+  const onServesAgain = vi.fn();
+  const credential = new ClaudeSubscription({ subscriptions, configDir, identity: claudeIdentity(readClaudeLogin(configDir)!), onSignInNeeded, onServesAgain });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  return { configDir, subscriptions, credential, onSignInNeeded };
+  return { configDir, subscriptions, credential, onSignInNeeded, onServesAgain };
 }
 
 const start: ClaudeSessionStart = {
@@ -114,7 +115,13 @@ test("a token the provider refuses produces one sign-in request, serves nothing 
   expect((await subscriptions.status())[0]).toMatchObject({ signInNeeded: false });
   // A new sign-in is a new identity: the old enrollment's source serves it nothing.
   expect(await credential.read()).toBeUndefined();
-  const next = new ClaudeSubscription({ subscriptions, configDir, identity: claudeIdentity(readClaudeLogin(configDir)!), onSignInNeeded: vi.fn() });
+  const next = new ClaudeSubscription({
+    subscriptions,
+    configDir,
+    identity: claudeIdentity(readClaudeLogin(configDir)!),
+    onSignInNeeded: vi.fn(),
+    onServesAgain: vi.fn(),
+  });
   expect(await next.read()).toEqual({ authorization: `Bearer ${NEXT}` });
 });
 
@@ -135,4 +142,18 @@ test("another sign-in than the enrolled one serves nothing, and asks for a sign-
   expect(await credential.read()).toBeUndefined();
   expect(await credential.read()).toBeUndefined();
   expect(onSignInNeeded).toHaveBeenCalledTimes(1);
+});
+
+test("a refused token that serves again says so once, and serving is otherwise no news", async () => {
+  const { configDir, credential, onSignInNeeded, onServesAgain } = await supervisor();
+  const refused = (await credential.read())!;
+  expect(await credential.read()).toEqual(refused);
+  expect(onServesAgain).not.toHaveBeenCalled();
+  await credential.renew(refused);
+  expect(await credential.read()).toBeUndefined();
+  expect(onSignInNeeded).toHaveBeenCalledTimes(1);
+  // The same sign-in id with a new token: only a store a person rewrote by hand looks like this.
+  await writeFile(claudeLoginPath(configDir), JSON.stringify({ ...readClaudeLogin(configDir)!, token: NEXT }));
+  for (let i = 0; i < 3; i++) expect(await credential.read()).toEqual({ authorization: `Bearer ${NEXT}` });
+  expect(onServesAgain).toHaveBeenCalledTimes(1);
 });

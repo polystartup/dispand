@@ -19,6 +19,7 @@ import { Route as AppAuditRouteImport } from './routes/_app.audit'
 import { Route as AppHelpRouteImport } from './routes/_app.help'
 import { Route as AppInboxRouteImport } from './routes/_app.inbox'
 import { Route as AppNotificationsRouteImport } from './routes/_app.notifications'
+import { Route as AppWorkRouteImport } from './routes/_app.work'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as FilesIdRouteImport } from './routes/files/$id'
 import { Route as McpJobRouteImport } from './routes/mcp/job'
@@ -30,6 +31,7 @@ import { Route as AppPPageIdRouteImport } from './routes/_app.p.$pageId'
 import { Route as AppSettingsMemoryRouteImport } from './routes/_app.settings.memory'
 import { Route as AppSettingsPeopleRouteImport } from './routes/_app.settings.people'
 import { Route as AppSettingsSkillsRouteImport } from './routes/_app.settings.skills'
+import { Route as AppSettingsSystemRouteImport } from './routes/_app.settings.system'
 import { Route as AppSettingsToolsRouteImport } from './routes/_app.settings.tools'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc.$'
@@ -103,6 +105,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => AppRoute,
 } as any)
+const AppWorkRoute = AppWorkRouteImport.update({
+  id: '/work',
+  path: '/work',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -156,6 +163,11 @@ const AppSettingsPeopleRoute = AppSettingsPeopleRouteImport.update({
 const AppSettingsSkillsRoute = AppSettingsSkillsRouteImport.update({
   id: '/settings/skills',
   path: '/settings/skills',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsSystemRoute = AppSettingsSystemRouteImport.update({
+  id: '/settings/system',
+  path: '/settings/system',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsToolsRoute = AppSettingsToolsRouteImport.update({
@@ -292,6 +304,7 @@ export interface FileRoutesByFullPath {
   '/help': typeof AppHelpRoute
   '/inbox': typeof AppInboxRoute
   '/notifications': typeof AppNotificationsRoute
+  '/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/files/$id': typeof FilesIdRoute
   '/mcp/job': typeof McpJobRoute
@@ -303,6 +316,7 @@ export interface FileRoutesByFullPath {
   '/settings/memory': typeof AppSettingsMemoryRoute
   '/settings/people': typeof AppSettingsPeopleRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
+  '/settings/system': typeof AppSettingsSystemRoute
   '/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -336,6 +350,7 @@ export interface FileRoutesByTo {
   '/help': typeof AppHelpRoute
   '/inbox': typeof AppInboxRoute
   '/notifications': typeof AppNotificationsRoute
+  '/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/files/$id': typeof FilesIdRoute
   '/mcp/job': typeof McpJobRoute
@@ -348,6 +363,7 @@ export interface FileRoutesByTo {
   '/settings/memory': typeof AppSettingsMemoryRoute
   '/settings/people': typeof AppSettingsPeopleRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
+  '/settings/system': typeof AppSettingsSystemRoute
   '/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -383,6 +399,7 @@ export interface FileRoutesById {
   '/_app/help': typeof AppHelpRoute
   '/_app/inbox': typeof AppInboxRoute
   '/_app/notifications': typeof AppNotificationsRoute
+  '/_app/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/files/$id': typeof FilesIdRoute
   '/mcp/job': typeof McpJobRoute
@@ -395,6 +412,7 @@ export interface FileRoutesById {
   '/_app/settings/memory': typeof AppSettingsMemoryRoute
   '/_app/settings/people': typeof AppSettingsPeopleRoute
   '/_app/settings/skills': typeof AppSettingsSkillsRoute
+  '/_app/settings/system': typeof AppSettingsSystemRoute
   '/_app/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -431,6 +449,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/inbox'
     | '/notifications'
+    | '/work'
     | '/api/health'
     | '/files/$id'
     | '/mcp/job'
@@ -442,6 +461,7 @@ export interface FileRouteTypes {
     | '/settings/memory'
     | '/settings/people'
     | '/settings/skills'
+    | '/settings/system'
     | '/settings/tools'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -475,6 +495,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/inbox'
     | '/notifications'
+    | '/work'
     | '/api/health'
     | '/files/$id'
     | '/mcp/job'
@@ -487,6 +508,7 @@ export interface FileRouteTypes {
     | '/settings/memory'
     | '/settings/people'
     | '/settings/skills'
+    | '/settings/system'
     | '/settings/tools'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -521,6 +543,7 @@ export interface FileRouteTypes {
     | '/_app/help'
     | '/_app/inbox'
     | '/_app/notifications'
+    | '/_app/work'
     | '/api/health'
     | '/files/$id'
     | '/mcp/job'
@@ -533,6 +556,7 @@ export interface FileRouteTypes {
     | '/_app/settings/memory'
     | '/_app/settings/people'
     | '/_app/settings/skills'
+    | '/_app/settings/system'
     | '/_app/settings/tools'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -652,6 +676,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppNotificationsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/work': {
+      id: '/_app/work'
+      path: '/work'
+      fullPath: '/work'
+      preLoaderRoute: typeof AppWorkRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -727,6 +758,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/skills'
       fullPath: '/settings/skills'
       preLoaderRoute: typeof AppSettingsSkillsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/system': {
+      id: '/_app/settings/system'
+      path: '/settings/system'
+      fullPath: '/settings/system'
+      preLoaderRoute: typeof AppSettingsSystemRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/tools': {
@@ -899,11 +937,13 @@ interface AppRouteChildren {
   AppHelpRoute: typeof AppHelpRoute
   AppInboxRoute: typeof AppInboxRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
+  AppWorkRoute: typeof AppWorkRoute
   AppIndexRoute: typeof AppIndexRoute
   AppPPageIdRoute: typeof AppPPageIdRoute
   AppSettingsMemoryRoute: typeof AppSettingsMemoryRoute
   AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute
   AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute
+  AppSettingsSystemRoute: typeof AppSettingsSystemRoute
   AppSettingsToolsRoute: typeof AppSettingsToolsRoute
   AppSettingsAgentsIdRoute: typeof AppSettingsAgentsIdRoute
   AppSettingsAgentsNewRoute: typeof AppSettingsAgentsNewRoute
@@ -927,11 +967,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppHelpRoute: AppHelpRoute,
   AppInboxRoute: AppInboxRoute,
   AppNotificationsRoute: AppNotificationsRoute,
+  AppWorkRoute: AppWorkRoute,
   AppIndexRoute: AppIndexRoute,
   AppPPageIdRoute: AppPPageIdRoute,
   AppSettingsMemoryRoute: AppSettingsMemoryRoute,
   AppSettingsPeopleRoute: AppSettingsPeopleRoute,
   AppSettingsSkillsRoute: AppSettingsSkillsRoute,
+  AppSettingsSystemRoute: AppSettingsSystemRoute,
   AppSettingsToolsRoute: AppSettingsToolsRoute,
   AppSettingsAgentsIdRoute: AppSettingsAgentsIdRoute,
   AppSettingsAgentsNewRoute: AppSettingsAgentsNewRoute,

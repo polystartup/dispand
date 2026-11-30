@@ -2,25 +2,36 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import {
-  type Answer,
-  type AskTarget,
-  type Grant,
-  type HarnessEvent,
-  type QuestionPayload,
-  storable,
-  TEXT,
-} from "@dispand/runner-protocol";
+import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { ACTIVE_RUN, activeRun, handedStep, consultToOpen, heldStep, heldWork, idleChat, lapsedEscalation, pendingChat, queuedStep, queuedWithRoom, recoverScopes, redrainScopes, unansweredConsult, waitingConsult } from "./discovery.ts";
+import {
+  ACTIVE_RUN,
+  activeRun,
+  handedStep,
+  consultToOpen,
+  heldStep,
+  heldWork,
+  idleChat,
+  lapsedEscalation,
+  pendingChat,
+  queuedStep,
+  queuedWithRoom,
+  recoverScopes,
+  redrainScopes,
+  sessionlessEnded,
+  unansweredConsult,
+  waitingConsult,
+} from "./discovery.ts";
 import { ownInbox } from "../questions/own-inbox.ts";
 import { storableText } from "../text.ts";
 import {
   agents,
   attachments,
+  audit,
   chatQueue,
   eventFires,
   events,
@@ -41,13 +52,13 @@ import {
   type EventActor,
   type JobCause,
   type MessageFile,
-  type PendingAction,
   type Placement,
   type QueueClass,
   type RootKind,
   type RunTrigger,
   type TurnStatus,
 } from "../db/schema.ts";
+import { PendingAction } from "../db/jsonb.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
@@ -57,13 +68,12 @@ import { loadToolSchemas, noToolSteps, type ToolExecutor } from "../tools/execut
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { deriveExpectedOutputs } from "../workflows/derive.ts";
 import { loopOf, nodesOf, type WorkflowDef, type WorkflowNode } from "../workflows/model.ts";
-import { renderTemplate } from "../workflows/template.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { CLOUD_SOURCE, type Harness, type HarnessAdapter, type InterruptOutcome, isCloud, type StartParams } from "./harness.ts";
 import type { PlaceGate, PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling } from "./tooling.ts";
-import { runnerGrantCurrent, stopAsking } from "../platform/exposed.ts";
+import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal, settleProposal, withdrawProposal } from "../platform/proposals.ts";
@@ -84,21 +94,54 @@ import { recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { checkGrant, checkPlacement, endStepGrants, issueGrant, type Paused, stepGrant } from "../runners/grants.ts";
 import type { AuditActor, AuditDetails } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
-import { awaitsConsentOf, type MessageRow, messageView, type Out, type QuestionRow, questionView, queuedView, continuationNode, type RowEvent, type RunEvent, type RunRow, runView, type StepRow, stepView } from "./views.ts";
+import {
+  awaitsConsentOf,
+  type MessageRow,
+  messageView,
+  type Out,
+  type QuestionRow,
+  questionView,
+  queuedView,
+  continuationNode,
+  type RowEvent,
+  type RunEvent,
+  type RunRow,
+  runView,
+  type StepRow,
+  stepView,
+} from "./views.ts";
 import { answerText, earlierConversation, resumePrompt } from "./answers.ts";
-import { EngineError, RUNNER_REVOKED, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
+import { othersValues, renderPrompt } from "./prompt-data.ts";
+import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
+import { attentionKey } from "../jobs/failures.ts";
 import { runIssues, startProblem } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
-import { agentHarnesses, defOf, deliveredTranscript, expectRunLocked, lockRoot, lockRootOf, lockRun, openIteration, pushStep, release, rootGoingLocked, skip, startLoop, undeliveredMessages } from "./step-rows.ts";
+import {
+  agentHarnesses,
+  defOf,
+  deliveredTranscript,
+  expectRunLocked,
+  lockRoot,
+  lockRootOf,
+  lockRun,
+  openIteration,
+  pushStep,
+  release,
+  rootGoingLocked,
+  skip,
+  startLoop,
+  undeliveredMessages,
+} from "./step-rows.ts";
 import { lostScope, withMemory } from "./job-reads.ts";
 import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, answererHolds, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
-import { ACTIVE_STEP, endStep, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, endStep, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
+import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
+import { answerWithoutWords } from "../retention/words.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
-
 
 /** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back. */
 type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked";
@@ -117,6 +160,19 @@ function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): Au
   return { type: "agent", agentId };
 }
 
+/**
+ * A runner's event on its step's session, but an error or the session's end: the step takes its
+ * seq and its time, once both rows are the event's source's (`sessionSource`) and the event is new.
+ */
+const activeEvent = prepared("engine.active_event", (db) =>
+  db
+    .update(stepRuns)
+    .set({ eventSeq: sql`${sql.placeholder("seq")}`, lastActivityAt: sql`${sql.placeholder("at")}` })
+    .where(
+      and(eq(stepRuns.sessionId, sql.placeholder("sessionId")), sessionSource(db, sql.placeholder("runnerId")), lt(stepRuns.eventSeq, sql.placeholder("seq"))),
+    )
+    .returning(),
+);
 /** Events after which a chat may be idle, its queue to drain. */
 const SETTLING = new Set<HarnessEvent["type"]>(["turn-end", "steer-result", "interrupt-result", "session-ended", "result", "outputs-accepted", "error"]);
 
@@ -129,7 +185,6 @@ function runOf(e: RowEvent): string {
   return e.question.runId;
 }
 
-
 /**
  * Whether the step's session may get answers and chat messages now: it holds a slot (or has no
  * harness to charge). Every path that sends them to a session it may not have reached goes
@@ -137,6 +192,17 @@ function runOf(e: RowEvent): string {
  */
 function holdsSlot(step: Pick<StepRow, "working" | "harnessId">): boolean {
   return step.working || !step.harnessId;
+}
+
+/** A step of a run that had ended closed, as nothing would let it go on (`closeEnded`): counted, with its ids on the span. */
+function endedStep(runId: string, stepId: string) {
+  spanEvent("engine.ended", { "dispand.run.id": runId, "dispand.step.id": stepId });
+  counts.counter("dispand.engine.ended_steps").add(1);
+}
+
+/** A session's turn under way: running on its slot, nothing handed to it still to do. All of a run that has ended that goes on (`closeEnded`). */
+function turnUnderWay(step: StepRow): boolean {
+  return step.status === "running" && !!step.sessionId && holdsSlot(step) && !step.pendingAction;
 }
 
 /**
@@ -187,7 +253,9 @@ async function consultEnded(tx: Tx, q: QuestionRow, outcome: "answered" | "refus
     },
   });
   counts.counter("dispand.consults.ended").add(1, { "dispand.consult.outcome": outcome });
-  counts.histogram("dispand.consult.wait", { unit: "ms", description: "From a consult to its answer, or its end" }).record(Date.now() - q.createdAt.getTime(), { "dispand.consult.outcome": outcome });
+  counts
+    .histogram("dispand.consult.wait", { unit: "ms", description: "From a consult to its answer, or its end" })
+    .record(Date.now() - q.createdAt.getTime(), { "dispand.consult.outcome": outcome });
 }
 
 /** The agents `entries` names that `agentId` may still consult (`consultRights`), as `ask` lists them, with their names and descriptions as they are now. */
@@ -199,7 +267,9 @@ async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string): P
 /** The people `entries` names that `agentId` may still ask (`escalationRights`), as `ask` lists them, with their names and profiles as they are now. */
 async function escalationTargets(db: Db, entries: { userId: string }[], agentId: string): Promise<AskTarget[]> {
   const then = new Set(entries.map((e) => e.userId));
-  return (await escalationRights(db, agentId)).filter((p) => then.has(p.id)).map(({ id, name, description }) => ({ kind: "person", id, name, description: description ?? "" }));
+  return (await escalationRights(db, agentId))
+    .filter((p) => then.has(p.id))
+    .map(({ id, name, description }) => ({ kind: "person", id, name, description: description ?? "" }));
 }
 
 /** The key of `Engine.questionChanges` that hears every workspace's changes: no workspace id can equal it. */
@@ -220,7 +290,8 @@ export class Engine {
   /**
    * Pings whenever a question is asked, answered or moves on, published only by `questionChanged`:
    * under its workspace's id for that workspace's `questions.stream`, and under `ANY_WORKSPACE` for
-   * the push sender, whose flush spans every workspace.
+   * the push sender, whose flush spans every workspace. `attentionChanged` pings one person's
+   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged.
    */
   readonly questionChanges = new EventPublisher<Record<string | typeof ANY_WORKSPACE, true>>({ maxBufferedEvents: 1 });
   /** Tool calls under way (`tool:`): never two at once. */
@@ -257,12 +328,25 @@ export class Engine {
   private readonly toolCalls = new Map<string, AbortController>();
   /** Checkpoint Approvals asked in transactions not known to have committed, with when: `announceCheckpoints` publishes those that did. */
   private readonly checkpointed = new Map<string, number>();
+  /**
+   * By step, the whole text of its message streaming here, with the latest part this engine added:
+   * the message's live events carry its whole text without reading its parts back. A copy whose part
+   * isn't the message's latest any more (another engine added or folded parts, or its transaction
+   * rolled back) is read again (`wholeText`). A fold of the step's parts, or its end, drops it, and
+   * so do the bounds on what it keeps (`StreamedCopies`).
+   */
+  private readonly streamed = new StreamedCopies();
 
   constructor(
     readonly db: Db,
     private readonly adapter: HarnessAdapter,
     /** Sessions run in this process (`CloudRunner`), reconciled on `recover()` under `CLOUD_SOURCE`. */
-    private readonly cloud?: { recover(going: (runId: string) => Promise<boolean>): Promise<string[]>; resumeQueued?(sessionId: string): void; close?(): Promise<void>; connection?: string },
+    private readonly cloud?: {
+      recover(going: (runId: string) => Promise<boolean>): Promise<string[]>;
+      resumeQueued?(sessionId: string): void;
+      close?(): Promise<void>;
+      connection?: string;
+    },
     /** Where data steps publish the rows they write (`rows.stream`). */
     private readonly dataEvents?: DataEvents,
     /** Runs Tool steps (`connectorToolExecutor`); without one, they fail. */
@@ -290,9 +374,13 @@ export class Engine {
 
   /** Revoke grants in every live session of this agent, including workflow steps. */
   async narrowSessions(agentId: string, db: Db = this.db, runId?: string): Promise<void> {
-    const sessions = await db.select({ sessionId: stepRuns.sessionId }).from(stepRuns)
+    const sessions = await db
+      .select({ sessionId: stepRuns.sessionId })
+      .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(inArray(runs.status, ACTIVE_RUN), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), runId ? eq(runs.id, runId) : undefined));
+      .where(
+        and(inArray(runs.status, ACTIVE_RUN), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), runId ? eq(runs.id, runId) : undefined),
+      );
     for (const { sessionId } of sessions) {
       if ((await sessionTooling(db, sessionId!)).agentId === agentId) await this.adapter.narrowPermissions?.(sessionId!, db);
     }
@@ -331,7 +419,16 @@ export class Engine {
     if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
     const runId = newId("run");
     const ownerId = startedBy ?? workflow.ownerId;
-    await tx.insert(runs).values({ id: runId, workspaceId: workflow.workspaceId, ownerId, workflowId, version: workflow.currentVersion, status: "running", trigger, traceId: currentTraceId() ?? null });
+    await tx.insert(runs).values({
+      id: runId,
+      workspaceId: workflow.workspaceId,
+      ownerId,
+      workflowId,
+      version: workflow.currentVersion,
+      status: "running",
+      trigger,
+      traceId: currentTraceId() ?? null,
+    });
     counts.counter("dispand.runs.created").add(1, { "dispand.run.source": "workflow", "dispand.run.trigger": trigger.type });
     // A loop's body gets its rows when each iteration opens.
     const top = nodesOf(def).filter((n) => n.loopId === undefined);
@@ -349,7 +446,13 @@ export class Engine {
         // Its caller checked the trigger is of a workspace the person may start it in; the Job is theirs.
         .where(eq(triggers.id, triggerId));
       if (!trigger) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-      const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, cause: { kind: "user", depth: 0 }, firing: { type: "manual", ...(timezone ? { timezone } : {}) } });
+      const id = await this.createJob(tx, {
+        ownerId,
+        agentId: trigger.agentId,
+        triggerId,
+        cause: { kind: "user", depth: 0 },
+        firing: { type: "manual", ...(timezone ? { timezone } : {}) },
+      });
       if (skillId) {
         const [run] = await tx.select().from(runs).where(eq(runs.id, id));
         if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
@@ -373,7 +476,9 @@ export class Engine {
     if (ids.length === 0) return;
     // The committed ones, by id under SYSTEM; then each read in its own run's scope: the caller
     // may be another workspace's Job or the scheduler.
-    const committed = await inScope(SYSTEM, () => this.db.select({ id: questions.id, runId: questions.runId }).from(questions).where(inArray(questions.id, ids)));
+    const committed = await inScope(SYSTEM, () =>
+      this.db.select({ id: questions.id, runId: questions.runId }).from(questions).where(inArray(questions.id, ids)),
+    );
     for (const { id, runId } of committed) {
       const [q] = await inRunScope(this.db, runId, () => this.db.select().from(questions).where(eq(questions.id, id)));
       // Announced once: a call running alongside (a Job's start, a scheduler's walk) may have taken it meanwhile.
@@ -418,15 +523,12 @@ export class Engine {
           .where(and(eq(triggers.id, triggerId), eq(triggers.agentId, agentId)))
           .for("share")
       : [];
-    const [agent] = await tx
-      .select()
-      .from(agents)
-      .where(eq(agents.id, agentId))
-      .for("share");
+    const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId)).for("share");
     // A given root (a consult's, a Stem hand-off's) is of the agent's workspace, whoever's agent it is.
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
-    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || !trigger.enabled) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || !trigger.enabled)
+      throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root = given ?? (await lockJobRoot(await newRoot(tx, ownerId, agent.workspaceId, cause.kind === "stem" ? "user" : (cause.kind as RootKind), runId)));
     const rootId = root.id;
     // A Stem Job decides the fields handed to it and nothing else: no skill, tool, bundle, memory or consult, and one tool of Dispand's.
@@ -452,7 +554,9 @@ export class Engine {
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;
     // The Job's own span, in the trigger's or the request's trace: all its later work hangs under it (`inJobTrace`).
     // Under its own id: a consulted Job is made inside its asking Job's work.
-    const span = withJob(runId, () => markSpan(traces, "engine.job", { "dispand.job.id": runId, "dispand.agent.id": agentId, "dispand.run.trigger": firing.type }));
+    const span = withJob(runId, () =>
+      markSpan(traces, "engine.job", { "dispand.job.id": runId, "dispand.agent.id": agentId, "dispand.run.trigger": firing.type }),
+    );
     await tx.insert(runs).values({
       id: runId,
       workspaceId: agent.workspaceId,
@@ -472,31 +576,39 @@ export class Engine {
       spanId: span?.spanId ?? null,
     });
     counts.counter("dispand.runs.created").add(1, { "dispand.run.source": "agent", "dispand.run.trigger": firing.type });
-    await recordJobEvent(tx, { id: runId, workspaceId: agent.workspaceId, ownerId, agentId, triggerId: triggerId ?? null, cause, status: "running", rootId }, "created");
+    await recordJobEvent(
+      tx,
+      { id: runId, workspaceId: agent.workspaceId, ownerId, agentId, triggerId: triggerId ?? null, cause, status: "running", rootId },
+      "created",
+    );
     const creator = creatorOf(ownerId, agentId, cause);
     // In the Job's trace, which is a new one when nothing was traced around its creation (a recovery).
-    await inJobTrace(span ?? {}, () => recordAudit(tx, {
-      workspaceId: agent.workspaceId,
-      ownerId,
-      actor: creator,
-      // A consult's row is its asking Job's; any other is filed under the Job's agent.
-      ...(creator.type === "job" ? {} : { agentId }),
-      jobId: runId,
-      action: "job.created",
-      resource: { type: "job", id: runId },
-      details: {
-        agentId,
-        agentName: agent.name,
-        ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
-        rootId,
-        causeKind: cause.kind,
-        firing: firing.type,
-        ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
-      },
-    }));
+    await inJobTrace(span ?? {}, () =>
+      recordAudit(tx, {
+        workspaceId: agent.workspaceId,
+        ownerId,
+        actor: creator,
+        // A consult's row is its asking Job's; any other is filed under the Job's agent.
+        ...(creator.type === "job" ? {} : { agentId }),
+        jobId: runId,
+        action: "job.created",
+        resource: { type: "job", id: runId },
+        details: {
+          agentId,
+          agentName: agent.name,
+          ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
+          rootId,
+          causeKind: cause.kind,
+          firing: firing.type,
+          ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
+        },
+      }),
+    );
     await tx
       .insert(stepRuns)
-      .values(nodesOf(def).map((n) => ({ id: newId("step"), runId, nodeId: n.id, harnessId: n.agentId ? snapshot.harnessId : null, status: "pending" as const })));
+      .values(
+        nodesOf(def).map((n) => ({ id: newId("step"), runId, nodeId: n.id, harnessId: n.agentId ? snapshot.harnessId : null, status: "pending" as const })),
+      );
     const jobs = root.jobs + 1;
     const [counted] = await tx
       .update(roots)
@@ -533,75 +645,128 @@ export class Engine {
   async settleIdleChats(): Promise<void> {
     const due = and(eq(stepRuns.status, "running"), lte(stepRuns.idleSince, new Date(Date.now() - 30 * 60_000)));
     const candidates = await inScope(SYSTEM, () => this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(due));
-    for (const { id, runId } of candidates) await inRunScope(this.db, runId, async () => {
-      const out: Out[] = [];
-      const eligible = and(eq(stepRuns.id, id), due, idleChat);
-      const [candidate] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(eligible);
-      if (!candidate) return;
-      const settled = await this.db.transaction(async (tx) => {
-        // The organization gate doesn't hold it: settling an idle chat ends work, it starts none.
-        if (!(await rootGoingLocked(tx, runId, null))) return;
-        const run = await lockRun(tx, runId, { skipLocked: true });
-        if (run?.status !== "running") return;
-        // A concurrent input or harness event wins. Read the blockers again under the step lock.
-        const [locked] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, id)).for("update", { skipLocked: true });
-        if (!locked) return;
-        const [step] = await tx.select().from(stepRuns).where(eligible);
-        if (!step) return;
-        const [reply] = await tx.select({ text: messages.text }).from(messages).where(and(eq(messages.stepRunId, id), eq(messages.role, "assistant"))).orderBy(desc(messages.position)).limit(1);
-        await this.complete(tx, step, { result: reply?.text ?? "" }, out);
-        await this.finishRun(tx, runId, "succeeded", null, out);
-        return { step, run };
+    for (const { id, runId } of candidates)
+      await inRunScope(this.db, runId, async () => {
+        const out: Out[] = [];
+        const eligible = and(eq(stepRuns.id, id), due, idleChat);
+        const [candidate] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(eligible);
+        if (!candidate) return;
+        const settled = await this.db.transaction(async (tx) => {
+          // The organization gate doesn't hold it: settling an idle chat ends work, it starts none.
+          if (!(await rootGoingLocked(tx, runId, null))) return;
+          const run = await lockRun(tx, runId, { skipLocked: true });
+          if (run?.status !== "running") return;
+          // A concurrent input or harness event wins. Read the blockers again under the step lock.
+          const [locked] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, id)).for("update", { skipLocked: true });
+          if (!locked) return;
+          const [step] = await tx.select().from(stepRuns).where(eligible);
+          if (!step) return;
+          const [reply] = await tx
+            .select({ text: messageText })
+            .from(messages)
+            .where(and(eq(messages.stepRunId, id), eq(messages.role, "assistant")))
+            .orderBy(desc(messages.position))
+            .limit(1);
+          await this.complete(tx, step, { result: reply?.text ?? "" }, out);
+          await this.finishRun(tx, runId, "succeeded", null, out);
+          return { step, run };
+        });
+        if (settled) {
+          inJobTrace(settled.run, () => markSpan(traces, "engine.chat.idle-completed", { "dispand.run.id": runId, "dispand.step.id": id }));
+          this.publish(out);
+          this.endSessions([settled.step]);
+        }
       });
-      if (settled) {
-        inJobTrace(settled.run, () => markSpan(traces, "engine.chat.idle-completed", { "dispand.run.id": runId, "dispand.step.id": id }));
-        this.publish(out);
-        this.endSessions([settled.step]);
-      }
-    });
   }
 
   /** Stops the reported turn, without ending its Job or treating a pending question as approved. */
   async interruptChat(runId: string, turnId: string): Promise<{ outcome: InterruptOutcome }> {
-    return traces.startActiveSpan("engine.interrupt", { attributes: { "dispand.run.id": runId, "dispand.turn.id": turnId } }, async (span): Promise<{ outcome: InterruptOutcome }> => {
-      try {
-        const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
-        if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
-        const [step] = await this.db.select().from(stepRuns).where(and(eq(stepRuns.runId, runId), eq(stepRuns.turnId, turnId), eq(stepRuns.turnStatus, "running"), eq(stepRuns.interruptible, true), inArray(stepRuns.status, ACTIVE_STEP)));
-        if (!ACTIVE_RUN.includes(run.status) || !step?.start?.interactive || !step.sessionId) return { outcome: "stale" };
-        const [lastInput] = await this.db.select({ position: messages.position }).from(messages).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"))).orderBy(desc(messages.position)).limit(1);
-        const [target] = await this.db.update(stepRuns).set({ interruptAfterPosition: lastInput?.position ?? -1 }).where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId), eq(stepRuns.turnId, turnId), eq(stepRuns.interruptible, true), eq(stepRuns.turnStatus, "running"), inArray(stepRuns.status, ACTIVE_STEP))).returning();
-        if (!target) return { outcome: "stale" };
-        let outcome: InterruptOutcome;
+    return traces.startActiveSpan(
+      "engine.interrupt",
+      { attributes: { "dispand.run.id": runId, "dispand.turn.id": turnId } },
+      async (span): Promise<{ outcome: InterruptOutcome }> => {
         try {
-          outcome = await this.adapter.interrupt?.(step.sessionId, turnId) ?? "failed";
-        } catch {
-          outcome = "failed";
+          const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
+          if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
+          const [step] = await this.db
+            .select()
+            .from(stepRuns)
+            .where(
+              and(
+                eq(stepRuns.runId, runId),
+                eq(stepRuns.turnId, turnId),
+                eq(stepRuns.turnStatus, "running"),
+                eq(stepRuns.interruptible, true),
+                inArray(stepRuns.status, ACTIVE_STEP),
+              ),
+            );
+          if (!ACTIVE_RUN.includes(run.status) || !step?.start?.interactive || !step.sessionId) return { outcome: "stale" };
+          const [lastInput] = await this.db
+            .select({ position: messages.position })
+            .from(messages)
+            .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user")))
+            .orderBy(desc(messages.position))
+            .limit(1);
+          const [target] = await this.db
+            .update(stepRuns)
+            .set({ interruptAfterPosition: lastInput?.position ?? -1 })
+            .where(
+              and(
+                eq(stepRuns.id, step.id),
+                eq(stepRuns.sessionId, step.sessionId),
+                eq(stepRuns.turnId, turnId),
+                eq(stepRuns.interruptible, true),
+                eq(stepRuns.turnStatus, "running"),
+                inArray(stepRuns.status, ACTIVE_STEP),
+              ),
+            )
+            .returning();
+          if (!target) return { outcome: "stale" };
+          let outcome: InterruptOutcome;
+          try {
+            outcome = (await this.adapter.interrupt?.(step.sessionId, turnId)) ?? "failed";
+          } catch {
+            outcome = "failed";
+          }
+          span.setAttribute("dispand.result", outcome);
+          const out: Out[] = [];
+          await this.db.transaction(async (tx) => {
+            await lockRun(tx, runId);
+            if (run.source === "agent")
+              await recordAudit(tx, {
+                workspaceId: run.workspaceId,
+                ownerId: run.ownerId,
+                actor: run.ownerId ? { type: "user", userId: run.ownerId } : { type: "job", runId },
+                agentId: run.agentId,
+                jobId: runId,
+                action: "job.turnInterrupt",
+                resource: { type: "job", id: runId },
+                details: { status: outcome },
+              });
+            if (outcome !== "requested") return;
+            await this.withdrawTurn(tx, step, turnId, out);
+          });
+          this.publish(out);
+          await this.drainQueue(step.id);
+          return { outcome };
+        } finally {
+          span.end();
         }
-        span.setAttribute("dispand.result", outcome);
-        const out: Out[] = [];
-        await this.db.transaction(async (tx) => {
-          await lockRun(tx, runId);
-          if (run.source === "agent") await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: run.ownerId ? { type: "user", userId: run.ownerId } : { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.turnInterrupt", resource: { type: "job", id: runId }, details: { status: outcome } });
-          if (outcome !== "requested") return;
-          await this.withdrawTurn(tx, step, turnId, out);
-        });
-        this.publish(out);
-        await this.drainQueue(step.id);
-        return { outcome };
-      } finally {
-        span.end();
-      }
-    });
+      },
+    );
   }
 
   private async withdrawTurn(tx: Tx, step: StepRow, turnId: string, out: Out[]) {
-    const [current] = await tx.update(stepRuns).set({ interruptible: false }).where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!), eq(stepRuns.turnId, turnId), inArray(stepRuns.status, ACTIVE_STEP))).returning();
+    const [current] = await tx
+      .update(stepRuns)
+      .set({ interruptible: false })
+      .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!), eq(stepRuns.turnId, turnId), inArray(stepRuns.status, ACTIVE_STEP)))
+      .returning();
     if (!current) return;
     out.push({ type: "step", step: stepView(current) });
     await this.expire(tx, eq(questions.stepRunId, step.id), out, "stopped");
     await this.syncWaiting(tx, step.id, step.runId, out);
-    if (current.turnStatus === "idle" && await this.interruptedInputFinished(tx, current)) {
+    if (current.turnStatus === "idle" && (await this.interruptedInputFinished(tx, current))) {
       // Consume the cleanup boundary before a continuation can claim another slot or queue position.
       await tx.update(stepRuns).set({ interruptAfterPosition: null }).where(eq(stepRuns.id, current.id));
       await release(tx, current, out, this.refused);
@@ -611,7 +776,11 @@ export class Engine {
   private async interruptedInputFinished(tx: Tx, step: StepRow): Promise<boolean> {
     if (step.interruptAfterPosition === null) return false;
     if (step.harness?.kind === "codex") return true;
-    const [newer] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), sql`${messages.position} > ${step.interruptAfterPosition}`)).limit(1);
+    const [newer] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), sql`${messages.position} > ${step.interruptAfterPosition}`))
+      .limit(1);
     return !newer;
   }
 
@@ -671,26 +840,39 @@ export class Engine {
    * transaction, under the chat step's lock, so an edit or removal and this dispatch have one
    * winner, and a dispatched item is written once.
    */
-  private async chatInput(runId: string, input: { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean } | { queuedId: string }): Promise<{ queuedId?: string; sent?: boolean; skipped?: "busy" | "gone" }> {
+  private async chatInput(
+    runId: string,
+    input: { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean } | { queuedId: string },
+  ): Promise<{ queuedId?: string; sent?: boolean; skipped?: "busy" | "gone" }> {
     const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-    const candidate = steps.find((s) => s.start?.interactive && s.sessionId) ?? (await this.unstartedChat(runId, steps, "continueChat" in input && input.continueChat));
+    const candidate =
+      steps.find((s) => s.start?.interactive && s.sessionId) ?? (await this.unstartedChat(runId, steps, "continueChat" in input && input.continueChat));
     if (!candidate) throw new EngineError("CLOSED", message("engine.chatOver"));
     const out: Out[] = [];
     const result = await this.db.transaction(async (tx) => {
       // Lock the root before the chat step, as checkpoint answers do. Completion and this
       // message serialize on the step: a message racing completion either sends or reopens.
       let going = await rootGoingLocked(tx, runId, this.refused);
-      await lockRun(tx, runId);
+      // Emptied by retention (`retention/runs.ts`, under this lock): nothing more goes into it.
+      if ((await lockRun(tx, runId))?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
       let text: string, skillId: string | undefined, files: MessageFile[] | undefined, id: string | undefined;
       if ("queuedId" in input) {
         if (await this.chatBusy(tx, chat, false)) return { skipped: "busy" as const };
         // Locked, read as an edit committed it: an edit or removal still to come finds it dispatched.
-        const [item] = await tx.select().from(chatQueue).where(and(eq(chatQueue.id, input.queuedId), eq(chatQueue.stepRunId, chat.id), eq(chatQueue.state, "pending"))).for("update");
+        const [item] = await tx
+          .select()
+          .from(chatQueue)
+          .where(and(eq(chatQueue.id, input.queuedId), eq(chatQueue.stepRunId, chat.id), eq(chatQueue.state, "pending")))
+          .for("update");
         if (!item) return { skipped: "gone" as const };
         // Its words and files are the message's now.
-        const [dispatched] = await tx.update(chatQueue).set({ state: "dispatched", text: "", files: null, updatedAt: new Date() }).where(eq(chatQueue.id, item.id)).returning();
+        const [dispatched] = await tx
+          .update(chatQueue)
+          .set({ state: "dispatched", text: "", files: null, updatedAt: new Date() })
+          .where(eq(chatQueue.id, item.id))
+          .returning();
         out.push({ type: "queued", queued: queuedView(dispatched!) });
         spanEvent("engine.queue", { "dispand.queue.action": "dispatch", "dispand.step.id": chat.id });
         ({ id, text } = item);
@@ -701,7 +883,10 @@ export class Engine {
         if (await this.chatBusy(tx, chat, true)) {
           const sender = await senderOf(tx, runId);
           const taken = await takeChatFiles(tx, sender, runId, input.attachmentIds);
-          const [item] = await tx.insert(chatQueue).values({ id: newId("msg"), ownerId: sender, runId, stepRunId: chat.id, text, skillId: skillId ?? null, ...(taken.length ? { files: taken } : {}) }).returning();
+          const [item] = await tx
+            .insert(chatQueue)
+            .values({ id: newId("msg"), ownerId: sender, runId, stepRunId: chat.id, text, skillId: skillId ?? null, ...(taken.length ? { files: taken } : {}) })
+            .returning();
           out.push({ type: "queued", queued: queuedView(item!) });
           spanEvent("engine.queue", { "dispand.queue.action": "enqueue", "dispand.step.id": chat.id });
           return { queuedId: item!.id };
@@ -714,40 +899,59 @@ export class Engine {
         going = true;
       } else if (going) {
         const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
-        await tx.update(runs).set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) }).where(eq(runs.id, runId));
+        await tx
+          .update(runs)
+          .set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) })
+          .where(eq(runs.id, runId));
       }
       let refresh = false;
+      // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
+      const moved = skillId && OPEN_STEP.includes(chat.status) && chat.sessionId ? await movedRunner(tx, chat) : null;
       if (skillId) {
         const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
         if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
-        const selected = await invokedSnapshot(tx, run.workspaceId, run.snapshot, skillId, chat.runnerId === CLOUD_SOURCE ? null : chat.runnerId ?? undefined);
+        const selected = await invokedSnapshot(
+          tx,
+          run.workspaceId,
+          run.snapshot,
+          skillId,
+          moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
+        );
         const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
         refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
         // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this
         // chat resumes would never get the new ones (#244); lifted once it does (`apps/runner/src/codex/resume-tools.test.ts`).
-        if (adds && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
+        if (adds && !moved && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
           const [runner] = await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, chat.runnerId));
           if (runner?.clis.sandboxed) throw new EngineError("INVALID", message("engine.skillCodexTools"));
         }
-        if (refresh && OPEN_STEP.includes(previous.status) && chat.sessionId && (chat.working || !chat.cliSessionId)) throw new EngineError("INVALID", message("engine.skillWait"));
+        if (refresh && OPEN_STEP.includes(previous.status) && chat.sessionId && (chat.working || !chat.cliSessionId))
+          throw new EngineError("INVALID", message("engine.skillWait"));
         await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
         // CLI invocations retain their native name; cloud sessions use the skill loader.
         const args = text.replace(/^\/\S+/, "");
         if (chat.runnerId === CLOUD_SOURCE) text = `Use the ${selected.invocation} skill.${args}`;
       }
+      let followed = false;
       if (refresh && chat.sessionId && !chat.resumeAfterSession && chat.cliSessionId && chat.start) {
-        chat = await replaceSession(tx, { ...chat, sessionId: chat.sessionId, start: chat.start });
+        // Moved: the old session is told to end and the new one starts elsewhere at once, with nothing to wait for.
+        const fresh = moved ? await followHarness(tx, chat, out, { refused: this.refused, secrets: this.secrets }) : undefined;
+        followed = !!fresh;
+        chat = fresh ?? (await replaceSession(tx, { ...chat, sessionId: chat.sessionId, start: chat.start }));
       }
       // Files held for the owner become the Job's with the message that carries them.
       const sender = await senderOf(tx, runId);
       files ??= await takeChatFiles(tx, sender, runId, "attachmentIds" in input ? input.attachmentIds : []);
-      const [row] = await tx.insert(messages).values({ id: id ?? newId("msg"), ownerId: sender, runId, stepRunId: chat.id, role: "user", text, ...(files.length ? { files } : {}) }).returning();
+      const [row] = await tx
+        .insert(messages)
+        .values({ id: id ?? newId("msg"), ownerId: sender, runId, stepRunId: chat.id, role: "user", text, ...(files.length ? { files } : {}) })
+        .returning();
       out.push({ type: "message", message: messageView(row!) });
       if (chat.resumeAfterSession) return { row: row!, working: false, chat };
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
       if (chat.placement?.kind === "personal" && chat.sessionId && !(await stepGrant(tx, chat.id))) return { row: row!, working: false, chat, fresh: true };
-      if (!chat.sessionId) return { row: row!, working: true, chat, restart: !OPEN_STEP.includes(previous.status), previous };
+      if (!chat.sessionId) return { row: row!, working: true, chat, restart: followed || !OPEN_STEP.includes(previous.status), previous };
       // Codex followups stay in the database until the current turn gives its slot back.
       if (chat.harness?.kind === "codex" && (chat.turnStatus !== "idle" || chat.codexInputId)) return { row: row!, working: false, chat };
       if (!going) {
@@ -804,7 +1008,11 @@ export class Engine {
     if (!open && !owner) return false;
     const inFlight = or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
     const waiting = open && owner ? or(eq(chatQueue.state, "pending"), inFlight) : open ? inFlight : eq(chatQueue.state, "pending");
-    const [row] = await tx.select({ id: chatQueue.id }).from(chatQueue).where(and(eq(chatQueue.stepRunId, chat.id), waiting)).limit(1);
+    const [row] = await tx
+      .select({ id: chatQueue.id })
+      .from(chatQueue)
+      .where(and(eq(chatQueue.stepRunId, chat.id), waiting))
+      .limit(1);
     return !!row;
   }
 
@@ -816,8 +1024,12 @@ export class Engine {
   private async drainQueue(stepId: string): Promise<void> {
     const tried = new Set<string>();
     for (;;) {
-      const [item] = await this.db.select({ id: chatQueue.id, runId: chatQueue.runId }).from(chatQueue)
-        .where(and(eq(chatQueue.stepRunId, stepId), eq(chatQueue.state, "pending"))).orderBy(asc(chatQueue.position)).limit(1);
+      const [item] = await this.db
+        .select({ id: chatQueue.id, runId: chatQueue.runId })
+        .from(chatQueue)
+        .where(and(eq(chatQueue.stepRunId, stepId), eq(chatQueue.state, "pending")))
+        .orderBy(asc(chatQueue.position))
+        .limit(1);
       if (!item || tried.has(item.id)) return;
       tried.add(item.id);
       try {
@@ -825,8 +1037,11 @@ export class Engine {
         if ((await this.chatInput(item.runId, { queuedId: item.id })).skipped !== "gone") return;
       } catch (err) {
         if (!(err instanceof EngineError)) return logError("queued chat message dispatch failed", err, { ref: item.id });
-        const [failed] = await this.db.update(chatQueue).set({ state: "failed", error: JSON.stringify(err.data), updatedAt: new Date() })
-          .where(and(eq(chatQueue.id, item.id), eq(chatQueue.state, "pending"))).returning();
+        const [failed] = await this.db
+          .update(chatQueue)
+          .set({ state: "failed", error: JSON.stringify(err.data), updatedAt: new Date() })
+          .where(and(eq(chatQueue.id, item.id), eq(chatQueue.state, "pending")))
+          .returning();
         if (failed) {
           spanEvent("engine.queue", { "dispand.queue.action": "fail", "dispand.step.id": stepId });
           this.publish([{ type: "queued", queued: queuedView(failed) }]);
@@ -843,20 +1058,48 @@ export class Engine {
    * `steering` (in flight) until its `steer-result` or the turn's end says which.
    */
   async steerQueued(runId: string, queuedId: string): Promise<void> {
-    const steps = await this.db.select({ id: stepRuns.id, start: stepRuns.start, sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, runId));
+    const steps = await this.db
+      .select({ id: stepRuns.id, start: stepRuns.start, sessionId: stepRuns.sessionId })
+      .from(stepRuns)
+      .where(eq(stepRuns.runId, runId));
     const candidate = steps.find((s) => s.start?.interactive && s.sessionId);
     const out: Out[] = [];
     const { chat, row, turnId } = await this.db.transaction(async (tx) => {
       const going = await rootGoingLocked(tx, runId, this.refused);
       const [chat] = candidate ? await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update") : [];
-      const [item] = await tx.select().from(chatQueue).where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), eq(chatQueue.state, "pending"))).for("update");
+      const [item] = await tx
+        .select()
+        .from(chatQueue)
+        .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), eq(chatQueue.state, "pending")))
+        .for("update");
       if (!item || !chat || item.stepRunId !== chat.id) throw new EngineError("NOT_PENDING", message("engine.queuedGone"));
       // Only into a turn under way that the harness can take it in; a skill may replace the session, so it waits.
-      const live = going && OPEN_STEP.includes(chat.status) && chat.turnStatus === "running" && chat.turnId && !chat.resumeAfterSession && chat.interruptAfterPosition === null;
+      const live =
+        going &&
+        OPEN_STEP.includes(chat.status) &&
+        chat.turnStatus === "running" &&
+        chat.turnId &&
+        !chat.resumeAfterSession &&
+        chat.interruptAfterPosition === null;
       if (!live || !chat.harness || item.skillId) throw new EngineError("CLOSED", message("engine.steerUnavailable"));
-      const [steered] = await tx.update(chatQueue).set({ state: "steering", text: "", files: null, updatedAt: new Date() }).where(eq(chatQueue.id, item.id)).returning();
+      const [steered] = await tx
+        .update(chatQueue)
+        .set({ state: "steering", text: "", files: null, updatedAt: new Date() })
+        .where(eq(chatQueue.id, item.id))
+        .returning();
       out.push({ type: "queued", queued: queuedView(steered!) });
-      const [row] = await tx.insert(messages).values({ id: item.id, ownerId: await personOf(tx, runId), runId, stepRunId: chat.id, role: "user", text: item.text, ...(item.files?.length ? { files: item.files } : {}) }).returning();
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          id: item.id,
+          ownerId: await personOf(tx, runId),
+          runId,
+          stepRunId: chat.id,
+          role: "user",
+          text: item.text,
+          ...(item.files?.length ? { files: item.files } : {}),
+        })
+        .returning();
       out.push({ type: "message", message: messageView(row!) });
       spanEvent("engine.queue", { "dispand.queue.action": "steer", "dispand.step.id": chat.id });
       return { chat, row: row!, turnId: chat.turnId! };
@@ -867,8 +1110,11 @@ export class Engine {
 
   /** Changes a queued message's words, only while it is pending: once dispatched, it is the conversation's. */
   async editQueued(runId: string, queuedId: string, text: string): Promise<void> {
-    const [item] = await this.db.update(chatQueue).set({ text, updatedAt: new Date() })
-      .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), eq(chatQueue.state, "pending"))).returning();
+    const [item] = await this.db
+      .update(chatQueue)
+      .set({ text, updatedAt: new Date() })
+      .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), eq(chatQueue.state, "pending")))
+      .returning();
     if (!item) throw new EngineError("NOT_PENDING", message("engine.queuedGone"));
     spanEvent("engine.queue", { "dispand.queue.action": "edit", "dispand.step.id": item.stepRunId });
     this.publish([{ type: "queued", queued: queuedView(item) }]);
@@ -880,12 +1126,23 @@ export class Engine {
    */
   async removeQueued(runId: string, queuedId: string): Promise<void> {
     const item = await this.db.transaction(async (tx) => {
-      const [before] = await tx.select({ files: chatQueue.files }).from(chatQueue)
-        .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"]))).for("update");
+      const [before] = await tx
+        .select({ files: chatQueue.files })
+        .from(chatQueue)
+        .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"])))
+        .for("update");
       if (!before) return undefined;
       const ids = (before.files ?? []).map((f) => f.id);
-      if (ids.length) await tx.update(attachments).set({ jobId: null }).where(and(inArray(attachments.id, ids), eq(attachments.jobId, runId), isNull(attachments.tableId)));
-      const [removed] = await tx.update(chatQueue).set({ state: "removed", text: "", files: null, updatedAt: new Date() }).where(eq(chatQueue.id, queuedId)).returning();
+      if (ids.length)
+        await tx
+          .update(attachments)
+          .set({ jobId: null })
+          .where(and(inArray(attachments.id, ids), eq(attachments.jobId, runId), isNull(attachments.tableId)));
+      const [removed] = await tx
+        .update(chatQueue)
+        .set({ state: "removed", text: "", files: null, updatedAt: new Date() })
+        .where(eq(chatQueue.id, queuedId))
+        .returning();
       return removed;
     });
     if (!item) throw new EngineError("NOT_PENDING", message("engine.queuedGone"));
@@ -895,7 +1152,18 @@ export class Engine {
 
   /** A process-ended acknowledgement, or a hello without that process, releases its resume. */
   private async retired(sessionId: string, runnerId: string) {
-    const rows = await this.db.update(stepRuns).set({ resumeAfterSession: { sessionId, ended: true } }).where(and(sessionSource(this.db, runnerId), inArray(stepRuns.status, ACTIVE_STEP), sql`${stepRuns.resumeAfterSession}->>'sessionId' = ${sessionId}`, sql`${stepRuns.resumeAfterSession}->>'ended' = 'false'`)).returning();
+    const rows = await this.db
+      .update(stepRuns)
+      .set({ resumeAfterSession: { sessionId, ended: true } })
+      .where(
+        and(
+          sessionSource(this.db, runnerId),
+          inArray(stepRuns.status, ACTIVE_STEP),
+          sql`${stepRuns.resumeAfterSession}->>'sessionId' = ${sessionId}`,
+          sql`${stepRuns.resumeAfterSession}->>'ended' = 'false'`,
+        ),
+      )
+      .returning();
     for (const step of rows) await this.resume(step);
   }
 
@@ -914,12 +1182,19 @@ export class Engine {
    */
   /** Cloud input may already be delivered when an approval releases its slot. Its next turn still waits its place. */
   async claimCloudTurn(sessionId: string): Promise<boolean> {
-    const [step] = await this.db.select().from(stepRuns).where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
+    const [step] = await this.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
     if (!step?.harnessId) return false;
     const out: Out[] = [];
     const working = await this.db.transaction(async (tx) => {
       const going = await rootGoingLocked(tx, step.runId, this.refused);
-      const [current] = await tx.select().from(stepRuns).where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId))).for("update");
+      const [current] = await tx
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
+        .for("update");
       if (!current || !ACTIVE_STEP.includes(current.status)) return false;
       if (!going) {
         await this.hold(tx, step.id, { kind: "deliver" }, out);
@@ -940,9 +1215,22 @@ export class Engine {
     const got = await take(tx, { id: current.id, harnessId: current.harnessId }, "person", this.refused, { kind: "deliver" });
     if (got === "queued" && !current.queuedAt) {
       await pushStep(tx, current.id, out);
-      const [job] = await tx.select({ workspaceId: runs.workspaceId, agentId: runs.agentId, ownerId: runs.ownerId, harnessName: harnesses.name }).from(runs)
-        .innerJoin(harnesses, eq(harnesses.id, current.harnessId)).where(and(eq(runs.id, current.runId), eq(runs.source, "agent")));
-      if (job) await recordAudit(tx, { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job", runId: current.runId }, agentId: job.agentId, jobId: current.runId, resource: { type: "job", id: current.runId }, action: "job.queued", details: { harnessId: current.harnessId, harnessName: job.harnessName } });
+      const [job] = await tx
+        .select({ workspaceId: runs.workspaceId, agentId: runs.agentId, ownerId: runs.ownerId, harnessName: harnesses.name })
+        .from(runs)
+        .innerJoin(harnesses, eq(harnesses.id, current.harnessId))
+        .where(and(eq(runs.id, current.runId), eq(runs.source, "agent")));
+      if (job)
+        await recordAudit(tx, {
+          workspaceId: job.workspaceId,
+          ownerId: job.ownerId,
+          actor: { type: "job", runId: current.runId },
+          agentId: job.agentId,
+          jobId: current.runId,
+          resource: { type: "job", id: current.runId },
+          action: "job.queued",
+          details: { harnessId: current.harnessId, harnessName: job.harnessName },
+        });
     }
     return got;
   }
@@ -953,6 +1241,8 @@ export class Engine {
     if (step.resumeAfterSession) return this.resume(step);
     // Refused, it stays handed: `pending_action` waits for the place's holder.
     if (this.gate && !(await this.admits("handOver", step))) return;
+    // A pending action no writer makes (a bug, a migration) fails the step rather than run on a guess.
+    if (!PendingAction.safeParse(step.pendingAction).success) return this.failNow(step, STATE_UNREADABLE);
     // Its root paused at a checkpoint meanwhile: the slot goes back, what it waited to do waits on.
     if (!(await rootGoing(this.db, step.runId, this.refused))) {
       return this.holdNow(stepId, step.pendingAction);
@@ -995,8 +1285,7 @@ export class Engine {
       if (claim) {
         claim.step = claimed;
         await this.resumeClaimed(claim);
-      }
-      else {
+      } else {
         await this.flush(claimed);
         if (claimed.runnerId === CLOUD_SOURCE) this.cloud?.resumeQueued?.(claimed.sessionId);
       }
@@ -1008,7 +1297,11 @@ export class Engine {
   /** Hands the step's slot over again once the start claim it met settles (or at once, if it ended). */
   private handOverLater(step: StepRow) {
     const settled = this.starts.get(step.sessionId!) ?? Promise.resolve();
-    this.keep(settled.then(() => inRunScope(this.db, step.runId, () => this.handOver(step.id))).catch((err: unknown) => logError("slot hand-over failed", err, { ref: step.id })));
+    this.keep(
+      settled
+        .then(() => inRunScope(this.db, step.runId, () => this.handOver(step.id)))
+        .catch((err: unknown) => logError("slot hand-over failed", err, { ref: step.id })),
+    );
   }
 
   /** The run's chat step queued for a slot of its harness, or handed one (or held) and not started yet. */
@@ -1034,7 +1327,11 @@ export class Engine {
     const out: Out[] = [];
     const addressee = await this.db.transaction(async (tx) => {
       await this.lockAsker(tx, questionId);
-      const [q] = await tx.select().from(questions).where(and(eq(questions.id, questionId), eq(questions.status, "pending"))).for("update");
+      const [q] = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
+        .for("update");
       return q ? this.checkLocked(tx, q, actor, out) : null;
     });
     this.settled(out);
@@ -1055,7 +1352,11 @@ export class Engine {
       await inRunScope(this.db, runId, async () => {
         const out: Out[] = [];
         await this.runTx(runId, async (tx) => {
-          const [q] = await tx.select().from(questions).where(and(eq(questions.id, id), lapsedEscalation(now))).for("update");
+          const [q] = await tx
+            .select()
+            .from(questions)
+            .where(and(eq(questions.id, id), lapsedEscalation(now)))
+            .for("update");
           if (!q) return;
           const lapsed = q.answerBy !== null && q.answerBy <= now;
           if (q.route) await this.moveOn(tx, { ...q, route: q.route }, { type: "scheduler" }, lapsed ? "timeout" : "notAllowed", out, now);
@@ -1075,7 +1376,14 @@ export class Engine {
     const to = await addresseeOf(tx, q.runId).catch((err: unknown) => void logError("question.readdress failed", err, { ref: q.id }));
     if (!to) return false;
     const [moved] = await tx.update(questions).set({ ownerId: to, addresseeId: to }).where(eq(questions.id, q.id)).returning();
-    await recordAudit(tx, { ownerId: to, actor: { type: "scheduler" }, jobId: q.runId, action: "question.rerouted", resource: { type: "question", id: q.id }, details: { to, reason: "not_allowed" } });
+    await recordAudit(tx, {
+      ownerId: to,
+      actor: { type: "scheduler" },
+      jobId: q.runId,
+      action: "question.rerouted",
+      resource: { type: "question", id: q.id },
+      details: { to, reason: "not_allowed" },
+    });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "not_allowed" });
     out.push({ type: "question", question: questionView(moved!) });
     return true;
@@ -1093,25 +1401,58 @@ export class Engine {
    * disabled or no hop left, settled with a text in each question's slot, answered by nobody
    * (`question.unanswered`), and the Job goes on. Gives the addressee it has now: null once settled.
    */
-  private async moveOn(tx: Tx, q: QuestionRow & { route: Route }, actor: AuditActor, left: NonNullable<Route["left"]>, out: Out[], now = new Date()): Promise<string | null> {
+  private async moveOn(
+    tx: Tx,
+    q: QuestionRow & { route: Route },
+    actor: AuditActor,
+    left: NonNullable<Route["left"]>,
+    out: Out[],
+    now = new Date(),
+  ): Promise<string | null> {
     const move = await nextMove(tx, q);
     const details = { ...(q.addresseeId ? { from: q.addresseeId } : {}), hop: q.route.hop, reason: left === "timeout" ? "timeout" : "not_allowed" };
     if ("addresseeId" in move) {
       const route: Route = { ...move.route, left };
-      const [moved] = await tx.update(questions).set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(now) }).where(eq(questions.id, q.id)).returning();
-      await recordAudit(tx, { ownerId: moved!.ownerId, actor, jobId: q.runId, action: "question.rerouted", resource: { type: "question", id: q.id }, details: { ...details, to: move.addresseeId } });
+      const [moved] = await tx
+        .update(questions)
+        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(route.hop, now) })
+        .where(eq(questions.id, q.id))
+        .returning();
+      await recordAudit(tx, {
+        ownerId: moved!.ownerId,
+        actor,
+        jobId: q.runId,
+        action: "question.rerouted",
+        resource: { type: "question", id: q.id },
+        details: { ...details, to: move.addresseeId },
+      });
       counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": details.reason });
       out.push({ type: "question", question: questionView(moved!) });
       return move.addresseeId;
     }
     if (q.payload.kind !== "choice") return null;
     const answer: Answer = { kind: "choice", answers: Object.fromEntries(q.payload.questions.map((x) => [x.question, move.settle])) };
-    const [settled] = await tx.update(questions).set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" }, answerBy: null }).where(eq(questions.id, q.id)).returning();
-    await recordAudit(tx, { ownerId: settled!.ownerId, actor, jobId: q.runId, action: "question.unanswered", resource: { type: "question", id: q.id }, result: "failed", details: { ...details, hops: q.route.tried.length } });
+    const [settled] = await tx
+      .update(questions)
+      .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" }, answerBy: null })
+      .where(eq(questions.id, q.id))
+      .returning();
+    await recordAudit(tx, {
+      ownerId: settled!.ownerId,
+      actor,
+      jobId: q.runId,
+      action: "question.unanswered",
+      resource: { type: "question", id: q.id },
+      result: "failed",
+      details: { ...details, hops: q.route.tried.length },
+    });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "unanswered" });
     const step = await this.toSession(tx, settled!, out);
     if (step) {
-      await tx.update(stepRuns).set({ pendingAction: { kind: "deliver" } }).where(eq(stepRuns.id, step.id));
+      await tx
+        .update(stepRuns)
+        .set({ pendingAction: { kind: "deliver" } })
+        .where(eq(stepRuns.id, step.id));
       out.push({ type: "slot", runId: step.runId, stepId: step.id });
     }
     return null;
@@ -1127,7 +1468,11 @@ export class Engine {
       // Check at use, in the transaction that records the answer: a person answers an escalation
       // only while it is theirs and they may still be asked; otherwise it moves on, and the answer is refused.
       if (by?.type === "user") {
-        const [locked] = await tx.select().from(questions).where(and(eq(questions.id, questionId), eq(questions.status, "pending"))).for("update");
+        const [locked] = await tx
+          .select()
+          .from(questions)
+          .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
+          .for("update");
         if (locked?.route && (await this.checkLocked(tx, locked, { type: "user", userId: by.userId }, out)) !== by.userId) return { refused: true as const };
       }
       const recorded = await this.recordAnswer(tx, questionId, answer, by);
@@ -1161,11 +1506,15 @@ export class Engine {
   /** What `answer` refuses before its transaction; the question as it was read, if any. */
   private async answerable(questionId: string, answer: Answer, by?: AnsweredBy) {
     // Any answer may have to go as words (its session lost and resumed): those must fit a message.
-    const [asked] = await this.db.select({ payload: questions.payload, kind: questions.kind, ownerId: questions.ownerId, runId: questions.runId }).from(questions).where(eq(questions.id, questionId));
+    const [asked] = await this.db
+      .select({ payload: questions.payload, kind: questions.kind, ownerId: questions.ownerId, runId: questions.runId })
+      .from(questions)
+      .where(eq(questions.id, questionId));
     // Nothing answers in a consulted agent's place: only its Job does (`answerConsult`).
     if (asked?.kind === "consult") throw new EngineError("NOT_FOUND", message("questions.notFound"));
     // A plugin update's Approval is answered item by item (`plugins.resolveConflict`), never whole.
-    if (asked?.payload.kind === "permission" && asked.payload.toolName === PLUGIN_UPDATE) throw new EngineError("INVALID", message("questions.answer.itemByItem"));
+    if (asked?.payload.kind === "permission" && asked.payload.toolName === PLUGIN_UPDATE)
+      throw new EngineError("INVALID", message("questions.answer.itemByItem"));
     if (asked) {
       const words = answerText({ payload: asked.payload, answer, answeredBy: by ?? null });
       if (words.length > TEXT || !storable(words)) throw new EngineError("INVALID", message("questions.answer.tooLong", { max: TEXT - 100 }));
@@ -1175,42 +1524,52 @@ export class Engine {
 
   /** In `tx`, the question locked: the answer recorded once, with what it remembers; undefined when it is no longer pending. */
   private async recordAnswer(tx: Tx, questionId: string, answer: Answer, by?: AnsweredBy) {
-    const [pending] = await tx.select().from(questions).where(and(eq(questions.id, questionId), eq(questions.status, "pending"))).for("update");
+    const [pending] = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
+      .for("update");
     if (!pending) return undefined;
-    if (answer.kind === "permission" && answer.decision === "allow-always" && (pending.remember || (pending.payload.kind === "permission" && pending.payload.toolName.startsWith("mcp__")))) throw new EngineError("INVALID", message("questions.answer.chooseScope"));
+    // Its run's content retention removed (a checkpoint's Approval outlives its run): its decision, no words.
+    const [run] = await tx.select({ removed: runs.contentRemovedAt }).from(runs).where(eq(runs.id, pending.runId));
+    if (run?.removed) answer = answerWithoutWords(answer);
+    if (
+      answer.kind === "permission" &&
+      answer.decision === "allow-always" &&
+      (pending.remember || (pending.payload.kind === "permission" && pending.payload.toolName.startsWith("mcp__")))
+    )
+      throw new EngineError("INVALID", message("questions.answer.chooseScope"));
     if (answer.kind === "permission" && answer.remember) {
-      if (answer.decision === "allow-always" || !by || !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by }))) throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
+      if (answer.decision === "allow-always" || !by || !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by })))
+        throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
     }
     const [q] = await tx
       .update(questions)
-      .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: by ?? null, ...(answer.kind === "permission" && answer.remember && answer.decision === "allow" ? { consumedAt: new Date() } : {}) })
+      .set({
+        status: "answered",
+        answer,
+        answeredAt: new Date(),
+        answeredBy: by ?? null,
+        ...(answer.kind === "permission" && answer.remember && answer.decision === "allow" ? { consumedAt: new Date() } : {}),
+      })
       .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
       .returning();
     if (!q) return undefined;
     // An agent's answer is its Job's write; one given for a deleted addressee, too.
-    const actor: Exclude<EventActor, { type: "step" }> = by?.type === "agent" ? { type: "job", runId: by.runId } : by?.type === "user" ? by : q.ownerId ? { type: "user", userId: q.ownerId } : { type: "job", runId: q.runId };
+    const actor: Exclude<EventActor, { type: "step" }> =
+      by?.type === "agent"
+        ? { type: "job", runId: by.runId }
+        : by?.type === "user"
+          ? by
+          : q.ownerId
+            ? { type: "user", userId: q.ownerId }
+            : { type: "job", runId: q.runId };
     await recordInteraction(tx, q, "answered", actor);
     return { q, actor };
   }
 
-  /** What a session's answer grants, in `tx`, before it goes to the session: an action that stops asking, or a proposal's items. */
+  /** What a session's answer grants, in `tx`, before it goes to the session: a proposal's items. */
   private async grantFromAnswer(tx: Tx, q: QuestionRow, answer: Answer, by?: AnsweredBy) {
-    // A person's "always allow" to a CLI session's approval of one of its agent's tools: that
-    // action stops asking on the agent, with the answer that was just taken (an answer that
-    // came second grants nothing). The answer is used up as it is given: the call it is for
-    // needs no approval any more, and it must not stay for a later one. When the name stands
-    // for nothing the agent chose, nothing is granted and the answer allows this call only:
-    // the runner must not stop prompting for a call the endpoint would still refuse, nor for
-    // an action of a runner tool the agent doesn't let run unasked.
-    if (by?.type === "user" && answer.kind === "permission" && answer.decision === "allow-always" && q.payload.kind === "permission" && q.payload.toolName.startsWith("mcp__")) {
-      const stopped = await stopAsking(tx, q.runId, q.payload.toolName, q.about);
-      const [settled] = await tx
-        .update(questions)
-        .set(stopped ? { consumedAt: new Date() } : { answer: { ...answer, decision: "allow" } })
-        .where(eq(questions.id, q.id))
-        .returning();
-      Object.assign(q, settled);
-    }
     // The Approval of a proposal: a person's yes approves its items, a no declines it, once.
     if (q.proposalId && answer.kind === "permission" && (answer.decision === "deny" || by?.type === "user")) {
       await settleProposal(tx, q.id, answer.decision !== "deny");
@@ -1219,10 +1578,15 @@ export class Engine {
 
   /** Once an answer committed: its metrics, and the sessions a remembered denial narrows. */
   private async answered(q: QuestionRow) {
-    const decision = q.answer?.kind === "permission" ? q.answer.decision : q.answer?.kind ?? "none";
-    counts.counter("dispand.questions.answered").add(1, { "dispand.question.kind": q.kind, "dispand.answer.decision": decision, "dispand.answer.by": q.answeredBy?.type ?? "user" });
-    counts.histogram("dispand.question.wait", { unit: "ms", description: "From a question to its answer" }).record(q.answeredAt!.getTime() - q.createdAt.getTime(), { "dispand.question.kind": q.kind });
-    if (q.remember?.subject.kind === "tool" && q.answer?.kind === "permission" && q.answer.remember && q.answer.decision === "deny") await this.narrowSessions(q.remember.subject.agentId, this.db, q.answer.remember === "run" ? q.runId : undefined);
+    const decision = q.answer?.kind === "permission" ? q.answer.decision : (q.answer?.kind ?? "none");
+    counts
+      .counter("dispand.questions.answered")
+      .add(1, { "dispand.question.kind": q.kind, "dispand.answer.decision": decision, "dispand.answer.by": q.answeredBy?.type ?? "user" });
+    counts
+      .histogram("dispand.question.wait", { unit: "ms", description: "From a question to its answer" })
+      .record(q.answeredAt!.getTime() - q.createdAt.getTime(), { "dispand.question.kind": q.kind });
+    if (q.remember?.subject.kind === "tool" && q.answer?.kind === "permission" && q.answer.remember && q.answer.decision === "deny")
+      await this.narrowSessions(q.remember.subject.agentId, this.db, q.answer.remember === "run" ? q.runId : undefined);
   }
 
   /**
@@ -1287,7 +1651,10 @@ export class Engine {
     const step = await this.toSession(tx, q, out);
     // It holds a slot: its answer goes once `tx` commits, as a refused consult's does (`settleConsult`).
     if (step) {
-      await tx.update(stepRuns).set({ pendingAction: { kind: "deliver" } }).where(eq(stepRuns.id, step.id));
+      await tx
+        .update(stepRuns)
+        .set({ pendingAction: { kind: "deliver" } })
+        .where(eq(stepRuns.id, step.id));
       out.push({ type: "slot", runId: step.runId, stepId: step.id });
     }
   }
@@ -1337,7 +1704,10 @@ export class Engine {
    */
   private async answerConsult(tx: Tx, run: RunRow, out: Out[]): Promise<void> {
     if (run.trigger.type !== "consult") return;
-    const [q] = await tx.select().from(questions).where(and(eq(questions.id, run.trigger.questionId), eq(questions.status, "pending")));
+    const [q] = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.id, run.trigger.questionId), eq(questions.status, "pending")));
     if (!q) return;
     const end = await consultEnd(tx, run);
     await this.deliverConsult(tx, q, end, run, out, end.outcome === "answered" ? "answered" : stoppedByHand(run) ? "stopped" : "failed");
@@ -1348,7 +1718,14 @@ export class Engine {
    * (`answerConsult`) or another Job's `questions_answer`: with why the asker may no longer have
    * it when a right was taken back since, else `answer`, as that Job's. False when it no longer waited.
    */
-  private async deliverConsult(tx: Tx, q: QuestionRow, answer: Extract<Answer, { kind: "consult" }>, by: Pick<RunRow, "id" | "agentId" | "snapshot">, out: Out[], outcome: "answered" | "failed" | "stopped"): Promise<boolean> {
+  private async deliverConsult(
+    tx: Tx,
+    q: QuestionRow,
+    answer: Extract<Answer, { kind: "consult" }>,
+    by: Pick<RunRow, "id" | "agentId" | "snapshot">,
+    out: Out[],
+    outcome: "answered" | "failed" | "stopped",
+  ): Promise<boolean> {
     const problem = await deliveryProblem(tx, q);
     const answeredBy: AnsweredBy = { type: "agent", agentId: by.agentId!, runId: by.id, name: by.snapshot?.name ?? (await agentName(tx, by.agentId!)) };
     return this.settleConsult(tx, q.id, problem ? failed(problem) : answer, answeredBy, out, problem && outcome === "answered" ? "failed" : outcome);
@@ -1374,7 +1751,10 @@ export class Engine {
       const locked = item.q.consultRunId ? await lockRun(tx, item.q.consultRunId) : undefined;
       const going = locked && ACTIVE_RUN.includes(locked.status) ? locked : undefined;
       const [answering] = await tx.select().from(runs).where(eq(runs.id, runId));
-      if (!(await this.deliverConsult(tx, item.q, { kind: "consult", outcome: "answered", text: storableText(text.slice(0, TEXT)) }, answering!, out, "answered"))) return false;
+      if (
+        !(await this.deliverConsult(tx, item.q, { kind: "consult", outcome: "answered", text: storableText(text.slice(0, TEXT)) }, answering!, out, "answered"))
+      )
+        return false;
       if (going) out.push({ type: "end", steps: await this.stopIn(tx, going.id, out) });
       return true;
     });
@@ -1383,7 +1763,14 @@ export class Engine {
   }
 
   /** Records a consult's answer (once: a row no longer pending is left as it is) and sends it on, like `answer` does in its transaction. */
-  private async settleConsult(tx: Tx, questionId: string, answer: Answer, by: AnsweredBy | null, out: Out[], outcome: "answered" | "refused" | "failed" | "stopped"): Promise<boolean> {
+  private async settleConsult(
+    tx: Tx,
+    questionId: string,
+    answer: Answer,
+    by: AnsweredBy | null,
+    out: Out[],
+    outcome: "answered" | "refused" | "failed" | "stopped",
+  ): Promise<boolean> {
     const [q] = await tx
       .update(questions)
       .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: by })
@@ -1394,7 +1781,10 @@ export class Engine {
     const step = await this.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
     if (step) {
-      await tx.update(stepRuns).set({ pendingAction: { kind: "deliver" } }).where(eq(stepRuns.id, step.id));
+      await tx
+        .update(stepRuns)
+        .set({ pendingAction: { kind: "deliver" } })
+        .where(eq(stepRuns.id, step.id));
       out.push({ type: "slot", runId: step.runId, stepId: step.id });
     }
     return true;
@@ -1407,14 +1797,24 @@ export class Engine {
    */
   private async expire(tx: Tx, where: SQL, out: Out[], stop?: StopReason): Promise<void> {
     // The consulted runs first (after their askers, `lockRun`), then the consults: the order a consulted run's end takes them in (`answerConsult`).
-    const consulted = await tx.select({ id: questions.consultRunId }).from(questions).where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)));
-    const going = await this.lockRuns(tx, consulted.flatMap((q) => (q.id ? [q.id] : [])));
+    const consulted = await tx
+      .select({ id: questions.consultRunId })
+      .from(questions)
+      .where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)));
+    const going = await this.lockRuns(
+      tx,
+      consulted.flatMap((q) => (q.id ? [q.id] : [])),
+    );
     const expired = await tx
       .update(questions)
       .set({ status: "expired" })
       .where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)))
       .returning();
-    await recordInteractions(tx, expired.filter((q) => q.kind !== "consult"), "expired");
+    await recordInteractions(
+      tx,
+      expired.filter((q) => q.kind !== "consult"),
+      "expired",
+    );
     for (const q of expired) {
       if (q.proposalId) await withdrawProposal(tx, q.id);
       out.push({ type: "question", question: questionView(q) });
@@ -1438,7 +1838,10 @@ export class Engine {
    */
   async endConsults(tx: Tx, workspaceId: string, agentIds: string[]): Promise<Out[]> {
     const out: Out[] = [];
-    const asking = tx.select({ id: runs.id }).from(runs).where(and(eq(runs.workspaceId, workspaceId), inArray(runs.agentId, agentIds)));
+    const asking = tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.agentId, agentIds)));
     const ofWorkspace = tx.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId));
     const inFlight = await tx
       .select()
@@ -1458,7 +1861,12 @@ export class Engine {
     }
     // The askers and the runs consulted for them (`lockRuns`), then the consults: the order a consulted run's end takes them in (`answerConsult`).
     const pending = ended.flatMap(({ q }) => (q.status === "pending" ? [q] : []));
-    const going = new Set(await this.lockRuns(tx, pending.flatMap((q) => [q.runId, ...(q.consultRunId ? [q.consultRunId] : [])])));
+    const going = new Set(
+      await this.lockRuns(
+        tx,
+        pending.flatMap((q) => [q.runId, ...(q.consultRunId ? [q.consultRunId] : [])]),
+      ),
+    );
     // Each stops as a person's stop does; its end answers its consult with the reason (`answerConsult`).
     for (const { consultRunId: id } of pending) if (id && going.has(id)) out.push({ type: "end", steps: await this.stopIn(tx, id, out, "consult-revoked") });
     for (const { q, problem } of ended) {
@@ -1498,7 +1906,15 @@ export class Engine {
     const ids = deleted.map((a) => a.id);
     if (ids.length === 0) return [];
     const out: Out[] = [];
-    const going = await this.lockRuns(tx, (await tx.select({ id: runs.id }).from(runs).where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))).map((r) => r.id));
+    const going = await this.lockRuns(
+      tx,
+      (
+        await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
+      ).map((r) => r.id),
+    );
     for (const id of going) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     for (const a of deleted) await tx.update(runs).set({ agentName: a.name }).where(eq(runs.agentId, a.id));
     // Their Jobs stay, their link cleared (`runs.agent_id` sets null).
@@ -1512,6 +1928,15 @@ export class Engine {
   questionChanged(workspaceId: string): void {
     this.questionChanges.publish(workspaceId, true);
     this.questionChanges.publish(ANY_WORKSPACE, true);
+  }
+
+  /**
+   * Tells `userId`'s streams of `workspaceId`, and theirs only, that what needs them changed with no
+   * question changing (a run of theirs failed, or its failure was acknowledged): another member
+   * learns nothing of it, and no push goes (`jobs/failures.ts`).
+   */
+  attentionChanged(workspaceId: string, userId: string): void {
+    this.questionChanges.publish(attentionKey(workspaceId, userId), true);
   }
 
   /** Sends on what a transaction that ended consults left to do (`endConsults`), once it committed. */
@@ -1560,7 +1985,10 @@ export class Engine {
         .where(eq(roots.id, rootId));
       // Chats paused at the checkpoint get a full idle period after its approval.
       const affected = tx.select({ id: runs.id }).from(runs).where(eq(runs.rootId, rootId));
-      await tx.update(stepRuns).set({ idleSince: new Date() }).where(and(inArray(stepRuns.runId, affected), eq(stepRuns.status, "running"), isNotNull(stepRuns.idleSince)));
+      await tx
+        .update(stepRuns)
+        .set({ idleSince: new Date() })
+        .where(and(inArray(stepRuns.runId, affected), eq(stepRuns.status, "running"), isNotNull(stepRuns.idleSince)));
       await pausedGauge(tx);
       return { goOn: rootId };
     }
@@ -1577,7 +2005,15 @@ export class Engine {
       .set({ processedAt: now })
       .where(and(eq(events.rootId, rootId), isNull(events.processedAt)))
       .returning({ id: events.id });
-    const going = await this.lockRuns(tx, (await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.rootId, rootId), inArray(runs.status, ACTIVE_RUN)))).map((r) => r.id));
+    const going = await this.lockRuns(
+      tx,
+      (
+        await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(eq(runs.rootId, rootId), inArray(runs.status, ACTIVE_RUN)))
+      ).map((r) => r.id),
+    );
     await audited({ events: dropped.length, jobs: going.length });
     const outs = new Map<string, Out[]>();
     const sessions: StepRow[] = [];
@@ -1595,7 +2031,10 @@ export class Engine {
    * start, its answers and messages, its resume); steps not started yet start as their runs advance.
    */
   private async goOn(rootId: string) {
-    const going = await this.db.select({ id: runs.id }).from(runs).where(and(eq(runs.rootId, rootId), inArray(runs.status, ACTIVE_RUN)));
+    const going = await this.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.rootId, rootId), inArray(runs.status, ACTIVE_RUN)));
     await this.openWaitingConsults(going.map((r) => r.id));
     for (const { id } of going) {
       const steps = await this.db
@@ -1629,7 +2068,11 @@ export class Engine {
           await rootGoingLocked(tx, asked.runId, null);
           await lockRun(tx, asked.runId);
         }
-        const [q] = await tx.select().from(questions).where(and(eq(questions.id, id), eq(questions.status, "pending"), isNull(questions.consultRunId))).for("update");
+        const [q] = await tx
+          .select()
+          .from(questions)
+          .where(and(eq(questions.id, id), eq(questions.status, "pending"), isNull(questions.consultRunId)))
+          .for("update");
         if (q) await this.openConsult(tx, q, out);
       });
       this.publish(out);
@@ -1649,9 +2092,17 @@ export class Engine {
     if (!action || (action.kind === "deliver" && step.status !== "running")) return;
     const out: Out[] = [];
     const got = await this.db.transaction(async (tx) => {
-      const got = action.kind === "deliver" ? await this.takeChatSlot(tx, step, out)
-        : step.harnessId ? await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action) : "working";
-      if (got === "working") await tx.update(stepRuns).set({ pendingAction: action }).where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, ACTIVE_STEP)));
+      const got =
+        action.kind === "deliver"
+          ? await this.takeChatSlot(tx, step, out)
+          : step.harnessId
+            ? await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action)
+            : "working";
+      if (got === "working")
+        await tx
+          .update(stepRuns)
+          .set({ pendingAction: action })
+          .where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, ACTIVE_STEP)));
       else if (action.kind !== "deliver") await pushStep(tx, step.id, out);
       return got;
     });
@@ -1683,11 +2134,16 @@ export class Engine {
     // The runner lost the session: answers and chat messages wait until the resume has carried
     // what it missed, as during a reconcile, or they would go to the lost session (which the runner
     // reports only once) and be marked delivered.
-    if (event.type === "error" && event.kind === "not-running") await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
+    // So did one stopped as its grant ended (`GRANT_ENDED`).
+    const lost = event.type === "error" && (event.kind === "not-running" || event.message === GRANT_ENDED);
+    if (lost) await this.holdingDeliveries(() => this.handleEvent(sessionId, event, from));
     else await this.handleEvent(sessionId, event, from);
     // The chat may be idle now (a replay too, if the process stopped before): its next queued message goes.
     if (SETTLING.has(event.type)) {
-      const [step] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, from.runnerId)));
+      const [step] = await this.db
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, from.runnerId)));
       if (step) await this.drainQueue(step.id);
     }
   }
@@ -1704,17 +2160,27 @@ export class Engine {
     // Words stream as many small events: those are counted, the others traced one by one.
     if (event.type === "text") return this.applyEvent(sessionId, event, from);
     // In its Job's trace: the runner message's own span is linked from it.
-    const [job] = await this.db.select({ traceId: runs.traceId, spanId: runs.spanId }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(eq(stepRuns.sessionId, sessionId));
-    return inJobTrace(job ?? {}, () => traces.startActiveSpan("engine.event", { attributes: { "dispand.event.type": event.type, "dispand.session.id": sessionId, "dispand.runner.id": from.runnerId } }, async (span) => {
-      try {
-        await this.applyEvent(sessionId, event, from);
-      } catch (err) {
-        recordError(span, errorKind(err));
-        throw err;
-      } finally {
-        span.end();
-      }
-    }));
+    const [job] = await this.db
+      .select({ traceId: runs.traceId, spanId: runs.spanId })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(eq(stepRuns.sessionId, sessionId));
+    return inJobTrace(job ?? {}, () =>
+      traces.startActiveSpan(
+        "engine.event",
+        { attributes: { "dispand.event.type": event.type, "dispand.session.id": sessionId, "dispand.runner.id": from.runnerId } },
+        async (span) => {
+          try {
+            await this.applyEvent(sessionId, event, from);
+          } catch (err) {
+            recordError(span, errorKind(err));
+            throw err;
+          } finally {
+            span.end();
+          }
+        },
+      ),
+    );
   }
 
   private async applyEvent(sessionId: string, event: CloudEvent, from: { runnerId: string; seq: number }): Promise<void> {
@@ -1724,23 +2190,42 @@ export class Engine {
       // A consult makes a Job in the asking Job's root: that root is locked first, as a
       // checkpoint's answer locks it before the runs and steps it stops.
       if (event.type === "question" && event.payload.kind === "consult") {
-        const [asking] = await tx.select({ workspaceId: runs.workspaceId }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(eq(stepRuns.sessionId, sessionId));
+        const [asking] = await tx
+          .select({ workspaceId: runs.workspaceId })
+          .from(stepRuns)
+          .innerJoin(runs, eq(runs.id, stepRuns.runId))
+          .where(eq(stepRuns.sessionId, sessionId));
         if (asking) await lockConsults(tx, asking.workspaceId);
-        const [asker] = await tx.select({ runId: stepRuns.runId }).from(stepRuns).where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
+        const [asker] = await tx
+          .select({ runId: stepRuns.runId })
+          .from(stepRuns)
+          .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
         if (asker) await lockRootOf(tx, asker.runId);
       }
       // The run before its step (`lockRun`). Words, which come many at a time, write only the step and its transcript.
       if (event.type !== "text") {
-        const [session] = await tx.select({ runId: stepRuns.runId }).from(stepRuns).where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
+        const [session] = await tx
+          .select({ runId: stepRuns.runId })
+          .from(stepRuns)
+          .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
         if (session) await lockRun(tx, session.runId);
       }
-      const [step] = await tx
-        .update(stepRuns)
-        .set({ eventSeq: from.seq, ...(event.type === "error" || event.type === "session-ended" ? {} : { lastActivityAt: new Date() }) })
-        .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
-        .returning();
+      const active = event.type !== "error" && event.type !== "session-ended";
+      const [step] =
+        active && from.runnerId !== CLOUD_SOURCE
+          ? await activeEvent(tx, { sessionId, runnerId: from.runnerId, seq: from.seq, at: new Date().toISOString() })
+          : await tx
+              .update(stepRuns)
+              .set({ eventSeq: from.seq, ...(active ? { lastActivityAt: new Date() } : {}) })
+              .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
+              .returning();
       if (!step) return null;
       annotate({ "dispand.job.id": step.runId, "dispand.step.id": step.id });
+      // Any event but words ends the step's messages: their parts fold into their text, under the step's row written above.
+      if (event.type !== "text") {
+        await foldParts(tx, step.id);
+        this.streamed.delete(step.id);
+      }
       return { step, next: await this.apply(tx, step, event, out, from.runnerId === CLOUD_SOURCE) };
     });
     if (!result) {
@@ -1855,11 +2340,18 @@ export class Engine {
         await this.advance(id);
       });
     }
+    // Runs that ended with a step left open and no session to close it: a Tool step a restart cut
+    // fails as above, and what else can't go on closes (`closeEnded`).
+    const ended = await this.db.selectDistinct({ id: runs.id }).from(runs).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(sessionlessEnded);
+    for (const { id } of ended)
+      await inRunScope(this.db, id, async () => {
+        await this.failInterruptedTools(id);
+        const out: Out[] = [];
+        await this.runTx(id, (tx) => this.closeEnded(tx, id, out));
+        this.publish(out);
+      });
     // Steps handed a slot to deliver answers and messages, or to resume, before the process stopped.
-    const handed = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId })
-      .from(stepRuns)
-      .where(handedStep);
+    const handed = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(handedStep);
     for (const { id, runId } of handed) await inRunScope(this.db, runId, () => this.handOver(id));
     // Steps held while their root was paused, whose root went on before the process could hand
     // them back (`goOn`): they take a slot now. Those of a root still paused stay held.
@@ -1872,11 +2364,7 @@ export class Engine {
     for (const { step } of held) await inRunScope(this.db, step.runId, () => this.wake(step));
     // Consults whose consulted run ended before the process could answer them, and consults of a
     // root that went on before the process could open them.
-    const unanswered = await this.db
-      .select({ run: runs })
-      .from(questions)
-      .innerJoin(runs, eq(runs.id, questions.consultRunId))
-      .where(unansweredConsult);
+    const unanswered = await this.db.select({ run: runs }).from(questions).innerJoin(runs, eq(runs.id, questions.consultRunId)).where(unansweredConsult);
     for (const { run } of unanswered) {
       const out: Out[] = [];
       await inRunScope(this.db, run.id, () => this.runTx(run.id, (tx) => this.answerConsult(tx, run, out)));
@@ -1912,7 +2400,11 @@ export class Engine {
   async redrain(): Promise<void> {
     if (!refuses(this.db)) return;
     const allowed = (organizationId: string) => !refusalOf(this.db, organizationId);
-    await eachScope(this.db, async (db) => (await redrainScopes(db)).filter((s) => allowed(s.organizationId!)), () => this.redrainHere(allowed));
+    await eachScope(
+      this.db,
+      async (db) => (await redrainScopes(db)).filter((s) => allowed(s.organizationId!)),
+      () => this.redrainHere(allowed),
+    );
   }
 
   private async redrainHere(allowed: (organizationId: string) => boolean): Promise<void> {
@@ -1963,7 +2455,8 @@ export class Engine {
       .innerJoin(roots, eq(roots.id, runs.rootId))
       .where(consultToOpen);
     for (const { runId, organizationId } of consults) if (allowed(organizationId)) await inRunScope(this.db, runId, () => this.openWaitingConsults([runId]));
-    if (handed || held.length || consults.length) spanEvent("engine.redrain", { "dispand.redrain.handed": handed, "dispand.redrain.held": held.length, "dispand.redrain.consults": consults.length });
+    if (handed || held.length || consults.length)
+      spanEvent("engine.redrain", { "dispand.redrain.handed": handed, "dispand.redrain.held": held.length, "dispand.redrain.consults": consults.length });
   }
 
   /**
@@ -1996,11 +2489,13 @@ export class Engine {
   async reconcile(runnerId: string, liveSessions: string[], connection?: string): Promise<void> {
     await this.holdingDeliveries(async () => {
       const steps = await this.db
-        .select({ step: stepRuns, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
+        .select({ step: stepRuns, run: runs.status, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
         .from(stepRuns)
         .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .where(and(eq(stepRuns.runnerId, runnerId), inArray(runs.status, ACTIVE_RUN), inArray(stepRuns.status, ACTIVE_STEP)));
-      for (const { step: listed, placed } of steps) {
+        .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP)));
+      // The sessions of runs that ended, each decided below and never ended again after.
+      const decided = new Set<string>();
+      for (const { step: listed, run, placed } of steps) {
         // Another process's session (the gate refuses): left as it is, neither failed nor found lost.
         if (this.gate && !(await this.admits("reconcile", listed))) continue;
         if (!placed) {
@@ -2008,6 +2503,32 @@ export class Engine {
           continue;
         }
         const sessionId = listed.sessionId!;
+        // Its run has ended (`closeEnded`): it goes on while its turn is under way on its live
+        // session, or while its start may still be on its way (written on this connection, or being
+        // written); otherwise it closes, and its live session is told to end.
+        if (!ACTIVE_RUN.includes(run)) {
+          decided.add(sessionId);
+          // Decided as below, once no start of it is under way, on the step as it is then (a
+          // sibling's close may have closed it, its session told to end then).
+          const claim = await this.claimSettled(listed);
+          if (!claim) continue;
+          try {
+            const { step } = claim;
+            const live = liveSessions.includes(sessionId);
+            // Going on, under its permissions narrowed, with what it missed: an answer given before its run ended.
+            if (live && turnUnderWay(step)) {
+              await this.adapter.narrowPermissions?.(sessionId);
+              await this.flush(step);
+              continue;
+            }
+            if (!live && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
+            await this.failNow(step, RUN_ENDED);
+            if (live) this.stopSession(sessionId, runnerId);
+          } finally {
+            claim.end();
+          }
+          continue;
+        }
         // Decided on the step as it is once no start of it is under way (one that was is waited for),
         // holding its start meanwhile: no other start of it settles while this decides. A start
         // written on the connection that reported came after its report: absent from it, the session
@@ -2019,7 +2540,10 @@ export class Engine {
           if (!liveSessions.includes(sessionId) && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
           if (step.resumeAfterSession) {
             if (liveSessions.includes(sessionId)) {
-              await this.db.update(stepRuns).set({ resumeAfterSession: null, pendingAction: null, startDeliveredAt: new Date(), startConnection: null }).where(eq(stepRuns.id, step.id));
+              await this.db
+                .update(stepRuns)
+                .set({ resumeAfterSession: null, pendingAction: null, startDeliveredAt: new Date(), startConnection: null })
+                .where(eq(stepRuns.id, step.id));
               await this.adapter.narrowPermissions?.(sessionId);
               // Nothing goes to a run that may not work now (`rootGoing`): it waits, held.
               if (holdsSlot(step)) {
@@ -2047,7 +2571,10 @@ export class Engine {
           // An idle CLI chat has no work to replay. Its next input can recover a missing process
           // through the runner's not-running reply, preserving the original idle deadline meanwhile.
           if (runnerId !== CLOUD_SOURCE && !liveSessions.includes(sessionId) && step.turnStatus === "idle") {
-            const [idle] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(and(eq(stepRuns.id, step.id), idleChat));
+            const [idle] = await this.db
+              .select({ id: stepRuns.id })
+              .from(stepRuns)
+              .where(and(eq(stepRuns.id, step.id), idleChat));
             if (idle) continue;
           }
           // Its root paused at a checkpoint, or its organization refused: nothing goes to it (a turn
@@ -2090,9 +2617,9 @@ export class Engine {
       // Sessions it still runs that no step still going is waiting on are ended: a stop that
       // never reached it, or a run deleted since (with its workflow or its agent). Decided from
       // the steps as they are now, not from the rows of the finished ones, which may be gone.
-      const going = new Set(steps.filter(({ placed }) => placed).map(({ step }) => step.sessionId));
+      const going = new Set(steps.filter(({ placed, run }) => placed && ACTIVE_RUN.includes(run)).map(({ step }) => step.sessionId));
       for (const sessionId of liveSessions) {
-        if (!going.has(sessionId) && !this.starts.has(sessionId)) this.stopSession(sessionId, runnerId);
+        if (!going.has(sessionId) && !decided.has(sessionId) && !this.starts.has(sessionId)) this.stopSession(sessionId, runnerId);
       }
     });
   }
@@ -2134,6 +2661,24 @@ export class Engine {
     const { step } = claim;
     const sessionId = step.sessionId!;
     const out: Out[] = [];
+    // Its run has ended: a lost session of it never resumes (`closeEnded`).
+    const [run] = await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
+    if (run && !ACTIVE_RUN.includes(run.status)) return this.failNow(step, RUN_ENDED);
+    // A chat whose harness was moved since starts fresh on the harness's runner instead (`followHarness`).
+    if (step.start?.interactive) {
+      const moved: Out[] = [];
+      const followed = await this.db.transaction(async (tx) => {
+        await lockRun(tx, step.runId);
+        const [now] = await tx
+          .select()
+          .from(stepRuns)
+          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
+          .for("update");
+        return now && followHarness(tx, now, moved, { refused: this.refused, secrets: this.secrets });
+      });
+      this.publish(moved);
+      if (followed) return this.advance(step.runId);
+    }
     // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`).
     if (!(await rootGoing(this.db, step.runId, this.refused))) {
       await this.db.transaction((tx) => this.hold(tx, step.id, { kind: "resume" }, out));
@@ -2169,18 +2714,39 @@ export class Engine {
     // What doesn't fit goes back at once, to follow as messages; what it carries is delivered once
     // the start is written, and goes back otherwise.
     const token = this.claimToken();
-    const unwritten = () => this.endClaim(token, async () => {
-      await this.giveBack(questions, token);
-      await this.giveBack(messages, token);
-    });
+    const unwritten = () =>
+      this.endClaim(token, async () => {
+        await this.giveBack(questions, token);
+        await this.giveBack(messages, token);
+      });
     let laterAnswers: QuestionRow[];
     let laterMessages: MessageRow[];
     try {
       // As claimed, checked again: a consult taken back since it was read goes as its refusal.
-      const taken = new Map((await this.claimInputs(questions, answered.map((q) => q.id), sessionId, token, true)).map((q) => [q.id, q]));
+      const taken = new Map(
+        (
+          await this.claimInputs(
+            questions,
+            answered.map((q) => q.id),
+            sessionId,
+            token,
+            true,
+          )
+        ).map((q) => [q.id, q]),
+      );
       const claimedAnswers = await Promise.all(answered.flatMap((q) => (taken.has(q.id) ? [this.checkedAnswer(taken.get(q.id)!)] : [])));
       const read = await undeliveredMessages(this.db, step.id);
-      const claimed = new Set((await this.claimInputs(messages, read.map((m) => m.id), sessionId, token, true)).map((m) => m.id));
+      const claimed = new Set(
+        (
+          await this.claimInputs(
+            messages,
+            read.map((m) => m.id),
+            sessionId,
+            token,
+            true,
+          )
+        ).map((m) => m.id),
+      );
       const unsent = read.filter((m) => claimed.has(m.id));
       const built = resumePrompt(
         step.cliSessionId ? null : step.start!.prompt,
@@ -2191,7 +2757,10 @@ export class Engine {
       ({ laterAnswers, laterMessages } = built);
       if (step.harness?.kind === "codex") {
         laterMessages.push(...unsent.slice(1));
-        await this.db.update(stepRuns).set({ codexInputId: built.messages[0]?.id ?? null }).where(eq(stepRuns.id, step.id));
+        await this.db
+          .update(stepRuns)
+          .set({ codexInputId: built.messages[0]?.id ?? null })
+          .where(eq(stepRuns.id, step.id));
       }
       await this.giveBack(questions, token, laterAnswers);
       await this.giveBack(messages, token, laterMessages);
@@ -2201,7 +2770,10 @@ export class Engine {
         // Nothing to resume (the CLI never reported its session): start afresh, in a new folder,
         // since the runner may have created the first one before it stopped.
         const runKey = `${step.runId}-${step.id}-${Date.now().toString(36)}`;
-        await this.db.update(stepRuns).set({ start: { ...step.start!, runKey } }).where(eq(stepRuns.id, step.id));
+        await this.db
+          .update(stepRuns)
+          .set({ start: { ...step.start!, runKey } })
+          .where(eq(stepRuns.id, step.id));
         start = { ...step.start!, runKey, prompt: built.prompt };
       }
       // Its run may have been stopped since the step was read: a stopped run never starts again.
@@ -2219,10 +2791,16 @@ export class Engine {
           // Written, this is the resume a slot was handed for, if one was: a hand-over that met this
           // claim finds it done (unwritten, it stays for the next one). A personal step's pause stays
           // (`apply` ignores its old worker's errors by it).
-          await this.db.update(stepRuns).set({ pendingAction: null }).where(and(eq(stepRuns.id, step.id), sql`${stepRuns.pendingAction}->>'kind' = 'resume'`, sql`${stepRuns.pendingAction}->'paused' is null`));
+          await this.db
+            .update(stepRuns)
+            .set({ pendingAction: null })
+            .where(and(eq(stepRuns.id, step.id), sql`${stepRuns.pendingAction}->>'kind' = 'resume'`, sql`${stepRuns.pendingAction}->'paused' is null`));
           return;
         }
-        await this.db.update(stepRuns).set({ resumeAfterSession: null, pendingAction: null }).where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
+        await this.db
+          .update(stepRuns)
+          .set({ resumeAfterSession: null, pendingAction: null })
+          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         await this.flush(step);
       };
       await this.launch(step.harness!, start, step, written, claim, unwritten);
@@ -2235,7 +2813,12 @@ export class Engine {
       const orphaned = await this.db
         .update(questions)
         .set({ orphaned: true })
-        .where(inArray(questions.id, laterAnswers.map((q) => q.id)))
+        .where(
+          inArray(
+            questions.id,
+            laterAnswers.map((q) => q.id),
+          ),
+        )
         .returning();
       for (const q of orphaned) this.deliverAnswer(q, step.placement);
     }
@@ -2245,7 +2828,10 @@ export class Engine {
 
   /** A Job's session resumed: its `job.started` row, `resumed`, with the harness and runner it runs on. */
   private async auditResume(step: StepRow) {
-    const [run] = await this.db.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, source: runs.source, agentId: runs.agentId }).from(runs).where(eq(runs.id, step.runId));
+    const [run] = await this.db
+      .select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, source: runs.source, agentId: runs.agentId })
+      .from(runs)
+      .where(eq(runs.id, step.runId));
     if (run?.source !== "agent") return;
     const harnessId = step.harness?.id ?? step.harnessId;
     const [h] = harnessId ? await this.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harnessId)) : [];
@@ -2288,8 +2874,21 @@ export class Engine {
    * flight until a turn ends after them. Codex may not have taken one: it is sent again.
    */
   private async dropSteers(tx: Tx, step: StepRow) {
-    const dropped = await tx.update(chatQueue).set({ state: "dispatched", updatedAt: new Date() }).where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "steering"))).returning({ id: chatQueue.id });
-    if (dropped.length && step.harness?.kind === "codex") await tx.update(messages).set({ deliveredAt: null }).where(inArray(messages.id, dropped.map((d) => d.id)));
+    const dropped = await tx
+      .update(chatQueue)
+      .set({ state: "dispatched", updatedAt: new Date() })
+      .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "steering")))
+      .returning({ id: chatQueue.id });
+    if (dropped.length && step.harness?.kind === "codex")
+      await tx
+        .update(messages)
+        .set({ deliveredAt: null })
+        .where(
+          inArray(
+            messages.id,
+            dropped.map((d) => d.id),
+          ),
+        );
   }
 
   private async unconfirm(tx: Tx, step: StepRow, out: Out[]) {
@@ -2302,8 +2901,14 @@ export class Engine {
     // a replacement start's own are its to settle.
     const sending = [...(this.sending.get(step.sessionId!) ?? [])];
     if (sending.length) {
-      await tx.update(messages).set({ delivering: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.delivering, sending)));
-      await tx.update(questions).set({ delivering: null }).where(and(eq(questions.sessionId, step.sessionId!), inArray(questions.delivering, sending)));
+      await tx
+        .update(messages)
+        .set({ delivering: null })
+        .where(and(eq(messages.stepRunId, step.id), inArray(messages.delivering, sending)));
+      await tx
+        .update(questions)
+        .set({ delivering: null })
+        .where(and(eq(questions.sessionId, step.sessionId!), inArray(questions.delivering, sending)));
     }
     // The new session of a reopened chat has not received any old transcript messages.
     if (step.resumeAfterSession && !step.startDeliveredAt) return;
@@ -2312,8 +2917,14 @@ export class Engine {
     await tx
       .update(messages)
       .set({ deliveredAt: null })
-      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), gte(messages.deliveredAt, since),
-        step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined));
+      .where(
+        and(
+          eq(messages.stepRunId, step.id),
+          eq(messages.role, "user"),
+          gte(messages.deliveredAt, since),
+          step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined,
+        ),
+      );
     await tx
       .update(questions)
       .set({ deliveredAt: null, orphaned: true })
@@ -2337,10 +2948,23 @@ export class Engine {
   private async checkedAnswer(q: QuestionRow): Promise<QuestionRow> {
     if (q.remember && q.answer?.kind === "permission" && q.answer.decision === "allow") {
       const current = await toolAnswerPermission(this.db, q);
-      if (current === "deny") return { ...q, answer: { kind: "permission", decision: "deny", message: "This tool permission changed before the answer was delivered." } };
-      if (q.answer.remember && current === "once") { const { remember: _scope, ...answer } = q.answer; void _scope; return { ...q, answer }; }
+      if (current === "deny")
+        return { ...q, answer: { kind: "permission", decision: "deny", message: "This tool permission changed before the answer was delivered." } };
+      if (q.answer.remember && current === "once") {
+        const { remember: _scope, ...answer } = q.answer;
+        void _scope;
+        return { ...q, answer };
+      }
     }
-    if (q.about?.toolId && q.payload.kind === "permission" && q.answer?.kind === "permission" && q.answer.decision === "allow-always" && !(await runnerGrantCurrent(this.db, q.runId, q.payload.toolName, q.about))) return { ...q, answer: { ...q.answer, decision: "allow" } };
+    // Only an "always allow" stored before `recordAnswer` refused it on these questions gets here.
+    if (
+      q.about?.toolId &&
+      q.payload.kind === "permission" &&
+      q.answer?.kind === "permission" &&
+      q.answer.decision === "allow-always" &&
+      !(await runnerGrantCurrent(this.db, q.runId, q.payload.toolName, q.about))
+    )
+      return { ...q, answer: { ...q.answer, decision: "allow" } };
     if (q.kind !== "consult" || q.answer?.kind !== "consult") return q;
     // A failure too: its reason may quote the consulted Job's error.
     const problem = await deliveryProblem(this.db, q);
@@ -2358,22 +2982,75 @@ export class Engine {
     if (!step.start?.interactive || !step.sessionId) return;
     const turnId = activity?.turnId ?? (status === "unknown" ? null : step.turnId);
     const interruptible = activity?.interruptible ?? false;
-    const [changed] = await tx.update(stepRuns).set({ turnStatus: status, turnId, interruptible, ...(status === "running" ? { idleSince: null } : {}), ...(status === "unknown" || (activity && activity.turnId !== step.turnId) ? { interruptAfterPosition: null } : {}) })
-      .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId), inArray(stepRuns.status, OPEN_STEP), or(sql`${stepRuns.turnStatus} <> ${status}`, sql`${stepRuns.turnId} IS DISTINCT FROM ${turnId}`, sql`${stepRuns.interruptible} <> ${interruptible}`))).returning();
+    const [changed] = await tx
+      .update(stepRuns)
+      .set({
+        turnStatus: status,
+        turnId,
+        interruptible,
+        ...(status === "running" ? { idleSince: null } : {}),
+        ...(status === "unknown" || (activity && activity.turnId !== step.turnId) ? { interruptAfterPosition: null } : {}),
+      })
+      .where(
+        and(
+          eq(stepRuns.id, step.id),
+          eq(stepRuns.sessionId, step.sessionId),
+          inArray(stepRuns.status, OPEN_STEP),
+          or(sql`${stepRuns.turnStatus} <> ${status}`, sql`${stepRuns.turnId} IS DISTINCT FROM ${turnId}`, sql`${stepRuns.interruptible} <> ${interruptible}`),
+        ),
+      )
+      .returning();
     if (!changed) return;
     out.push({ type: "step", step: stepView(changed) });
     spanEvent("engine.turn", { "dispand.step.id": step.id, "dispand.run.id": step.runId, "dispand.turn.status": status });
-    const [run] = await tx.select({ workspaceId: runs.workspaceId, source: runs.source, agentId: runs.agentId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, step.runId));
-    if (run?.source === "agent") await recordAudit(tx, {
-      workspaceId: run.workspaceId,
-      ownerId: run.ownerId,
-      actor: { type: "job", runId: step.runId },
-      agentId: run.agentId,
-      jobId: step.runId,
-      action: "job.turn",
-      resource: { type: "job", id: step.runId },
-      details: { status },
-    });
+    const [run] = await tx
+      .select({ workspaceId: runs.workspaceId, source: runs.source, agentId: runs.agentId, ownerId: runs.ownerId })
+      .from(runs)
+      .where(eq(runs.id, step.runId));
+    if (run?.source === "agent")
+      await recordAudit(tx, {
+        workspaceId: run.workspaceId,
+        ownerId: run.ownerId,
+        actor: { type: "job", runId: step.runId },
+        agentId: run.agentId,
+        jobId: step.runId,
+        action: "job.turn",
+        resource: { type: "job", id: step.runId },
+        details: { status },
+      });
+  }
+
+  /** Words: a part of the step's message under way, or the first of a new message (the ones before it ended). */
+  private async text(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "text" }>, out: Out[]): Promise<void> {
+    const [last] = await lastOfStep(tx, { stepId: step.id });
+    // Words of the message under way are one more part of it: a part writes only its delta.
+    if (last?.role === "assistant" && !event.newMessage) {
+      const held = this.streamed.get(step.id);
+      const before = held?.messageId === last.id && held.part === last.latestPart ? held.text : await wholeText(tx, last.id);
+      // Once at its bound, a message takes no more: what it holds stays one contiguous prefix of the reply.
+      if (before.length >= MAX_MESSAGE_TEXT) return;
+      const [part] = await addPart(tx, { messageId: last.id, text: event.delta });
+      const text = before + event.delta;
+      this.streamed.set(step.id, { messageId: last.id, text, part: part!.id });
+      out.push({ type: "message", message: messageView({ ...last, text }) });
+      return;
+    }
+    // A message the harness says is new gets its own row: rows alone can't show where the reply to a message
+    // taken mid-turn begins (that message's row may precede the reply before it). The step's messages before it ended.
+    await foldParts(tx, step.id);
+    this.streamed.delete(step.id);
+    const [row] = await tx
+      .insert(messages)
+      .values({
+        id: newId("msg"),
+        ownerId: await personOf(tx, step.runId),
+        runId: step.runId,
+        stepRunId: step.id,
+        role: "assistant",
+        text: event.delta,
+      })
+      .returning();
+    out.push({ type: "message", message: messageView(row!) });
   }
 
   /**
@@ -2388,25 +3065,43 @@ export class Engine {
       case "record-start": {
         if (!own || (step.start?.interactive && step.turnId !== event.turnId)) return null;
         const { toolCallId, turnId, args } = event;
-        const [row] = await tx.insert(messages).values({
-          id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id,
-          role: "tool", text: "rows_get", toolCall: { toolCallId, turnId, args },
-        }).returning();
+        const [row] = await tx
+          .insert(messages)
+          .values({
+            id: newId("msg"),
+            ownerId: await personOf(tx, step.runId),
+            runId: step.runId,
+            stepRunId: step.id,
+            role: "tool",
+            text: "rows_get",
+            toolCall: { toolCallId, turnId, args },
+          })
+          .returning();
         out.push({ type: "message", message: messageView(row!) });
         return null;
       }
       case "record-result": {
         if (!own || (step.start?.interactive && step.turnId !== event.turnId)) return null;
         const { toolCallId, turnId, args, record } = event;
-        const [row] = await tx.update(messages).set({ result: { toolCallId, turnId, args, record } }).where(and(
-          eq(messages.stepRunId, step.id), eq(messages.role, "tool"),
-          sql`${messages.toolCall}->>'toolCallId' = ${toolCallId}`,
-          sql`${messages.toolCall}->>'turnId' = ${turnId}`,
-        )).returning();
+        const [row] = await tx
+          .update(messages)
+          .set({ result: { toolCallId, turnId, args, record } })
+          .where(
+            and(
+              eq(messages.stepRunId, step.id),
+              eq(messages.role, "tool"),
+              sql`${messages.toolCall}->>'toolCallId' = ${toolCallId}`,
+              sql`${messages.toolCall}->>'turnId' = ${turnId}`,
+            ),
+          )
+          .returning();
         if (row) out.push({ type: "message", message: messageView(row) });
         return null;
       }
       case "session-ended":
+        // The worker its grant's end stopped mid-turn is gone: its action goes on, every check run again (`resumeClaimed`).
+        // Not a chat whose resumed turn has ended since (idle): the reason stays on its row after a resume, as every pause's does.
+        if (step.placement?.kind === "personal" && step.pendingAction?.paused === "grant" && !step.working && step.turnStatus !== "idle") return "resume";
         // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
         // next input starts a fresh worker (`chatInput`).
         if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
@@ -2416,7 +3111,10 @@ export class Engine {
       case "turn-start":
         // Provider activity proves the admitted input arrived, even if its socket write is still settling.
         if (step.harness?.kind === "codex" && step.codexInputId) {
-          await tx.update(messages).set({ deliveredAt: new Date() }).where(eq(messages.id, step.codexInputId));
+          await tx
+            .update(messages)
+            .set({ deliveredAt: new Date(), writtenAt: sql`coalesce(${messages.writtenAt}, now())` })
+            .where(eq(messages.id, step.codexInputId));
           await tx.update(questions).set({ deliveredAt: new Date() }).where(eq(questions.id, step.codexInputId));
         }
         if (step.turnId && step.turnId !== event.turnId) {
@@ -2430,8 +3128,18 @@ export class Engine {
         // message instead: in flight until the end of the turn it starts (the harness reports no end
         // of the turn it missed while it waits), Codex's input of that turn like an admitted one.
         const steered = event.outcome === "steered";
-        const [item] = await tx.update(chatQueue).set({ state: "dispatched", ...(steered ? { ackedAt: new Date() } : {}), updatedAt: new Date() })
-          .where(and(eq(chatQueue.id, event.requestId), eq(chatQueue.stepRunId, step.id), steered ? or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt))) : eq(chatQueue.state, "steering")))
+        const [item] = await tx
+          .update(chatQueue)
+          .set({ state: "dispatched", ...(steered ? { ackedAt: new Date() } : {}), updatedAt: new Date() })
+          .where(
+            and(
+              eq(chatQueue.id, event.requestId),
+              eq(chatQueue.stepRunId, step.id),
+              steered
+                ? or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))
+                : eq(chatQueue.state, "steering"),
+            ),
+          )
           .returning({ id: chatQueue.id });
         if (item && !steered && step.harness?.kind === "codex") await tx.update(stepRuns).set({ codexInputId: item.id }).where(eq(stepRuns.id, step.id));
         spanEvent("engine.queue", { "dispand.queue.action": event.outcome === "steered" ? "steered" : "steer-queued", "dispand.step.id": step.id });
@@ -2443,29 +3151,9 @@ export class Engine {
       case "cli-session":
         await tx.update(stepRuns).set({ cliSessionId: event.cliSessionId }).where(eq(stepRuns.id, step.id));
         return null;
-      case "text": {
-        const [last] = await tx
-          .select({ id: messages.id, role: messages.role })
-          .from(messages)
-          .where(eq(messages.stepRunId, step.id))
-          .orderBy(desc(messages.position))
-          .limit(1);
-        // A message the harness says is new gets its own row: rows alone can't show where the reply to a message
-        // taken mid-turn begins (that message's row may precede the reply before it).
-        const [row] =
-          last?.role === "assistant" && !event.newMessage
-            ? await tx
-                .update(messages)
-                .set({ text: sql`${messages.text} || ${event.delta}` })
-                .where(eq(messages.id, last.id))
-                .returning()
-            : await tx
-                .insert(messages)
-                .values({ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id, role: "assistant", text: event.delta })
-                .returning();
-        out.push({ type: "message", message: messageView(row!) });
+      case "text":
+        await this.text(tx, step, event, out);
         return null;
-      }
       case "tool": {
         if (event.status !== "started") return null;
         const [row] = await tx
@@ -2476,9 +3164,21 @@ export class Engine {
         return null;
       }
       case "question": {
+        // Its run has ended: nobody is asked, and no slot would take the answer to it (`closeEnded`).
+        const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
+        if (run && !ACTIVE_RUN.includes(run.status)) {
+          await this.fail(tx, step, RUN_ENDED, out);
+          out.push({ type: "end", steps: [step] });
+          return null;
+        }
         // A call of one of the Job's exposed tools is asked under a short name, a runner tool's
         // under its session server's: say which tool and action it is.
-        const offer = await offerForQuestion(tx, { sessionId: step.sessionId!, questionId: event.questionId, payload: event.payload, harness: step.harness?.kind });
+        const offer = await offerForQuestion(tx, {
+          sessionId: step.sessionId!,
+          questionId: event.questionId,
+          payload: event.payload,
+          harness: step.harness?.kind,
+        });
         // A question to a person outside a chat is an escalation: it goes where its hops say
         // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
         // person talking is asked, whatever the mode and whatever `to` names.
@@ -2492,7 +3192,7 @@ export class Engine {
             addresseeId: event.payload.kind === "consult" ? null : addressee,
             route: routed?.route ?? null,
             // A routed question's first hop has 72 h (`sweepEscalations`).
-            answerBy: routed ? answerBy() : null,
+            answerBy: routed ? answerBy(routed.route.hop) : null,
             // A personal action's: the worker that asks it, by its grant (`personalAnswer`).
             grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
             runId: step.runId,
@@ -2503,7 +3203,10 @@ export class Engine {
             kind: event.payload.kind === "permission" ? "approval" : event.payload.kind === "consult" ? "consult" : "question",
             about: offer?.about ?? null,
             remember: offer?.remember ?? null,
-            payload: event.payload.kind === "permission" && (offer || event.payload.toolName.startsWith("mcp__")) ? { ...event.payload, canAlwaysAllow: false } : withoutTo(event.payload),
+            payload:
+              event.payload.kind === "permission" && (offer || event.payload.toolName.startsWith("mcp__"))
+                ? { ...event.payload, canAlwaysAllow: false }
+                : withoutTo(event.payload),
             status: "pending",
           })
           .onConflictDoNothing()
@@ -2532,7 +3235,10 @@ export class Engine {
         if (step.placement?.kind === "personal") await endStepGrants(tx, step.id, "turn-end");
         if (step.start?.interactive && !step.idleSince) await tx.update(stepRuns).set({ idleSince: new Date() }).where(eq(stepRuns.id, step.id));
         // The messages sent before it are acknowledged: the next queued one may go.
-        await tx.update(chatQueue).set({ ackedAt: new Date() }).where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
+        await tx
+          .update(chatQueue)
+          .set({ ackedAt: new Date() })
+          .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
         if (step.start?.interactive && step.harness?.kind === "codex") {
           if (step.turnId && step.interruptAfterPosition !== null) await this.withdrawTurn(tx, step, step.turnId, out);
           else await release(tx, step, out, this.refused);
@@ -2566,6 +3272,18 @@ export class Engine {
         }
         return (await this.complete(tx, step, { result: event.text }, out)) ? "advance" : null;
       case "error":
+        // Its runner stopped this personal worker because its grant ended (`GRANT_ENDED`, whatever kind marks it):
+        // its enrollment ended, a check denied it, or its deadline passed while Dispand couldn't renew it. The
+        // engine's own pause ended it, or it was between turns: nothing more, as at its retirement. Mid-turn,
+        // its session is lost and it pauses for why; when its checks still pass, until its worker is gone
+        // (`grant`, `session-ended`). It goes on only on a fresh grant, every check run again.
+        if (step.placement?.kind === "personal" && event.message === GRANT_ENDED && ACTIVE_STEP.includes(step.status)) {
+          if (!step.working && (step.pendingAction?.paused || step.turnStatus === "idle")) return null;
+          const checked = await checkPlacement(tx, step.id);
+          await this.unconfirm(tx, step, out);
+          await this.pauseIn(tx, step.id, { kind: "resume" }, checked.kind === "paused" ? checked.reason : "grant", out);
+          return null;
+        }
         // A personal step this engine paused had its grant, and so its worker, ended by that pause: whatever that
         // worker reports fails nothing and resumes nothing; the step waits for its recovery. A replacement holds a
         // grant of its own, and its errors count.
@@ -2599,8 +3317,13 @@ export class Engine {
       const nodes = new Map(nodesOf(def).map((n) => [n.id, n]));
       let changed = false;
       const scheduledFor = run.trigger.type === "schedule" ? new Date(run.trigger.scheduledFor) : run.createdAt;
-      const outputs = run.trigger.type === "event" || run.trigger.type === "poll" || run.trigger.type === "consult" || run.trigger.type === "stem" ? run.trigger.outputs : undefined;
-      for (const action of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) })) {
+      const outputs =
+        run.trigger.type === "event" || run.trigger.type === "poll" || run.trigger.type === "consult" || run.trigger.type === "stem"
+          ? run.trigger.outputs
+          : undefined;
+      for (const [i, action] of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) }).entries()) {
+        // An action before it may have failed the run (a start's `failNow`, or a Tool's call already settled): nothing more of the batch applies.
+        if (i > 0 && !ACTIVE_RUN.includes((await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status)) return;
         const out: Out[] = [];
         if (action.type === "finish") {
           await this.runTx(runId, (tx) => this.finishRun(tx, runId, action.status, null, out));
@@ -2626,8 +3349,7 @@ export class Engine {
           if (ran === "failed") return;
           changed = ran === "succeeded" || changed;
           continue;
-        }
-        else if (action.type === "tool") await this.startTool(run, def, steps, step, out);
+        } else if (action.type === "tool") await this.startTool(run, def, steps, step, out);
         else if (action.type === "fail") {
           // The run fails with the step: nothing else of it starts.
           await this.runTx(runId, (tx) => this.fail(tx, step, action.error, out));
@@ -2659,7 +3381,13 @@ export class Engine {
         .returning();
       if (!claimed) return null;
       // A workflow run (the only one with data steps) records its workflow's creator, or none once they're deleted.
-      const ran = await runDataStep(tx, { ownerId: run.ownerId, workspaceId: run.workspaceId, step: node, values, actor: { type: "step", runId: run.id, stepId: step.id } });
+      const ran = await runDataStep(tx, {
+        ownerId: run.ownerId,
+        workspaceId: run.workspaceId,
+        step: node,
+        values,
+        actor: { type: "step", runId: run.id, stepId: step.id },
+      });
       if ("error" in ran) await this.fail(tx, claimed, ran.error, out);
       else await this.complete(tx, claimed, ran.outputs, out);
       return ran;
@@ -2732,16 +3460,20 @@ export class Engine {
   /** A step's session, started in its own span (inside the Job's, for a Job). */
   private startSession(run: RunRow, def: WorkflowDef, steps: StepRow[], node: WorkflowNode, step: StepRow): Promise<void> {
     const traced = () =>
-      traces.startActiveSpan("engine.session.start", { attributes: { "dispand.run.id": run.id, "dispand.step.id": step.id, "dispand.node.id": node.id } }, async (span) => {
-        try {
-          await this.openSession(run, def, steps, node, step);
-        } catch (err) {
-          recordError(span, errorKind(err));
-          throw err;
-        } finally {
-          span.end();
-        }
-      });
+      traces.startActiveSpan(
+        "engine.session.start",
+        { attributes: { "dispand.run.id": run.id, "dispand.step.id": step.id, "dispand.node.id": node.id } },
+        async (span) => {
+          try {
+            await this.openSession(run, def, steps, node, step);
+          } catch (err) {
+            recordError(span, errorKind(err));
+            throw err;
+          } finally {
+            span.end();
+          }
+        },
+      );
     return run.source === "agent" ? inJobTrace(run, () => withJob(run.id, traced)) : traced();
   }
 
@@ -2752,7 +3484,7 @@ export class Engine {
     if ("problem" in resolved) return this.failNow(step, resolved.problem);
     const { systemPrompt, h, harness, runnerRow, placement } = resolved;
     const values = valuesFor(def, steps, node.id, step.iteration);
-    const prompt = renderTemplate(node.prompt ?? "", values);
+    const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
     // A chat started again without its transcript (gone, or its harness changed) is told the
     // conversation so far: a session's own transcript is the only history it reads.
     const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), TEXT - prompt.length - 2) : "";
@@ -2764,7 +3496,11 @@ export class Engine {
       systemPrompt,
       prompt: earlier ? [prompt, earlier].filter(Boolean).join("\n\n") : prompt,
       expectedOutputs:
-        deriveExpectedOutputs(def, await loadTableSchemas(this.db, run.workspaceId, tableIdsOf(def)), await loadToolSchemas(this.db, run.workspaceId, toolIdsOf(def)))[node.id] ?? [],
+        deriveExpectedOutputs(
+          def,
+          await loadTableSchemas(this.db, run.workspaceId, tableIdsOf(def)),
+          await loadToolSchemas(this.db, run.workspaceId, toolIdsOf(def)),
+        )[node.id] ?? [],
       interactive: node.kind === "trigger",
       ...(run.snapshot?.only ? { restricted: true as const } : {}),
     };
@@ -2777,7 +3513,12 @@ export class Engine {
     // A runner session lists as many as the protocol carries (sorted by name), and offers only those.
     const targets = isCloud(harness) ? [...consults, ...people] : [...consults.slice(0, 50), ...people.slice(0, 50)];
     if (targets.length) start.askTargets = targets;
-    const [modes] = job ? await this.db.select({ consult: agents.consultMode, escalate: agents.escalateMode, prefer: agents.preferAgents }).from(agents).where(eq(agents.id, run.agentId!)) : [];
+    const [modes] = job
+      ? await this.db
+          .select({ consult: agents.consultMode, escalate: agents.escalateMode, prefer: agents.preferAgents })
+          .from(agents)
+          .where(eq(agents.id, run.agentId!))
+      : [];
     // With escalation on, a question with nobody named reaches a person (`firstHop`): `ask` is offered even with nobody listed.
     if (modes && modes.escalate !== "disabled") start.escalate = true;
     if (modes?.prefer && modes.consult !== "disabled" && modes.escalate !== "disabled") start.preferAgents = true;
@@ -2800,14 +3541,29 @@ export class Engine {
         await this.hold(tx, step.id, { kind: "start" }, held);
         return [];
       }
-      const life = { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, resource: { type: "job", id: run.id } } as const;
+      const life = {
+        workspaceId: run.workspaceId,
+        ownerId: run.ownerId,
+        actor: { type: "job", runId: run.id },
+        agentId: run.agentId,
+        jobId: run.id,
+        resource: { type: "job", id: run.id },
+      } as const;
       if ((await take(tx, { id: step.id, harnessId: h.id }, cls, this.refused)) === "queued") {
         if (run.source === "agent") await recordAudit(tx, { ...life, action: "job.queued", details: { harnessId: h.id, harnessName: h.name } });
         return [undefined, (await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)))[0]];
       }
       const begun = await tx
         .update(stepRuns)
-        .set({ status: "running", sessionId: start.sessionId, harness, runnerId: isCloud(harness) ? CLOUD_SOURCE : harness.runnerId, start, startedAt: new Date(), pendingAction: null })
+        .set({
+          status: "running",
+          sessionId: start.sessionId,
+          harness,
+          runnerId: isCloud(harness) ? CLOUD_SOURCE : harness.runnerId,
+          start,
+          startedAt: new Date(),
+          pendingAction: null,
+        })
         .where(eq(stepRuns.id, step.id))
         .returning();
       if (run.source === "agent") {
@@ -2834,7 +3590,14 @@ export class Engine {
    * waiting for it to arrive: every start, first or sent again, goes this way. It claims the
    * session's start first (`claimStart`), unless its caller holds `claim` for it.
    */
-  private async launch(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, claim?: StartClaim, unwritten?: () => Promise<void>) {
+  private async launch(
+    harness: Harness,
+    start: StartParams,
+    step: StepRow,
+    written?: () => Promise<void>,
+    claim?: StartClaim,
+    unwritten?: () => Promise<void>,
+  ) {
     // Asked once per start: a caller holding `claim` asked before deciding on it.
     if (!claim && this.gate && !(await this.admits("launch", step))) return;
     // A start already under way, or one written since `step` was read: this one would repeat it,
@@ -2843,14 +3606,23 @@ export class Engine {
     if (!own) return;
     try {
       const sent = await withMemory(this.db, harness, step, start);
+      // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
+      if (!sent) return await this.failNow(step, STATE_UNREADABLE);
       // Stopped while its memory was read: it never starts. A stop committed after this read is sent
       // after the start, on the same connection.
       const [now] = await this.db.select({ status: stepRuns.status, placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, step.id));
       if (!now || !ACTIVE_STEP.includes(now.status)) return;
       // A personal action gets a grant of its own for this start, after its checks; or it pauses.
-      const issued = now.placement?.kind === "personal"
-        ? await issueGrant(this.db, step.id, (tx, grant) => this.auditPersonal(tx, step.id, "job.grantIssued", { grantId: grant.id, enrollmentId: grant.enrollmentId, ...(step.runnerId ? { runnerId: step.runnerId } : {}) }))
-        : null;
+      const issued =
+        now.placement?.kind === "personal"
+          ? await issueGrant(this.db, step.id, (tx, grant) =>
+              this.auditPersonal(tx, step.id, "job.grantIssued", {
+                grantId: grant.id,
+                enrollmentId: grant.enrollmentId,
+                ...(step.runnerId ? { runnerId: step.runnerId } : {}),
+              }),
+            )
+          : null;
       if (issued && "paused" in issued) {
         await this.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
         return;
@@ -2868,25 +3640,60 @@ export class Engine {
   private async pausePersonal(stepId: string, action: PendingAction, reason: Paused) {
     const out: Out[] = [];
     await this.db.transaction(async (tx) => {
-      // The step's row first, then its grants, as a turn's end does.
-      const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+      // Its run first, as every path that changes a run's row and its steps (the token below; `lockRun`).
+      const [step] = await tx.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, stepId));
       if (!step) return;
-      // Its slot goes back even mid-turn: nothing it waits for was sent.
-      await release(tx, step, out, this.refused);
-      await endStepGrants(tx, stepId, "paused");
-      await this.hold(tx, stepId, action, out);
-      // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
-      const [held] = await tx.update(stepRuns).set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason })}::jsonb` })
-        .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction))).returning();
-      if (held) {
-        out.push({ type: "step", step: stepView(held) });
-        // Answers it had taken in but not yet delivered now wait for its recovery.
-        const recorded = await tx.select().from(questions).where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
-        for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
-      }
-      await this.auditPersonal(tx, stepId, "job.paused", { reason });
+      await lockRun(tx, step.runId);
+      await this.pauseIn(tx, stepId, action, reason, out);
     });
     this.publish(out);
+  }
+
+  /** `pausePersonal` inside `tx`, its run locked, what it tells left in `out`. */
+  private async pauseIn(tx: Tx, stepId: string, action: PendingAction, reason: Paused, out: Out[]) {
+    // The step's row first, then its grants, as a turn's end does.
+    const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+    if (!step) return;
+    // Its slot goes back even mid-turn: nothing it waits for was sent.
+    await release(tx, step, out, this.refused);
+    await endStepGrants(tx, stepId, "paused");
+    // The Job's token its stopped worker held dies with the pause: a resume's start reads the new one (`jobTokenOf`), as a reopened chat's does.
+    const [run] = await tx.select({ tokenHash: runs.tokenHash, workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId));
+    if (this.secrets && run?.tokenHash) {
+      const token = issueJobToken(this.secrets, step.runId);
+      await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+    }
+    await this.hold(tx, stepId, action, out);
+    // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
+    const [held] = await tx
+      .update(stepRuns)
+      .set({ pendingAction: sql`${stepRuns.pendingAction} || ${JSON.stringify({ paused: reason } satisfies Partial<PendingAction>)}::jsonb` })
+      .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction)))
+      .returning();
+    if (held) {
+      out.push({ type: "step", step: stepView(held) });
+      // Answers it had taken in but not yet delivered now wait for its recovery.
+      const recorded = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
+      for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
+    }
+    // Told once per pause: a re-check (each reconnect resumes it) that finds it paused for the same reason since
+    // its last grant, or its reopening (a new action), pauses nothing new. Read from its trail, not its row, whose
+    // reason outlives a resume. By id: assigned once the step's row is locked, as those rows' are.
+    const [last] = run
+      ? await tx
+          .select({ action: audit.action, details: audit.details })
+          .from(audit)
+          .where(
+            and(eq(audit.workspaceId, run.workspaceId), eq(audit.jobId, step.runId), inArray(audit.action, ["job.paused", "job.grantIssued", "job.reopened"])),
+          )
+          .orderBy(desc(audit.id))
+          .limit(1)
+      : [];
+    if (last?.action === "job.paused" && last.details?.reason === reason) return;
+    await this.auditPersonal(tx, stepId, "job.paused", { reason });
     counts.counter("dispand.personal.pauses").add(1, { "dispand.pause.reason": reason });
     emitLog("engine", "info", "personal action paused", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
   }
@@ -2951,10 +3758,15 @@ export class Engine {
     const row = await this.db.transaction(async (tx) => {
       // The step's row first, as a pause does.
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, q.stepRunId!)).for("update");
-      const [row] = await tx.update(questions).set({ consent: { state: "awaiting", enrollmentId } }).where(and(eq(questions.id, q.id), isNull(questions.consent))).returning();
+      const [row] = await tx
+        .update(questions)
+        .set({ consent: { state: "awaiting", enrollmentId } })
+        .where(and(eq(questions.id, q.id), isNull(questions.consent)))
+        .returning();
       if (!step || !row) return null;
       await this.auditPersonal(tx, step.id, "question.awaitingConsent", { enrollmentId }, undefined, row.id);
-      out.push({ type: "question", question: questionView(row) });
+      // With the step as locked: one that ended meanwhile is told as ended, as `consentsEnded` would.
+      out.push({ type: "question", question: questionView(row, step) });
       return row;
     });
     this.publish(out);
@@ -2974,10 +3786,17 @@ export class Engine {
       const [locked] = await tx.select().from(questions).where(eq(questions.id, questionId)).for("update");
       const awaiting = locked?.consent;
       if (!locked?.stepRunId || awaiting?.state !== "awaiting") return null;
-      const [step] = await tx.select({ status: stepRuns.status, placement: stepRuns.placement }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId))
+      const [step] = await tx
+        .select({ status: stepRuns.status, placement: stepRuns.placement })
+        .from(stepRuns)
+        .innerJoin(runs, eq(runs.id, stepRuns.runId))
         .where(and(eq(stepRuns.id, locked.stepRunId), eq(runs.workspaceId, workspaceId)));
       if (!step || !awaitsConsentOf(locked, step, userId)) return null;
-      const [q] = await tx.update(questions).set({ consent: { state: "given", enrollmentId: awaiting.enrollmentId, userId, at: new Date().toISOString() } }).where(eq(questions.id, questionId)).returning();
+      const [q] = await tx
+        .update(questions)
+        .set({ consent: { state: "given", enrollmentId: awaiting.enrollmentId, userId, at: new Date().toISOString() } })
+        .where(eq(questions.id, questionId))
+        .returning();
       await this.auditPersonal(tx, locked.stepRunId, "question.consented", { enrollmentId: awaiting.enrollmentId }, { type: "user", userId }, questionId);
       return q!;
     });
@@ -2991,10 +3810,30 @@ export class Engine {
 
   /** A personal action's Audit row (`job.grantIssued`, `job.paused`): ids and kinds only. */
   /** `by`: who acted, the Job unless named; `on`: a question's row, the Job's unless named. */
-  private async auditPersonal(tx: Tx, stepId: string, action: "job.grantIssued" | "job.paused" | "question.awaitingConsent" | "question.consented", details: AuditDetails, by?: AuditActor, questionId?: string) {
-    const [run] = await tx.select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(eq(stepRuns.id, stepId));
+  private async auditPersonal(
+    tx: Tx,
+    stepId: string,
+    action: "job.grantIssued" | "job.paused" | "question.awaitingConsent" | "question.consented",
+    details: AuditDetails,
+    by?: AuditActor,
+    questionId?: string,
+  ) {
+    const [run] = await tx
+      .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(eq(stepRuns.id, stepId));
     if (!run) return;
-    await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: by ?? { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action, resource: questionId ? { type: "question", id: questionId } : { type: "job", id: run.id }, details });
+    await recordAudit(tx, {
+      workspaceId: run.workspaceId,
+      ownerId: run.ownerId,
+      actor: by ?? { type: "job", runId: run.id },
+      agentId: run.agentId,
+      jobId: run.id,
+      action,
+      resource: questionId ? { type: "question", id: questionId } : { type: "job", id: run.id },
+      details,
+    });
   }
 
   /**
@@ -3002,7 +3841,15 @@ export class Engine {
    * step records it (and `written` runs); unwritten (`unwritten` runs), the runner's next reconcile
    * sends it again.
    */
-  private dispatch(harness: Harness, start: StartParams, step: StepRow, claim: StartClaim, written?: () => Promise<void>, grant?: Grant, unwritten?: () => Promise<void>): boolean {
+  private dispatch(
+    harness: Harness,
+    start: StartParams,
+    step: StepRow,
+    claim: StartClaim,
+    written?: () => Promise<void>,
+    grant?: Grant,
+    unwritten?: () => Promise<void>,
+  ): boolean {
     // How the start ended, once it has: delivered, waiting for its runner, refused, or failed.
     const outcome = (result: string) => counts.counter("dispand.sessions.started").add(1, { "dispand.harness.kind": harness.kind, "dispand.result": result });
     // Out of the protocol's bounds, the runner would refuse it and every reconcile would resend it.
@@ -3024,18 +3871,21 @@ export class Engine {
         return outcome("offline");
       }
       // With the connection it went on: a runner reporting on a later one without it lost it (`reconcile`).
-      await this.db.update(stepRuns).set({ startDeliveredAt: new Date(), startConnection: typeof on === "string" ? on : null }).where(eq(stepRuns.id, step.id));
+      await this.db
+        .update(stepRuns)
+        .set({ startDeliveredAt: new Date(), startConnection: typeof on === "string" ? on : null })
+        .where(eq(stepRuns.id, step.id));
       await written?.();
       // Last: a failure above is counted once, as failed.
       outcome("ok");
     })()
       .finally(() => claim.release())
       .catch(async (err: unknown) => {
-      outcome("failed");
-      logError("session start failed", err, { ref: step.id });
-      await unwritten?.().catch((e: unknown) => logError("session start's inputs not given back", e, { ref: step.id }));
-      await this.failNow(step, stored("engine.fail.sessionNotStarted"));
-    });
+        outcome("failed");
+        logError("session start failed", err, { ref: step.id });
+        await unwritten?.().catch((e: unknown) => logError("session start's inputs not given back", e, { ref: step.id }));
+        await this.failNow(step, stored("engine.fail.sessionNotStarted"));
+      });
     this.keep(sent);
     return true;
   }
@@ -3113,47 +3963,69 @@ export class Engine {
   private deliverAnswer(q: QuestionRow, placement?: Placement | null) {
     // Only a session's questions are delivered (a checkpoint's Approval has none).
     const sessionId = q.sessionId!;
-    this.inSession(sessionId, q.runId, async (again) => {
-      if (again) {
-        const [row] = await this.db.select({ q: questions, step: stepRuns }).from(questions).innerJoin(stepRuns, eq(stepRuns.id, questions.stepRunId)).where(eq(questions.id, q.id));
-        if (row?.q.status !== "answered" || !holdsSlot(row.step)) return;
-        placement = row.step.placement;
-      }
-      await this.sendClaimed(questions, q.id, sessionId, q.runId, q.stepRunId!, async (row) => {
-        const checked = await this.checkedAnswer(row);
-        if (placement?.kind === "personal" && checked.stepRunId && !(await this.personalAnswer(checked))) return false;
-        if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id))) return false;
-        // Who answered goes with the answer itself: an agent's is never shown as the owner's.
-        return checked.orphaned
-          ? this.adapter.send(sessionId, answerText(checked))
-          : checked.answeredBy?.type === "agent"
-            ? this.adapter.answer(sessionId, checked.runnerQuestionId!, checked.answer!, checked.answeredBy)
-            : this.adapter.answer(sessionId, checked.runnerQuestionId!, checked.answer!);
-      });
-    }, (err) => logError("answer delivery failed", err, { ref: q.id }));
+    this.inSession(
+      sessionId,
+      q.runId,
+      async (again) => {
+        if (again) {
+          const [row] = await this.db
+            .select({ q: questions, step: stepRuns })
+            .from(questions)
+            .innerJoin(stepRuns, eq(stepRuns.id, questions.stepRunId))
+            .where(eq(questions.id, q.id));
+          if (row?.q.status !== "answered" || !holdsSlot(row.step)) return;
+          placement = row.step.placement;
+        }
+        await this.sendClaimed(questions, q.id, sessionId, q.runId, q.stepRunId!, async (row) => {
+          const checked = await this.checkedAnswer(row);
+          if (placement?.kind === "personal" && checked.stepRunId && !(await this.personalAnswer(checked))) return false;
+          if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id))) return false;
+          // Who answered goes with the answer itself: an agent's is never shown as the owner's.
+          return checked.orphaned
+            ? this.adapter.send(sessionId, answerText(checked))
+            : checked.answeredBy?.type === "agent"
+              ? this.adapter.answer(sessionId, checked.runnerQuestionId!, checked.answer!, checked.answeredBy)
+              : this.adapter.answer(sessionId, checked.runnerQuestionId!, checked.answer!);
+        });
+      },
+      (err) => logError("answer delivery failed", err, { ref: q.id }),
+    );
   }
 
   /** `steer`: the turn it joins while that turn runs (`steerQueued`); a redelivery sends it as any message. */
   private deliverMessage(step: StepRow, m: MessageRow, steer?: string) {
     const sessionId = step.sessionId!;
-    this.inSession(sessionId, m.runId, async (again) => {
-      if (again) {
-        const [row] = await this.db.select({ step: stepRuns }).from(messages).innerJoin(stepRuns, eq(stepRuns.id, messages.stepRunId)).where(eq(messages.id, m.id));
-        if (row?.step.sessionId !== sessionId || !holdsSlot(row.step)) return;
-        // A steer joins its turn while that turn still runs; otherwise it goes as any message.
-        if (row.step.turnId !== steer || row.step.turnStatus !== "running") steer = undefined;
-        ({ step } = row);
-      }
-      const delivered = await this.sendClaimed(messages, m.id, sessionId, m.runId, step.id, async (row) => {
-        if (step.placement?.kind === "personal" && !(await this.personalUse(step.id))) return false;
-        if (!steer && step.harness?.kind === "codex" && !(await this.admitCodexInput(sessionId, row.id))) return false;
-        const files = row.files ?? [];
-        return steer && this.adapter.steer ? this.adapter.steer(sessionId, steer, row.id, row.text, files) : this.adapter.send(sessionId, row.text, files);
-      });
-      // Sent as any message (a redelivery), or a steer that never reached the harness (it goes
-      // again as any message): no steer-result will settle it.
-      if (delivered !== undefined && (!steer || !delivered)) await this.db.update(chatQueue).set({ state: "dispatched", updatedAt: new Date() }).where(and(eq(chatQueue.id, m.id), eq(chatQueue.state, "steering")));
-    }, (err) => logError("chat message delivery failed", err, { ref: m.id }));
+    this.inSession(
+      sessionId,
+      m.runId,
+      async (again) => {
+        if (again) {
+          const [row] = await this.db
+            .select({ step: stepRuns })
+            .from(messages)
+            .innerJoin(stepRuns, eq(stepRuns.id, messages.stepRunId))
+            .where(eq(messages.id, m.id));
+          if (row?.step.sessionId !== sessionId || !holdsSlot(row.step)) return;
+          // A steer joins its turn while that turn still runs; otherwise it goes as any message.
+          if (row.step.turnId !== steer || row.step.turnStatus !== "running") steer = undefined;
+          ({ step } = row);
+        }
+        const delivered = await this.sendClaimed(messages, m.id, sessionId, m.runId, step.id, async (row) => {
+          if (step.placement?.kind === "personal" && !(await this.personalUse(step.id))) return false;
+          if (!steer && step.harness?.kind === "codex" && !(await this.admitCodexInput(sessionId, row.id))) return false;
+          const files = row.files ?? [];
+          return steer && this.adapter.steer ? this.adapter.steer(sessionId, steer, row.id, row.text, files) : this.adapter.send(sessionId, row.text, files);
+        });
+        // Sent as any message (a redelivery), or a steer that never reached the harness (it goes
+        // again as any message): no steer-result will settle it.
+        if (delivered !== undefined && (!steer || !delivered))
+          await this.db
+            .update(chatQueue)
+            .set({ state: "dispatched", updatedAt: new Date() })
+            .where(and(eq(chatQueue.id, m.id), eq(chatQueue.state, "steering")));
+      },
+      (err) => logError("chat message delivery failed", err, { ref: m.id }),
+    );
   }
 
   /**
@@ -3174,9 +4046,11 @@ export class Engine {
       })
       .catch(failed);
     this.lanes.set(sessionId, turn);
-    this.keep(turn.finally(() => {
-      if (this.lanes.get(sessionId) === turn) this.lanes.delete(sessionId);
-    }));
+    this.keep(
+      turn.finally(() => {
+        if (this.lanes.get(sessionId) === turn) this.lanes.delete(sessionId);
+      }),
+    );
   }
 
   /**
@@ -3186,7 +4060,14 @@ export class Engine {
    * reached it delivers the row; one that didn't, threw, or went to a session lost meanwhile gives it
    * back. Returns what `write` did, or nothing when it didn't run.
    */
-  private async sendClaimed<T extends typeof messages | typeof questions>(table: T, id: string, sessionId: string, runId: string, stepId: string, write: (row: T["$inferSelect"]) => Promise<boolean>): Promise<boolean | undefined> {
+  private async sendClaimed<T extends typeof messages | typeof questions>(
+    table: T,
+    id: string,
+    sessionId: string,
+    runId: string,
+    stepId: string,
+    write: (row: T["$inferSelect"]) => Promise<boolean>,
+  ): Promise<boolean | undefined> {
     // Refused, it writes nothing (not even a hold): the row stays owed to the place's holder.
     if (this.gate && !(await this.admits(table === questions ? "answer" : "message", { id: stepId, sessionId }))) return undefined;
     if (!(await rootGoing(this.db, runId, this.refused))) {
@@ -3224,19 +4105,36 @@ export class Engine {
    * (`takeOver`) also takes those whose write is under way: it carries them, as a write to the session
    * it replaces proves nothing. Returns the rows claimed, as they are now.
    */
-  private async claimInputs<T extends typeof messages | typeof questions>(table: T, ids: string[], sessionId: string, token: string, takeOver = false): Promise<T["$inferSelect"][]> {
+  private async claimInputs<T extends typeof messages | typeof questions>(
+    table: T,
+    ids: string[],
+    sessionId: string,
+    token: string,
+    takeOver = false,
+  ): Promise<T["$inferSelect"][]> {
     if (!ids.length) return [];
-    const still = table === messages
-      ? inArray(messages.stepRunId, this.db.select({ id: stepRuns.id }).from(stepRuns).where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP))))
-      : eq(questions.sessionId, sessionId);
+    const still =
+      table === messages
+        ? inArray(
+            messages.stepRunId,
+            this.db
+              .select({ id: stepRuns.id })
+              .from(stepRuns)
+              .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP))),
+          )
+        : eq(questions.sessionId, sessionId);
     const free = takeOver
       ? undefined
-      : or(isNull(table.delivering), sql`not starts_with(${table.delivering}, ${`${this.instance}:`})`, this.abandoned.size ? inArray(table.delivering, [...this.abandoned]) : undefined);
-    return (await this.db
+      : or(
+          isNull(table.delivering),
+          sql`not starts_with(${table.delivering}, ${`${this.instance}:`})`,
+          this.abandoned.size ? inArray(table.delivering, [...this.abandoned]) : undefined,
+        );
+    return await this.db
       .update(table as typeof messages)
       .set({ delivering: token })
       .where(and(inArray(table.id, ids), isNull(table.deliveredAt), free, still))
-      .returning());
+      .returning();
   }
 
   /** A new claim, held until it ends (`endClaim`). */
@@ -3256,13 +4154,32 @@ export class Engine {
 
   /** A claim's rows reached the session: delivered, unless another claim took them since. */
   private async delivered(table: typeof messages | typeof questions, token: string) {
-    await this.db.update(table).set({ deliveredAt: new Date(), delivering: null }).where(eq(table.delivering, token));
+    const at = new Date();
+    // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
+    const written = table === messages ? { writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` } : {};
+    await this.db
+      .update(table as typeof messages)
+      .set({ deliveredAt: at, delivering: null, ...written })
+      .where(eq(table.delivering, token));
   }
 
   /** A claim's rows (or those of `rows`) go back, unless another claim took them since. */
   private async giveBack(table: typeof messages | typeof questions, token: string, rows?: { id: string }[]) {
     if (rows && !rows.length) return;
-    await this.db.update(table).set({ delivering: null }).where(and(eq(table.delivering, token), rows ? inArray(table.id, rows.map((r) => r.id)) : undefined));
+    await this.db
+      .update(table)
+      .set({ delivering: null })
+      .where(
+        and(
+          eq(table.delivering, token),
+          rows
+            ? inArray(
+                table.id,
+                rows.map((r) => r.id),
+              )
+            : undefined,
+        ),
+      );
   }
 
   /** Only one native input is admitted per turn, including the gap before turn-start arrives. */
@@ -3271,7 +4188,12 @@ export class Engine {
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
       if (step?.harness?.kind !== "codex" || !step.start?.interactive) return true;
       if (!step.working || !ACTIVE_STEP.includes(step.status) || !(await rootGoing(tx, step.runId, this.refused))) return false;
-      const [answer] = await tx.select().from(questions).where(and(eq(questions.sessionId, sessionId), eq(questions.status, "answered"), eq(questions.orphaned, true), isNull(questions.deliveredAt))).orderBy(asc(questions.answeredAt)).limit(1);
+      const [answer] = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "answered"), eq(questions.orphaned, true), isNull(questions.deliveredAt)))
+        .orderBy(asc(questions.answeredAt))
+        .limit(1);
       const first = answer ?? (await undeliveredMessages(tx, step.id))[0];
       if (first?.id !== inputId) return false;
       if (step.codexInputId) return step.codexInputId === inputId;
@@ -3319,10 +4241,25 @@ export class Engine {
     }
   }
 
+  /**
+   * A personal step ended with answers still awaiting its subscriber's consent: each is told again
+   * with the step ended (`questionView`), so nobody reads it as waiting any more, and the
+   * subscriber's Inbox count drops (`questions.stream`).
+   */
+  private async consentsEnded(tx: Tx, step: StepRow, out: Out[]) {
+    if (step.placement?.kind !== "personal") return;
+    const awaiting = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.stepRunId, step.id), sql`${questions.consent}->>'state' = 'awaiting'`, isNull(questions.deliveredAt)));
+    for (const q of awaiting) out.push({ type: "question", question: questionView(q, step) });
+  }
+
   /** Completes the step; its questions still pending (orphaned ones included) expire. */
   private async complete(tx: Tx, step: StepRow, outputs: Record<string, string>, out: Out[]): Promise<boolean> {
     const row = await endStep(tx, step, { status: "succeeded", outputs }, out);
     if (!row) return false;
+    await this.consentsEnded(tx, row, out);
     await release(tx, row, out, this.refused);
     // A checkpoint's Approval asked in a chat is the root's, not the step's: it stays.
     await this.expire(tx, eq(questions.stepRunId, step.id), out);
@@ -3337,7 +4274,7 @@ export class Engine {
    */
   private async lockRuns(tx: Tx, runIds: string[]): Promise<string[]> {
     const depth = new Map<string, number>();
-    for (let next = [...new Set(runIds)]; next.length; ) {
+    for (let next = [...new Set(runIds)]; next.length;) {
       const rows = await tx.select({ id: runs.id, cause: runs.cause }).from(runs).where(inArray(runs.id, next));
       for (const r of rows) depth.set(r.id, r.cause?.depth ?? 0);
       next = rows.flatMap((r) => (r.cause?.kind === "consult" && !depth.has(r.cause.jobId) ? [r.cause.jobId] : []));
@@ -3361,10 +4298,14 @@ export class Engine {
    * (`agents/remember.ts`, the order an agent's delete takes them in).
    */
   private async lockAsker(tx: Tx, questionId: string, remembers = false) {
-    const [asked] = await tx.select({ runId: questions.runId, rootId: questions.rootId, remember: questions.remember }).from(questions).where(eq(questions.id, questionId));
+    const [asked] = await tx
+      .select({ runId: questions.runId, rootId: questions.rootId, remember: questions.remember })
+      .from(questions)
+      .where(eq(questions.id, questionId));
     // A checkpoint's Approval is its root's: only `settleRoot` writes its runs, all locked at once (`lockRuns`).
     if (!asked || asked.rootId) return;
-    if (remembers && asked.remember?.subject.kind === "cli") await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, asked.remember.subject.agentId)).for("update");
+    if (remembers && asked.remember?.subject.kind === "cli")
+      await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, asked.remember.subject.agentId)).for("update");
     await lockRun(tx, asked.runId);
   }
 
@@ -3386,12 +4327,11 @@ export class Engine {
   private async fail(tx: Tx, step: StepRow, error: string, out: Out[], stop?: StopReason) {
     const row = await endStep(tx, step, { status: "failed", error }, out);
     if (!row) return;
+    if (error === RUN_ENDED) endedStep(row.runId, row.id);
+    await this.consentsEnded(tx, row, out);
     // A failed iteration fails its loop too: nothing else would close the loop's row.
     if (step.iteration > 0) {
-      const [run] = await tx
-        .select({ workflowId: runs.workflowId, version: runs.version, def: runs.def })
-        .from(runs)
-        .where(eq(runs.id, step.runId));
+      const [run] = await tx.select({ workflowId: runs.workflowId, version: runs.version, def: runs.def }).from(runs).where(eq(runs.id, step.runId));
       const loopId = run && loopOf(await defOf(run, tx), step.nodeId);
       const [loop] = loopId
         ? await tx
@@ -3406,8 +4346,7 @@ export class Engine {
     await this.expire(tx, eq(questions.runId, step.runId), out, stop);
     await this.finishRun(tx, step.runId, "failed", error, out, stop);
     // Nothing more of the run starts or resumes: its steps queued (to start, for an answer or a
-    // message, or to resume) or handed a slot leave the queue. Its steps waiting on a question
-    // (expired above) never go on: one still holding a slot gives it back.
+    // message, or to resume) or handed a slot leave the queue, and one still holding a slot gives it back.
     const waiting = await tx
       .select()
       .from(stepRuns)
@@ -3419,8 +4358,39 @@ export class Engine {
         ),
       );
     for (const s of waiting) await release(tx, s, out, this.refused);
+    // Those that can't go on close now; a stop fails every step itself (`stopIn`).
+    if (!stop) await this.closeEnded(tx, step.runId, out);
     // Last, once its run is over: none of the run's steps is handed the slot.
     await release(tx, row, out, this.refused);
+  }
+
+  /**
+   * The run has ended, and nothing hands its steps a slot again (`slots.ts`): a step of it goes on
+   * only while its turn is under way, a session's on its slot (`turnUnderWay`) or a Tool step's
+   * call. Every other step still running or waiting fails with `RUN_ENDED` (a waiting one's
+   * questions expired with the run), gives back what it held, and its session is told to end once
+   * `tx` commits. A step left pending never starts. A Job has one step, so this closes none of a
+   * Job's but in the transaction that records its end; a workflow's steps write no Audit row.
+   */
+  private async closeEnded(tx: Tx, runId: string, out: Out[]) {
+    const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+    if (!run || ACTIVE_RUN.includes(run.status)) return;
+    const def = await defOf(run, tx);
+    const open = await tx
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, ACTIVE_STEP)));
+    const closed: StepRow[] = [];
+    for (const s of open) {
+      if (turnUnderWay(s) || (s.status === "running" && def.steps.find((n) => n.id === s.nodeId)?.type === "tool")) continue;
+      const row = await endStep(tx, s, { status: "failed", error: RUN_ENDED }, out);
+      if (!row) continue;
+      await this.consentsEnded(tx, row, out);
+      await release(tx, s, out, this.refused);
+      endedStep(runId, s.id);
+      closed.push(s);
+    }
+    if (closed.length) out.push({ type: "end", steps: closed });
   }
 
   /**
@@ -3439,20 +4409,24 @@ export class Engine {
       out.push({ type: "run", run: runView(row, await defOf(row, tx)) });
       const attributes = { "dispand.run.source": row.source, "dispand.run.status": status };
       counts.counter("dispand.runs.finished").add(1, attributes);
-      counts.histogram("dispand.run.duration", { unit: "ms", description: "From a run's creation to its end" }).record(row.finishedAt!.getTime() - row.createdAt.getTime(), attributes);
+      counts
+        .histogram("dispand.run.duration", { unit: "ms", description: "From a run's creation to its end" })
+        .record(row.finishedAt!.getTime() - row.createdAt.getTime(), attributes);
       if (row.source === "agent") {
         await recordJobEvent(tx, row, status === "succeeded" ? "finished" : "failed");
-        await inJobTrace(row, () => recordAudit(tx, {
-          workspaceId: row.workspaceId,
-          ownerId: row.ownerId,
-          actor: { type: "job", runId: row.id },
-          agentId: row.agentId,
-          jobId: row.id,
-          action: status === "succeeded" ? "job.finished" : "job.failed",
-          resource: { type: "job", id: row.id },
-          result: status === "succeeded" ? "ok" : "failed",
-          ...(status === "failed" ? { details: { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } } : {}),
-        }));
+        await inJobTrace(row, () =>
+          recordAudit(tx, {
+            workspaceId: row.workspaceId,
+            ownerId: row.ownerId,
+            actor: { type: "job", runId: row.id },
+            agentId: row.agentId,
+            jobId: row.id,
+            action: status === "succeeded" ? "job.finished" : "job.failed",
+            resource: { type: "job", id: row.id },
+            result: status === "succeeded" ? "ok" : "failed",
+            ...(status === "failed" ? { details: { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } } : {}),
+          }),
+        );
         if (status === "failed") await retryPollItem(tx, row);
       }
       await this.answerConsult(tx, row, out);
@@ -3515,16 +4489,34 @@ export class Engine {
   }
 
   private publish(out: Out[]) {
+    // An ended step streams no more: its copy of the text goes.
+    for (const e of out) if (e.type === "step" && !OPEN_STEP.includes(e.step.status)) this.streamed.delete(e.step.id);
     for (const e of out) {
       // A step handed a slot does what it waited to do (`handOver`).
       // In the scope of the run that goes on, not of whatever finished (`inRunScope`).
-      if (e.type === "slot") this.keep(inRunScope(this.db, e.runId, () => this.handOver(e.stepId)).catch((err: unknown) => logError("slot hand-over failed", err, { ref: e.stepId })));
+      if (e.type === "slot")
+        this.keep(
+          inRunScope(this.db, e.runId, () => this.handOver(e.stepId)).catch((err: unknown) => logError("slot hand-over failed", err, { ref: e.stepId })),
+        );
       else if (e.type === "job") {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
       else this.events.publish(runOf(e), e);
     }
+    // A run that failed by itself needs its person: their streams, read in the run's own scope.
+    for (const e of out)
+      if (e.type === "run" && e.run.status === "failed" && !stoppedByHand(e.run)) {
+        const runId = e.run.id;
+        const woken = inRunScope(this.db, runId, () =>
+          this.db.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)),
+        )
+          .then(([row]) => {
+            if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);
+          })
+          .catch((err: unknown) => logError("attention change lost", err, { ref: runId }));
+        this.keep(woken);
+      }
     // Each question's workspace, read by its run under SYSTEM: the caller may be another workspace's Job or the scheduler.
     const runIds = [...new Set(out.flatMap((e) => (e.type === "question" ? [e.question.runId] : [])))];
     if (runIds.length === 0) return;

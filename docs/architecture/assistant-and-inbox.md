@@ -185,12 +185,30 @@
   The chat shows the reference as a card (`components/chat/ArtifactPart.tsx`, the `artifact_show`
   tool of the thread's toolkit, so history replays it without running a tool). Run, after a
   warning, fetches the code and renders it with Generative Frame (`generative-frame/react`,
-  opaque-origin `srcdoc` frame, no CDN, height up to 480 px); see `SECURITY.md`. A running
+  opaque-origin `srcdoc` frame, no CDN, height up to 480 px); see [the security model](../security/browser.md). A running
   artifact has Expand: a dialog (so Esc, the focus trap and the focus's return to Expand are
   Radix's) with a new frame filling the window's height, the inline one unmounted, so the
   artifact's scripts start over. The frame is given the app's theme (`styles/tokens.css`, read by
   `useThemeTokens`) and told of each light or dark change. Esc doesn't reach a frame that holds
   the focus: the dialog has a Collapse button.
+  `jobs_show` (`jobs/show.ts`, `JOBS_SHOW` in `platform/tools.ts`) shows a Job in the chat. It
+  comes with `configure`, the bundle that lists and reads Jobs, and needs no proposal: it only
+  writes to its own chat. It takes a Job's id and checks it with `readableRun` as the calling Job
+  reads (its person's Jobs in its workspace, never another Assistant's chat; a workflow's run is
+  no Job), answering one "Not found" for anything else; then, in one transaction, a tool message
+  whose `result` is `{ kind: "job", runId }`, the id and nothing read from the Job, published
+  through `engine.settled`. Nothing of the Job is copied: each reader reads it through `runs.get`
+  and `runs.stream`, whose one `NOT_FOUND` answers a run gone, never there or not theirs. Its
+  Audit row names the Job (`job`), and its `jobs.show` span and `dispand.jobs.shown` count hold
+  the result only.
+  The chat shows the reference as a card (`components/chat/JobPart.tsx`, the `jobs_show` tool of
+  the thread's toolkit, one part per message, so a Job shown twice is two cards): the Job's agent,
+  a conversation's first message, its status, its last recorded activity and Open (its run page).
+  The card reads the Job through the shared run watch in the background, so every card of one Job
+  shows one state and none takes the conversation's stream. While the watch is interrupted the
+  card says it isn't up to date, with the time the Job last came; a refused Job shows one line and
+  nothing of it. Only the status, an error and that label are announced, in place: an update moves
+  no focus and scrolls nothing. The call's own trace line is left out, as an artifact's is.
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.
@@ -305,7 +323,35 @@
   workflow or its agent and trigger, its answer and its answerer. The page is `/inbox`
   (`routes/_app.inbox.tsx`, `components/questions/InboxItem.tsx`): "Waiting for you", where
   each item is answered in place, then "Done"; `/notifications` redirects there, and the bell
-  counts what waits. Nothing answers on the platform's behalf. An agent asks for an approval
+  counts what waits. The count (`questions.count`, and `questions.stream` after every change)
+  reads what "Waiting for you" lists, with the same predicate and after the same check at use of
+  the caller's escalations, so it counts each waiting item once and never one the Inbox would
+  not show. The Inbox and the bell also hold the person's failures (`jobs/failures.ts`): their own
+  runs of the workspace that failed by themselves (not with `STOPPED`, which every stop gives: by
+  hand, a declined checkpoint, a revoked consult, a deleted agent), not a consult's Job (the Job
+  that asked gets its failure), until acknowledged. `runs.failures` lists them in a Failed group,
+  one item per source: repeated failures of a Job's trigger fired by a schedule, an event or a
+  poll, or of a workflow its schedule started, are one item with how many and the latest's
+  details. A run started by hand (a chat, a Job's button, a workflow's Start), a Stem Job, and a
+  Job whose trigger was deleted since (its runs lose the link) are one item each. The bell counts
+  each item once beside what waits, with the same predicate and the same source key
+  (`failureItemsOf`); completed runs never count, and no push goes for a failure.
+  `runs.acknowledge` records who and when on the run (`failure_acknowledged_at`,
+  `failure_acknowledged_by`), with a `job.failureAcknowledged` Audit row, and never changes its
+  status. The Inbox's item sends its latest run with `earlier`: every failure of that run's
+  person from the same source still open and finished no later than it is acknowledged too, each
+  with its own Audit row, as each run's Audit lists them; a failure that came after the item was
+  shown stays, and a source's next failure starts a new item. The run page acknowledges that run
+  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
+  who may read it (`readableRun`, so never another person's Assistant chat or workflow run),
+  checked at use on the locked run, in the run's own workspace whichever one the request names.
+  The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
+  acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one
+  made elsewhere shows there. A chat that reopens clears its acknowledgement, so a later
+  failure needs its person again. Migration `0140` acknowledged, by nobody, the failures stored
+  before. A failure, and its acknowledgement, wake only its person's `questions.stream`
+  (`Engine.attentionChanged`, keyed by workspace and person), after the transaction commits, so
+  another member's stream learns nothing of it. Nothing answers on the platform's behalf. An agent asks for an approval
   in its own words with the tool `request_approval({ message })` (1 to 4000 characters): the
   call is a permission question whose tool is `request_approval` and whose input is the
   message, so it is an Approval like any other, answered "Approved." or with the denial and
@@ -369,8 +415,15 @@
   workflow through `runs.stream` and shows the chat's questions inline; they are counted in
   the Inbox too, and answering in either place updates both. Widgets showing one run share
   its watch (`apps/web/src/lib/run-watch.ts`); at most 3 run streams are open at once and other
-  runs are polled. An interrupted watch keeps its last snapshot. The chat shows a reconnecting
-  notice until a stream event or successful poll arrives. A quiet open stream leaves the notice hidden.
+  runs are polled. A watch that only refers to its run (`useRunWatch(id, { background: true })`)
+  never takes the last free stream, so the conversation or page a person works in keeps one. An
+  interrupted watch keeps its last snapshot and `syncedAt`, when the server last sent it. The
+  chat shows a reconnecting notice until a stream event or successful poll arrives. A quiet open
+  stream leaves the notice hidden. A run the server refuses to its reader (`NOT_FOUND`, the one
+  answer for a run gone, never there or not theirs, learned by any of its reads) is
+  `unavailable`: its watch drops the snapshot and ends, and a chat on it says so and takes no
+  more messages. A run left to references when its last foreground view closes gives its stream
+  back and is polled.
   The cap is per tab: the reverse proxy serves HTTP/2 (`deploy/README.md`), so several tabs
   don't exhaust the browser's connections.
   Grid and Table widgets (`type: "grid" | "table"`, `table_id` and a `config` of 1-20 field ids, plus a cover

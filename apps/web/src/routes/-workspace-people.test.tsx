@@ -1,44 +1,39 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../lib/query-client.ts";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
-const workspace = vi.hoisted(() => ({ managed: vi.fn(), people: vi.fn(), invitations: vi.fn(), revokeInvitation: vi.fn(), removePerson: vi.fn() }));
-// The organization's data retention, shown to its owner below the directory.
-const organization = vi.hoisted(() => ({
-  retention: vi.fn(async () => ({ personDays: 90, auditDays: 730 })),
-  setRetention: vi.fn(),
-  archived: vi.fn(),
-  archiveMember: vi.fn(),
-  restoreMember: vi.fn(),
-  directory: vi.fn(),
-  assign: vi.fn(),
-  unassign: vi.fn(),
-}));
-vi.mock("../lib/api.ts", async () => ({
-  orpc: (await import("@orpc/tanstack-query")).createTanstackQueryUtils({ workspace, organization } as never),
-  setWorkspace: () => {},
-}));
+vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
+const { fake } = await import("../test/fake-api.ts");
+const { workspace, organization } = fake;
+const invalidate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
+  useRouter: () => ({ invalidate }),
 }));
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
+const { forgetHandover, useHandover } = await import("../lib/handover-notice.ts");
 const { Route } = await import("./_app.settings.people.tsx");
 const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
-const owner = { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner" };
-const member = { userId: "member", name: "Sam", email: "sam@example.com", role: "member" };
+const owner = { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner" as const };
+const member = { userId: "member", name: "Sam", email: "sam@example.com", role: "member" as const };
 
 afterEach(() => {
   cleanup();
+  forgetHandover();
   vi.resetAllMocks();
 });
 
-function open() {
+type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" };
+
+function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: "owner" }]) {
+  // The organization's data retention, shown to its owner below the directory.
+  if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
   workspace.invitations.mockResolvedValue([]);
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
@@ -47,7 +42,7 @@ function open() {
   const Page = Route.options.component as () => React.JSX.Element;
   // The tab works in `w`; WorkspaceScope's own cache is unused here, the page reads `client`.
   render(
-    <WorkspaceScope workspaces={[{ ...scope, name: "Engineering", role: "owner" }]} w="w">
+    <WorkspaceScope workspaces={workspaces} w="w">
       <QueryClientProvider client={client}>
         <Page />
       </QueryClientProvider>
@@ -60,10 +55,10 @@ test("removing a member confirms the identity and refreshes access; ownership is
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  let finish!: () => void;
+  let finish!: (value: { removed: boolean }) => void;
   workspace.removePerson.mockImplementation(
     () =>
-      new Promise<void>((resolve) => {
+      new Promise((resolve) => {
         finish = resolve;
       }),
   );
@@ -78,14 +73,14 @@ test("removing a member confirms the identity and refreshes access; ownership is
   const progress = await screen.findByText("Removing access for Sam…");
   await vi.waitFor(() => expect(document.activeElement).toBe(progress));
   workspace.people.mockResolvedValue([owner]);
-  finish();
+  finish({ removed: true });
   expect(await screen.findByText("Access removed for Sam.")).toBe(document.activeElement);
   expect(workspace.removePerson.mock.calls[0]?.[0]).toEqual({ ...scope, userId: member.userId });
   expect(screen.queryByText(member.email)).toBeNull();
   expect(screen.queryByRole("button", { name: /Ada/ })).toBeNull();
 });
 
-test.each([{ scopes: [] }, { scopes: [{ workspaceId: "other", organizationId: "o" }] }])(
+test.each([{ scopes: [] }, { scopes: [{ ...managedScope, workspaceId: "other" }] }])(
   "requires the tab's workspace to be one the person manages",
   async ({ scopes }) => {
     workspace.managed.mockResolvedValue(scopes);
@@ -117,7 +112,7 @@ test("submitting closes the dialog and a later failure is announced in the direc
   let fail!: () => void;
   workspace.removePerson.mockImplementation(
     () =>
-      new Promise<void>((_, reject) => {
+      new Promise((_, reject) => {
         fail = () => reject(new Error("Offline"));
       }),
   );
@@ -143,7 +138,7 @@ test("the organization's owner deletes a person after a confirmation that says h
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  organization.retention.mockResolvedValue({ personDays: 30, auditDays: 730 });
+  organization.retention.mockResolvedValue({ personDays: 30, auditDays: 730, contentDays: 90 });
   organization.archived.mockResolvedValue([]);
   organization.archiveMember.mockResolvedValue({ archived: true });
   // Delete is in the organization's members list.
@@ -177,6 +172,39 @@ test("the organization's owner deletes a person after a confirmation that says h
   expect(await screen.findByRole("button", { name: "Restore Sam" })).toBeTruthy();
 });
 
+test("handing ownership over reads the person's roles again, then says who owns the organization", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  let done!: () => void;
+  organization.transferOwnership.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        done = () => resolve({ transferred: true });
+      }),
+  );
+  organization.directory.mockResolvedValue({
+    workspaces: [{ workspaceId: "w", name: "Engineering" }],
+    people: [
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", workspaces: [] },
+    ],
+  });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Make owner: Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make owner" }));
+  // As over a network: the answer comes once the dialog has closed and given its focus away.
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Saving…"));
+  done();
+  const said = await screen.findByText("Sam now owns the organization.");
+  expect(said).toBe(document.activeElement);
+  expect(invalidate).toHaveBeenCalledOnce();
+  // With no role left, the no-workspace screen that replaces this page says it too.
+  expect(renderHook(useHandover).result.current).toBe("Sam");
+  // The owner's reads, which would now be refused, aren't made again.
+  expect(organization.directory).toHaveBeenCalledOnce();
+});
+
 test("a workspace manager who doesn't own the organization sees no Delete and no Deleted people", async () => {
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
@@ -194,4 +222,35 @@ test("a workspace manager who doesn't own the organization sees no Delete and no
   expect(screen.queryByRole("button", { name: "Delete Sam from the organization" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Deleted people" })).toBeNull();
   expect(organization.archived).not.toHaveBeenCalled();
+});
+
+test("the organization's owner invites to any of its workspaces; a manager of several, to this one only", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner]);
+  const finance = { organizationId: "o", workspaceId: "f", name: "Finance" };
+  // Another organization's workspace is never offered.
+  const elsewhere = { organizationId: "other", workspaceId: "x", name: "Elsewhere", role: "owner" as const };
+  open([{ ...scope, name: "Engineering", role: "owner" }, { ...finance, role: "owner" }, elsewhere]);
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  let dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("combobox")
+      .map((c) => c.getAttribute("id")),
+  ).toEqual(["invite-role-w", "invite-role-f"]);
+  cleanup();
+
+  workspace.managed.mockResolvedValue([{ ...managedScope }]);
+  open([
+    { ...scope, name: "Engineering", role: "manager" },
+    { ...finance, role: "manager" },
+  ]);
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("combobox")
+      .map((c) => c.getAttribute("id")),
+  ).toEqual(["invite-role"]);
 });

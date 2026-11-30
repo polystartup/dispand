@@ -1,29 +1,11 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
+import { openApp } from "./session.ts";
+import { rpc, stem } from "./fixtures.ts";
 
 const WAIT_MS = 20_000;
 const expect = baseExpect.configure({ timeout: WAIT_MS });
 test.describe.configure({ timeout: 180_000 });
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
-async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
-  const res = await page.request.post(`/api/rpc/${path}`, {
-    // Retries only ECONNRESET: a reused keep-alive socket the server closed while idle.
-    maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
-    data: input === undefined ? {} : { json: input },
-  });
-  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
-  return ((await res.json()) as { json: T }).json;
-}
 
 // Runs after y-journey (agents and workflows exist by then) and before zz-questions.
 let runner: FakeRunner | undefined;
@@ -31,7 +13,7 @@ test.afterAll(() => runner?.close());
 
 test("data steps: fields wired to the chat, rewired between agents, and a run writes the row", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await signIn(page);
+  await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Data box" });
   runner = await FakeRunner.pair(page, created.pairingCode);
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
@@ -40,6 +22,7 @@ test("data steps: fields wired to the chat, rewired between agents, and a run wr
     kind: "claude-code",
     permissionMode: "default",
   });
+  await stem(page, harness.id);
   const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Project initiator", harnessId: harness.id, systemPrompt: "" });
   const table = await rpc<{ id: string }>(page, "tables/create", { name: "Ventures" });
   for (const [name, type] of [

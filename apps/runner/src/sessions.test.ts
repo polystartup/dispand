@@ -3,13 +3,21 @@ import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_NOT_RUNNING, type SessionStart } from "@dispand/runner-protocol";
+import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { Sessions, type SessionsOptions } from "./sessions.ts";
 import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
+import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
+import type { Sandbox, Worker } from "./sandbox/worker.ts";
+
+/** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
+function untagged(text: string): string {
+  const seen = new Map<string, number>();
+  return text.replaceAll(/data-[0-9a-f]{32}/g, (tag) => `data-tag-${seen.get(tag) ?? (seen.set(tag, seen.size + 1), seen.size)}`);
+}
 
 // These tests spawn processes or run sessions and wait on what they do: on a busy machine (CI runs
 // the runner's test files in parallel) that takes over Vitest's default 1 s. The config gives
@@ -289,7 +297,7 @@ test("a CLI that fails before reporting its session id leaves no folder behind",
   );
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
   await waitFor(() => expect(sessions.ids()).toEqual([]));
-  expect(events).toEqual([["ses_1", { type: "error", message: "spawn claude ENOENT" }]]);
+  expect(events).toEqual([["ses_1", { type: "error", message: "Claude Code stopped with an error: the runner's log says why" }]]);
   await waitFor(async () => expect(await stat(join(base, "root", "runs", "run_a")).catch(() => null)).toBeNull());
 });
 
@@ -510,6 +518,73 @@ test("a session's skills are fetched, loaded as plugins, readable during it, and
   await waitFor(() => expect(stat(join(dir, ".."))).rejects.toThrow());
 });
 
+test("in a worker, a session's skill packages are written before it, mounted read-only alone at their own path, never looked up natively", async () => {
+  const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
+  made.push(stateDir);
+  const fetch = vi.fn(async () => [
+    {
+      name: "hello-check",
+      nativePlugin: "dispand-plugin_1",
+      nativeKey: "source-key",
+      files: [{ path: "hello-check/SKILL.md", content: Buffer.from("---\nname: hello-check\n---\n") }],
+    },
+  ]);
+  const { events, fake, sessions } = await setup({ server: "https://dispand.test", token: "t0ken", stateDir, fetch });
+  const dir = sessionPluginsDir(stateDir, "ses_1");
+  const request = vi.fn();
+  const mounts: { readOnly: string[]; written: boolean }[] = [];
+  const removed = vi.fn(async () => undefined);
+  const options = (sessions as unknown as { options: SessionsOptions }).options;
+  options.nativePlugins = { request };
+  options.sandbox = {
+    runtime: "runsc",
+    worker: async (_workspace: string, _cliHome: string, readOnly: string[]) => {
+      mounts.push({ readOnly, written: existsSync(join(dir, "hello-check", "skills", "hello-check", "SKILL.md")) });
+      return { claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove: removed } as unknown as Worker;
+    },
+  } as unknown as Sandbox;
+  await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
+  await ended(events, "ses_1");
+  expect(events.filter(([, e]) => e.type === "error")).toEqual([]);
+  expect(mounts).toEqual([{ readOnly: [dir], written: true }]);
+  // The same path in the worker as on the supervisor: written as files, whatever Skillshare has.
+  expect(fake.calls[0]!.plugins).toEqual([{ type: "local", path: join(dir, "hello-check"), skipMcpDiscovery: true }]);
+  expect(request).not.toHaveBeenCalled();
+  await waitFor(() => expect(removed).toHaveBeenCalled());
+  await waitFor(() => expect(stat(join(dir, ".."))).rejects.toThrow());
+});
+
+/** A failure as a docker client or a CLI reports it: the command line with its arguments and host paths, and the process's stderr. */
+const HOST_FAILURE = Object.assign(
+  new Error(
+    "Command failed: docker run --rm -v /srv/dispand-state/runs/run_a:/work --network dispand-w1 worker:1 claude --print\nmkdir /srv/dispand-state/cli: permission denied",
+  ),
+  { cmd: "docker run --rm -v /srv/dispand-state/runs/run_a:/work", stderr: "mkdir /srv/dispand-state/cli: permission denied" },
+);
+const LEAKS = ["/srv/dispand-state", "docker run", "--network", "--print", "permission denied", "Command failed"];
+
+test.each(["preparing its files", "launching its CLI"])(
+  "a failure %s reaches Dispand as a sentence, never a host path, an argument list or stderr; the runner logs it",
+  async (where) => {
+    const sentence = "the session couldn't start on this runner";
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
+    made.push(stateDir);
+    const starting = where === "preparing its files";
+    const fetch = vi.fn(async () => (starting ? Promise.reject(HOST_FAILURE) : []));
+    const { events, sessions } = await setup({ server: "https://dispand.test", token: "t", stateDir, fetch }, undefined, () => {
+      throw HOST_FAILURE;
+    });
+    await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
+    await waitFor(() => expect(events.filter(([, e]) => e.type === "error")).toHaveLength(1));
+    const said = JSON.stringify(events);
+    for (const leak of LEAKS) expect(said).not.toContain(leak);
+    expect(events.find(([, e]) => e.type === "error")).toEqual(["ses_1", { type: "error", message: `${sentence}: the runner's log says why` }]);
+    expect(logged).toHaveBeenCalledWith(`dispand-runner: session ses_1: ${sentence}:`, HOST_FAILURE.message);
+  },
+);
+
 test("a skill package that can't be fetched ends the start before any folder is made", async () => {
   const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
   made.push(stateDir);
@@ -649,6 +724,13 @@ test.each([
   await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
 });
 
+test("a refusal written for Dispand keeps its words: a Codex start with saved native denials", async () => {
+  const { events, sessions, codexStart } = await codexSetup();
+  const refused = { ...codexStart("ses_1", "run_a"), jobToken: "dj_test", rules: { allow: [], deny: ["Shell=ls"] } } as SessionStart;
+  await sessions.handle({ type: "session.start", start: refused });
+  await waitFor(() => expect(events).toEqual([["ses_1", { type: "error", message: CODEX_DENIAL_UNSUPPORTED }]]));
+});
+
 test("session.stop acknowledges exit only after the process finishes, including an absent session", async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
@@ -780,7 +862,11 @@ test("an ask to an agent waits across a reconnection to Dispand, and its answer 
   });
   await ended(events, "ses_1");
   const reply = await waitFor(async () => (await codex.received()).find((m) => m.id === "r0" && m.method === undefined)!.result);
-  expect(reply).toEqual({ contentItems: [{ type: "inputText", text: "Answer from the agent Architect:\n\nYes." }], success: true });
+  const { contentItems } = reply as { contentItems: { type: string; text: string }[] };
+  expect({ ...(reply as object), contentItems: contentItems.map((c) => ({ ...c, text: untagged(c.text) })) }).toEqual({
+    contentItems: [{ type: "inputText", text: untagged(consultAnswer("Architect", "Yes.")) }],
+    success: true,
+  });
   expect(events.at(-1)).toEqual(["ses_1", { type: "result", text: "Done" }]);
 });
 
@@ -1009,7 +1095,10 @@ test("a resumed CLI that fails before reporting anything says its transcript can
   expect(events.filter(([, e]) => e.type === "error")).toEqual([]);
   await sessions.handle({ type: "session.start", start: start("ses_2", "run_a", "cli-1") });
   await ended(events, "ses_2");
-  expect(events.at(-1)).toEqual(["ses_2", { type: "error", kind: "cannot-resume", message: "No conversation found" }]);
+  expect(events.at(-1)).toEqual([
+    "ses_2",
+    { type: "error", kind: "cannot-resume", message: "the session couldn't start on this runner: the runner's log says why" },
+  ]);
 });
 
 test("a resume whose run folder is gone says its transcript can't resume", async () => {
@@ -1018,6 +1107,9 @@ test("a resume whose run folder is gone says its transcript can't resume", async
   await ended(events, "ses_1");
   await rm(join(base, "root", "runs", "run_a"), { recursive: true });
   await sessions.handle({ type: "session.start", start: start("ses_2", "run_a", "cli-1") });
-  expect(events.at(-1)).toEqual(["ses_2", { type: "error", kind: "cannot-resume", message: expect.stringContaining("nothing to resume in") }]);
+  expect(events.at(-1)).toEqual([
+    "ses_2",
+    { type: "error", kind: "cannot-resume", message: "can't resume: this runner no longer has the run's folder: the runner's log says why" },
+  ]);
   expect(fake.calls).toHaveLength(1);
 });

@@ -64,6 +64,10 @@
     "manual": "Sélectionnez et copiez le lien ci-dessus.",
     "done": "Terminé",
     "instructions": "Invitez une personne dans l’espace {{workspaceName}} de l’organisation {{organizationName}}. Un nouveau lien remplace toute invitation en attente pour la même adresse. Seul un propriétaire de l’organisation peut inviter une personne qui doit créer un compte.",
+    "instructionsSeveral": "Invitez une personne dans des espaces de travail de l’organisation {{organizationName}}, avec un rôle dans chacun. Un nouveau lien remplace toute invitation en attente pour la même adresse dans ces espaces. Seul un propriétaire de l’organisation peut inviter une personne qui doit créer un compte.",
+    "workspaces": "Espaces de travail et rôles",
+    "notInvited": "Non invité",
+    "pickOne": "Choisissez un rôle dans au moins un espace de travail.",
     "email": "Adresse e-mail",
     "role": "Rôle dans l’espace de travail",
     "create": "Créer le lien",
@@ -71,11 +75,14 @@
   },
   "dataRetention": {
     "title": "Conservation des données",
-    "text": "Pour toute l’organisation : combien de temps les personnes supprimées et les enregistrements d’Audit sont gardés avant d’être effacés pour de bon.",
+    "text": "Pour toute l’organisation : combien de temps les personnes supprimées, les enregistrements d’Audit et le contenu sont gardés avant d’être effacés pour de bon.",
     "personBefore": "Supprimer définitivement les utilisateurs et leurs données",
     "personAfter": "jours après leur suppression",
     "auditBefore": "Effacer les enregistrements d’Audit de plus de",
     "auditAfter": "jours",
+    "contentBefore": "Effacer les transcriptions, les valeurs des modifications de lignes et les éléments relevés de plus de",
+    "contentAfter": "jours",
+    "contentKept": "Les messages, questions et réponses, appels d’outils, artefacts, valeurs des modifications de lignes et éléments relevés sont effacés. Ce qui s’est passé reste : l’état de chaque exécution, ses heures, qui ou quoi l’a lancée et ses jetons, pendant 730 jours, ou aussi longtemps que les enregistrements d’Audit si vous les gardez plus longtemps ; et chaque modification et élément relevé. Une modification ou un élément dont la tâche reste à venir garde ses valeurs jusqu’à ce qu’elle commence, et un élément relevé garde l’identifiant que son outil lui a donné.",
     "save": "Enregistrer",
     "range": "Un nombre entier de jours de {{min}} à {{max}}"
   },
@@ -92,7 +99,7 @@
   },
   "organizationPeople": {
     "title": "Membres de l’organisation",
-    "text": "Toutes les personnes de l’organisation, avec les espaces de travail où elles ont un rôle. Donnez un rôle dans un espace de travail, retirez-le, ou supprimez la personne de l’organisation.",
+    "text": "Toutes les personnes de l’organisation, avec les espaces de travail où elles ont un rôle. Donnez ou retirez un rôle dans un espace de travail, retirez quelqu’un de l’organisation, supprimez son compte ou désignez cette personne comme propriétaire.",
     "loadFailed": "Impossible de charger les membres de l’organisation.",
     "member": "Membre de l’organisation",
     "everyWorkspace": "A tous les droits dans chaque espace de travail.",
@@ -107,6 +114,45 @@
     "addPerson": "Ajouter {{name}} à l’espace de travail",
     "added": "{{name}} ajouté(e) à {{workspace}}.",
     "taken": "{{name}} retiré(e) de {{workspace}}.",
-    "saving": "Enregistrement…"
+    "saving": "Enregistrement…",
+    "makeOwner": "Désigner propriétaire",
+    "makeOwnerPerson": "Désigner propriétaire : {{name}}",
+    "makeOwnerConfirm": "Désigner {{name}} comme propriétaire ?",
+    "makeOwnerEffect": "{{name}} ({{email}}) obtient tous les droits sur tous les espaces de travail de l’organisation, et vous en devenez membre. Seul·e {{name}} pourra vous rendre la propriété.",
+    "makeOwnerKeeps": "Vous ne gardez que vos rôles dans : {{workspaces, list}}.",
+    "makeOwnerKeepsNone": "Vous n’avez de rôle dans aucun espace de travail : vous perdez l’accès à tous jusqu’à ce que {{name}} vous en donne un.",
+    "madeOwner": "{{name}} est désormais propriétaire de l’organisation.",
+    "leave": "Retirer de l’organisation",
+    "leavePerson": "Retirer de l’organisation : {{name}}",
+    "leaveConfirm": "Retirer {{name}} de l’organisation ?",
+    "leaveEffect": "{{email}} perd l’accès à tous les espaces de travail de l’organisation. Son compte et ce que cette personne a créé restent. Pour la faire revenir, invitez-la de nouveau.",
+    "left": "{{name}} a été retiré·e de l’organisation."
+  },
+  "system": {
+    "title": "Système",
+    "subtitle": "Ce qu’il faut vérifier quand quelque chose ne va pas dans cet espace de travail.",
+    "managersOnly": "Seuls les gestionnaires de l’espace de travail voient cette page.",
+    "loadFailed": "Impossible de charger l’état du système.",
+    "stale": "Actualisation impossible : voici ce que le serveur a répondu à {{time}}.",
+    "scheduler": {
+      "title": "Planificateur",
+      "ok": "Dernier passage il y a {{age}}.",
+      "stale": "Dernier passage il y a {{age}} : les planifications et les interrogations ne tournent pas. Consultez les journaux du serveur.",
+      "none": "Le planificateur ne tourne pas dans le processus du serveur qui a répondu."
+    },
+    "runners": {
+      "title": "Runners",
+      "server": "Ce serveur parle le protocole runner {{version}}.",
+      "none": "Cet espace de travail n’a aucun runner.",
+      "protocol": "Dernier protocole enregistré : {{version}}",
+      "never": "Jamais connecté"
+    },
+    "polls": {
+      "title": "Interrogations en échec",
+      "none": "La dernière interrogation d’aucun déclencheur n’a échoué.",
+      "count_one": "La dernière interrogation de {{count}} déclencheur a échoué.",
+      "count_other": "La dernière interrogation de {{count}} déclencheurs a échoué.",
+      "trigger": "{{trigger}} · {{agent}}"
+    }
   }
 }

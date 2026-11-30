@@ -6,17 +6,16 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { agents, harnesses, runs, skillPackages, skills, skillFiles, plugins, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { base, member } from "../rpc/context.ts";
+import { memberProcedure, notJob } from "../rpc/context.ts";
 import { message } from "../messages/index.ts";
 
 export type CommandEntry = { name: string; description: string; source: "harness" | "dispand"; skillId?: string };
 
 /** The native catalog plus skills installed in this workspace, without duplicate invocations. */
-export const assistantCommands = base
-  .use(member)
+export const assistantCommands = memberProcedure
+  .use(notJob)
   .input(z.object({ agentId: z.string(), runId: z.string().optional() }))
   .handler(async ({ input, context }) => {
-    if (context.job) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     // The caller's own Assistant, in this workspace.
     const [agent] = await context.db
       .select()

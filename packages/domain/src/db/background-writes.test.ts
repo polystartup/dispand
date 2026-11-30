@@ -7,8 +7,9 @@ import { ensureAssistant, ensureAssistants } from "../agents/builtin.ts";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { sweepAudit } from "../audit/sweep.ts";
 import { sweepAttachments } from "../data/files.ts";
+import { sweepContent } from "../retention/sweep.ts";
 import { Engine } from "../engine/engine.ts";
-import type { HarnessAdapter } from "../engine/harness.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
@@ -22,21 +23,6 @@ import { inScope, setTenancy, shared, SYSTEM, type Tenancy } from "./scope.ts";
 // SYSTEM, reading only, and writes through `eachScope` in each workspace's scope. Under a tenancy
 // that splits work by workspace (as a database adapter whose SYSTEM can only read does), none of
 // it may write under SYSTEM.
-
-class FakeAdapter implements HarnessAdapter {
-  async start() {
-    return true;
-  }
-  async send() {
-    return true;
-  }
-  async answer() {
-    return true;
-  }
-  async stop() {
-    return true;
-  }
-}
 
 /** Each listed workspace in its own scope; a run's stored work in its run's workspace. */
 const splitting: Tenancy = {
@@ -148,6 +134,15 @@ async function background(tenancy: Tenancy) {
     result: "ok" as never,
     details: {},
   });
+  // B: a run over since before the content period, its content due.
+  await base.db.insert(runs).values({
+    id: "run_old",
+    workspaceId: b.workspaceId,
+    ownerId: base.ownerId,
+    version: 1,
+    status: "failed",
+    finishedAt: new Date(now.getTime() - 100 * DAY),
+  });
 
   const recorder = await recordScopes(base.db);
   setTenancy(recorder.db, tenancy);
@@ -168,6 +163,7 @@ async function background(tenancy: Tenancy) {
     ["scheduler tick", () => new Scheduler(recorder.db, engine, { now: () => now }).tick()],
     ["attachment sweep", () => sweepAttachments(recorder.db, base.files, now)],
     ["audit sweep", () => sweepAudit(recorder.db, now)],
+    ["content sweep", () => sweepContent(recorder.db, now)],
     ["push flush", () => sender.flush()],
   ];
   /** Which steps wrote nothing: each one must, so the check covers its writes. */
@@ -185,14 +181,21 @@ async function background(tenancy: Tenancy) {
   return { a, b, writes, send, idle };
 }
 
-test("startup, a scheduler tick, the attachment and audit sweeps and a push flush write nothing under SYSTEM", { tags: ["pglite-only"] }, async () => {
+test("startup, a scheduler tick, the attachment, audit and content sweeps and a push flush write nothing under SYSTEM", { tags: ["pglite-only"] }, async () => {
   const { a, b, writes, send, idle } = await background(splitting);
   expect(idle).toEqual([]);
   expect(writes.filter((s) => s.scope === SYSTEM).map((s) => s.sql)).toEqual([]);
   expect(new Set(writes.map((s) => (s.scope === SYSTEM ? "SYSTEM" : s.scope.workspaceId)))).toEqual(new Set([a.workspaceId, b.workspaceId]));
   // Each job did write: the work ran, not only its listing.
   const wrote = (pattern: RegExp) => writes.some((s) => pattern.test(s.sql));
-  for (const pattern of [/^update "tools"/, /^delete from "attachments"/, /^delete from "audit"/, /^insert into "push_deliveries"/, /^update "triggers"/])
+  for (const pattern of [
+    /^update "tools"/,
+    /^delete from "attachments"/,
+    /^delete from "audit"/,
+    /^update "runs" set .*"content_removed_at"/,
+    /^insert into "push_deliveries"/,
+    /^update "triggers"/,
+  ])
     expect(wrote(pattern), String(pattern)).toBe(true);
   expect(send).toHaveBeenCalled();
 });

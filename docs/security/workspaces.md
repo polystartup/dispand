@@ -1,0 +1,74 @@
+# People, to each other's workspaces and data
+
+- **An organization's refusal tells an outsider nothing.** An install may refuse an organization
+  (the organization gate, `docs/ARCHITECTURE.md`): it is checked only once the caller is admitted
+  there, so a non-member still gets NOT_FOUND, never the organization's id or the refusal's link.
+  Admitted, a Job's token gets the refusal for its tool listings and calls, and a runner's token
+  for its chat file downloads.
+- **A run reads its workspace's catalog, never its starter's.** A Job or a workflow run finds
+  its agent, harness, runner, tools, skill packages, poll rules, remembered permissions, tables,
+  rows, files, memory, consults, proposals and rights by its run's workspace, whoever in the
+  workspace made them, and never reaches another workspace's, its starter's included (`engine/no-person-lookup.test.ts` lists every read of a
+  run's person). A tool's headers act for the workspace. A change that takes away a grant
+  narrows the live sessions of every agent of the workspace.
+- **Workspace membership management requires a signed-in person.** Organization owners and explicitly assigned workspace managers can inspect that workspace’s directory and remove explicit assignments. Removal preserves organization ownership and assignments in other workspaces. Roles are checked at use, with no lock: every request checks the caller's role live, and a directory write (an invitation, a removal, a runner registered or revoked for the workspace) checks it again inside its own transaction. A removal that commits while another manager's request is in flight doesn't undo that request: its writes stand, and the next request is refused. Runners are the workspace's: every member lists them, and only its managers register, rename, revoke or update one, whoever registered it; plugins and skills are installed natively on a runner only by the manager who registered it, since they run under its machine's account. Workflows are the workspace's: every member reads, edits, schedules, deletes and starts them; a run is its starter's (its schedule's runs, the workflow's creator's) and its chat, queue and stop stay with that person. A person's Inbox holds the Questions and Approvals addressed to them in the workspace they open, and its live count ends once their role there is gone. Agents are the workspace's: every member makes, changes and deletes them, with the workspace's harnesses, skill packages, tools and tables, whoever made those, and only its managers grant an agent a native plugin; each person's Assistant, and its chats, stay theirs. Triggers are their agent's: every member adds, changes and removes them, and starts the workspace's agents; the Jobs list shows the workspace's Jobs but other people's Assistant chats. Skill packages are the workspace's: every member makes, changes and deletes them, whoever made them. Tools are the workspace's: every member reads them, refreshes their actions, sets which run, and connects one by OAuth, or connects it again to another account, which shares that account with the whole workspace; a sign-in is finished only by the person who started it. A tool's address, like a harness's, is shown to every member: a credential goes in its headers or its OAuth sign-in, which are sealed and never returned, not in its URL. Only managers add, change (URL, transport, headers, settings) or delete one. Harnesses are the workspace's: every member reads them and picks one for an agent, and only its managers create, change or delete one, set its limit, or list the models of a runner or of a key typed in the form.
+- **A workspace's tables are its members'.** Every member reads and writes its tables, fields, rows and the files in their cells, whoever made them, and uploads files to them; a live view of rows re-checks the person's role before every change it sends, and ends once the role is gone.
+- **A signed-in person learns only whom to ask.** `workspace.contacts` gives a signed-in person (never a Job) the name of each organization they belong to, with its owner's name and e-mail address, found from their own membership rows; it opens that organization's scope only to read that owner, also for an organization the install refuses. Another organization's owner is never returned.
+- **Workspace invitations require a trusted handoff.** A signed-in workspace manager or organization owner gives the single-use token directly to the intended recipient through a trusted channel after verifying their identity. Clients keep the token out of query strings and send it in an RPC request body. The database stores a digest. Reissuing an invitation replaces the previous token. It expires after seven days. Existing accounts must sign in with the invited email. A new recipient can preview the inviter, workspaces and roles after supplying the token and the matching email for an eligible new account. For a new account, only a handoff from the organization's owner permits password enrollment, checked when it is used, and only on a server that creates its own people (first-run setup on); a server whose people come from another flow enrolls nobody this way. A workspace manager can grant access to their workspace to an existing identity. Only the organization's owner invites one person to several of its workspaces, a role for each, with one token (`organization.invite`): one row per workspace, so each workspace's managers list and revoke its own, and reissuing one workspace alone takes it out of the earlier token. The server checks the inviter’s current authority when the invitation is previewed and claimed: a manager's over their workspace, and for an invitation made to several, the owner's over the organization, however few of its workspaces are left. Acceptance grants ordinary organization membership and every workspace assignment the token still holds in one transaction, or none; a role the person already holds in a workspace stays (the preview says so). A workspace deleted since the invitation was made is skipped and named, from the names and roles the invitation kept when it was made: a workspace withdrawn from it (revoked or reissued alone) and deleted later is named too, as the recipient was shown it when the invitation was made. Accepting an invitation to several workspaces runs in the organization's scope, where it reads no workspace row: it claims the token's rows, checks the inviter and writes the memberships and their Audit rows. Removing an assignment also withdraws invitations addressed to that person or issued by them in that workspace.
+- **People are purged only through `dispand_purge_person()`.** Deleting a person archives them; the
+  nightly purge then calls this `SECURITY DEFINER` function (owned by the table owner, which a
+  database adapter may let bypass row security), the only definer function (`dispand_workspace_limit()`, which only its own
+  migration defines, is an ordinary trigger function). Its `search_path` is pinned to `pg_catalog, public, pg_temp`, its
+  names are schema-qualified, and it re-checks inside, on the database's clock, that the person is
+  archived, in no organization, and archived longer than the archiving organization's retention:
+  called for anyone else, it deletes nothing and returns false. It deletes the person (their
+  Assistant, its chats and Jobs go with them, through `dispand_person_deleted()`) and writes the
+  `workspace.personPurged` Audit rows. A login may be granted EXECUTE on it and no DELETE on `user`.
+  The purge, like the Audit, attachment and content sweeps, runs for an organization its install refuses
+  too: retention never waits for an organization to be allowed again.
+- **A run's content is kept no longer than its organization's content period.** Once a run has
+  ended, no step of it is running or waiting, and the last end recorded on the run or a step of it
+  is older than `organizations.content_retention_days` (90 by default; a failed run's branch that
+  went on ends after the run, and a step left pending records none), the content sweep
+  empties its messages, streamed parts, queued messages, artifacts, its questions' and answers'
+  words, its steps' prompts, outputs and errors, its error and what its trigger gave it, and deletes
+  its cloud sessions' history, in one transaction with its Audit row; its record (ids, statuses,
+  times, token counts, who or what started it) and its configuration stay
+  ([Retention](../architecture/retention.md) lists every column). An emptied run is over for good:
+  its chat can't be continued, so no answer, approval or message of it is delivered or used again. The sweep runs in each workspace's
+  scope, from a list read under SYSTEM of ids, statuses and times only, and writes nothing else.
+  What a runner's CLI keeps on its own machine is outside its reach. The same sweep empties a row
+  change's values (`events.before`, `after`) and a polled item's content once recorded before the
+  period, unless a deferred fire or a deferred item still needs them; both rows stay.
+  Past its record period, the greater of `audit_retention_days` and 730 days (so the Audit never
+  lists a run that is gone, and a shorter Audit period prunes only the Audit), the same sweep
+  deletes a run that nothing of it still needs and no Audit row names, with every row of it. What still needs a run keeps
+  its record; its content keeps to the content period, once no step of it is running or waiting.
+  What keeps it: a step running or waiting, a question to
+  answer, a row change it wrote still to match or with a fire deferred (the scheduler's same-agent
+  check reads the writer), a chat root it started that is still live (a checkpoint asks in the
+  chat), or a polled item it was a Job of still deferred, or started with another Job still going
+  (the retry counts the item's Jobs). A row change still to match
+  waits for its organization to be allowed again, so a refused organization keeps the runs that
+  wrote those changes until then; the rest of retention goes on for it.
+- **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered.
+- **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
+  Its organization owners can read it. Other organization members need an assignment to that workspace.
+  A shared job link allows inspection of an agent job and the messages committed to its transcript,
+  including a submitted message awaiting runner delivery. Editable queue entries and workflow runs stay owner-scoped. The server checks membership again
+  before delivering subsequent stream events. Other procedures admit their caller through a gate: `member` or `manager` in the workspace
+  the request names, `orgOwner` in the organization it names, or `signedIn` with a check of the resource itself. Runner credentials and job tokens retain
+  their separate grants.
+- **Pages are each person's; memory is the workspace's.** A person's Home and pages, in each workspace, are theirs alone; their widgets show the workspace's tables, workflows and triggers (but other people's Assistants'), whoever made them. Every member reads and writes the workspace's memory, and its writes record who made them.
+- **A workspace's settings are its managers'; an agent has its person's rights.** Every member reads the workspace's settings; only its managers change the checkpoint and strict permissions, and only the organization's owner its files limit and its data retention (archived people, the Audit and run content). The Audit is read by managers. We decided an agent has the rights of the person it acts for, checked at each call: a Job a person started by hand, or a person's Assistant (its scheduled review included), passes a manager's procedure, such as reading the Audit (still limited to the Job's own tables' rows), only while that person manages the workspace; what a trigger, a schedule, a poll, an event or a consult fired acts for no one, whoever wrote the trigger. What a manager's Job reads, it may repeat in its transcript, which the workspace's members read: we accept it, as the manager chose to run it. What needs a proposal still needs one; when its procedure is a manager's, the item is made only while the person the Job acts for or the item's approver manages the workspace (a Job no person stands behind has only its approver). Each person's push devices are theirs.
+- **A workspace's plugins and marketplaces are its managers' to change.** Every member sees the plugins installed in the workspace, its marketplaces and what an update or a removal would ask; only its managers add, sync or remove a marketplace, and install, set up, update, resolve or remove a plugin. Each plugin's elements are looked up in the workspace that installed it, never by the person who did.
+- **A profile is written only by its person, as the session of the moment.** `profile.update`
+  and `profile.get` are for a signed-in person and never a Job's tool, and write only that
+  person's own `user.description` (at most 1,000 characters, no text in the Audit row). Like
+  every procedure, they act as the session the request carries, not the one a page was opened
+  under: a person who signs in as someone else in another tab, with a page still open, saves
+  to the account now signed in. Accepted: it gives no one access to anything they could not
+  already write. Each time the profile dialog opens it shows only a text it read, successfully,
+  for the person signed in then; a dialog left open while another account signs in elsewhere
+  keeps what it showed until it is closed.
+- **One owner per organization; a workspace's data is its members'.** Each person's Assistant, pages, push devices and workflow runs are theirs alone.

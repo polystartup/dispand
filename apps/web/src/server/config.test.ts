@@ -58,6 +58,16 @@ test.each([
   expect(() => loadServerConfig({ ...full, DISPAND_SECRET_KEY: key }, "production")).toThrow("DISPAND_SECRET_KEY must be 32 bytes, base64");
 });
 
+test("a previous secret key is optional, empty is unset, and it must be 32 bytes, base64 too", () => {
+  expect(loadServerConfig(full, "production")).not.toHaveProperty("previousSecretKey");
+  expect(loadServerConfig({ ...full, DISPAND_SECRET_KEY_PREVIOUS: "" }, "production")).not.toHaveProperty("previousSecretKey");
+  const previous = Buffer.alloc(32, 9);
+  expect(loadServerConfig({ ...full, DISPAND_SECRET_KEY_PREVIOUS: `${previous.toString("base64")}\n` }, "production").previousSecretKey).toEqual(previous);
+  expect(() => loadServerConfig({ ...full, DISPAND_SECRET_KEY_PREVIOUS: Buffer.alloc(16).toString("base64") }, "production")).toThrow(
+    "DISPAND_SECRET_KEY_PREVIOUS must be 32 bytes, base64",
+  );
+});
+
 test("a key with a trailing newline is accepted", () => {
   const key = Buffer.alloc(32, 9);
   expect(loadServerConfig({ ...full, DISPAND_SECRET_KEY: `${key.toString("base64")}\n` }, "production").secretKey).toEqual(key);
@@ -80,6 +90,21 @@ test("file:// marketplaces only in development, and only when asked", () => {
   expect(loadServerConfig({ ...full, DISPAND_GIT_FILE_URLS: "1" }, "production").gitFileUrls).toBe(false);
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development").gitFileUrls).toBe(false);
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_GIT_FILE_URLS: "1" }, "development").gitFileUrls).toBe(true);
+});
+
+test("the one-workspace limit is lifted only in development, on an in-memory database, and only when asked", () => {
+  expect(loadServerConfig({ ...full, DATABASE_URL: "pglite://memory", DISPAND_UNLIMITED_WORKSPACES: "1" }, "production").unlimitedWorkspaces).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://./.data/db", DISPAND_UNLIMITED_WORKSPACES: "1" }, "development").unlimitedWorkspaces).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development").unlimitedWorkspaces).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_UNLIMITED_WORKSPACES: "1" }, "development").unlimitedWorkspaces).toBe(true);
+});
+
+test("a shorter first hop only in development, as a number of milliseconds", () => {
+  expect(loadServerConfig({ ...full, DISPAND_STARTER_HOP_MS: "1000" }, "production").starterHopMs).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development").starterHopMs).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_STARTER_HOP_MS: "1000" }, "development").starterHopMs).toBe(1000);
+  for (const bad of ["0", "-5", "1e3", "soon"])
+    expect(() => loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_STARTER_HOP_MS: bad }, "development")).toThrow("DISPAND_STARTER_HOP_MS");
 });
 
 test("DISPAND_TRACE_URL is optional, and an http(s) URL with {traceId} when set", () => {

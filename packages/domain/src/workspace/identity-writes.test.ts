@@ -79,7 +79,7 @@ test("registerInvitation with a separate authDb creates the user there and the m
   const anonymous = { ...owner, db: domain.db, authDb: identity.db, auth, headers: new Headers() };
   await expect(
     call(router.workspace.registerInvitation, { token, name: "New", email, password: "the new user's password" }, { context: anonymous }),
-  ).resolves.toEqual(scope);
+  ).resolves.toEqual({ ...scope, workspaces: [{ workspaceId: scope.workspaceId, role: "member" }], deleted: [] });
   const writes = (statements: string[]) => statements.filter((s) => /^(insert into|update|delete from) "(user|account|session|verification)"/.test(s));
   expect(writes(identity.statements)).toHaveLength(2);
   expect(writes(domain.statements)).toEqual([]);

@@ -4,35 +4,18 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, pollItems, polls, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { RunnerHub } from "../runners/hub.ts";
-import { runnerWithClis, asCli, ownerContext, runEnded } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, runEnded, inDataBlock } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { pollCaller, type PollCaller } from "../tools/poll.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
-import type { Harness, HarnessAdapter, StartParams } from "./harness.ts";
+import { FakeAdapter } from "./test-support.ts";
 import { MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
 import { createEngine } from "./cli-harness.ts";
 import { transientFailure } from "./poll-retry.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
 import { plainText, stored, storedText } from "../messages/index.ts";
-
-class FakeAdapter implements HarnessAdapter {
-  starts: { harness: Harness; start: StartParams }[] = [];
-  async start(harness: Harness, start: StartParams) {
-    this.starts.push({ harness, start });
-    return true;
-  }
-  async send() {
-    return true;
-  }
-  async answer() {
-    return true;
-  }
-  async stop() {
-    return true;
-  }
-}
 
 type Mail = { id: string; subject: string; receivedDateTime?: string };
 const MINUTE = 60_000;
@@ -188,8 +171,10 @@ test("the first poll records what exists and starts nothing; a new item starts o
   expect(s.calls[1]).toEqual({ filter: `receivedDateTime gt ${first.toISOString()}` });
   const prompt = s.adapter.starts[0]!.start.prompt;
   expect(prompt).toContain("Triage this mail.");
-  expect(prompt).toContain("The item that started this Job (id m3):");
-  expect(prompt).toContain(JSON.stringify({ id: "m3", subject: "Contract" }));
+  // The item, and its id (which the polled result names), are the mail's sender's: each in a data block.
+  expect(prompt).toContain("The item that started this Job:");
+  expect(prompt).toMatch(inDataBlock("m3"));
+  expect(prompt).toMatch(inDataBlock(JSON.stringify({ id: "m3", subject: "Contract" })));
   expect(prompt).not.toContain("Invoice");
   const [job] = await s.jobsOf(trigger.id);
   expect(job!.cause).toEqual({ kind: "poll", triggerId: trigger.id, itemId: "m3", depth: 0 });
@@ -279,6 +264,20 @@ test("a poll's Job whose trigger was edited while it ran keeps its item: it may 
     return busy({} as never);
   };
   const { engine, trigger, scheduler } = await cloudWatch(s, edited, say("never"));
+  const [runId] = await scheduler.tick();
+  expect(await runEnded(engine, runId!)).toMatchObject({ status: "failed", error: stored("cloud.fail.rateLimited") });
+  s.time.add(MINUTE);
+  expect(await scheduler.tick()).toEqual([]);
+  expect((await s.itemsOf(trigger.id)).map((i) => [i.status, i.runId])).toEqual([["started", runId]]);
+});
+
+test("a poll's Job whose item retention emptied while it ran keeps its item: another Job would be told nothing of it", async () => {
+  const s = await setup();
+  const emptied: Script = async () => {
+    await s.context.db.update(pollItems).set({ content: "", contentRemovedAt: s.time.now() }).where(eq(pollItems.triggerId, trigger.id));
+    return busy({} as never);
+  };
+  const { engine, trigger, scheduler } = await cloudWatch(s, emptied, say("never"));
   const [runId] = await scheduler.tick();
   expect(await runEnded(engine, runId!)).toMatchObject({ status: "failed", error: stored("cloud.fail.rateLimited") });
   s.time.add(MINUTE);
@@ -449,7 +448,7 @@ test("three items with a cap of one start one Job; the two deferred start an hou
   expect(await scheduler.tick()).toHaveLength(1);
   expect((await s.itemsOf(trigger.id)).map((i) => i.status)).toEqual(["started", "started", "started"]);
   const prompts = s.adapter.starts.map((st) => st.start.prompt);
-  for (const id of ["m1", "m2", "m3"]) expect(prompts.some((p) => p.includes(`(id ${id})`))).toBe(true);
+  for (const id of ["m1", "m2", "m3"]) expect(prompts.some((p) => inDataBlock(id).test(p))).toBe(true);
 });
 
 test("a runner tool's poll goes through its runner (`hub.call`)", async () => {

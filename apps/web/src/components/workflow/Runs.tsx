@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Empty, List } from "../settings/parts.tsx";
 import { Tabs } from "../settings/Tabs.tsx";
@@ -54,17 +55,40 @@ export function Status({ status }: { status: string }) {
   return <span className={cn("text-[13px] font-medium capitalize", tones[status] ?? "text-muted")}>{word}</span>;
 }
 
-/** The latest runs of one workflow, or of all of them (named then), newest first. */
-export function RunList({ workflowId }: { workflowId?: string }) {
+/** How long a loaded page of finished runs, after the first, is shown before a refetch reads it again. */
+const OLDER_PAGE_MS = 60_000;
+
+/** The runs of one workflow, or of all of them (named then), newest first, a page at a time ("Load more"). */
+export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { title: string; text: string } }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const triggerText = useTriggerText();
   const agentName = useAgentName();
-  const runs = useQuery({
-    ...orpc.runs.list.queryOptions({ input: workflowId ? { workflowId } : {} }),
+  const client = useQueryClient();
+  const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) });
+  const pages = useInfiniteQuery({
+    ...orpc.runs.list.infiniteOptions({
+      input,
+      initialPageParam: undefined,
+      // The last run of a page carries the next page's cursor when more follow.
+      getNextPageParam: (page) => page.at(-1)?.next,
+    }),
+    // A refetch walks every loaded page. The first one (new runs) and those holding a run still
+    // going are read again; another one only after OLDER_PAGE_MS, or once a change made it stale.
+    // shortcut: a new run moves every later page's cursor, so they are all read again then; give
+    // `runs.list` a "newer than" read if that gets costly.
+    queryFn: ({ pageParam }) =>
+      client.query({
+        ...orpc.runs.list.queryOptions({ input: input(pageParam) }),
+        staleTime: (q) => (pageParam && q.state.data?.every((r) => r.finishedAt) ? OLDER_PAGE_MS : 0),
+        // The list's own query retries.
+        retry: false,
+      }),
     // Follows the runs still going.
-    refetchInterval: (q) => (q.state.data?.some((r: Run) => !r.finishedAt) ? 5000 : false),
+    refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
+  // A page that fails to load more keeps the pages already shown, and its button to try again.
+  const runs = { error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, agentName(a)]));
 
@@ -77,7 +101,7 @@ export function RunList({ workflowId }: { workflowId?: string }) {
   if (!runs.data) return null;
   if (runs.data.length === 0) {
     return (
-      <Empty title={t("list.emptyTitle")} text={t("list.emptyText")}>
+      <Empty title={empty?.title ?? t("list.emptyTitle")} text={empty?.text ?? t("list.emptyText")}>
         {null}
       </Empty>
     );
@@ -98,7 +122,9 @@ export function RunList({ workflowId }: { workflowId?: string }) {
                   {r.workflowId ? (r.workflowName ?? t("list.workflow")) : (jobAgent(r, agentNames) ?? t("list.job"))}
                 </span>
               )}
-              <span className="text-[13px] text-muted">{triggerText(r.trigger)}</span>
+              {/* A conversation is named by its first message, as the Assistant's list names it. */}
+              <span className="min-w-0 truncate text-[13px] text-muted">{r.title ?? triggerText(r.trigger)}</span>
+              {r.contentRemovedAt && <span className="shrink-0 text-[13px] text-muted">· {t("list.contentRemoved")}</span>}
             </span>
             <span className="shrink-0 text-[13px] text-muted">
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("stillGoing")}
@@ -106,6 +132,13 @@ export function RunList({ workflowId }: { workflowId?: string }) {
           </Link>
         </li>
       ))}
+      {pages.hasNextPage && (
+        <li className="flex justify-center px-5 py-4">
+          <Button variant="outline" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
+            {t("list.loadMore")}
+          </Button>
+        </li>
+      )}
     </List>
   );
 }

@@ -95,6 +95,12 @@ export type FailureKind = z.infer<typeof FailureKind>;
 /** The `error` events the runner sends about the session itself rather than its work. */
 export const SESSION_NOT_RUNNING = { type: "error", kind: "not-running", message: "the session is not running on this runner" } as const;
 export const SESSION_ALREADY_RUNNING = { type: "error", kind: "already-running", message: "the session is already running" } as const;
+/**
+ * The words of the `error` a personal session ends with when its grant ended (`grant.end`, its
+ * deadline passed on the runner, or a start whose grant was already over), whatever kind it is marked
+ * with: the engine pauses its action rather than failing it.
+ */
+export const GRANT_ENDED = "this action's personal grant ended";
 
 /** What a harness session reports while it runs. */
 export const HarnessEvent = z.discriminatedUnion("type", [

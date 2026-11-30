@@ -1,27 +1,9 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { openApp } from "./session.ts";
+import { rpc } from "./fixtures.ts";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 test.describe.configure({ timeout: 120_000 });
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
-async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
-  const res = await page.request.post(`/api/rpc/${path}`, {
-    // Retries only ECONNRESET: a reused keep-alive socket the server closed while idle.
-    maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
-    data: input === undefined ? {} : { json: input },
-  });
-  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
-  return ((await res.json()) as { json: T }).json;
-}
 
 // A 1×1 PNG.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -43,7 +25,7 @@ async function shots(page: Page, name: string) {
 // Runs after the Data specs (the owner exists) and cleans up the table and workflow it makes.
 test("grid and table widgets show a table's rows and follow every change live", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await signIn(page);
+  await openApp(page);
 
   // A table with a logo uploaded by hand, a page, and a workflow that adds a row.
   const table = await rpc<{ id: string; fields: { id: string }[] }>(page, "tables/create", { name: "Showcase" });
@@ -112,12 +94,12 @@ test("grid and table widgets show a table's rows and follow every change live", 
   await page.getByRole("button", { name: "Add widget" }).click();
   await page.getByRole("button", { name: "Workflow: Add a showcase row" }).click();
   await expect(page.getByRole("region", { name: "Add a showcase row" })).toBeVisible();
-  await shots(page, "task-11-widgets");
+  await shots(page, "table-widgets");
 
   // A name edited in Data in a second tab shows in both widgets, without a reload.
   const other = await context.newPage();
   await other.goto(`/settings/data/${table.id}`);
-  const nameCell = other.getByRole("gridcell", { name: "Name", exact: true }).first();
+  const nameCell = other.locator(`[role=gridcell][data-field="Name"]`).first();
   await nameCell.click();
   await other.keyboard.press("Enter");
   await other.getByRole("textbox", { name: "Name", exact: true }).fill("Dispand 2");

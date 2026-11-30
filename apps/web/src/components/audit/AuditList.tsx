@@ -28,7 +28,7 @@ function Actor({ row }: { row: Row }) {
     <span>
       {agent ?? t("actor.anAgent")}
       {" · "}
-      <Link to="/settings/workflows/runs/$runId" params={{ runId: row.actor.runId }} className="text-accent hover:underline">
+      <Link to="/settings/workflows/runs/$runId" params={{ runId: row.actor.runId }} className="text-accent underline underline-offset-2">
         {t("actor.itsJob")}
       </Link>
     </span>
@@ -38,21 +38,21 @@ function Actor({ row }: { row: Row }) {
 function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null }) {
   const { t } = useTranslation("audit");
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex flex-wrap items-center gap-1">
       {t("trace.label")}{" "}
       {traceUrl ? (
         <a
           href={traceUrl.replaceAll("{traceId}", encodeURIComponent(traceId))}
           target="_blank"
           rel="noreferrer noopener"
-          className="font-mono text-accent hover:underline"
+          className="font-mono break-all text-accent underline underline-offset-2"
         >
           {traceId}
         </a>
       ) : (
-        <span className="font-mono">{traceId}</span>
+        <span className="font-mono break-all">{traceId}</span>
       )}
-      <Button variant="ghost" size="icon-xs" aria-label={t("trace.copy")} onClick={() => void navigator.clipboard.writeText(traceId).catch(() => undefined)}>
+      <Button variant="ghost" size="icon" aria-label={t("trace.copy")} onClick={() => void navigator.clipboard.writeText(traceId).catch(() => undefined)}>
         <Copy aria-hidden />
       </Button>
     </span>
@@ -98,7 +98,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
   }
   return (
     <>
-      <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">
+      <ul data-focus-inset className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">
         {rows.map((row) => (
           <li key={row.id} className="px-5 py-3 text-[14px]">
             <div className="flex flex-wrap items-baseline gap-x-2">
@@ -109,7 +109,11 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
                 {row.resourceId && row.resourceType === "job" ? (
                   <>
                     {" "}
-                    <Link to="/settings/workflows/runs/$runId" params={{ runId: row.resourceId }} className="font-mono text-accent hover:underline">
+                    <Link
+                      to="/settings/workflows/runs/$runId"
+                      params={{ runId: row.resourceId }}
+                      className="font-mono text-accent underline underline-offset-2"
+                    >
                       {row.resourceId}
                     </Link>
                   </>
@@ -154,7 +158,7 @@ export function JobAudit({ jobId, live }: { jobId: string; live: boolean }) {
     <section aria-label={t("title")} className="mt-8">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="text-[13px] font-medium uppercase tracking-wide text-muted">{t("title")}</h2>
-        <Link to="/audit" search={{ jobId }} className="text-[13px] text-accent hover:underline">
+        <Link to="/audit" search={{ jobId }} className="text-[13px] text-accent underline underline-offset-2">
           {t("openInAudit")}
         </Link>
       </div>

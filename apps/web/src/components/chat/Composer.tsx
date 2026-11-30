@@ -58,11 +58,16 @@ export function ChatComposer({ runId, assistantAgentId, tools, open, waiting, bu
           {error}
         </p>
       )}
-      {waiting && <p className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted">{t(waiting === "proposal" ? "draftWhileWaiting" : "answerAbove")}</p>}
+      {/* Closed, what still waits is a checkpoint's Approval, which can outlive its run: its answer decides the root's work. */}
+      {waiting && (
+        <p className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted">
+          {t(!open ? "answerAboveOver" : waiting === "proposal" ? "draftWhileWaiting" : "answerAbove")}
+        </p>
+      )}
       {queued}
       <ComposerPrimitive.AttachmentDropzone asChild disabled={!open || waiting === "question" || busy}>
         <ComposerPrimitive.Root
-          className={`mx-auto flex w-full max-w-3xl flex-wrap items-end rounded-2xl border border-line bg-surface focus-within:border-accent data-[dragging=true]:border-accent data-[dragging=true]:bg-hover ${tools ? "gap-2 p-3 shadow-sm" : "gap-1 p-2"}`}
+          className={`mx-auto flex w-full max-w-3xl flex-wrap items-end rounded-2xl border border-line bg-surface focus-within:border-accent data-[dragging=true]:border-accent data-[dragging=true]:bg-hover ${tools ? "gap-2 p-3" : "gap-1 p-2"}`}
           onSubmit={(e) => {
             if (running) {
               e.preventDefault();

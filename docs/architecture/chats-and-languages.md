@@ -12,7 +12,9 @@ chat continued, its end, its transcript gone) are `engine/step-lifecycle.ts`'s, 
 guard (continuing a chat with its Audit row, span and stream events too); the engine calls them.
 
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
-or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished.
+or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,
+unless another of its steps failed after it started (that step never runs again, so the run could
+never finish).
 Its definition identifies the chat step even when the harness failed before creating a session.
 The owner's message and, for a Job, its fresh token and root and the `job.reopened` Audit row,
 commit together. An explicit continuation checks current harness settings. A compatible session
@@ -21,7 +23,13 @@ resumes its transcript, unless the harness said it can't (an `error` event of ki
 the resumed CLI failed before reporting anything). When no transcript can resume or the harness changed, the normal start path
 creates a fresh session on the same step, told the conversation so far in its start prompt (the
 newest turns that fit the prompt bound); the owner's messages since the agent's last answer go
-to it again as messages, with their files. Its visible messages, attachments, and questions keep
+to it again as messages, with their files. A chat follows its harness: once the harness names
+another runner, its next session starts that way on the harness's runner, with or without an
+explicit continuation, and also when an open chat's lost session gets its next message or a skill
+replaces its session (`followHarness`). An open chat whose gone session still has a question
+open, or an answer given after the agent's last message, resumes where it ran instead: only that
+transcript can take it. A personal step follows only when its owner continues it explicitly,
+which chooses its credential again. A live session is never moved. Its visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
 that already ran, or a finished run's skipped branches, don't run again. A send racing a failure
 keeps its draft for the owner to edit or resend. A message queued before a run failed or was
@@ -85,7 +93,7 @@ while the turn runs; otherwise the item says it goes when the turn ends.
 ## Assistant slash picker
 
 The Assistant composer requests `assistantCommands` while typing a leading `/` token. The
-owner-scoped procedure reads the existing conversation's stored harness, or the Assistant's
+person's own procedure reads the existing conversation's stored harness, or the Assistant's
 current harness for a new chat. Protocol 25 adds correlated `commands.request`/`commands.replied`
 messages. Live sessions use Claude SDK `supportedCommands()` or Codex `skills/list` in their
 own context; new chats discover without a model turn. No local paths enter the browser catalog.
@@ -93,7 +101,7 @@ Codex exposes skills, not its built-in command menu. Discovery errors leave Disp
 available with an explicit warning. Names and aliases deduplicate native invocations; qualified
 plugin skills remain distinct.
 
-A selected Dispand entry carries its owner-scoped skill id. `jobs.start` loads it before the
+A selected Dispand entry carries its skill id, looked up in the conversation's workspace. `jobs.start` loads it before the
 new conversation starts; `runs.sendChat` resolves it again on submission. Explicit choices are
 recorded in `snapshot.invokedSkills`, extending only this conversation's packages and their
 required tools. They do not edit agent settings or automatically approve tools. An idle live
@@ -113,8 +121,7 @@ chat) before anything changes, live or ended chat (a queued message fails with i
 is idle, as one that can't go does): a skill that adds a tool to a Codex chat with a thread to
 resume, on a sandboxed runner. Claude Code chats, Codex chats on a
 bare runner (Codex reloads MCP servers on resume), a chat with no thread yet and a skill that
-adds no tool reload as above. The sandboxed runner also refuses, for now, any start with skill
-packages (`SANDBOX_UNSUPPORTED`), so this refusal matters once skills reach its workers. It goes
+adds no tool reload as above. The refusal goes
 once the generated protocol's `ThreadResumeParams` takes `dynamicTools`:
 `apps/runner/src/codex/resume-tools.test.ts` then fails typecheck, saying to pass them on resume
 in `codex/session.ts` and remove the refusal (#244).
@@ -185,10 +192,12 @@ same keys.
   returns a `Message`, and what stores one (a skipped poll's reason) keeps it as a stored message
   (`pollProblemText`). The engine's refusals are keyed too (`engine.*`); a checkpoint's Approval
   names its root by kind (`rootKind`), and the page has one whole sentence per kind, and a harness's proposal detail is a
-  keyed message. The errors of the Git, marketplace, skill-site, plugin and tool readers (`GitError`,
-  `MarketplaceError`, `WellKnownError`, `PluginError`, `ToolError`) extend `SayError`: their
-  constructor takes a key and its values, never a sentence, and `say` carries them to the
-  procedure that throws them on. What is stored for a person (a step's or a Job's failure, a
+  keyed message. The errors of the Git, marketplace, skill-site, plugin, tool, skill-package and
+  model-listing readers (`GitError`, `MarketplaceError`, `WellKnownError`, `PluginError`,
+  `ToolError`, `PackageError`, `ModelListError`) extend `SayError`: their constructor takes a key
+  and its values, never a sentence, and `say` carries them. One leaving a procedure answers with
+  its `code` (`BAD_REQUEST` unless its class says otherwise) and that message: the base middleware
+  maps it (`rpc/context.ts`), so no call site does. What is stored for a person (a step's or a Job's failure, a
   fire's or a poll item's reason, a tool's `actionsError`, a marketplace's `syncError`) is a
   stored message: the key and values as JSON in the same text column (`stored(key, values)`),
   which the page renders in its language (`useStored()`, `storedText`). A row written before

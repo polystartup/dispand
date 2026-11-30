@@ -27,6 +27,8 @@ export const METRICS = {
   "dispand.organization.refusals": ["dispand.refusal.path"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
   "dispand.engine.gate_refusals": ["dispand.gate.work"],
+  // A step of a run that had ended, closed because nothing would let it go on (`Engine.closeEnded`).
+  "dispand.engine.ended_steps": [],
   "dispand.scheduler.ticks": [],
   "dispand.scheduler.fires": ["dispand.fire.kind", "dispand.fire.result"],
   "dispand.scheduler.lag": ["dispand.fire.kind"],
@@ -68,15 +70,21 @@ export const METRICS = {
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.
   "dispand.audit.swept": [],
+  // Runs, events and polled items whose content retention removed (`retention/sweep.ts`), by kind.
+  "dispand.retention.removed": ["dispand.retention.kind"],
   // People deleted for good by the nightly purge (`workspace/purge.ts`).
   "dispand.people.purged": [],
   // Tool headers sealed again with their tool's origin at server start (`tools/reseal.ts`).
   "dispand.tools.resealed": [],
+  // Stored secrets sealed again under the current key at server start (`secrets-reseal.ts`), by kind: ok, unopened (under neither key) or failed.
+  "dispand.secrets.reseals": ["dispand.secret.kind", "dispand.result"],
   // A memory write (`memory/store.ts`): its scope, operation and result, never a path or a body.
   "dispand.memory.writes": ["dispand.memory.scope", "dispand.memory.op", "dispand.result"],
   // A Job's `memory_read` (`memory/tools.ts`): its scope and result.
   // A Job's `artifact_show` (`artifacts/show.ts`): its format, and whether it was stored (ok), named no artifact to replace (not-found) or failed.
   "dispand.artifacts.shown": ["dispand.artifact.format", "dispand.result"],
+  // A Job's `jobs_show` (`jobs/show.ts`): whether it showed the Job (ok), named none it may read (not-found) or failed.
+  "dispand.jobs.shown": ["dispand.result"],
   "dispand.memory.reads": ["dispand.memory.scope", "dispand.result"],
   // A Job's session start with its memory (`memory/read.ts`): none, whole, or cut to its budget.
   "dispand.memory.prompts": ["dispand.result"],
@@ -111,6 +119,10 @@ export const METRICS = {
   "dispand.model.duration": ["dispand.harness.kind", "dispand.result"],
   // A model call made again after a transient error (`cloud/clients.ts` `retryDelay`).
   "dispand.model.retries": ["dispand.harness.kind"],
+  // A model call sent with earlier history left out (`cloud/model-client.ts` `budgetContext`).
+  "dispand.model.trimmed_calls": ["dispand.harness.kind"],
+  // A model call made again with less history after the provider found it too long (`contextTooLong`).
+  "dispand.model.context_retries": ["dispand.harness.kind"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
   // The instrumentations' own (`apps/web/telemetry-preload.mjs`): methods, codes and peers, never a path or a query.

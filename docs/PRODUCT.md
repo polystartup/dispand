@@ -25,6 +25,10 @@ Status: Prototype
 - **Product rules** (owner decisions, cheap to change):
   - A schedule that falls due while Dispand is down fires **once** when it is back, for the
     latest missed time, never once per missed time.
+  - A schedule follows its timezone's clock across **DST changes**: a time it names (02:30)
+    fires once, on its first pass when that hour comes twice, at the end of the gap (03:00) when
+    it never comes and the gap ends that day. An hourly or every-few-minutes schedule fires every
+    real hour: twice in a repeated hour, never in a skipped one.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
@@ -189,12 +193,16 @@ Status: Prototype
   agent's tools a Job called, and how it ended; and every poll, with how many new items it found; and every change of a row of a primitive table, by a person or a Job, with the table, the operation and how many fields changed, when it was made (the Jobs it starts name the same event). Agents with `configure`
   read it too (`audit_list`), except rows about tables outside theirs. A row names what was touched (ids, names, counts and
   kinds), never what an agent read or wrote, and carries the trace it was recorded in: with
-  `DISPAND_TRACE_URL` set, the trace id links to the tracing tool. Workflow runs have no rows.
+  `DISPAND_TRACE_URL` set, the trace id links to the tracing tool. Workflow runs have no rows but the one retention leaves when it removes their content.
   The page filters by who (you, an agent, the scheduler), agent, kind of action, what it was about, how it ended and a range of days; the filters are in the page's address, and a Job's page links to Audit filtered on that Job.
-  Rows are kept 90 days by default; the owner sets it from 1 to 3,650 days at the top of the
-  Audit page ("Keep Audit for N days"), and older rows are deleted each hour. Agents can't read
+  Rows are kept 730 days by default; the organization's owner sets it from 1 to 3,650 days in
+  Settings ("Data retention", for the whole organization), and older rows are deleted each hour. Agents can't read
   or change it, not even through a proposal: shortening it would erase the trail of what they
-  did. Events and memory are not subject to it.
+  did. Events and memory are not subject to it. In the same place, the owner sets how long a run's
+  transcript is kept once it ended, and the values of a row change and what a poll found once
+  recorded (90 days by default): past it, the content is removed and the record of what happened
+  stays: a run is deleted with its record 730 days after it ended, or once the Audit's rows go if
+  they are kept longer; a shorter Audit period prunes only the Audit ([Retention](architecture/retention.md)).
 - **Memory:** workspace entries are on the Memory page; each table and agent has its own
   Memory tab. Entries can be added, edited, removed and restored. An agent's entry can be
   reverted; one written without `configure` is marked "Not read by agents that configure"

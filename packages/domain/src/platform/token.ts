@@ -7,23 +7,24 @@ import { secretAad, SecretError, type SecretBox } from "../secrets.ts";
 import type { JobIdentity } from "./call.ts";
 
 // A Job's token: what its session presents to the Job endpoint. Random, per Job, dead with the
-// Job, and rotated when a finished chat reopens. The database keeps its hash (to find the Job) and its sealed form (to hand it to the
+// Job, and rotated when a finished chat reopens or a personal action pauses. The database keeps its hash (to find the Job) and its sealed form (to hand it to the
 // Job's sessions, at each start), never the token itself.
 
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
-const aad = (runId: string) => secretAad("runs", runId, "token");
+/** Where a Job's token is sealed: its run's row. */
+export const tokenAad = (runId: string) => secretAad("runs", runId, "token");
 
 /** A new token for the Job `runId`, with what the run's row stores of it. */
 export function issueJobToken(secrets: SecretBox, runId: string): { token: string; hash: string; sealed: string } {
   const token = `dj_${randomBytes(32).toString("base64url")}`;
-  return { token, hash: hashOf(token), sealed: secrets.seal(token, aad(runId)) };
+  return { token, hash: hashOf(token), sealed: secrets.seal(token, tokenAad(runId)) };
 }
 
 /** The Job's token, opened from its run; null when it has none (or it wasn't sealed for this run). */
 export function jobTokenOf(secrets: SecretBox, run: { id: string; tokenSealed: string | null }): string | null {
   if (!run.tokenSealed) return null;
   try {
-    return secrets.open(run.tokenSealed, aad(run.id));
+    return secrets.open(run.tokenSealed, tokenAad(run.id));
   } catch (err) {
     if (err instanceof SecretError) return null;
     throw err;

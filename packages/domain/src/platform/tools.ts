@@ -13,6 +13,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
+import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import type { Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
@@ -750,6 +751,17 @@ export const ARTIFACT_SHOW: PlatformTool = {
   run: (app, job, input) => showArtifact(app, job, input as never),
 };
 
+/** A Job shows another Job in its chat (`jobs/show.ts`), with the bundle that lists and reads Jobs. */
+export const JOBS_SHOW: PlatformTool = {
+  path: "",
+  name: "jobs_show",
+  bundle: "configure",
+  description: SHOW_JOB_DESCRIPTION,
+  input: ShowJobInput,
+  tables: none,
+  run: (app, job, input) => showJob(app, job, input as never),
+};
+
 /** Every other procedure: not a tool. A new procedure goes here or above, or the walk test fails. */
 export const NOT_TOOLS: string[] = [
   "assistantCommands",
@@ -865,6 +877,9 @@ export const NOT_TOOLS: string[] = [
   "runs.access",
   "runs.stream",
   "runs.list",
+  // A person's failures that need them, and seeing to one: a person's acts, never a Job's.
+  "runs.failures",
+  "runs.acknowledge",
   "jobs.start",
   "jobs.consults",
   "questions.list",
@@ -877,11 +892,14 @@ export const NOT_TOOLS: string[] = [
   // its counts per day, for a person's report.
   "audit.traceUrl",
   "audit.daily",
+  // The System page: what its managers check when something seems wrong; nothing an agent acts on.
+  "system.status",
   "workspace.mine",
   // Creating a workspace is the organization owner's; renaming one, its managers'.
   "workspace.create",
   "workspace.rename",
   "workspace.managed",
+  "workspace.contacts",
   "workspace.people",
   "workspace.invite",
   "workspace.invitations",
@@ -895,6 +913,7 @@ export const NOT_TOOLS: string[] = [
   "organization.directory",
   "organization.assign",
   "organization.unassign",
+  "organization.invite",
   "organization.removeMember",
   "organization.transferOwnership",
   "organization.archiveMember",

@@ -2,6 +2,8 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
+import { NewVersionNotice } from "../components/shell/NewVersionNotice.tsx";
+import { buildWatch } from "../lib/build-watch.ts";
 import { reloadOnStyleError } from "../lib/chunk-reload.ts";
 import { createI18n } from "../lib/i18n.ts";
 import { WorkspaceScope, workspaceSearch } from "../lib/workspace.tsx";
@@ -13,7 +15,15 @@ export const Route = createRootRoute({
   ...workspaceSearch,
   // Once per navigation, for every route: the guards below read it from the context, and the page
   // renders in its language from the first server render on.
-  beforeLoad: async () => ({ auth: await getAuthState() }),
+  beforeLoad: async () => {
+    const auth = await getAuthState();
+    // A navigation is a safe moment to reload a tab that is behind the server's build.
+    if (typeof window !== "undefined") {
+      buildWatch.seen(auth.build);
+      buildWatch.atSafeMoment();
+    }
+    return { auth };
+  },
   head: () => ({
     meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, { title: "Dispand" }],
     links: [{ rel: "stylesheet", href: appCss }],
@@ -56,11 +66,23 @@ function Document({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   useEffect(reloadOnStyleError, []);
+  // The build that served this page, from its first render: later navigations read the server's current one.
+  const build = Route.useRouteContext({ select: (context) => context.auth.build });
+  const [served] = useState(build);
+  useEffect(() => {
+    buildWatch.own(served);
+    return buildWatch.listen();
+  }, [served]);
+  // Set once React has taken the server's page over, for the end-to-end tests to wait on (`e2e/hydrated.ts`).
+  useEffect(() => {
+    document.documentElement.dataset.hydrated = "";
+  }, []);
   const workspaces = Route.useRouteContext({ select: (context) => context.auth.workspaces });
   const w = Route.useSearch({ select: (search) => search.w });
   return (
     <WorkspaceScope workspaces={workspaces} w={w}>
       <Outlet />
+      <NewVersionNotice />
     </WorkspaceScope>
   );
 }

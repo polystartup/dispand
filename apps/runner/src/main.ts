@@ -41,12 +41,21 @@ import { prepareSkillshare } from "./skillshare.ts";
 import { shutdown } from "./shutdown.ts";
 import { writeDurable } from "./durable.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
+import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
 import { sweepNativePlugins } from "./sandbox/native-plugins.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
-import { CODEX_STORE_CONFIG, readEnrollment, subscriptionEnv, subscriptionLogins, Subscriptions, writeClaudeLogin } from "./subscriptions/supervisor.ts";
+import {
+  CODEX_STORE_CONFIG,
+  markCodexSignIn,
+  readEnrollment,
+  subscriptionEnv,
+  subscriptionLogins,
+  Subscriptions,
+  writeClaudeLogin,
+} from "./subscriptions/supervisor.ts";
 import { askControl, controlSocket, serveControl } from "./subscriptions/control.ts";
 import { GrantChecks, type SubscriptionHarness } from "./subscriptions/relay.ts";
 import { CodexSubscription } from "./codex/personal.ts";
@@ -85,20 +94,28 @@ function findOnPath(name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * A secret from the environment variable `name`, else (unset) typed on stdin after `prompt`,
+ * trimmed: never from argv, which another local user could read in `ps`. The variable leaves the
+ * environment first, so nothing this process starts inherits it. Set but empty, it is empty.
+ */
+async function secretInput(name: string, prompt: string): Promise<string> {
+  const given = process.env[name];
+  delete process.env[name];
+  if (given !== undefined) return given.trim();
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  const typed = await rl.question(prompt).catch(() => "");
+  rl.close();
+  return typed.trim();
+}
+
 async function pair(args: string[]) {
   const { values } = parseArgs({
     args,
     options: { config: { type: "string" }, server: { type: "string" }, root: { type: "string", multiple: true } },
   });
   if (!values.server || !values.root?.length) fail(USAGE);
-  // From the environment or stdin, never argv: another local user could read it in `ps`.
-  let code = process.env.DISPAND_PAIRING_CODE;
-  delete process.env.DISPAND_PAIRING_CODE;
-  if (!code) {
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    code = (await rl.question("Pairing code: ").catch(() => "")).trim();
-    rl.close();
-  }
+  const code = await secretInput("DISPAND_PAIRING_CODE", "Pairing code: ");
   if (!code) fail(USAGE);
   let server: string;
   try {
@@ -199,6 +216,9 @@ async function allowPlugin(args: string[]) {
 
 /** `modelKeys`: the providers whose key the image's supervisor holds for its workers (names only); `sandboxed`: the image's. */
 async function detectClis(env: NodeJS.ProcessEnv, modelKeys: ("anthropic" | "openai")[] = [], sandboxed = false) {
+  // The image's Claude Code install, waited for briefly (tried again here until it is there):
+  // a slow one shows up at the next refresh.
+  if (sandboxed) await ensureClaudeCode(homedir(), 20_000);
   const claudePath = findOnPath("claude");
   if (!claudePath) console.error("dispand-runner: no claude on PATH, Claude Code sessions will fail");
   const claude = claudePath
@@ -240,14 +260,7 @@ async function modelKey(args: string[]) {
   const path = join(dir, "config.json");
   // Paired first: a config written before pairing would end the image's wait without a token.
   const config = loadConfig(path, codexEnv(claudeEnv()));
-  let key = process.env.DISPAND_MODEL_KEY;
-  delete process.env.DISPAND_MODEL_KEY;
-  if (key === undefined) {
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    key = await rl.question(`${provider} API key: `).catch(() => "");
-    rl.close();
-  }
-  key = key.trim();
+  const key = await secretInput("DISPAND_MODEL_KEY", `${provider} API key: `);
   const modelKeys = { ...config.modelKeys };
   if (key) modelKeys[provider] = key;
   else delete modelKeys[provider];
@@ -269,14 +282,7 @@ async function signIn(args: string[]) {
   // Claude Code: a long-lived token from `claude setup-token`, from the environment or stdin (never argv), kept by the supervisor only.
   if (harness === "claude-code") {
     if (flags.length) fail(USAGE);
-    let token = process.env.DISPAND_CLAUDE_TOKEN;
-    delete process.env.DISPAND_CLAUDE_TOKEN;
-    if (token === undefined) {
-      const rl = createInterface({ input: process.stdin, output: process.stderr });
-      token = await rl.question("Token from `claude setup-token`: ").catch(() => "");
-      rl.close();
-    }
-    token = token.trim();
+    const token = await secretInput("DISPAND_CLAUDE_TOKEN", "Token from `claude setup-token`: ");
     if (!token || /\s/.test(token)) fail("that isn't a token from `claude setup-token`");
     writeClaudeLogin(dir, token);
     console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll claude-code`.");
@@ -294,6 +300,8 @@ async function signIn(args: string[]) {
       .once("error", () => done(1)),
   );
   if (code !== 0) fail("the sign-in didn't complete");
+  // Marked once signed in, which a renewal never does: the runner's kept Codex identity stops here (`Subscriptions.keepOver`).
+  if (harness === "codex") markCodexSignIn(dir);
   console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll codex`.");
 }
 
@@ -303,14 +311,7 @@ async function enroll(args: string[]) {
   const [harness, ...extra] = positionals;
   if ((harness !== "codex" && harness !== "claude-code") || extra.length) fail(USAGE);
   const dir = values.config ? resolve(values.config) : configDir();
-  let challenge = process.env.DISPAND_ENROLLMENT_CHALLENGE;
-  delete process.env.DISPAND_ENROLLMENT_CHALLENGE;
-  if (!challenge) {
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    challenge = await rl.question("Enrollment challenge: ").catch(() => "");
-    rl.close();
-  }
-  challenge = challenge.trim();
+  const challenge = await secretInput("DISPAND_ENROLLMENT_CHALLENGE", "Enrollment challenge: ");
   if (!challenge) fail(USAGE);
   let answer: Awaited<ReturnType<typeof askControl>>;
   try {
@@ -330,7 +331,8 @@ async function run(args: string[]) {
   let image: string | undefined;
   try {
     env = codexEnv(claudeEnv());
-    image = workerImage();
+    // The image holds no Claude Code: its install starts now, while it may wait to be paired.
+    if ((image = workerImage())) void ensureClaudeCode(homedir());
   } catch (err) {
     fail((err as Error).message);
   }
@@ -362,7 +364,7 @@ async function run(args: string[]) {
   };
   // Dispand's word on each personal grant, asked before every request its relay sends.
   const grantChecks = new GrantChecks((msg) => conn.reply(msg));
-  /** One credential source per harness and enrolled identity: every read and renewal of its login, one at a time. */
+  /** One credential source per harness and enrolled identity; each app-server on a login store waits its turn there (`Subscriptions.codexStore`). */
   const credentials = new Map<string, CodexSubscription | ClaudeSubscription>();
   const credential = (harness: SubscriptionHarness, enrollmentId: string) => {
     const enrollment = readEnrollment(dir, harness);
@@ -370,14 +372,15 @@ async function run(args: string[]) {
     const key = `${harness}:${enrollment.identity}`;
     let source = credentials.get(key);
     if (!source) {
-      const onSignInNeeded = () =>
-        console.error(
-          `dispand-runner: the personal ${harness} subscription can't serve its enrollment: sign in again with \`dispand-runner sign-in ${harness}\``,
-        );
+      // Dispand hears of each change at once, both ways: the subscriber's card follows the login.
+      const told = {
+        onSignInNeeded: () => void subscriptions.signInNeeded(harness, (m) => conn.reply(m)),
+        onServesAgain: () => void subscriptions.report((m) => conn.reply(m)),
+      };
       source =
         harness === "codex"
-          ? new CodexSubscription({ subscriptions, configDir: dir, codexPath: () => detected.codexPath, env, identity: enrollment.identity, onSignInNeeded })
-          : new ClaudeSubscription({ subscriptions, configDir: dir, identity: enrollment.identity, onSignInNeeded });
+          ? new CodexSubscription({ subscriptions, configDir: dir, codexPath: () => detected.codexPath, env, identity: enrollment.identity, ...told })
+          : new ClaudeSubscription({ subscriptions, configDir: dir, identity: enrollment.identity, ...told });
       credentials.set(key, source);
     }
     return source;

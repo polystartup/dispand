@@ -12,8 +12,15 @@ RUN cd /tmp \
  && npm install -g --ignore-scripts "./pnpm-${PNPM_VERSION}.tgz" \
  && rm "pnpm-${PNPM_VERSION}.tgz"
 WORKDIR /repo
-COPY . .
+# The manifests and the lockfile first: the install layer is rebuilt only when they change.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/runner/package.json apps/runner/
+COPY apps/web/package.json apps/web/
+COPY packages/domain/package.json packages/domain/
+COPY packages/runner-protocol/package.json packages/runner-protocol/
 RUN pnpm install --frozen-lockfile
+COPY . .
+# `.dockerignore` keeps every node_modules out of this copy, so it leaves the installed ones.
 # Builds the web app and the runner; the runner's tarball and install.sh end up in
 # `apps/web/dist/client/runner/`, served as static files. DISPAND_WEB_SHELL names the web shell to
 # build in (`apps/web/src/shell/contract.ts`), a file the build context holds under `apps/web`.
@@ -29,6 +36,14 @@ RUN pnpm --filter @dispand/web deploy --prod --legacy /out \
  && pnpm --filter @dispand/runner-protocol pack --out /tmp/runner-protocol.tgz \
  && tar -xzf /tmp/domain.tgz --strip-components=1 -C "${domain}" \
  && tar -xzf /tmp/runner-protocol.tgz --strip-components=1 -C "${protocol}"
+# Its third-party notices: the packages it installs, those its two bundles hold (Vite's lists), and
+# those its stylesheet holds, which Vite's lists miss (`apps/web/src/styles.css`).
+RUN mkdir /notices \
+ && cp LICENSE NOTICE /notices/ \
+ && node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.md /out/node_modules \
+      apps/web/dist/client/.vite/licenses.json apps/web/dist/server/.vite/licenses.json \
+      apps/web/node_modules/tailwindcss apps/web/node_modules/tw-animate-css \
+      apps/web/node_modules/@fontsource-variable/hanken-grotesk
 
 FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
 ENV NODE_ENV=production PORT=3000
@@ -38,6 +53,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build --chown=node:node /out/ ./
+COPY --from=build /notices/ /usr/share/doc/dispand/
 # PGlite (`DATABASE_URL=pglite:///data/db`) keeps its files here.
 RUN mkdir /data && chown node:node /data
 USER node

@@ -3,7 +3,10 @@
 - **Authentication and authorization:** Better Auth (email + password) at `/api/auth`, one
   owner. Sign-up is disabled: the first-run screen calls `auth.setup`, which creates the owner
   only while no user exists. Route guards (`getAuthState` server function) send fresh installs
-  to `/setup` and signed-out visitors to `/login`.
+  to `/setup` and signed-out visitors to `/login`, with the page's path and search in
+  `?redirect` (none for Home): sign-in goes back there, only to a path of the app
+  (`lib/return-path.ts`), else Home. A shell's sign-in finishes its own navigation, so follows
+  `?redirect` itself.
 - **Organization gate** (`workspace/gate.ts`): an install may refuse an organization for a
   while. The hook is `Tenancy.refusal(organizationId)`, given with the tenancy to
   `openDb(client, { tenancy })` and read with `refusalOf(db, organizationId)`. It is
@@ -18,20 +21,27 @@
   - requests: `member` (people and Jobs, so `manager` too), `orgOwner`, `inPlacedScope`
     (`jobs.get`, `jobs.def`, `runs.get`, `runs.access`, `artifacts.get`), `asManager` (the
     workspace's people and invitations), `asMember` (`GET /files/<id>` and the OAuth callback,
-    which answer 403 with the sentence) and all four invitation procedures (joining is a write
-    into the organization);
+    which answer 403 with the sentence) and the four invitation procedures a recipient calls
+    (joining is a write into the organization);
   - a Job's calls into Dispand, as tool errors: platform tools (`callPlatformTool`, before an
     approved proposal item is taken, so a refusal never uses one up), installed tools of runner
     sessions (`/mcp/job/tools`) and of cloud sessions, and its runner tools' files
-    (`/mcp/job/files`, 403). Never as a refused token: a 401 sends an MCP client looking for a
-    sign-in.
+    (`/mcp/job/files`, 403). Its token's listings (`tools/list` on `/mcp/job` and
+    `/mcp/job/tools`) answer the refusal's sentence as a protocol error (`refuseListing`). Never
+    as a refused token: a 401 sends an MCP client looking for a sign-in.
+  - a runner's chat file downloads (`GET /runner/attachments/<id>`): 403 with the sentence, before
+    the file is looked up. A message handed to the runner just before the refusal reaches the CLI
+    without its files, saying so.
   - Open, as they reach into no organization: `auth.*`, `workspace.mine`, `workspace.managed`,
     `profile.get`, `profile.update` (its Audit rows skip refused organizations),
     `push.unsubscribe`, Better Auth's routes and health. `workspace/gate.test.ts` calls every
-    procedure into a refused organization and fails on one that answers but these.
-  - Open by design: the runner's pairing, update, downloads (plugins, packages, attachments) and
-    connection. A turn already running is not cut and keeps what it fetches; what would start
-    or resume is held instead (background work, below).
+    procedure into a refused organization and fails on one that answers but these and the next.
+  - Open although it reads an organization: `workspace.contacts` gives a person their
+    organizations' names and owners (name and address), refused ones included, so one with no
+    workspace there still knows whom to ask.
+  - Open by design: the runner's pairing, update, plugin and package downloads, and connection.
+    A turn already running is not cut and keeps what it fetches; what would start or resume is
+    held instead (background work, below).
   - Background work (`engine/`), held, never failed:
     - Slots (`engine/slots.ts`): `take` gives no free place to a step of a refused
       organization's harness, which queues instead (its class, from now); `hand` hands nothing
@@ -62,7 +72,9 @@
     - Checked where work is admitted: work admitted before the refusal comes goes on, as a turn
       already running does (a start being prepared, its memory or grant, is sent; a step being
       claimed runs). Not held, by design: runner events (they report work done), push
-      notifications, the escalation sweep, idle-chat settling, the attachment and Audit sweeps.
+      notifications, the escalation sweep, idle-chat settling, and retention: the attachment and
+      Audit sweeps and the nightly purge of archived people (`purgeArchivedPeople`), which delete
+      what the organization's retention says to delete whether or not it may be used.
       A cloud session found running at boot is reconciled as lost and held to resume. A delivery
       held during a turn that then ends while refused goes at the session's next reconcile.
       Once allowed, until the next tick, a new start may take a free place ahead of a step
@@ -83,9 +95,7 @@
       `{{lastPoll}}` still its newest item's, so no item is skipped; events are matched in order,
       and deferred event fires and poll items start as their trigger's room allows. A poll
       already claimed (its walk, and those queued behind it on the same runner tool) goes on to
-      its page cap. The nightly purge (`purgeArchivedPeople`) keeps a person whose archiving
-      organization is refused: its owner can't restore them meanwhile, and the purge can't be
-      undone.
+      its page cap.
   - streams (`questions.stream`, `rows.stream`, `runs.stream`): `inStreamScope` asks after
     `admit`, on open and before every event. While a stream waits with no event, `untilRefused`
     (`rpc/context.ts`) asks the hook alone (no read, nothing yielded) every
@@ -165,7 +175,7 @@
   at `DISPAND_FILES_DIR`; processes on several hosts give `buildApp` a `files` they all reach.
 - **Web server settings** (read only in `apps/web/src/server/config.ts`; the mode comes from the build,
   never from NODE_ENV; `createAuth` sets every option Better Auth would default from NODE_ENV): `DATABASE_URL` (required), `BETTER_AUTH_SECRET`,
-  `BETTER_AUTH_URL` (public URL of the app), `DISPAND_SETUP_CODE` (first-run code, 16+ characters), `DISPAND_SECRET_KEY` (32 bytes in base64, the secret box's key; changing it loses every stored secret) and `DISPAND_FILES_DIR` (attachments): required in a production build, fixed dev defaults
+  `BETTER_AUTH_URL` (public URL of the app), `DISPAND_SETUP_CODE` (first-run code, 16+ characters; `auth.setup` throttles wrong ones per address and in all), `DISPAND_SECRET_KEY` (32 bytes in base64, the secret box's key; rotated with the optional `DISPAND_SECRET_KEY_PREVIOUS`, which only opens what it sealed while each start seals that again under the current key, `secrets-reseal.ts`. Processes sharing one database swap the keys on each, then drop the previous key only once a start made after every process runs the new settings logs `secrets.reseal done`: a process still on the old settings keeps sealing under the old key. The pass reads workspace rows per workspace and push devices per person, through `eachScope`, and the install's VAPID key in the start-up scope: a database adapter that refuses that read or write gets it counted as failed, so the log never says done) and `DISPAND_FILES_DIR` (attachments): required in a production build, fixed dev defaults
   otherwise. All are read from the environment; `deploy/compose.yaml` fills them from the
   `DISPAND_*` variables listed in `deploy/README.md`. `/api/rpc` demands the oRPC CSRF header (`x-csrf-token: orpc`, added by the client
   link), which cross-origin forms cannot send.
@@ -237,6 +247,17 @@
   otherwise. The body is `ok`, `ok: last scheduler tick <n> s ago`, `stale: last scheduler tick
   <n> s ago` or `unavailable`, never an error's words, and the check makes no span or log;
   Compose's healthcheck and the image's smoke checks read only the status.
+- **System page** (`/settings/system`, `system.status` in `workspace/system.ts`): what a
+  workspace's managers check when something seems wrong, read-only, behind `manager` and in the
+  request's workspace only. It shows the workspace's runners (online, outdated or offline, as
+  `runners.list` decides, with the protocol each last connected with against the server's
+  `PROTOCOL_VERSION`), how long ago this process's scheduler completed a tick (`sinceTick`, stale
+  past `STALE_TICK_MS` as for health; none in a process that runs no scheduler), and the enabled
+  poll triggers whose latest poll that ended failed, with its stored message, among the triggers
+  the person sees (not other people's Assistants'). The tick's age is the only install-wide fact
+  on it, and health already tells it to anyone. Online and the tick are the answering process's
+  view. It reads only what exists: the model calls' error rate isn't stored per call, so it is
+  read from telemetry (`dispand.model.calls`).
 - **Upgrades:** every entry hands the raw request, synchronously, to `upgradeRunner`
   (`@dispand/domain/upgrade`), the one guarded way in: it puts an error listener on the
   socket before anything waits, and `RunnerHub.handleUpgrade` parses the target safely (400 if
@@ -256,5 +277,7 @@
   - TypeScript 6, not 7: typescript-eslint does not support 7 yet (revisit with its 7.1 support).
   - Better Auth reads only `x-real-ip` for the client IP (rate limiting): the reverse proxy in
     front of the app sets it to the peer it saw, and only that proxy may reach the app's port.
+    `auth.setup` is an oRPC procedure, which Better Auth's throttle doesn't see: it counts wrong
+    codes itself, by the address Better Auth's `getIP` gives with the same options.
   - `routeTree.gen.ts` is committed so `typecheck` works before `build`.
 

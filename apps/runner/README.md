@@ -55,16 +55,26 @@ Uninstall: `systemctl --user disable --now dispand-runner`, then remove
 
 Two images, built by `.github/workflows/runner-images.yml` and published as
 `ghcr.io/polystartup/dispand-runner` (the supervisor) and
-`ghcr.io/polystartup/dispand-runner-worker` (the worker), tagged `latest`, `sha-<sha>` and
-`<version>`:
+`ghcr.io/polystartup/dispand-runner-worker` (the worker), for amd64 and arm64, tagged `latest`,
+`sha-<sha>` and `<version>`:
 
-- The **supervisor** (`Dockerfile`) is this runner, with `claude` and `codex` for signing in
+- The **supervisor** (`Dockerfile`) is this runner, with `codex` and `claude` for signing in
   on the machine. Its state (pairing, CLI logins, run state) lives in `HOME`,
   `/var/lib/dispand-runner`: mount a volume there. It names its worker image by digest
   (`DISPAND_WORKER_IMAGE`, set at build), which the server can't change.
 - The **worker** (`worker/Dockerfile`) is one per conversation: a non-root user (uid 1000),
-  the same CLI versions and nothing of the runner. Both install the CLIs from one lockfile,
+  the same Codex version and nothing of the runner. Both install Codex from one lockfile,
   `clis/package-lock.json`.
+
+Neither image holds Claude Code, which is published under Anthropic's own terms. At its first
+start, the supervisor installs the version `clis/claude-code/package-lock.json` pins onto its
+volume (`clis/claude-code`), with `npm ci`, which checks every package against the lockfile's
+integrity hash (`src/claude-code.ts`); a new image with another pin removes the old install
+and installs that one. It needs the npm registry then (an `NPM_CONFIG_REGISTRY` mirror works).
+The runner reports its CLIs to Dispand after waiting at most 20 s for the install; a slower one
+shows at the next "Refresh CLIs". Until it succeeds (tried again at each refresh), Claude Code
+sessions fail and Codex ones run. Each worker binds that folder read-only at `/opt/claude-code`,
+where its `claude` links.
 
 ```sh
 docker run -d --name dispand-runner --restart always -v dispand-runner:/var/lib/dispand-runner ghcr.io/polystartup/dispand-runner
@@ -116,10 +126,10 @@ docker exec -it dispand-runner dispand-runner model-key anthropic   # or openai
 A session's tools (the Job's, tools by URL, runner tools) are connected by the supervisor and
 reach the CLI only over its own channel, each call after the permission broker
 (`src/sandbox/tools.ts`). Command and model discovery run in a scratch worker, and a plugin's server
-(code from Dispand) in a worker of its own, its files read-only. Skills don't reach a worker
-yet: those sessions are refused. The sandbox's tests run on real gVisor in `.github/workflows/runner-sandbox.yml`
+(code from Dispand) in a worker of its own, its files read-only. A session's skill packages are
+written by the supervisor and mounted read-only in its worker, that session's folder alone. The sandbox's tests run on real gVisor in `.github/workflows/runner-sandbox.yml`
 (`DISPAND_SANDBOX_RUNTIME=runsc DISPAND_SANDBOX_IMAGE=<worker image> vitest run test/sandbox`;
-`runc` works locally for the contract test).
+`runc` works locally, on Linux, for the contract test and the Claude Code cases).
 
 ## Configuration
 
@@ -315,7 +325,9 @@ tool's page.
   backlog drains below half) and runs sessions (what the unit starts). Logs: `journalctl --user -u dispand-runner`;
   each session logs one line when its CLI starts and one when it ends: its session id, its run
   key (the run's id, the step's and the start's time), its harness and its outcome (`succeeded`,
-  `failed`, `stopped`, `aborted` or `exited`), never a prompt, result or error text.
+  `failed`, `stopped`, `aborted` or `exited`), never a prompt, result or error text. A session
+  that fails also logs what failed, in the error's own words: Dispand never gets them, only a
+  sentence for that kind of failure (`src/failure.ts`).
 - `node main.mjs sign-in [--config <dir>] codex [-- <login flags>]`: signs the supervisor's
   Codex in to a ChatGPT subscription with its own login (`codex login`; flags after `--` go to
   it, such as `--device-auth` over SSH). Run it on the machine, over SSH or its console
@@ -328,7 +340,12 @@ tool's page.
 - Both logins live in `<config dir>/subscriptions/<harness>`, apart from the pairing config, the
   model keys and the CLIs' default homes; no worker mounts them and no session may touch them. In
   the image under gVisor, the running runner reports each to Dispand (`clis.subscriptions`), read
-  again at each report, with whether a fresh sign-in is needed. Codex's identity is a SHA-256
+  again at each report, with whether a fresh sign-in is needed. A Codex read that fails reports the
+  last identity read from the same login file, never a sign-out, so it doesn't end the enrollment;
+  with none yet (after a start or a new sign-in), Codex is left out until a read succeeds. The
+  runner's own renewal rewrites the login file too: it keeps that identity when it reads the same
+  account back. Any other change to the file drops it, and so does a completed `sign-in`, which
+  leaves a mark next to the store (`codex.signed-in`) that no renewal writes. Codex's identity is a SHA-256
   digest of its ChatGPT user and account; its renewal runs in the supervisor, one at a time, and
   stops asking the provider after 3 failures in a row until you sign in again. Claude Code's
   identity is a SHA-256 digest of the sign-in's own random id, not of the token and not of a
@@ -348,7 +365,8 @@ tool's page.
   it send subscription-mode requests, and the relay swaps the subscription's token in. The relay
   sends only Codex's `POST /responses` and Claude Code's `POST /v1/messages`, and refuses the rest
   (Claude Code's `HEAD /api/hello` too) without ending the turn. Schedules, triggers, other people's Jobs and the
-  other unattended work never do: they use the runner's model key, and wait without one.
+  other unattended work never do: they use the runner's model key, and fail without one, naming
+`dispand-runner model-key`.
 
 ## Development
 

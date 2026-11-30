@@ -50,7 +50,7 @@
   guard; redirects only within the request's origin, the SDK's rule). Plain columns say what the
   page shows without opening the seal: `oauth_status` (`authorize`, `connected`,
   `reauthorize`), `oauth_client_id` (`enteredClientId` in views), and `oauth_state_hash` (SHA-256 of the flow's `state`).
-  `tools.authorize` (with an optional entered client) starts a flow with fresh discovery and no
+  `tools.authorize` (any member; an entered client, which erases the stored tokens, a manager's only) starts a flow with fresh discovery and no
   token and returns the authorization URL; `GET /oauth/callback` (`handleToolOAuthCallback`,
   the owner's session) finds the flow by its state's hash among the owner's tools, compares the
   state, uses it up (10 minutes at most), hands the parameters to the transport's `finishAuth`,
@@ -118,7 +118,7 @@
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
   the runner" carries its `catalog_id` (`tools.create` takes a runner entry's id). A tool pointed
   at another URL, transport or runner tool loses its `catalog_id`.
-- **Skills:** a skill package (`skill_packages`, owner-scoped) holds one or more skills, a folder
+- **Skills:** a skill package (`skill_packages`, a workspace's) holds one or more skills, a folder
   each with its `SKILL.md` (YAML frontmatter `name`, equal to the folder, and `description`), and
   their files (`skill_files`, `bytea`, keyed by package and `<skill>/<path>`); `skills` lists each
   package's skills. `validatePackage` (`packages/domain/src/skills/package.ts`, pure) is the one
@@ -136,7 +136,7 @@
   packages (a row expands to its skills) and edits user-made ones in a sheet.
 - **Plugins:** Settings › Plugins has Discover (every marketplace's entries, searchable, and the
   Marketplaces list: add any by `https://` Git URL or GitHub `owner/repo`, sync, last error) and Installed. A marketplace
-  (`marketplaces`, owner-scoped; `claude-plugins-official` and `anthropics/skills` are built in,
+  (`marketplaces`, a workspace's; `claude-plugins-official` and `anthropics/skills` are built in,
   seeded at setup and by migration 0017, not removable) is a Git repository with a
   `.claude-plugin/marketplace.json`; a sync (`plugins/git.ts` `fetchGit`, then
   `marketplace.ts` `parseMarketplace`) stores its entries, and a failed one keeps them and stores
@@ -350,7 +350,14 @@
   installed plugins can't be removed.
 - **Skill sources:** a marketplace row has a `kind`. `marketplace` is the format above. A Git
   repository with no `.claude-plugin/marketplace.json` but a `skills/` folder is a `skill-repo`: one
-  entry, named after the repository, read by `readPlugin` like a plugin. A `well-known` site
+  entry, named after the repository, read by `readPlugin` like a plugin. Without either, a
+  repository with a `.claude-plugin/plugin.json` is one plugin: a `marketplace` of one entry, its
+  root, named after the repository (so its installs find it again if a `skills/` folder makes it a
+  `skill-repo`), described and versioned as the manifest says (`onePlugin`). Without that either, one with a root `SKILL.md` is one skill: a
+  `skill-repo` whose entry, named after the repository, lists the root as its skill folder (`.`),
+  read as one skill named by its `SKILL.md`, every file of the repository but `.git` its files,
+  with a skill's caps. A plugin with both `plugin.json` and `skills/` stays a `skill-repo`. Each is
+  read again at each sync, so its kind follows the repository. A `well-known` site
   (`plugins/well-known.ts`) publishes `https://<site>/.well-known/skills/index.json`
   (`{ skills: [{ name, description, files }] }`, files at `/.well-known/skills/<name>/<file>`):
   one entry, named after the host. Install downloads each listed skill over https and checks it
@@ -358,3 +365,11 @@
   to the same origin (at most 3). Caps: an index of 1 MiB and 200 skills, 2 MiB per file, 32 MiB
   and 60 s per read. Add picks the kind ("Git repository", auto-detected as marketplace or skill
   repository, or "Skill site").
+- **Add from a link:** `/settings/plugins?add=<source>&kind=git|well-known` (`git` by default)
+  fills Discover's add form, `owner/repo` shown as the GitHub URL the server reads, and nothing
+  more: the person adds it with the form's button, through the same `marketplaces.add` as a
+  typed source. The source is text only, never followed or fetched before then; one longer than
+  the field's 2000 characters, or an unknown kind, is dropped. Above the form, the host it is
+  fetched from shows in ASCII (a look-alike letter shows as `xn--`), someone in several
+  workspaces picks the one it goes to (`?w`, kept with the source), and a member reads that only
+  a manager can add it. Signed out, the link comes back after sign-in (`?redirect`).

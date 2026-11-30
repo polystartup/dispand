@@ -18,10 +18,16 @@
   Postgres with the builtin `C.UTF-8` locale. Every time column is `timestamp with time zone`
   (migration 0133), so a time reads the same whatever the zones of Node and of the database
   session that wrote it; tests run the database session outside UTC, and `db/time-zones.test.ts`
-  refuses a column without its zone.
-- **Tables (Data):** `tables`, `fields` and `rows` are owner-scoped rows; tables, and the roots,
-  events, attachments and memories, also belong to a workspace (`workspace_id`, from the table,
-  run or agent they come from), and a primitive trigger fires only on its agent's workspace's
+  refuses a column without its zone. A text column with a set of values (a status, a kind, a
+  role) takes them from one `as const` list, `text(name, { enum })`, which types it and builds its
+  CHECK (`oneOf` in `db/schema.ts`); `db/value-checks.test.ts` fails on a column typed without
+  one or on a value the database's check lacks. Migration 0137 added these checks, and
+  `step_runs`' slot invariants, `NOT VALID` (validating them: #658). Until then, a later migration
+  adds a check `NOT VALID` by hand (`db:generate` re-adds a column's check when its list changes),
+  and `db/value-checks.test.ts` fails on one that doesn't.
+- **Tables (Data):** `tables`, `fields` and `rows` record who made them (`owner_id`); tables, and the roots,
+  events, attachments and memories, belong to a workspace (`workspace_id`, from the table,
+  run or agent they come from; a field's and a row's is its table's), and a primitive trigger fires only on its agent's workspace's
   events and tables. A row's values are one
   `jsonb` object keyed by field id, so renaming a field touches no row. Field types, cell
   validation, text parsing and the retype rule live in one pure module,
@@ -239,6 +245,18 @@
   deltas join the step's last row while it is an assistant's. The runner never folds such a delta
   into the text before it, and splits it with only its first piece marked. A transcript then reads
   both messages, then both replies, in that order.
+- **Streamed text as parts:** a delta that joins an assistant message is a row of `message_parts`
+  (`engine/message-parts.ts`), so each text event writes only its delta: rewriting `messages.text`
+  each time wrote the whole message again, which grew with the square of its length. Any other
+  event of the step, the next message, and the step's end (`endStep`) fold the step's parts into
+  `messages.text` and delete them, in their own transaction, under the step's row that every
+  append also writes. A finished message is then one row, as before. A reader of a message that
+  may still stream reads `messageText` (its text, then its parts in order). The engine that
+  applies a message's events keeps its whole text for the live events, with the id of the part it
+  last added, and reads it again when that part isn't the message's latest any more (a restart,
+  another process). A message takes no more deltas once it reaches `MAX_MESSAGE_TEXT` (16 Mi
+  UTF-16 code units), far past any model's answer: it stays one prefix of the reply, and its
+  whole text always fits the one value the fold and its readers build.
 - **Secrets at rest:** `packages/domain/src/secrets.ts` is the one secret box (the tool headers use it too). `createSecretBox(key)`
   seals with AES-256-GCM and a random 12-byte IV into `v1.<iv>.<ciphertext+tag>` (base64url);
   `seal` and `open` take an AAD, `secretAad(table, rowId, field, origin?)`, which binds the value

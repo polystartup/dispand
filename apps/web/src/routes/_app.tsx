@@ -5,19 +5,23 @@ import { useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { usePendingQuestionsStream } from "../components/shell/NotificationsBell.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
+import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "../components/shell/UserMenu.tsx";
 import { WorkspaceSwitcherSlot } from "../components/shell/WorkspaceSwitcher.tsx";
+import { forgetHandover } from "../lib/handover-notice.ts";
+import { useSignedOutElsewhere } from "../lib/sign-out-signal.ts";
 import { forgetRefusals, safeLink, useOrganizationRefusal, type OrganizationRefusal } from "../lib/organization-refusal.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app")({
-  beforeLoad: ({ context }) => {
+  beforeLoad: ({ context, location }) => {
     const { needsSetup, user } = context.auth;
     if (needsSetup) throw redirect({ to: "/setup" });
-    if (!user) throw redirect({ to: "/login" });
+    // Sign-in comes back to this page's path and search; Home is where it lands anyway.
+    if (!user) throw redirect({ to: "/login", search: location.pathname === "/" ? {} : { redirect: location.pathname + location.searchStr } });
     return { user };
   },
   component: AppShell,
@@ -28,10 +32,19 @@ export const Route = createFileRoute("/_app")({
  * unmounts with it, so its streams, polls and queries into that organization stop.
  */
 function AppShell() {
-  const organizationId = useWorkspaces().current?.organizationId;
+  const { workspaces, current } = useWorkspaces();
+  const organizationId = current?.organizationId;
   const refusal = useOrganizationRefusal(organizationId);
   // Another organization, or this one again later, asks the server anew.
   useEffect(() => forgetRefusals, [organizationId]);
+  const { user } = Route.useRouteContext();
+  // Signed out in another tab: this one leaves its screen (who to contact, say) before anyone else reads it.
+  useSignedOutElsewhere();
+  // Handed ownership over and left with no workspace: said once, until the person has one again.
+  useEffect(() => {
+    if (workspaces.length) forgetHandover();
+  }, [workspaces.length]);
+  if (!workspaces.length) return <NoWorkspace user={user} />;
   return refusal ? <Refused refusal={refusal} /> : <Shell />;
 }
 
@@ -88,18 +101,11 @@ function Shell() {
             <span className="text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
           </header>
 
-          <aside
-            aria-label={t("sidebar")}
-            className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-sidebar backdrop-blur-2xl backdrop-saturate-150 md:block"
-          >
+          <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-surface md:block">
             <Sidebar user={user} onNavigate={() => {}} />
           </aside>
 
-          <SheetContent
-            side="left"
-            showCloseButton={false}
-            className="w-64 max-w-[85vw] gap-0 border-0 bg-sidebar p-0 backdrop-blur-2xl backdrop-saturate-150 md:hidden"
-          >
+          <SheetContent side="left" showCloseButton={false} className="w-64 max-w-[85vw] gap-0 border-0 p-0 md:hidden">
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
             <SheetDescription className="sr-only">{t("navigation")}</SheetDescription>
             <Sidebar user={user} onNavigate={() => setOpen(false)} />

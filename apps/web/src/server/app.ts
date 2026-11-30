@@ -20,13 +20,16 @@ import {
   pollCaller,
   PushSender,
   pushVia,
+  resealSecrets,
   resealToolHeaders,
   RunnerHub,
+  starterHop,
   Scheduler,
   startTelemetry,
   stopTelemetry,
   sweepAttachments,
   sweepAudit,
+  sweepContent,
   purgeArchivedPeople,
   syncPlatformSkills,
   SYSTEM,
@@ -116,7 +119,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
   } catch {
     // Development before the runner has been built: no downloadable update yet.
   }
-  const secrets = createSecretBox(config.secretKey);
+  const secrets = createSecretBox(config.secretKey, config.previousSecretKey);
   const dataEvents = new DataEvents();
   // Tool calls never reach the app's own addresses in production; development reaches local fakes (e2e).
   // Their OAuth flows too (discovery, registration, token, refresh), through the same fetch.
@@ -125,6 +128,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
   // Job's session gets Dispand's own tools, called in process (the app is read at call time).
   const app = {} as App;
   const files = options.files ?? localFiles(config.filesDir);
+  if (config.starterHopMs) starterHop.ms = config.starterHopMs;
   const engine = createEngine(db, hub, secrets, dataEvents, {
     connector: tools,
     tools: platformToolCaller(() => app),
@@ -174,6 +178,8 @@ async function startBackground(app: App): Promise<void> {
   await ensureAssistants(db);
   // Headers sealed before they were bound to their tool's origin, sealed again before any tool call.
   await resealToolHeaders(db, secrets);
+  // While a previous key is set, what it sealed is sealed again under the current key, before anything opens it.
+  await resealSecrets(db, secrets);
   // Settle overdue chats before recovery or a runner reconnect can restart their sessions.
   await engine.settleIdleChats();
   // Before any runner can connect (the upgrade handler waits for this app); cloud sessions go on.
@@ -181,10 +187,11 @@ async function startBackground(app: App): Promise<void> {
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.
   // Runs fired now start their sessions when their runner says hello (the engine's reconcile).
   app.scheduler.start();
-  // Removes files no cell uses any more, and Audit rows past their retention: on boot, then hourly. The timer never keeps the process alive.
+  // Removes files no cell uses any more, Audit rows past their retention and content past its own: on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
     void sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err));
+    void sweepContent(db, new Date()).catch((err: unknown) => logError("retention.sweep failed", err));
   };
   sweep();
   setInterval(sweep, SWEEP_EVERY_MS).unref();
@@ -215,7 +222,11 @@ async function start(): Promise<App> {
   // Built once per process: a retry after a failed start reruns only `startApp`, on the same engine,
   // so a cloud session the failed start's recovery took up never gets a second driver.
   const app = await (globalForApp.__dispandBuilt ??= createDb(config.databaseUrl)
-    .then((db) => buildApp(db, config))
+    .then(async (db) => {
+      // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
+      if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
+      return buildApp(db, config);
+    })
     .catch((error: unknown) => {
       delete globalForApp.__dispandBuilt;
       throw error;

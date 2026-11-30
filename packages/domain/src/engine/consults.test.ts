@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { type Answer, type HarnessEvent, SESSION_NOT_RUNNING } from "@dispand/runner-protocol";
+import { type Answer, type HarnessEvent, SESSION_NOT_RUNNING, consultAnswer } from "@dispand/runner-protocol";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { agentConsults, audit, agents, events, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
@@ -8,40 +8,17 @@ import { message, rendered, storedSentence } from "../messages/index.ts";
 import type { Db } from "../db/client.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, inDataBlock, untagged } from "../runners/test-support.ts";
 import { INTERACTION } from "../triggers/model.ts";
 import { CONSULTED_STOPPED, CONSULTED_STOPPED_AT_CHECKPOINT, IN_CHAIN, NOT_LISTED } from "./consults.ts";
 import { Engine } from "./engine.ts";
 import { answerText } from "./answers.ts";
 import { EngineError, STOPPED } from "./errors.ts";
-import type { Harness, HarnessAdapter, StartParams } from "./harness.ts";
+import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
 import { CHECKPOINT, pause, ROOT_STOPPED } from "./roots.ts";
 import { Scheduler } from "./scheduler.ts";
 import { callPlatformTool } from "../platform/call.ts";
-
-class FakeAdapter implements HarnessAdapter {
-  starts: { harness: Harness; start: StartParams }[] = [];
-  sent: [string, string][] = [];
-  answers: [string, string, Answer][] = [];
-  stops: string[] = [];
-  async start(harness: Harness, start: StartParams) {
-    this.starts.push({ harness, start });
-    return true;
-  }
-  async send(sessionId: string, text: string) {
-    this.sent.push([sessionId, text]);
-    return true;
-  }
-  async answer(sessionId: string, questionId: string, answer: Answer) {
-    this.answers.push([sessionId, questionId, answer]);
-    return true;
-  }
-  async stop(sessionId: string) {
-    this.stops.push(sessionId);
-    return true;
-  }
-}
 
 /** Three agents on one runner harness: Asker may consult Expert, Expert may consult Asker and Third. */
 async function setup() {
@@ -186,15 +163,18 @@ test("a Job consults an agent: a Job of that agent answers, and the asker goes o
   // Its prompt holds the question, the asking agent and Job, and nothing of the asker's work.
   const sessionId = await s.sessionOf(consultedId);
   const prompt = s.adapter.starts.find((x) => x.start.sessionId === sessionId)!.start.prompt;
-  expect(prompt).toContain("Which plan?");
-  expect(prompt).toContain(`Asker (Job ${asker.runId}) consults you`);
+  // The question and the asking agent's name are another agent's words: in data blocks.
+  expect(prompt).toMatch(inDataBlock("Which plan?"));
+  expect(prompt).toContain("An agent consults you.");
+  expect(prompt).toContain(`, in Job ${asker.runId}`);
+  expect(prompt).toMatch(inDataBlock("Asker"));
   expect(prompt).not.toContain("Find out.");
   await s.emit(sessionId, { type: "result", text: "Plan B." });
   expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "answered", text: "Plan B." }]);
   // Recorded as the consulted agent's answer, by its Job; said so in words.
   const done = await s.question(q.id);
   expect(done).toMatchObject({ status: "answered", answeredBy: { type: "agent", agentId: s.expert.id, runId: consultedId, name: "Expert" } });
-  expect(answerText(done)).toBe("Answer from the agent Expert:\n\nPlan B.");
+  expect(untagged(answerText(done))).toBe(untagged(consultAnswer("Expert", "Plan B.")));
   expect(await s.stepOf(asker.runId)).toMatchObject({ status: "running" });
   // Audited on the asking Job: asked by it, ended by the consulted Job, never the question or the answer.
   const rows = await s.consultRows(q.id);
@@ -216,6 +196,37 @@ test("a Job consults an agent: a Job of that agent answers, and the asker goes o
     }),
   ]);
   expect(JSON.stringify(rows)).not.toMatch(/Which plan|Plan B/);
+});
+
+test("a consult waiting on a consulted Job's escalation is answered once the escalation settles", async () => {
+  const s = await setup();
+  await s.set(s.expert.id, { escalateMode: "auto" });
+  const asker = await s.start();
+  const q = await s.consult(asker.sessionId, s.expert.id, "Which plan?");
+  const consultedId = await s.consulted(q.id);
+  const sessionId = await s.sessionOf(consultedId);
+  // The consulted Job asks a person: no person started it, so it escalates to its agent's creator.
+  await s.emit(sessionId, {
+    type: "question",
+    questionId: "rq_person",
+    payload: { kind: "choice", questions: [{ question: "Which region?", header: "Region", options: [{ label: "EU" }], multiSelect: false }] },
+  });
+  const [escalation] = await s.context.db.select().from(questions).where(eq(questions.runnerQuestionId, "rq_person"));
+  expect(escalation).toMatchObject({ status: "pending", addresseeId: s.context.ownerId, route: { hop: 2 } });
+  // Meanwhile the consult waits, and so does its asker.
+  expect(await s.question(q.id)).toMatchObject({ status: "pending" });
+  expect(await s.stepOf(asker.runId)).toMatchObject({ status: "waiting" });
+  expect(s.adapter.answers.filter(([id]) => id === asker.sessionId)).toEqual([]);
+  // The person it reached answers: the consulted Job goes on, and its result answers the consult.
+  await call(
+    router.questions.answer,
+    { questionId: escalation!.id, answer: { kind: "choice", answers: { "Which region?": "EU" } } },
+    { context: { ...s.context, engine: s.engine() } },
+  );
+  expect(await s.answered(sessionId)).toEqual([{ kind: "choice", answers: { "Which region?": "EU" } }]);
+  await s.emit(sessionId, { type: "result", text: "Plan B, in the EU." });
+  expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "answered", text: "Plan B, in the EU." }]);
+  expect(await s.question(q.id)).toMatchObject({ status: "answered", answeredBy: { type: "agent", agentId: s.expert.id, runId: consultedId } });
 });
 
 test("a Job consults an agent another member of the workspace made: a Job of that agent answers", async () => {
@@ -354,7 +365,9 @@ test("a session lost while it waits on a consult gets the answer as words in its
   const resumes = s.adapter.starts.length;
   await s.emit(expertSession, { type: "result", text: "Plan C." });
   // Orphaned: it goes as a message, and says who answered.
-  await vi.waitFor(() => expect(s.adapter.sent).toContainEqual([asker.sessionId, "Answer from the agent Expert:\n\nPlan C."]));
+  await vi.waitFor(() =>
+    expect(s.adapter.sent.map(([id, text]) => [id, untagged(text)])).toContainEqual([asker.sessionId, untagged(consultAnswer("Expert", "Plan C."))]),
+  );
   expect(s.adapter.starts.length).toBe(resumes);
 });
 

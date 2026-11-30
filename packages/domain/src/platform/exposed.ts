@@ -1,7 +1,6 @@
 import { JOB_TOOLS_SERVER } from "@dispand/runner-protocol";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
-import { rememberAllowedAction } from "../agents/tool-ask.ts";
 import type { Db } from "../db/client.ts";
 import { runs } from "../db/schema.ts";
 import { runnerServers, toolingOf } from "../engine/tooling.ts";
@@ -36,9 +35,9 @@ export function exposedName(tool: { id: string; name: string }, action: string):
     `${tool.name} ${action}`
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "_")
-      .replace(/^_+|_+$/g, "")
+      .replace(/^_|_$/g, "")
       .slice(0, MAX_NAME - mark.length - 1)
-      .replace(/_+$/, "") || "tool";
+      .replace(/_$/, "") || "tool";
   return `${words}_${mark}`;
 }
 
@@ -72,36 +71,6 @@ export const askedName = (name: string) => `${PREFIX}${name}`;
 
 /** What a permission question is about, when it is one of the Job's agent's tools; `toolId` only for a runner tool. */
 type About = { tool: string; action: string; description: string; toolId?: string };
-
-/** Whether a tool name is one of the Job's tools server's, whatever it stands for. */
-export const isExposedName = (toolName: string) => toolName.startsWith(PREFIX);
-
-/**
- * The owner's "always allow" to a CLI session's approval: the action the name stands for, on
- * the run's agent, stops asking. For a runner tool, the one the question was about (`about`),
- * if the Job's agent still has it. False when the name stands for no action the agent chose (one
- * that is gone, a tool that only comes with a skill, a run that ended): nothing was granted.
- */
-export async function stopAsking(db: Db, runId: string, toolName: string, about: About | null): Promise<boolean> {
-  const [run] = await db
-    .select({ workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot, status: runs.status })
-    .from(runs)
-    .where(eq(runs.id, runId));
-  if (!run?.agentId) return false;
-  const job = { runId, workspaceId: run.workspaceId, agentId: run.agentId };
-  if (isExposedName(toolName)) {
-    const item = (await exposedTools(db, job)).find((t) => askedName(t.name) === toolName);
-    return item ? rememberAllowedAction(db, run.workspaceId, { agentId: run.agentId, toolId: item.toolId, action: item.action }) : false;
-  }
-  // A Job that ended grants nothing, as `exposedTools` gives it nothing.
-  if (!about?.toolId || (run.status !== "running" && run.status !== "waiting")) return false;
-  const tooling = await toolingOf(db, run, run.agentId);
-  const tool = tooling.runnerTools.find((t) => t.id === about.toolId);
-  if (!tool || !runnerServers(tooling, tool.runnerId).some((t) => t.id === tool.id && toolName === `mcp__${t.server}__${about.action}`)) return false;
-  return tool.actions.some((a) => a.name === about.action)
-    ? rememberAllowedAction(db, run.workspaceId, { agentId: run.agentId, toolId: tool.id, action: about.action })
-    : false;
-}
 
 /** A delayed persistent answer may not undo a permission or target changed since it was given. */
 export async function runnerGrantCurrent(db: Db, runId: string, toolName: string, about: About): Promise<boolean> {

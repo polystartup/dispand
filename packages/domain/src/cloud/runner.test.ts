@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import OpenAI from "openai";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { currentTraceId, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -10,14 +11,15 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, runEnded, whenRun } from "../runners/test-support.ts";
+import { ownerContext, pendingQuestion, runEnded, whenRun } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { writeMemory } from "../memory/store.ts";
 import { TEXTS } from "./builtins.ts";
 import { createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES } from "./clients.ts";
 import { fixture } from "./fake-fetch.ts";
-import type { ChatItem } from "./model-client.ts";
+import { OMITTED_TEXT, type ChatItem } from "./model-client.ts";
 import { fakeModel, say, use, type Script } from "./test-model.ts";
 import { CloudRunner, textStream, type ToolCaller } from "./runner.ts";
 import { stored } from "../messages/index.ts";
@@ -324,13 +326,16 @@ async function stepOf(engine: Engine, runId: string, nodeId: string) {
   return steps.find((s) => s.nodeId === nodeId)!;
 }
 
-async function pendingQuestion(engine: Engine, runId: string) {
-  return vi.waitFor(async () => {
-    const [q] = await engine.db.select().from(questions).where(eq(questions.runId, runId));
-    if (q?.status !== "pending") throw new Error("no pending question yet");
-    return q;
+/** The run's step once `ok` holds for it (`whenRun`): however many model calls that takes. */
+const stepWhen = (engine: Engine, runId: string, nodeId: string, ok: (step: typeof stepRuns.$inferSelect) => boolean) =>
+  whenRun(engine, runId, async () => {
+    const step = (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((s) => s.nodeId === nodeId);
+    return step && ok(step) ? step : undefined;
   });
-}
+
+/** The run's one cloud session once its turn has ended (`whenRun`): the session writes it idle before the engine hears of it. */
+const sessionIdle = (engine: Engine, runId: string) =>
+  whenRun(engine, runId, async () => ((await engine.db.select().from(cloudSessions))[0]?.status === "idle" ? true : undefined));
 
 const runStatus = async (engine: Engine, runId: string) => (await engine.db.select().from(runs).where(eq(runs.id, runId)))[0]!;
 /** The run once it has ended, as `status`: however many model calls that takes. */
@@ -404,14 +409,15 @@ test("a failed cloud chat resumes its transcript on an explicit owner message", 
     { context },
   );
   const runId = await engine.startJob(trigger.id, context.ownerId);
-  await vi.waitFor(async () => expect((await stepOf(engine, runId, trigger.id)).turnStatus).toBe("idle"));
+  await stepWhen(engine, runId, trigger.id, (s) => s.turnStatus === "idle");
   await engine.sendChat(runId, "Next turn");
   await until(engine, runId, "failed");
   const before = await stepOf(engine, runId, trigger.id);
   const view = await call(router.runs.get, { runId }, { context });
   expect(view.run.continuationNodeId).toBe(trigger.id);
   await engine.sendChat(runId, "Try again", undefined, [], true);
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(3));
+  await whenRun(engine, runId, async () => model.inputs.length >= 3 || undefined);
+  expect(model.inputs).toHaveLength(3);
   expect(model.inputs[2]!.items).toContainEqual(expect.objectContaining({ role: "assistant", text: "Before the failure" }));
   expect(model.inputs[2]!.items.at(-1)).toMatchObject({ role: "user", text: expect.stringContaining("Try again") });
   expect((await stepOf(engine, runId, trigger.id)).sessionId).not.toBe(before.sessionId);
@@ -436,10 +442,11 @@ test("cloud chat activity starts with execution and returns to idle between turn
   await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
   expect((await stepOf(engine, runId, trigger.id)).turnStatus).toBe("running");
   finish();
-  await vi.waitFor(async () => expect((await stepOf(engine, runId, trigger.id)).turnStatus).toBe("idle"));
+  await stepWhen(engine, runId, trigger.id, (s) => s.turnStatus === "idle");
   await engine.sendChat(runId, "Continue");
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
-  await vi.waitFor(async () => expect((await stepOf(engine, runId, trigger.id)).turnStatus).toBe("idle"));
+  await whenRun(engine, runId, async () => model.inputs.length >= 2 || undefined);
+  expect(model.inputs).toHaveLength(2);
+  await stepWhen(engine, runId, trigger.id, (s) => s.turnStatus === "idle");
   const activity = await context.db.select().from(audit).where(eq(audit.action, "job.turn"));
   expect(activity.map((row) => row.details)).toEqual([{ status: "running" }, { status: "idle" }, { status: "running" }, { status: "idle" }]);
 });
@@ -456,8 +463,9 @@ test("engine interruption withdraws a cloud approval without ending the conversa
   expect(await stepOf(engine, runId, "n_chat")).toMatchObject({ sessionId: before.sessionId, status: "running", turnStatus: "idle", working: false });
   expect(tools.calls).toEqual([]);
   await engine.sendChat(runId, "Do something else");
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
-  await vi.waitFor(async () => expect((await stepOf(engine, runId, "n_chat")).turnStatus).toBe("idle"));
+  await whenRun(engine, runId, async () => model.inputs.length >= 2 || undefined);
+  expect(model.inputs).toHaveLength(2);
+  await stepWhen(engine, runId, "n_chat", (s) => s.turnStatus === "idle");
 });
 
 test("engine interruption keeps the slot for input already queued for the chat", async () => {
@@ -490,7 +498,7 @@ test("engine interruption keeps the slot for input already queued for the chat",
   expect(await stepOf(engine, runId, "n_chat")).toMatchObject({ working: true, turnStatus: "running", sessionId: before.sessionId });
   expect((await stepOf(engine, runId, "n_chat")).turnId).not.toBe(before.turnId);
   releaseNext();
-  await vi.waitFor(async () => expect(await stepOf(engine, runId, "n_chat")).toMatchObject({ working: false, turnStatus: "idle" }));
+  await stepWhen(engine, runId, "n_chat", (s) => !s.working && s.turnStatus === "idle");
   releaseOld();
 });
 
@@ -517,7 +525,8 @@ test("send now steers a queued message into the running cloud turn: the model re
   // The cloud session says at once that it joined the turn.
   await vi.waitFor(async () => expect((await queue())[now!]).toMatchObject({ state: "dispatched", ackedAt: expect.any(Date) }));
   release();
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(3));
+  await whenRun(engine, runId, async () => model.inputs.length >= 3 || undefined);
+  expect(model.inputs).toHaveLength(3);
   expect(model.inputs[1]!.items.at(-1)).toEqual({ role: "user", text: "Also this" });
   expect(model.inputs[2]!.items.at(-1)).toEqual({ role: "user", text: "Later" });
   expect(model.inputs[2]!.items.filter((i) => i.role === "user" && i.text === "Also this")).toHaveLength(1);
@@ -582,19 +591,17 @@ test("interrupting an approval queues the cloud continuation behind an occupied 
   expect(queued.filter((entry) => entry.jobId === runId)).toHaveLength(1);
   finishOther();
   await until(engine, otherRun, "succeeded");
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(3));
+  await whenRun(engine, runId, async () => model.inputs.length >= 3 || undefined);
+  expect(model.inputs).toHaveLength(3);
   expect(model.inputs[2]!.items.filter((item) => item.role === "user" && item.text === "Queued input")).toHaveLength(1);
-  await vi.waitFor(async () => expect(await stepOf(engine, runId, trigger.id)).toMatchObject({ working: false, turnStatus: "idle", queuedAt: null }));
+  await stepWhen(engine, runId, trigger.id, (s) => !s.working && s.turnStatus === "idle" && s.queuedAt === null);
 });
 
 test("submit_outputs in a chat asks confirm-outputs, then emits outputs-accepted", async () => {
   const model = fakeModel(say("What shall we build?"), use("submit_outputs", { idea: "a chat app" }), say("The plan."));
   const { engine, workflow } = await setup(chat, { client: model.client });
   const runId = await engine.startRun(workflow.id);
-  await vi.waitFor(async () => {
-    const [s] = await engine.db.select().from(cloudSessions);
-    if (s?.status !== "idle") throw new Error("turn not ended");
-  });
+  await sessionIdle(engine, runId);
   await engine.sendChat(runId, "A chat app");
   const q = await pendingQuestion(engine, runId);
   expect(q).toMatchObject({ placement: "chat", payload: { kind: "confirm-outputs", values: { idea: "a chat app" } } });
@@ -613,7 +620,8 @@ test("a chat's unconfirmed outputs go back to the model with the feedback", asyn
   const runId = await engine.startRun(workflow.id);
   const q = await pendingQuestion(engine, runId);
   await engine.answer(q.id, { kind: "confirm-outputs", confirmed: false, feedback: "Not x." });
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  await whenRun(engine, runId, async () => model.inputs.length >= 2 || undefined);
+  expect(model.inputs).toHaveLength(2);
   expect(lastTool(model.inputs[1]!.items)).toMatchObject({ result: "Not x." });
 });
 
@@ -634,10 +642,7 @@ test("a chat whose values nothing uses ends with submit_outputs without a confir
   });
   const { engine, workflow } = await setup(plain, { client: model.client });
   const runId = await engine.startRun(workflow.id);
-  await vi.waitFor(async () => {
-    const [s] = await engine.db.select().from(cloudSessions);
-    if (s?.status !== "idle") throw new Error("turn not ended");
-  });
+  await sessionIdle(engine, runId);
   expect(model.inputs[0]!.tools.map((t) => t.name)).toContain("submit_outputs");
   await engine.sendChat(runId, "Anything");
   await until(engine, runId, "succeeded");
@@ -684,12 +689,7 @@ test("always allow skips the next question for that tool only", async () => {
   const first = await pendingQuestion(engine, runId);
   await engine.answer(first.id, { kind: "permission", decision: "allow-always" });
   // The second list_repos runs without a question; create_repo asks.
-  const second = await vi.waitFor(async () => {
-    const qs = await engine.db.select().from(questions).where(eq(questions.runId, runId));
-    const q = qs.find((x) => x.status === "pending");
-    if (!q) throw new Error("no second question");
-    return q;
-  });
+  const second = await pendingQuestion(engine, runId);
   expect(second.payload).toMatchObject({ kind: "permission", toolName: "GitHub create_repo" });
   expect(calls).toEqual([
     ["t1:list_repos", {}],
@@ -890,6 +890,57 @@ test("a model call the provider asks to wait too long for fails the step at once
   expect(later.calls).toEqual([503]);
 });
 
+/** The refusal an OpenAI(-compatible) provider answers a call past the model's context window with. */
+const tooLong = () =>
+  OpenAI.APIError.generate(
+    400,
+    { error: { message: "Your input exceeds the context window of this model.", code: "context_length_exceeded" } },
+    undefined,
+    new Headers(),
+  );
+
+test("a call the provider finds too long is made again at once with half the history, and the step goes on", async () => {
+  // Two tool results of about 30k tokens each: within the default budget (`contextBudget`), not within half of it.
+  const tools: ToolCaller = {
+    specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+    call: async () => ({ text: "x".repeat(90_000), isError: false }),
+  };
+  const model = fakeModel(
+    use("Tool", {}, "c1"),
+    use("Tool", {}, "c2"),
+    () => {
+      throw tooLong();
+    },
+    say("Done."),
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  expect(model.inputs).toHaveLength(4);
+  expect(model.inputs[2]!.items.map((x) => x.role)).toEqual(["user", "assistant", "tool", "assistant", "tool"]);
+  // The oldest call and its result are left out; the task and the latest call stay.
+  expect(model.inputs[3]!.items).toEqual([
+    { role: "user", text: "Write a note." },
+    { role: "user", text: OMITTED_TEXT, omission: true },
+    ...model.inputs[2]!.items.slice(3),
+  ]);
+  // Only what was sent: the session keeps its whole history.
+  const [session] = await engine.db.select().from(cloudSessions);
+  expect(session!.items.filter((x) => x.role === "tool")).toHaveLength(2);
+  expect(session!.items.some((x) => x.role === "user" && x.omission)).toBe(false);
+});
+
+test("a call still too long with less history fails the step, saying so", async () => {
+  const refuse = () => {
+    throw tooLong();
+  };
+  const model = fakeModel(refuse, refuse, refuse);
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const run = await until(engine, await engine.startRun(workflow.id), "failed");
+  expect(run.error).toBe(stored("cloud.fail.contextTooLong"));
+  expect(model.inputs).toHaveLength(2);
+});
+
 test("a model call that fails once its answer began to stream isn't made again", async () => {
   const model = fakeModel((input) => {
     input.onText("Half an ans");
@@ -996,7 +1047,7 @@ test("request_approval denied gives the model the owner's words, and asks again 
   const runId = await engine.startRun(workflow.id);
   const first = await pendingQuestion(engine, runId);
   await engine.answer(first.id, { kind: "permission", decision: "deny", message: "Never delete." });
-  expect(lastTool((await vi.waitFor(() => (model.inputs[1] ? model.inputs[1] : Promise.reject(new Error("no second turn"))))).items)).toMatchObject({
+  expect(lastTool((await whenRun(engine, runId, async () => model.inputs[1])).items)).toMatchObject({
     result: "Denied: Never delete.",
     isError: true,
   });
@@ -1061,6 +1112,26 @@ test("a model call counts the provider's input and output tokens, by direction, 
   );
 });
 
+test("a step adds up its model calls' tokens, cache reads and writes apart, and skips counts no provider could mean", async () => {
+  const tools: ToolCaller = {
+    specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+    call: async () => ({ text: "ok", isError: false }),
+  };
+  const model = fakeModel(
+    () => ({ toolCalls: [{ id: "c1", name: "Tool", args: {} }], usage: { input: 100, output: 10, cacheRead: 60, cacheWrite: 5 } }),
+    () => ({ toolCalls: [{ id: "c2", name: "Tool", args: {} }], usage: { input: -1, output: 2.5 } }),
+    () => ({ text: "Done.", usage: { input: 50, output: 5 } }),
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  const step = await stepOf(engine, runId, "n_note");
+  expect(step).toMatchObject({ inputTokens: 150, outputTokens: 15, cacheReadTokens: 60, cacheWriteTokens: 5 });
+  expect(stepView(step).usage).toEqual({ input: 150, output: 15, cacheRead: 60, cacheWrite: 5 });
+  // The button's own step made no model call: no usage.
+  expect(stepView(await stepOf(engine, runId, "n_go"))).not.toHaveProperty("usage");
+});
+
 test("a cloud Job's model turns and tool calls are in its trace, after a restart too", async () => {
   const traced: (string | undefined)[] = [];
   const tools = fakeTools().tools;
@@ -1108,7 +1179,8 @@ test("a chat with no instructions makes no model call until the owner writes: th
   expect((await stepOf(engine, runId, "n_chat")).working).toBe(false);
   expect(model.inputs).toHaveLength(0);
   await engine.sendChat(runId, "Hi");
-  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  await whenRun(engine, runId, async () => model.inputs.length >= 1 || undefined);
+  expect(model.inputs).toHaveLength(1);
   expect(model.inputs[0]!.items).toEqual([{ role: "user", text: "Hi" }]);
 });
 

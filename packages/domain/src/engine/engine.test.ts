@@ -1,15 +1,7 @@
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "./tooling.ts";
 import { call } from "@orpc/server";
-import {
-  type Answer,
-  type HarnessEvent,
-  parseServerMessage,
-  type ServerToRunner,
-  SESSION_ALREADY_RUNNING,
-  SESSION_NOT_RUNNING,
-  TEXT,
-} from "@dispand/runner-protocol";
+import { type HarnessEvent, parseServerMessage, type ServerToRunner, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, TEXT } from "@dispand/runner-protocol";
 import { and, eq, or } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
@@ -34,7 +26,7 @@ import {
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { createRunner, pair } from "../runners/pairing.ts";
-import { runnerWithClis, asCli, launchedStep, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
 import type { AgentStep, ToolStep, WorkflowDef } from "../workflows/model.ts";
@@ -51,54 +43,18 @@ import { Engine } from "./engine.ts";
 import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
 import { RESUME_PROMPT } from "./answers.ts";
-import { STOPPED, TOOL_RESTARTED } from "./errors.ts";
-import { CLOUD_SOURCE, type CliHarness, type Harness, type HarnessAdapter, type StartParams } from "./harness.ts";
+import { STATE_UNREADABLE, STOPPED, TOOL_RESTARTED } from "./errors.ts";
+import type { PendingAction } from "../db/jsonb.ts";
+import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
+import { FakeAdapter as Fake } from "./test-support.ts";
 import { stored, storedText } from "../messages/index.ts";
 import type { RecordToolResult } from "../messages/record-result.ts";
 import { messageView, runView } from "./views.ts";
 
-/** Records what the engine asks of the harness. Online, every message reaches it at once; offline, none does. */
-class FakeAdapter implements HarnessAdapter {
-  starts: { harness: Harness; start: StartParams }[] = [];
-  sent: [string, string][] = [];
-  answers: [string, string, Answer][] = [];
-  online = true;
-  interruptOutcome: "requested" | "stale" | "failed" = "requested";
-  interrupts: [string, string][] = [];
-  async interrupt(sessionId: string, turnId: string) {
-    this.interrupts.push([sessionId, turnId]);
-    return this.online ? this.interruptOutcome : ("failed" as const);
-  }
-  /** While set, starts don't settle until it does (a write still under way). */
-  hold: Promise<void> | undefined;
-  /** The runner's connection a start is written on, when it is (`reconcile`): none named, by default. */
-  connection: string | undefined;
-  async start(harness: Harness, start: StartParams) {
-    this.starts.push({ harness, start });
-    const on = this.connection ?? true;
-    if (this.hold) await this.hold;
-    return this.online && on;
-  }
-  async send(sessionId: string, text: string) {
-    this.sent.push([sessionId, text]);
-    return this.online;
-  }
-  /** Each steer: session, turn, request id (the queued item's), text. */
-  steers: [string, string, string, string][] = [];
-  async steer(sessionId: string, turnId: string, requestId: string, text: string) {
-    this.steers.push([sessionId, turnId, requestId, text]);
-    return this.online;
-  }
-  async answer(sessionId: string, questionId: string, answer: Answer) {
-    this.answers.push([sessionId, questionId, answer]);
-    return this.online;
-  }
-  stops: string[] = [];
-  stopSources: string[] = [];
-  async stop(sessionId: string, source: string) {
-    this.stops.push(sessionId);
-    this.stopSources.push(source);
-    return this.online;
+/** Steers and interrupts, as a CLI harness does. */
+class FakeAdapter extends Fake {
+  constructor() {
+    super(["steer", "interrupt"]);
   }
 }
 
@@ -2121,7 +2077,8 @@ test("a tool step's outputs reach the next agent step", async () => {
   await emit(adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   expect(fake.calls.map((c) => [c.step.id, [...c.values]])).toEqual([["n_repo", [["name", "acme"]]]]);
-  expect(adapter.starts[1]!.start.prompt).toBe("Announce https://x.");
+  // What a tool returned is its server's text: in a data block, the rule after the prompt.
+  expect(adapter.starts[1]!.start.prompt).toMatch(new RegExp(`^Announce ${inDataBlock("https://x").source}\\.\\n\\nText between <\\1> and </\\1>`));
   const state = await runOf(engine, runId);
   expect(state.steps.n_repo).toMatchObject({ status: "succeeded", outputs: { result: "done", html_url: "https://x" }, sessionId: null });
 });
@@ -3452,6 +3409,25 @@ test("a slot handed over for a start while another path holds that session's sta
   await engine.idle();
   expect(adapter.starts).toHaveLength(2);
   expect(await step()).toMatchObject({ pendingAction: null, startDeliveredAt: expect.any(Date) });
+});
+
+test.each([
+  ["handed a slot", true],
+  ["waiting for one", false],
+])("a step %s for an action no writer makes fails rather than guess what to do", async (_, working) => {
+  const { context, adapter, engine, workflow } = await setup(buttonThenStep);
+  await engine.startRun(workflow.id);
+  const { sessionId } = adapter.starts[0]!.start;
+  await startDelivered(engine, sessionId);
+  const step = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!;
+  await context.db
+    .update(stepRuns)
+    .set({ working, pendingAction: { kind: "restart" } as unknown as PendingAction })
+    .where(eq(stepRuns.sessionId, sessionId));
+  await engine.deliver((await step()).id);
+  await engine.idle();
+  expect(await step()).toMatchObject({ status: "failed", error: STATE_UNREADABLE, working: false });
+  expect(adapter.starts).toHaveLength(1);
 });
 
 test("a slot handed over to resume a session a reconcile is resuming resumes it once", async () => {

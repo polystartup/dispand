@@ -3,35 +3,16 @@ import { join } from "node:path";
 import { call } from "@orpc/server";
 import { type Answer, type QuestionPayload } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
+import ts from "typescript";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { Engine } from "../engine/engine.ts";
 import { answerText } from "../engine/answers.ts";
-import type { Harness, HarnessAdapter, StartParams } from "../engine/harness.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
 import { organizationMembers, questions, stepRuns, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { callOf, match, named, optional, owner, parse, shape, statement, statementOf, where } from "../test-support-source.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
-
-class FakeAdapter implements HarnessAdapter {
-  sessions: string[] = [];
-  answers: [string, string, Answer][] = [];
-  sent: [string, string][] = [];
-  async start(_harness: Harness, start: StartParams) {
-    this.sessions.push(start.sessionId);
-    return true;
-  }
-  async send(sessionId: string, text: string) {
-    this.sent.push([sessionId, text]);
-    return true;
-  }
-  async answer(sessionId: string, questionId: string, answer: Answer) {
-    this.answers.push([sessionId, questionId, answer]);
-    return true;
-  }
-  async stop() {
-    return true;
-  }
-}
 
 /** A run of a one-step workflow whose session asked `payload` (the question is the run's first). */
 async function asked(payload: QuestionPayload, chat = false) {
@@ -63,7 +44,7 @@ async function asked(payload: QuestionPayload, chat = false) {
   onTestFinished(() => engine.stop());
   const context = { ...base, engine };
   const runId = await engine.startRun(workflow.id);
-  const sessionId = adapter.sessions[0]!; // the chat's session when `chat`, else the step's
+  const sessionId = adapter.starts[0]!.start.sessionId; // the chat's session when `chat`, else the step's
   await vi.waitFor(async () => {
     const [row] = await base.db.select({ at: stepRuns.startDeliveredAt }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
     expect(row!.at).toBeInstanceOf(Date);
@@ -153,20 +134,32 @@ test("a stream wakes for its own workspace's questions, never for another worksp
   }
 });
 
+// Each `questionChanges.publish(` call (what the old line test matched, as tokens: through `?.`, `!`
+// and a `#` too), by file, the declaration it is in and its statement, compared by shape (`shape`),
+// in source order: a moved, changed, added or removed one fails.
+const PUBLISHED: [string, string, string][] = [
+  ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(workspaceId, true);"],
+  ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
+  // One person's streams alone, when a failure of theirs comes or is acknowledged (`jobs/failures.ts`).
+  ["engine/engine.ts", "Engine.attentionChanged", "this.questionChanges.publish(attentionKey(workspaceId, userId), true);"],
+];
+
 test("every question change is published through `questionChanged`, with its workspace", () => {
   const src = join(import.meta.dirname, "..");
-  const sites = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-    .flatMap((file) =>
-      readFileSync(join(src, file), "utf8")
-        .split("\n")
-        .filter((line) => line.includes("questionChanges.publish("))
-        .map((line) => `${file}: ${line.trim()}`),
-    );
-  expect(sites).toEqual([
-    "engine/engine.ts: this.questionChanges.publish(workspaceId, true);",
-    "engine/engine.ts: this.questionChanges.publish(ANY_WORKSPACE, true);",
-  ]);
+  // A name ending as the old text did (`includes`, so `this.#questionChanges` too).
+  const changes = (t: ts.Node) => (ts.isIdentifier(t) || ts.isPrivateIdentifier(t)) && t.text.endsWith("questionChanges");
+  const sites: string[] = [];
+  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))) {
+    const text = readFileSync(join(src, file), "utf8");
+    if (!text.includes("questionChanges")) continue;
+    for (const run of match(parse(file, text), [changes, optional("!"), [".", "?."], named("publish"), optional("!"), optional("?."), "("])) {
+      const call = callOf(run.find(named("publish"))!);
+      const path = call && owner(call)?.path;
+      const entry = call && PUBLISHED.find(([f, p, code]) => f === file && p === path && shape(statement(code)) === shape(statementOf(call)));
+      sites.push(entry ? entry.join(": ") : `${file}: ${path ?? "?"}: ${(call ? statementOf(call) : run[0]!).getText()} (${where(run[0]!)}, not listed)`);
+    }
+  }
+  expect(sites).toEqual(PUBLISHED.map((entry) => entry.join(": ")));
 });
 
 test("second answer is rejected", async () => {
@@ -312,7 +305,7 @@ test("a Job's question is listed with its agent and is answerable", async () => 
     { context },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
-  const sessionId = adapter.sessions[1]!;
+  const sessionId = adapter.starts[1]!.start.sessionId;
   const [runner] = await call(router.runners.list, undefined, { context });
   await context.engine.onHarnessEvent(
     sessionId,
@@ -437,7 +430,11 @@ test("a Job's item names its trigger, and stays listed without one when the trig
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   const [runner] = await call(router.runners.list, undefined, { context });
-  await context.engine.onHarnessEvent(adapter.sessions[1]!, { type: "question", questionId: "rq_job", payload: permission }, { runnerId: runner!.id, seq: 1 });
+  await context.engine.onHarnessEvent(
+    adapter.starts[1]!.start.sessionId,
+    { type: "question", questionId: "rq_job", payload: permission },
+    { runnerId: runner!.id, seq: 1 },
+  );
   const mine = async () => (await all(context)).find((q) => q.run.id === runId)!;
   expect(await mine()).toMatchObject({ kind: "approval", agent: { name: "Writer" }, trigger: { id: trigger.id, name: "Mail" }, workflow: null });
   expect((await all(context)).find((q) => q.run.id !== runId)).toMatchObject({ trigger: null });

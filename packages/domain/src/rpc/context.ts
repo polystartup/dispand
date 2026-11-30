@@ -10,9 +10,10 @@ import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
+import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
-import { external, isMessageKey, type Message, message, type MessageValues } from "../messages/index.ts";
+import { external, isMessageKey, type Message, message, type MessageValues, SayError } from "../messages/index.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import type { SecretBox } from "../secrets.ts";
 import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
@@ -31,6 +32,8 @@ export type InitialContext = {
   /** False when another flow creates the people and organizations: `auth.setup` is refused. Default true. */
   setup?: boolean;
   engine: Engine;
+  /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
+  scheduler?: Pick<Scheduler, "sinceTick">;
   /** Row and schema changes per table, for `rows.stream`. */
   dataEvents: DataEvents;
   /** Where attachment files' bytes live (`data/file-store.ts`). */
@@ -233,13 +236,23 @@ export function inputRefusal(input: unknown): Message | undefined {
  * input: a plain `z.string()` id would reach its query and fail there, a 500. The rule the runner
  * protocol holds every string to (`storable`).
  */
+/** A failure that carries its message for a person (`SayError`), from anywhere in a procedure, answers with its code and that message. */
+const said = os.$context<InitialContext>().middleware(async ({ next }) => {
+  try {
+    return await next();
+  } catch (err) {
+    if (err instanceof SayError) throw new ORPCError(err.code, message(err.say.key, err.say.values));
+    throw err;
+  }
+});
+
 const storableInput = os.$context<InitialContext>().middleware(({ next }, input) => {
   const refused = inputRefusal(input);
   if (refused) throw new ORPCError("BAD_REQUEST", message(refused.key, refused.values));
   return next();
 });
 
-export const base = os.$context<InitialContext>().use(traced).use(validation).use(storableInput).use(limits);
+export const base = os.$context<InitialContext>().use(traced).use(said).use(validation).use(storableInput).use(limits);
 
 type Place = { organizationId: string; workspaceId: string };
 /** What `signedIn` adds: who calls, and for a Job, where its run is. */
@@ -362,15 +375,37 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
 });
 
 /**
+ * Refuses a Job: what follows is a person's own act, from their own session, never an agent's.
+ * It comes after the gate that admits the caller, so whoever may not call at all gets that gate's
+ * answer first. The one way a procedure refuses a Job as such (`rpc/scopes.test.ts`).
+ */
+export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
+  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  return next();
+});
+
+// Each procedure starts from the base named for whom it admits, so its gate reads where it is defined.
+/** Anyone signed in, a person or a Job (`signedIn`): the procedure checks its own resource. */
+export const signedInProcedure = base.use(signedIn);
+/** A member of the workspace the request names, or a Job in its run's (`member`). */
+export const memberProcedure = base.use(member);
+/** A member who manages the workspace, or a Job while the person behind it does (`manager`). */
+export const managerProcedure = base.use(manager);
+/** The owner of the organization the request names, never a Job (`orgOwner`). */
+export const orgOwnerProcedure = base.use(orgOwner);
+
+/**
  * A stream's body runs in whoever calls `next()`, with no scope, long after the middlewares
  * returned: each of its reads re-admits the caller first. The session must still be the one that
  * opened the stream (a Job's call has none to check), then `admit`, under the person alone, gives
  * the workspace the read runs in, or throws. So a stream ends on its next read once either is gone.
+ * Once a first `admit` admitted the person to a workspace, a later one may re-admit them in that
+ * workspace's scope (`runs.stream`, in one statement). `read` gets what `admit` gave.
  */
-export async function inStreamScope<T>(
+export async function inStreamScope<T, P extends Place>(
   context: InitialContext & { ownerId: string },
-  admit: () => Promise<{ organizationId: string; workspaceId: string }>,
-  read: () => Promise<T>,
+  admit: () => Promise<P>,
+  read: (admitted: P) => Promise<T>,
 ): Promise<T> {
   if (!context.job) {
     // Checked, never renewed: a stream can't hand the browser a refreshed cookie.
@@ -381,7 +416,7 @@ export async function inStreamScope<T>(
   // Only once admitted: an outsider keeps getting what `admit` answers.
   const refused = organizationRefusal(context.db, placed.organizationId, "stream");
   if (refused) throw refused;
-  return inScope({ userId: context.ownerId, ...placed }, read);
+  return inScope({ userId: context.ownerId, organizationId: placed.organizationId, workspaceId: placed.workspaceId }, () => read(placed));
 }
 
 /** How often an open stream asks the install again whether its organization is refused, while no event comes. */
