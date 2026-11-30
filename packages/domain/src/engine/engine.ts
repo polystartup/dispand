@@ -194,6 +194,12 @@ function holdsSlot(step: Pick<StepRow, "working" | "harnessId">): boolean {
   return step.working || !step.harnessId;
 }
 
+/** A step of a run that had ended closed, as nothing would let it go on (`closeEnded`): counted, with its ids on the span. */
+function endedStep(runId: string, stepId: string) {
+  spanEvent("engine.ended", { "dispand.run.id": runId, "dispand.step.id": stepId });
+  counts.counter("dispand.engine.ended_steps").add(1);
+}
+
 /** A session's turn under way: running on its slot, nothing handed to it still to do. All of a run that has ended that goes on (`closeEnded`). */
 function turnUnderWay(step: StepRow): boolean {
   return step.status === "running" && !!step.sessionId && holdsSlot(step) && !step.pendingAction;
@@ -4319,6 +4325,7 @@ export class Engine {
   private async fail(tx: Tx, step: StepRow, error: string, out: Out[], stop?: StopReason) {
     const row = await endStep(tx, step, { status: "failed", error }, out);
     if (!row) return;
+    if (error === RUN_ENDED) endedStep(row.runId, row.id);
     await this.consentsEnded(tx, row, out);
     // A failed iteration fails its loop too: nothing else would close the loop's row.
     if (step.iteration > 0) {
@@ -4378,8 +4385,7 @@ export class Engine {
       if (!row) continue;
       await this.consentsEnded(tx, row, out);
       await release(tx, s, out, this.refused);
-      spanEvent("engine.ended", { "dispand.run.id": runId, "dispand.step.id": s.id });
-      counts.counter("dispand.engine.ended_steps").add(1);
+      endedStep(runId, s.id);
       closed.push(s);
     }
     if (closed.length) out.push({ type: "end", steps: closed });

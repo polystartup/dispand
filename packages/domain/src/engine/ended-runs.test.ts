@@ -5,6 +5,7 @@ import { organizations, questions, runs, stepRuns, tools } from "../db/schema.ts
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { sweepContent } from "../retention/sweep.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
@@ -109,7 +110,9 @@ test("a branch of an ended run that asks a question closes instead: nobody is as
   expect(adapter.stops).toEqual([work.sessionId]);
 });
 
-test("a branch of an ended run whose session is lost closes instead of resuming", async () => {
+test("a branch of an ended run whose session is lost closes instead of resuming, counted", async () => {
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
   const { workflow, adapter, engine, emit, step } = await setup(branches("n_work", "n_crash"));
   const runId = await engine.startRun(workflow.id);
   const [work, crashing] = [await step(runId, "n_work"), await step(runId, "n_crash")];
@@ -117,6 +120,7 @@ test("a branch of an ended run whose session is lost closes instead of resuming"
   await emit(work.sessionId!, { type: "error", kind: "not-running", message: "gone" });
   expect(await step(runId, "n_work")).toMatchObject({ status: "failed", error: RUN_ENDED, working: false });
   expect(adapter.starts).toHaveLength(2);
+  expect(await t.metrics()).toContainEqual({ name: "dispand.engine.ended_steps", attributes: {} });
 });
 
 test("a reconcile keeps an ended run's turn going on its live session, and closes the branches whose session is gone or can't go on", async () => {
