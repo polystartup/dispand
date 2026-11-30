@@ -121,7 +121,8 @@
   which of them it read, so it may get some twice; a write still under way then gives its row
   back; pending questions become `orphaned`: their
   answer goes as a message); start never written → sent once. A session of a run that has ended
-  goes on only while its turn is under way, and its step closes otherwise (see Harness slots). It decides on each step once no
+  goes on only while live with its turn under way (its permissions narrowed, what it missed sent),
+  and its step closes otherwise (see Harness slots). It decides on each step once no
   start of it is under way (it waits for one that is), under its own claim of the session's start
   (`claimSettled`). Each start records the runner connection it was written on
   (`start_connection`, from `RunnerHub.send`; the cloud runner's own for a cloud session), and the
@@ -450,7 +451,7 @@
   finds it with no session (a Tool step the restart cut fails as any, then what else can't go on
   closes, in `recover()`). A stop fails every step itself. A Job has one step, so none of a Job's
   steps closes so but in the transaction that records its end (`job.failed`), and a workflow's
-  steps write no Audit row. Each close is an `engine.ended` span event (run and step ids). The cloud harness goes through the same paths: it emits `turn-end` only once no
+  steps write no Audit row. Each close is counted in `dispand.engine.ended_steps` and is an `engine.ended` span event (run and step ids). The cloud harness goes through the same paths: it emits `turn-end` only once no
   message waits in its turn. `recover()` hands the free slots to the queued steps first, then
   advances every active run, which starts the steps handed a slot before the process stopped,
   and hands over again those handed one to deliver or resume. Migration 0041 charges the open agent steps and marks working those with a

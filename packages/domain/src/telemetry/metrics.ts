@@ -27,6 +27,8 @@ export const METRICS = {
   "dispand.organization.refusals": ["dispand.refusal.path"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
   "dispand.engine.gate_refusals": ["dispand.gate.work"],
+  // A step of a run that had ended, closed because nothing would let it go on (`Engine.closeEnded`).
+  "dispand.engine.ended_steps": [],
   "dispand.scheduler.ticks": [],
   "dispand.scheduler.fires": ["dispand.fire.kind", "dispand.fire.result"],
   "dispand.scheduler.lag": ["dispand.fire.kind"],

@@ -2502,21 +2502,25 @@ export class Engine {
         // written); otherwise it closes, and its live session is told to end.
         if (!ACTIVE_RUN.includes(run)) {
           decided.add(sessionId);
-          // As it is now: a sibling's close may have closed it, its session told to end then.
-          const [step] = await this.db
-            .select()
-            .from(stepRuns)
-            .where(and(eq(stepRuns.id, listed.id), inArray(stepRuns.status, ACTIVE_STEP)));
-          if (!step) continue;
-          const live = liveSessions.includes(sessionId);
-          // Going on, it does so under its permissions narrowed, as every live session does.
-          if (live && turnUnderWay(step)) {
-            await this.adapter.narrowPermissions?.(sessionId);
-            continue;
+          // Decided as below, once no start of it is under way, on the step as it is then (a
+          // sibling's close may have closed it, its session told to end then).
+          const claim = await this.claimSettled(listed);
+          if (!claim) continue;
+          try {
+            const { step } = claim;
+            const live = liveSessions.includes(sessionId);
+            // Going on, under its permissions narrowed, with what it missed: an answer given before its run ended.
+            if (live && turnUnderWay(step)) {
+              await this.adapter.narrowPermissions?.(sessionId);
+              await this.flush(step);
+              continue;
+            }
+            if (!live && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
+            await this.failNow(step, RUN_ENDED);
+            if (live) this.stopSession(sessionId, runnerId);
+          } finally {
+            claim.end();
           }
-          if (!live && (this.starts.has(sessionId) || (!!step.startDeliveredAt && connection !== undefined && step.startConnection === connection))) continue;
-          await this.failNow(step, RUN_ENDED);
-          if (live) this.stopSession(sessionId, runnerId);
           continue;
         }
         // Decided on the step as it is once no start of it is under way (one that was is waited for),
@@ -4375,6 +4379,7 @@ export class Engine {
       await this.consentsEnded(tx, row, out);
       await release(tx, s, out, this.refused);
       spanEvent("engine.ended", { "dispand.run.id": runId, "dispand.step.id": s.id });
+      counts.counter("dispand.engine.ended_steps").add(1);
       closed.push(s);
     }
     if (closed.length) out.push({ type: "end", steps: closed });

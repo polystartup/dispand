@@ -120,9 +120,16 @@ test("a branch of an ended run whose session is lost closes instead of resuming"
 });
 
 test("a reconcile keeps an ended run's turn going on its live session, and closes the branches whose session is gone or can't go on", async () => {
-  const { context, runnerId, workflow, adapter, engine, emit, step } = await setup(branches("n_live", "n_lost", "n_stuck", "n_crash"));
+  const { context, runnerId, workflow, adapter, engine, emit, step, questionsOf } = await setup(branches("n_live", "n_lost", "n_stuck", "n_crash"));
   const runId = await engine.startRun(workflow.id);
   const [live, stuck, crashing] = [await step(runId, "n_live"), await step(runId, "n_stuck"), await step(runId, "n_crash")];
+  // Its answer, given while its runner was away, never reached it.
+  await emit(live.sessionId!, { type: "question", questionId: "rq_1", payload: choice("Which?") });
+  adapter.online = false;
+  await engine.answer((await questionsOf(runId))[0]!.id, { kind: "choice", answers: { "Which?": "A" } });
+  await engine.idle();
+  adapter.online = true;
+  expect(await step(runId, "n_live")).toMatchObject({ status: "running", working: true, pendingAction: null });
   await emit(crashing.sessionId!, crash);
   // Left waiting, with no slot, as a run that failed before this fix left its waiting branches.
   await context.db.update(stepRuns).set({ status: "waiting", working: false }).where(eq(stepRuns.id, stuck.id));
@@ -131,8 +138,13 @@ test("a reconcile keeps an ended run's turn going on its live session, and close
   adapter.narrowPermissions = narrowed;
 
   await engine.reconcile(runnerId, [live.sessionId!, stuck.sessionId!]);
-  // The one going on does so under its permissions narrowed, as every live session.
+  await engine.idle();
+  // The one going on does so under its permissions narrowed, as every live session, and gets what it missed.
   expect(narrowed).toHaveBeenCalledExactlyOnceWith(live.sessionId);
+  expect(adapter.answers.map(([session, id]) => [session, id])).toEqual([
+    [live.sessionId, "rq_1"],
+    [live.sessionId, "rq_1"],
+  ]);
   expect(await step(runId, "n_live")).toMatchObject({ status: "running", working: true });
   expect(await step(runId, "n_lost")).toMatchObject({ status: "failed", error: RUN_ENDED });
   expect(await step(runId, "n_stuck")).toMatchObject({ status: "failed", error: RUN_ENDED });
