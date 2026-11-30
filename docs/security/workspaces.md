@@ -39,7 +39,14 @@
   change's values (`events.before`, `after`) and a polled item's content once recorded before the
   period, unless a deferred fire or a deferred item still needs them; both rows stay.
   Past the Audit's period (`audit_retention_days`), the same sweep deletes a run that nothing of it
-  still needs (no step running or waiting, no question to answer), with every row of it.
+  still needs, with every row of it. What still needs a run keeps its record; its content goes at the
+  earlier of the two periods once no step of it is running or waiting. What keeps it: a step running or waiting, a question to
+  answer, a row change it wrote still to match or with a fire deferred (the scheduler's same-agent
+  check reads the writer), a chat root it started that is still live (a checkpoint asks in the
+  chat), or a polled item it was a Job of still deferred, or started with another Job still going
+  (the retry counts the item's Jobs). A row change still to match
+  waits for its organization to be allowed again, so a refused organization keeps the runs that
+  wrote those changes until then; the rest of retention goes on for it.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
