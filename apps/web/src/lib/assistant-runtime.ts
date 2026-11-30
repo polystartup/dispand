@@ -166,17 +166,19 @@ function withoutShownTraces(rows: Message[]): Message[] {
  * expired), in the order they came. A consult is a line, not a question.
  */
 export function threadMessages(run: RunSnapshot | null, chatStepId: string | undefined): ThreadMessageLike[] {
-  // Its content retention removed: the thread says so in their place (`ChatThreadView`).
-  if (!run || !chatStepId || run.run.contentRemovedAt) return [];
+  if (!run || !chatStepId) return [];
+  // Its content retention removed: the thread says so in their place (`ChatThreadView`), and
+  // keeps only what still waits for an answer (a checkpoint's Approval asked in it).
+  const removed = !!run.run.contentRemovedAt;
   return groupTraces(
     [
-      ...withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId)).map((m) => ({
+      ...(removed ? [] : withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId))).map((m) => ({
         at: new Date(m.createdAt).getTime(),
         message: kept(m, ofMessage),
       })),
       // A consult asks nothing of the owner: it shows as a line, with nothing to answer.
       ...run.questions
-        .filter((q) => q.stepRunId === chatStepId && q.status !== "expired")
+        .filter((q) => q.stepRunId === chatStepId && (removed ? q.status === "pending" : q.status !== "expired"))
         .map((q) => ({ at: new Date(q.createdAt).getTime(), message: kept(q, q.payload.kind === "consult" ? ofConsult : ofQuestion) })),
     ]
       .sort((a, b) => a.at - b.at)
@@ -269,7 +271,8 @@ function queueOf(
   running: boolean,
   actions: QueueActions | undefined,
 ): ExternalThreadQueueAdapter | undefined {
-  const items = (run?.queue ?? [])
+  // Emptied by retention: its queued messages kept no words, and none goes any more.
+  const items = (run?.run.contentRemovedAt ? [] : (run?.queue ?? []))
     .filter((q) => q.stepRunId === chatStepId)
     .map((q) => {
       let item = queueItems.get(q);
