@@ -46,13 +46,14 @@ async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
 /**
  * `page.goto`, again when the app reloads the page under it: Playwright's Firefox and WebKit reload a page
  * once, with the dev server, when a module they asked for first was optimized meanwhile (`chunk-reload.ts`).
+ * Firefox reports that reload as NS_BINDING_ABORTED or, mid-navigation, NS_ERROR_FAILURE.
  */
 async function visit(page: Page, url: string) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await page.goto(url);
     } catch (error) {
-      if (attempt === 3 || !/interrupted by another navigation|NS_BINDING_ABORTED/.test(String(error))) throw error;
+      if (attempt === 3 || !/interrupted|NS_BINDING_ABORTED|NS_ERROR_FAILURE/.test(String(error))) throw error;
     }
   }
 }

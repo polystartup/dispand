@@ -2,8 +2,8 @@ name: Node CI
 
 # Reusable CI, called from ci.yml. Its jobs run in parallel; the last one, "Check", needs them all
 # and is reported as "ci / Check", the required check. Tool versions come from .mise.toml. The root
-# package.json has the lint, typecheck, test and build scripts (a missing one fails the check, so
-# it can't be skipped silently).
+# package.json has the lint, lint:types, typecheck, test and build scripts (a missing one fails the
+# check, so it can't be skipped silently).
 
 on:
   workflow_call:
@@ -28,6 +28,17 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run build
 
+  # The type-aware rules (eslint.types.config.js): they build each package's TypeScript program,
+  # which takes minutes, so they run beside the other jobs and not in the `lint` run before pushing.
+  lint-types:
+    name: Type-aware lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint:types
+
   test:
     name: Unit tests (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -36,14 +47,47 @@ jobs:
       matrix:
         include:
           # packages/domain holds most of the suite: split in shards. The other packages run whole.
-          - { name: domain 1/2, command: pnpm --filter @dispand/domain test --shard=1/2 }
-          - { name: domain 2/2, command: pnpm --filter @dispand/domain test --shard=2/2 }
+          # Each shard also writes a blob report (its results and coverage), merged by the coverage job.
+          - { name: domain 1/2, shard: 1, command: pnpm --filter @dispand/domain test --shard=1/2 --reporter=default --reporter=blob }
+          - { name: domain 2/2, shard: 2, command: pnpm --filter @dispand/domain test --shard=2/2 --reporter=default --reporter=blob }
           - { name: other packages, command: "pnpm --filter !@dispand/domain -r test" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - run: pnpm install --frozen-lockfile
       - run: ${{ matrix.command }}
+      # A failed upload fails only the coverage job, never this one (Check needs it).
+      - if: matrix.shard
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: domain-blob-${{ matrix.shard }}
+          path: packages/domain/.vitest/blob/
+          include-hidden-files: true
+          # A rerun of the shard replaces its blob instead of failing on the name.
+          overwrite: true
+          retention-days: 1
+
+  # packages/domain's coverage, for both shards together (each shard's log only has its half).
+  # Reported only, with no threshold: Check doesn't need it.
+  coverage:
+    name: Domain coverage
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+      - run: pnpm install --frozen-lockfile
+      # Each shard's blob by name: a missing one fails the job instead of reporting half the suite.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: domain-blob-1
+          path: packages/domain/.vitest/blob/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: domain-blob-2
+          path: packages/domain/.vitest/blob/
+      - run: pnpm --filter @dispand/domain exec vitest run --merge-reports
 
   e2e:
     name: End-to-end tests (${{ matrix.project }})
@@ -52,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [main-1, main-2, main-3, main-4, custom-setup, assistant]
+        project: [main-1, main-2, main-3, main-4, custom-setup, assistant, harness-choice]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
@@ -73,19 +117,59 @@ jobs:
       - run: pnpm run test:e2e --project="$E2E_PROJECT"
         env:
           E2E_PROJECT: ${{ matrix.project }}
+      # A failed test's trace and screenshots (playwright.config.ts keeps them on failure only).
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-test-results-${{ matrix.project }}
+          path: apps/web/test-results/
+          retention-days: 7
+
+  # The generated artifact's frame is sandboxed by each browser's own rules (docs/security/browser.md):
+  # the specs that prove it also run in Playwright's Firefox and WebKit. Only the assistant project's
+  # apps, and only those specs, so it costs one app and three tests a browser.
+  e2e-browsers:
+    name: Artifact frame isolation (${{ matrix.browser }})
+    if: inputs.e2e
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+      - run: pnpm install --frozen-lockfile
+      - id: playwright
+        run: echo "version=$(pnpm exec playwright --version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright.outputs.version }}
+      # Not Chrome's libraries, which the runner image has: --with-deps installs this browser's.
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      # E2E_PROJECT makes the config start only this project's app; the specs are the artifact's (they
+      # follow the first one, which sets up the app).
+      - run: pnpm run test:e2e --project=assistant --grep "the lawyer|generated artifact|running artifact"
+        env:
+          E2E_PROJECT: assistant
+          E2E_BROWSER: ${{ matrix.browser }}
 
   check:
     name: Check
-    needs: [static, test, e2e]
+    needs: [static, lint-types, test, e2e, e2e-browsers]
     # Always runs, so a failed or cancelled job fails the required check instead of skipping it.
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           STATIC: ${{ needs.static.result }}
+          LINT_TYPES: ${{ needs.lint-types.result }}
           TEST: ${{ needs.test.result }}
           E2E: ${{ needs.e2e.result }}
+          BROWSERS: ${{ needs.e2e-browsers.result }}
           E2E_WANTED: ${{ inputs.e2e }}
         run: |
-          [ "$STATIC" = success ] && [ "$TEST" = success ] || exit 1
-          [ "$E2E" = success ] || { [ "$E2E_WANTED" = false ] && [ "$E2E" = skipped ]; }
+          [ "$STATIC" = success ] && [ "$LINT_TYPES" = success ] && [ "$TEST" = success ] || exit 1
+          [ "$E2E" = success ] || { [ "$E2E_WANTED" = false ] && [ "$E2E" = skipped ]; } || exit 1
+          [ "$BROWSERS" = success ] || { [ "$E2E_WANTED" = false ] && [ "$BROWSERS" = skipped ]; }

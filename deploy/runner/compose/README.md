@@ -16,24 +16,27 @@ From this folder:
 
 ```sh
 printf 'DOCKER_GID=%s\n' "$(stat -c %g /var/run/docker.sock)" > .env
+echo 'DISPAND_RUNNER_IMAGE=<image>' >> .env
 docker compose pull
 docker compose up -d
 ```
 
-`.env` keeps the value for later Compose commands. With rootless Docker or Docker Desktop,
+`<image>` is the runner image Dispand names when you add a runner, built from its own commit: a
+runner must speak exactly its server's protocol, and `latest` (without that line) follows `main`.
+`.env` keeps both values for later Compose commands. With rootless Docker or Docker Desktop,
 whose network isn't the machine's, also add the machine's addresses to it
 (`DISPAND_HOST_ADDRESSES=<addresses>`): without them, the runner refuses every session. That
 list doesn't follow the machine: give it addresses that don't change, or when they do, update
-`.env` and run `docker compose up -d` (a restart keeps the old list). To update, run
-`docker compose pull && docker compose up -d -t 30`, which gives the runner the time to stop; the
-volume keeps the pairing and the model keys.
+`.env` and run `docker compose up -d` (a restart keeps the old list). To update, set the image
+Dispand names in `.env`, then run `docker compose pull && docker compose up -d -t 30`, which gives
+the runner the time to stop; the volume keeps the pairing and the model keys.
 
 ## Pair it
 
 In Dispand, add a runner to get a pairing code, then:
 
 ```sh
-docker compose exec runner dispand-runner pair --server https://<your Dispand> --root /var/lib/dispand-runner/work
+docker exec -it dispand-runner dispand-runner pair --server https://<your Dispand> --root /var/lib/dispand-runner/work
 ```
 
 It asks for the code (never pass it on the command line). The running supervisor connects as
@@ -43,7 +46,7 @@ Then set the provider API key the workers use (`anthropic` or `openai`; it asks 
 and restart the runner:
 
 ```sh
-docker compose exec runner dispand-runner model-key anthropic
+docker exec -it dispand-runner dispand-runner model-key anthropic
 docker compose restart runner
 ```
 

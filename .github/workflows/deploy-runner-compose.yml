@@ -39,6 +39,11 @@ jobs:
           printf 'DOCKER_GID=%s\n' "$(stat -c %g /var/run/docker.sock)" > .env
           docker compose config --quiet
           docker compose config --format json | jq -e '[.services[] | select(.ports)] | length == 0'
+      - name: Named dispand-runner, on the image .env names (latest without one)
+        run: |
+          docker compose config --format json | jq -e '.services.runner.container_name == "dispand-runner" and .services.runner.image == "ghcr.io/polystartup/dispand-runner:latest"'
+          DISPAND_RUNNER_IMAGE=ghcr.io/polystartup/dispand-runner:sha-0123456 docker compose config --format json \
+            | jq -e '.services.runner.image == "ghcr.io/polystartup/dispand-runner:sha-0123456"'
       - name: Up, waiting for pairing, with the Docker socket
         run: |
           docker compose up -d --pull never
