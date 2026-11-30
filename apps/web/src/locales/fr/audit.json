@@ -33,7 +33,8 @@
       "waiting": "Job en attente d’une réponse",
       "finished": "Job terminé",
       "failed": "Job en échec",
-      "skipped": "Aucun Job démarré"
+      "skipped": "Aucun Job démarré",
+      "failureAcknowledged": "Échec pris en compte"
     },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
@@ -91,7 +92,8 @@
       "personArchived": "Personne supprimée (archivée)",
       "personPurged": "Personne supprimée effacée",
       "personRestored": "Personne supprimée rétablie",
-      "retentionChanged": "Conservation des données modifiée"
+      "retentionChanged": "Conservation des données modifiée",
+      "contentRemoved": "Contenu effacé par la conservation des données"
     },
     "profile": {
       "updated": "Profil mis à jour"

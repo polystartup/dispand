@@ -31,7 +31,7 @@ test("every member's rows past the organization's retention go; events and memor
   await db.insert(user).values({ id: "user_other", name: "Bob", email: "bob@example.com" });
   await call(
     router.organization.setRetention,
-    { personDays: 90, auditDays: 7 },
+    { personDays: 90, auditDays: 7, contentDays: 90 },
     { context: { ...context, headers: new Headers([...context.headers, [ORGANIZATION_HEADER, context.organizationId]]) } },
   );
   for (const [owner, prefix] of [

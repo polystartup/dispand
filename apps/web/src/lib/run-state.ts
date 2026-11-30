@@ -45,19 +45,26 @@ export function applyRunEvent(state: RunSnapshot | null, event: RunStreamEvent):
 
 /**
  * Whether the owner can go on with the run's chat after it ended (failed, stopped or finished):
- * the server says which trigger may, and the run ended with that chat, not after it.
+ * the server says which trigger may, the run ended with that chat, not after it, and no other step
+ * failed after it started (it never waits again, so the run could never finish: `reopen`).
  */
 export function canReopen(state: RunSnapshot | null): boolean {
   const node = state?.run.continuationNodeId;
-  return !!node && state.steps.some((s) => s.nodeId === node && s.status === state.run.status);
+  return (
+    !!node &&
+    state.steps.some((s) => s.nodeId === node && s.status === state.run.status) &&
+    !state.steps.some((s) => s.nodeId !== node && s.status === "failed" && s.startedAt)
+  );
 }
 
 /**
  * Whether nothing in the run changes any more. A failed run may still have steps at work (parallel
- * branches go on after one fails): their results and questions still come.
+ * branches go on after one fails): their results and questions still come. A checkpoint's Approval
+ * still to answer outlives its run (emptied too): its answer is still to come. The run's own
+ * questions expire as it ends.
  */
 export function runOver(state: RunSnapshot | null): boolean {
-  if (canReopen(state)) return false;
+  if (canReopen(state) || state?.questions.some((q) => q.status === "pending" && q.rootId)) return false;
   if (state?.run.status === "succeeded") return true;
   return state?.run.status === "failed" && !state.steps.some((s) => s.status === "running" || s.status === "waiting");
 }

@@ -114,5 +114,5 @@
   counted in `dispand.audit.swept`) runs beside `sweepAttachments`, on boot and hourly, and
   deletes each workspace's rows older than its organization's `organizations.audit_retention_days` (1 to
   3650, 730 by default), per workspace (`eachScope` over `auditSweepScopes`), in batches of 1,000 until none is left; events and memory are not
-  swept. `organization.retention` and `organization.setRetention` (which also set how long an archived person is kept) are the
-  organization owner's only, in `NOT_TOOLS`.
+  swept. `organization.retention` and `organization.setRetention` (which also set how long an archived person is kept, and
+  how long run content is: [Retention](retention.md)) are the organization owner's only, in `NOT_TOOLS`.

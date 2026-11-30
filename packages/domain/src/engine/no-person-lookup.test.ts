@@ -139,6 +139,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // The Audit row of a run whose content retention removed is filed under the run's person, as its own rows are.
+  [
+    "retention/runs.ts",
+    "removeRunContent",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, jobId: runId, ownerId: run.ownerId, actor: { type: "scheduler" }, agentId: null, action: "workspace.contentRemoved", resource: { type: "job", id: runId } });',
+    1,
+    "identity",
+  ],
   // The Audit row of a poll item a failed Job hands back names the Job's person, as the Job's own rows do.
   [
     "engine/poll-retry.ts",
@@ -170,6 +178,31 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // The run's person, read when a message (decision: assistant and tool messages keep it), a root or an audit row needs it; steps keep no copy.
   ["engine/engine.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
+  // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
+  ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
+  // Whether the caller is the run's person, who may acknowledge its failure, and the Audit row that names it.
+  [
+    "jobs/failures.ts",
+    "mayAcknowledge",
+    'export const mayAcknowledge = (run: { ownerId: string | null }, userId: string, role: Access["role"]) => run.ownerId === userId || role === "owner" || role === "manager";',
+    1,
+    "identity",
+  ],
+  [
+    "jobs/failures.ts",
+    "acknowledgeFailure",
+    'for (const { id, agentId } of seen) await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "user", userId: reader.ownerId }, agentId, jobId: id, action: "job.failureAcknowledged", resource: { type: "job", id } });',
+    1,
+    "identity",
+  ],
+  // An Inbox item is one person's failures from one source, in the run's own workspace: whose item it is, as Needs you is each person's.
+  [
+    "jobs/failures.ts",
+    "acknowledgeFailure",
+    "const theItem = and(eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), finishedAt ? or(lt(runs.finishedAt, finishedAt), and(eq(runs.finishedAt, finishedAt), lte(runs.id, runId))) : eq(runs.id, runId));",
+    1,
+    "identity",
+  ],
   [
     "artifacts/show.ts",
     "showArtifact",
@@ -336,7 +369,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/step-lifecycle.ts",
     "reopen",
-    'const [reopened] = await tx.update(runs).set({ status: "running", error: null, finishedAt: null, ...(job ? { rootId: await newRoot(tx, run.ownerId, run.workspaceId, "chat", run.id) } : {}), ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}) }).where(and(eq(runs.id, run.id), eq(runs.status, run.status))).returning();',
+    'const [reopened] = await tx.update(runs).set({ status: "running", error: null, finishedAt: null, failureAcknowledgedAt: null, failureAcknowledgedBy: null, ...(job ? { rootId: await newRoot(tx, run.ownerId, run.workspaceId, "chat", run.id) } : {}), ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}) }).where(and(eq(runs.id, run.id), eq(runs.status, run.status))).returning();',
     1,
     "copy",
   ],

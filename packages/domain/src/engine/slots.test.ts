@@ -12,6 +12,7 @@ import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts"
 import { captureTelemetry } from "../telemetry/testing.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
+import { RUN_ENDED } from "./errors.ts";
 import { take } from "./slots.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
@@ -363,9 +364,9 @@ test("a step queued for its answer whose run fails leaves the queue; its answer 
   await engine.answer((await questionsOf(context.db, run))[0]!.id, { kind: "choice", answers: { "Which?": "A" } });
   expect(await step(run, "n_one")).toMatchObject({ status: "running", working: false, queueClass: "resume" });
 
-  // The other branch fails: the step queued for its answer leaves the queue.
+  // The other branch fails: the step queued for its answer leaves the queue, and closes.
   await emit(two.sessionId!, { type: "error", message: "The CLI crashed" });
-  expect(await step(run, "n_one")).toMatchObject({ queuedAt: null, working: false, pendingAction: null });
+  expect(await step(run, "n_one")).toMatchObject({ status: "failed", error: RUN_ENDED, queuedAt: null, working: false, pendingAction: null });
   expect(adapter.answers).toEqual([]);
   expect(await working()).toBe(1);
 });

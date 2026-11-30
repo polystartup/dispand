@@ -5,6 +5,7 @@
   "sidebar": "Sidebar",
   "main": "Main",
   "nav": {
+    "work": "Your work",
     "home": "Home",
     "audit": "Audit",
     "settings": "Settings",

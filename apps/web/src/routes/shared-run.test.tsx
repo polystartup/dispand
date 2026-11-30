@@ -14,7 +14,7 @@ const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
 afterEach(cleanup);
 
 test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;

@@ -33,7 +33,8 @@
       "waiting": "Job waiting for an answer",
       "finished": "Job finished",
       "failed": "Job failed",
-      "skipped": "No Job started"
+      "skipped": "No Job started",
+      "failureAcknowledged": "Failure acknowledged"
     },
     "checkpoint": {
       "reached": "Checkpoint reached",
@@ -91,7 +92,8 @@
       "personArchived": "Person deleted (archived)",
       "personPurged": "Deleted person purged",
       "personRestored": "Deleted person restored",
-      "retentionChanged": "Data retention changed"
+      "retentionChanged": "Data retention changed",
+      "contentRemoved": "Content removed by retention"
     },
     "profile": {
       "updated": "Profile updated"

@@ -962,7 +962,7 @@ test("runners.list › an outdated runner that once reported sandboxed gets only
   const { context, runnerId, token, url } = await pairedRunner();
   const runner = fakeRunner(url, token);
   await runner.opened;
-  runner.send({ ...hello, clis: { claude: "2.1.0", sandboxed: true } } as RunnerToServer);
+  runner.send({ ...hello, clis: { claude: "2.1.0", sandboxed: true } });
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
   runner.ws.close();
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(false));

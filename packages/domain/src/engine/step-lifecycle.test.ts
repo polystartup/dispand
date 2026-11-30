@@ -10,7 +10,7 @@ import type { StartParams } from "./harness.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { endStep, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
 import { lockRun } from "./step-rows.ts";
-import type { Out, StepRow } from "./views.ts";
+import { runView, type Out, type StepRow } from "./views.ts";
 
 /** A Job chat whose first session reported transcript `history`, answered once, then got the owner's "Next". */
 async function chat() {
@@ -46,7 +46,7 @@ async function chat() {
     });
     return { result, out };
   };
-  return { context, runId, first, emit, step, within };
+  return { context, engine, runId, first, emit, step, within };
 }
 
 test("a step ends once: its turn is over, and a second end changes nothing", async () => {
@@ -120,6 +120,30 @@ test("a chat whose transcript is gone continues in a fresh session, its unanswer
   expect(result).toMatchObject({ status: "pending", sessionId: null, start: null, cliSessionId: null, pendingAction: null, resumeAfterSession: null });
   const rows = await context.db.select().from(messages).where(eq(messages.runId, runId));
   expect(rows.filter((m) => m.role === "user").map((m) => [m.text, m.deliveredAt])).toEqual([["Next", null]]);
+});
+
+test("a chat whose content retention removed stays closed for good", async () => {
+  const { context, engine, runId, emit, within } = await chat();
+  await emit({ type: "error", message: "Disconnected" });
+  const [ended] = await context.db.select().from(runs).where(eq(runs.id, runId));
+  expect(runView(ended!)).toHaveProperty("continuationNodeId");
+  await context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, runId));
+  const [emptied] = await context.db.select().from(runs).where(eq(runs.id, runId));
+  // Its page offers no chat to continue, and says when its content went.
+  expect(runView(emptied!)).not.toHaveProperty("continuationNodeId");
+  expect(runView(emptied!)).toMatchObject({ contentRemovedAt: emptied!.contentRemovedAt });
+  await expect(within((tx, out, now) => reopen(tx, now, out, { continueChat: true }))).rejects.toMatchObject({
+    code: "CLOSED",
+    message: expect.stringContaining("Retention removed"),
+  });
+  // Nor does the owner's message reach it, checked on the locked run.
+  const messagesBefore = await context.db.select().from(messages).where(eq(messages.runId, runId));
+  await expect(engine.sendChat(runId, "More", undefined, [], true)).rejects.toMatchObject({
+    code: "CLOSED",
+    message: expect.stringContaining("Retention removed"),
+  });
+  expect(await context.db.select().from(messages).where(eq(messages.runId, runId))).toEqual(messagesBefore);
+  expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]).toMatchObject({ status: "failed" });
 });
 
 test("a chat that isn't where its run ended stays closed, as does a failed one nobody asked to continue", async () => {

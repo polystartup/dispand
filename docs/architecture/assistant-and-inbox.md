@@ -326,7 +326,32 @@
   counts what waits. The count (`questions.count`, and `questions.stream` after every change)
   reads what "Waiting for you" lists, with the same predicate and after the same check at use of
   the caller's escalations, so it counts each waiting item once and never one the Inbox would
-  not show. Nothing answers on the platform's behalf. An agent asks for an approval
+  not show. The Inbox and the bell also hold the person's failures (`jobs/failures.ts`): their own
+  runs of the workspace that failed by themselves (not with `STOPPED`, which every stop gives: by
+  hand, a declined checkpoint, a revoked consult, a deleted agent), not a consult's Job (the Job
+  that asked gets its failure), until acknowledged. `runs.failures` lists them in a Failed group,
+  one item per source: repeated failures of a Job's trigger fired by a schedule, an event or a
+  poll, or of a workflow its schedule started, are one item with how many and the latest's
+  details. A run started by hand (a chat, a Job's button, a workflow's Start), a Stem Job, and a
+  Job whose trigger was deleted since (its runs lose the link) are one item each. The bell counts
+  each item once beside what waits, with the same predicate and the same source key
+  (`failureItemsOf`); completed runs never count, and no push goes for a failure.
+  `runs.acknowledge` records who and when on the run (`failure_acknowledged_at`,
+  `failure_acknowledged_by`), with a `job.failureAcknowledged` Audit row, and never changes its
+  status. The Inbox's item sends its latest run with `earlier`: every failure of that run's
+  person from the same source still open and finished no later than it is acknowledged too, each
+  with its own Audit row, as each run's Audit lists them; a failure that came after the item was
+  shown stays, and a source's next failure starts a new item. The run page acknowledges that run
+  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
+  who may read it (`readableRun`, so never another person's Assistant chat or workflow run),
+  checked at use on the locked run, in the run's own workspace whichever one the request names.
+  The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
+  acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one
+  made elsewhere shows there. A chat that reopens clears its acknowledgement, so a later
+  failure needs its person again. Migration `0140` acknowledged, by nobody, the failures stored
+  before. A failure, and its acknowledgement, wake only its person's `questions.stream`
+  (`Engine.attentionChanged`, keyed by workspace and person), after the transaction commits, so
+  another member's stream learns nothing of it. Nothing answers on the platform's behalf. An agent asks for an approval
   in its own words with the tool `request_approval({ message })` (1 to 4000 characters): the
   call is a permission question whose tool is `request_approval` and whose input is the
   message, so it is an Approval like any other, answered "Approved." or with the denial and

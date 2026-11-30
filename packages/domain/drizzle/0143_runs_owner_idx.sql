@@ -1,0 +1,1 @@
+CREATE INDEX "runs_owner_idx" ON "runs" USING btree ("owner_id","workspace_id","created_at","id");
