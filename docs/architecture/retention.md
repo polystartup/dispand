@@ -38,7 +38,10 @@ waiting (a failed run's branch whose turn is under way goes on, and closes once 
 on: `Engine.closeEnded`; a step an ended run left pending never starts), and neither the run nor any
 step of it ended within the period. The period counts from whatever of it ended last,
 `greatest(runs.finished_at, max(step_runs.finished_at))`, so a branch that went on after its run
-failed keeps the run's content as long as its own. An emptied run is over for good: its page
+failed keeps the run's content as long as its own. A step the engine closes long after its run
+ended, because only then is it found unable to go on (its session lost at a runner's reconnect, a
+Tool step a long outage cut), counts from that close too: such a run's content may stay up to one
+period after the close, never less than the period after anything of it ended. An emptied run is over for good: its page
 offers no chat to continue (`continuationNode`), continuing it or sending it a message is refused
 (`reopen`, `Engine.chatInput`, under the run's lock, which the sweep takes too), and a message it
 still had queued is closed (`removed`), so nothing is sent, edited, delivered, approved or written
