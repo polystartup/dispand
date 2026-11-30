@@ -58,6 +58,10 @@ test("the stream stops only once the run is over; otherwise it reconnects, backi
     prompt: null,
   };
   expect(afterStream({ ...over, run: { ...over.run, status: "failed" }, steps: [working] }, 0)).toEqual({ stop: false, delayMs: 1000 });
+  // Over, but a checkpoint's Approval asked in it still waits: its answer is still to come.
+  const pending = { id: "q1", runId: "run_1", stepRunId: "s2", rootId: "root_1", status: "pending" } as unknown as RunSnapshot["questions"][number];
+  expect(afterStream({ ...over, run: { ...over.run, contentRemovedAt: at }, questions: [pending] }, 0)).toEqual({ stop: false, delayMs: 1000 });
+  expect(afterStream({ ...over, questions: [{ ...pending, status: "answered" }] }, 0)).toEqual({ stop: true });
   // An active run whose stream ended (error or a proxy's clean close) reconnects.
   expect(afterStream(snapshot, 0)).toEqual({ stop: false, delayMs: 1000 });
   expect(afterStream(null, 1)).toEqual({ stop: false, delayMs: 2000 });

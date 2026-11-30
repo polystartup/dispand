@@ -281,7 +281,8 @@ function AfterChat({ run, chatStepId, def }: { run: RunSnapshot | null; chatStep
             ? t("retryChat", { error: stored(chatStep.error ?? run?.run.error) ?? t("stoppedAgent") })
             : (chatStep.error ?? run?.run.error)
               ? t("stopped", { error: stored(chatStep.error ?? run?.run.error) })
-              : t("stoppedAgent")}
+              : // Retention removed why with the rest of the content: no reason is made up in its place.
+                t(run?.run.contentRemovedAt ? "stoppedRemoved" : "stoppedAgent")}
         </p>
       )}
       {chatStep?.status === "succeeded" && run && <Progress run={run} steps={followUps} def={def} />}
