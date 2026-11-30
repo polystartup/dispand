@@ -48,7 +48,7 @@ still had queued is closed (`removed`), so nothing is sent, edited, delivered, a
 into it again, and it is emptied once. Its view carries
 `contentRemovedAt`. The sweep lists the workspaces with a due run under SYSTEM,
 from ids, statuses and times only, and works in each workspace's scope (`eachScope`): through the
-due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run,
+due runs in the order of their end (then id, the order of the index on it), 100 at a time, each emptied in a transaction of its own that locks the run,
 then its questions still to answer, and skips it while another transaction holds either (a chat
 reopening, an answer under way), for a later sweep: an answer either commits first, and the sweep
 empties it with the rest, or waits for the sweep and finds the run emptied. Each
@@ -123,7 +123,7 @@ going, a change still to match or a fire deferred (a checkpoint of that root ask
 another root's asks in the Job that reaches it), and a poll's Job while its item is deferred, or
 started with a Job still going (`retryPollItem` counts the item's Jobs). Its content keeps to the
 content period all the same, which no Audit period changes. Runs are
-deleted 100 at a time, in id order (a run read and kept isn't read again), each batch locked first (skipping any another transaction holds), then
+deleted 100 at a time, in the order of their end, then id (a run read and kept isn't read again), each batch locked first (skipping any another transaction holds), then
 deleted while still due, checked again in that statement, and recorded with one Audit row per
 workspace for what went (`workspace.contentRemoved`, the count as `jobs`), in one transaction.
 Every column the delete clears or cascades through is indexed (migration 0144), so it reads no

@@ -1,4 +1,4 @@
-import { and, inArray, lt, notExists, sql, type Column, type SQL } from "drizzle-orm";
+import { and, asc, inArray, lt, notExists, sql, type Column, type SQL } from "drizzle-orm";
 import { organizations, runs, stepRuns, workspaces } from "../db/schema.ts";
 
 /**
@@ -49,3 +49,15 @@ export const runPast = (past: typeof pastContentPeriod, now: Date) =>
     past(lastActive, runs.workspaceId, now, runs.finishedAt),
     notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
   );
+
+/**
+ * A sweep goes through the runs `runPast` finds by their end, then id: the order of
+ * `runs_finished_idx`, whose bound then reads only the runs past the shortest period (an id order
+ * walks every run instead). It goes on after the last run it read (`RunCursor`, the end as the
+ * column's text, which keeps its microseconds), so a run it reads and keeps isn't read again.
+ */
+export type RunCursor = { finishedAt: string; id: string };
+export const runCursor = { id: runs.id, finishedAt: sql<string>`${runs.finishedAt}::text` };
+export const runOrder = [asc(runs.finishedAt), asc(runs.id)];
+export const afterRun = (cursor: RunCursor | null) =>
+  cursor ? sql`(${runs.finishedAt}, ${runs.id}) > (${cursor.finishedAt}::timestamptz, ${cursor.id})` : undefined;

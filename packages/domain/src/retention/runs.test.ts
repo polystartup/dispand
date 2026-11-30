@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq, getTableColumns, getTableName, is, type Table } from "drizzle-orm";
+import { eq, getTableColumns, getTableName, is, sql, type Table } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test } from "vitest";
 import type { Db } from "../db/client.ts";
@@ -11,6 +11,7 @@ import { onPostgres } from "../runners/test-tags.ts";
 import { ownerContext, recordScopes } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { afterRun, runCursor } from "./period.ts";
 import { RUN_ROWS, RUN_ROWS_DELETED } from "./runs.ts";
 import { answerWithoutWords, payloadWithoutWords } from "./words.ts";
 import { contentSweepScopes, RUN_BATCH, sweepContent } from "./sweep.ts";
@@ -354,6 +355,15 @@ test("a sweep goes through every due run, a batch at a time", async () => {
   );
   expect(await sweepContent(db, now)).toEqual({ runs: due, events: 0, items: 0, records: 0 });
   expect(await db.select({ error: runs.error }).from(runs).where(eq(runs.error, "words"))).toEqual([]);
+});
+
+test("a sweep goes on after the last run it read, its end to the microsecond", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  await db.insert(runs).values({ id: "run_a", workspaceId, ownerId, version: 1, status: "succeeded", finishedAt: daysAgo(100) });
+  // An end with microseconds, which a JavaScript date would cut to the millisecond and read again.
+  await db.execute(sql`update runs set finished_at = finished_at + interval '1 microsecond'`);
+  const [cursor] = await db.select(runCursor).from(runs);
+  expect(await db.select({ id: runs.id }).from(runs).where(afterRun(cursor!))).toEqual([]);
 });
 
 test("contentSweepScopes lists the workspaces with a run due, never an idle one, under SYSTEM", { tags: ["pglite-only"] }, async () => {

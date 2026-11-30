@@ -814,6 +814,10 @@ export const stepRuns = pgTable(
     index("step_runs_working_idx")
       .on(t.harnessId)
       .where(sql`${t.working}`),
+    // A runner's open steps (`Engine.reconcile` on each hello, `runnerRevoked`): never its whole history.
+    index("step_runs_runner_open_idx")
+      .on(t.runnerId)
+      .where(sql`${t.status} in ('running', 'waiting')`),
     oneOf(t.status, STEP_STATUSES),
     oneOf(t.turnStatus, TURN_STATUSES),
     oneOf(t.queueClass, QUEUE_CLASSES),
