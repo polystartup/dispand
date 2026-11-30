@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { organizations, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { agents, organizations, questions, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { sweepContent } from "../retention/sweep.ts";
@@ -188,6 +188,53 @@ test("a loop beside a branch that fails closes, its iteration under way goes on,
   onTestFinished(() => restarted.stop());
   await restarted.recover();
   expect(await step(runId, "n_each")).toMatchObject({ status: "failed", error: RUN_ENDED });
+});
+
+/** Chat "talk", and beside it, with no edge from the chat, agent "crash": both start at once. */
+const chatBeside = (agentId: string): WorkflowDef => ({
+  trigger: { type: "manual", field: { id: "n_chat", key: "talk", type: "chat", label: "Talk", agentId, prompt: "Talk." } },
+  steps: [{ id: "n_crash", key: "crash", type: "agent", name: "Crash", agentId, prompt: "Work." }],
+  edges: [],
+});
+
+test("a chat closed because another branch failed after it started stays over: its run could never finish", async () => {
+  const { workflow, engine, emit, step } = await setup(chatBeside);
+  const runId = await engine.startRun(workflow.id);
+  const chat = await step(runId, "n_chat");
+  await emit(chat.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chat.sessionId!, { type: "turn-end", turnId: "first" });
+  await emit((await step(runId, "n_crash")).sessionId!, crash);
+  expect(await step(runId, "n_chat")).toMatchObject({ status: "failed", error: RUN_ENDED });
+
+  await expect(engine.sendChat(runId, "Go on.", undefined, [], true)).rejects.toMatchObject({ code: "CLOSED" });
+  expect(await step(runId, "n_chat")).toMatchObject({ status: "failed", error: RUN_ENDED });
+  expect(await step(runId, "n_crash")).toMatchObject({ status: "failed" });
+});
+
+/** Chat "list" gives `items` → agent "gone" and loop "each" (body "do"), ready together, "gone" first. */
+const startsTogether = (agentId: string): WorkflowDef => ({
+  trigger: { type: "manual", field: { id: "n_chat", key: "list", type: "chat", label: "List", agentId, prompt: "Ask." } },
+  steps: [
+    { id: "n_gone", key: "gone", type: "agent", name: "Gone", agentId, prompt: "Work." },
+    { id: "n_each", key: "each", type: "loop", name: "Each", list: { type: "output", nodeId: "n_chat", name: "items" }, maxIterations: 20 },
+    { id: "n_do", key: "do", type: "agent", name: "Do", agentId, prompt: "Do {{each.item}}.", loopId: "n_each" },
+  ],
+  edges: [
+    { from: "n_chat", to: "n_gone" },
+    { from: "n_chat", to: "n_each" },
+  ],
+});
+
+test("a start that fails the run ends its batch: a loop ready beside it never starts", async () => {
+  const { context, workflow, adapter, engine, emit, step } = await setup(startsTogether);
+  const runId = await engine.startRun(workflow.id);
+  // Its agent is deleted while the chat talks: the next start of it fails the run.
+  await context.db.delete(agents);
+  await emit(adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { items: '["a"]' } });
+  expect((await context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]).toEqual({ status: "failed" });
+  expect(await step(runId, "n_gone")).toMatchObject({ status: "failed" });
+  expect(await step(runId, "n_each")).toMatchObject({ status: "pending", startedAt: null });
+  expect(adapter.starts).toHaveLength(1);
 });
 
 /** Records each Tool step call, which settles only when `settle` is called or the engine stops. */

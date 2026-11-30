@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { applyRunEvent, afterStream, type RunSnapshot } from "./run-state.ts";
+import { applyRunEvent, afterStream, canReopen, type RunSnapshot } from "./run-state.ts";
 
 const at = new Date(0);
 const snapshot: RunSnapshot = {
@@ -100,6 +100,34 @@ test("a successful Job chat keeps listening for its next turn, while closed conv
   expect(afterStream({ ...chat, steps: [{ ...chat.steps[0]!, resumable: undefined }] }, 0)).toEqual({ stop: false, delayMs: 1000 });
   // A run that failed after its chat finished (a follow-up step) has no chat to go on with.
   expect(afterStream({ ...chat, run: { ...chat.run, status: "failed" } }, 0)).toEqual({ stop: true });
+});
+
+test("a failed run's chat goes on only while no other step of it failed after it started", () => {
+  const step = {
+    runId: "run_1",
+    iteration: 0,
+    turnStatus: "idle",
+    turnId: null,
+    interruptible: false,
+    outputs: null,
+    finishedAt: at,
+    queuedAt: null,
+    prompt: "",
+  } as const;
+  const failed: RunSnapshot = {
+    ...snapshot,
+    run: { ...snapshot.run, status: "failed", continuationNodeId: "chat" },
+    steps: [
+      { ...step, id: "s1", nodeId: "chat", status: "failed", error: "The CLI crashed", startedAt: at, interactive: true },
+      // Never started: it waits for the chat again.
+      { ...step, id: "s2", nodeId: "next", status: "failed", error: "Stopped", startedAt: null, interactive: false },
+    ],
+  };
+  expect(canReopen(failed)).toBe(true);
+  // A branch beside it that failed after it started never waits again: the run could never finish.
+  const beside = { ...step, id: "s3", nodeId: "beside", status: "failed" as const, error: "The CLI crashed", startedAt: at, interactive: false };
+  expect(canReopen({ ...failed, steps: [...failed.steps, beside] })).toBe(false);
+  expect(afterStream({ ...failed, steps: [...failed.steps, beside] }, 0)).toEqual({ stop: true });
 });
 
 test("a queued message stays while pending or failed, and leaves once dispatched or removed", () => {

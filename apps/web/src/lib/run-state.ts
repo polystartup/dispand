@@ -45,11 +45,16 @@ export function applyRunEvent(state: RunSnapshot | null, event: RunStreamEvent):
 
 /**
  * Whether the owner can go on with the run's chat after it ended (failed, stopped or finished):
- * the server says which trigger may, and the run ended with that chat, not after it.
+ * the server says which trigger may, the run ended with that chat, not after it, and no other step
+ * failed after it started (it never waits again, so the run could never finish: `reopen`).
  */
 export function canReopen(state: RunSnapshot | null): boolean {
   const node = state?.run.continuationNodeId;
-  return !!node && state.steps.some((s) => s.nodeId === node && s.status === state.run.status);
+  return (
+    !!node &&
+    state.steps.some((s) => s.nodeId === node && s.status === state.run.status) &&
+    !state.steps.some((s) => s.nodeId !== node && s.status === "failed" && s.startedAt)
+  );
 }
 
 /**
