@@ -201,7 +201,8 @@ Status: Prototype
   did. Events and memory are not subject to it. In the same place, the owner sets how long a run's
   transcript is kept once it ended, and the values of a row change and what a poll found once
   recorded (90 days by default): past it, the content is removed and the record of what happened
-  stays ([Retention](architecture/retention.md)).
+  stays: a run is deleted with its record 730 days after it ended, or once the Audit's rows go if
+  they are kept longer; a shorter Audit period prunes only the Audit ([Retention](architecture/retention.md)).
 - **Memory:** workspace entries are on the Memory page; each table and agent has its own
   Memory tab. Entries can be added, edited, removed and restored. An agent's entry can be
   reverted; one written without `configure` is marked "Not read by agents that configure"

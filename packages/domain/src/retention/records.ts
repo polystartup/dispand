@@ -1,0 +1,88 @@
+import { and, inArray, notExists, sql } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
+import { audit, eventFires, events, pollItems, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { meter } from "../telemetry/index.ts";
+import { pastRecordPeriod } from "./period.ts";
+import { audited } from "./triggers.ts";
+
+// A run's record is kept 730 days (`MIN_RECORD_DAYS`), or as long as the Audit's rows when its
+// organization keeps them longer (`audit_retention_days`), so the Audit never lists a run that is
+// gone; then it is deleted with every row of it (`docs/architecture/retention.md`): its steps, messages,
+// questions, artifacts and queue go with it (their foreign keys cascade), and what points at it
+// from outside it (a poll item, an event's fire, a consult, a file) only loses the link.
+
+const counts = meter("retention");
+
+/** Runs deleted per transaction, so one sweep never holds a long lock. */
+export const RECORD_BATCH = 100;
+
+/**
+ * A run whose record is past its organization's record period (`pastRecordPeriod`): ended before
+ * it, no Audit row about it left (a row written since it ended, as its content's removal or a
+ * failure seen to, goes with the Audit's own sweep first), and nothing of it live. No step still running or waiting; no question still to answer (a checkpoint's Approval,
+ * which its root waits on); no row change it wrote still to match or with a fire deferred (the
+ * scheduler reads its writer: never a Job of the agent whose own write it was); no chat root it
+ * started with a Job still going, a change still to match or a fire deferred (a checkpoint of that
+ * root asks in this chat, `roots.ts`; other roots ask in the Job that reaches it); and no polled
+ * item it was a Job of still deferred, or started with a Job still going (its Jobs are what
+ * `retryPollItem` counts).
+ */
+export const runRecordDue = (now: Date) =>
+  and(
+    inArray(runs.status, ["succeeded", "failed"]),
+    pastRecordPeriod(runs.finishedAt, runs.workspaceId, now),
+    notExists(sql`(select 1 from ${audit} where ${audit.workspaceId} = ${runs.workspaceId} and ${audit.jobId} = ${runs.id})`),
+    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
+    notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
+    notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actor}->>'runId' = ${runs.id})`),
+    notExists(
+      sql`(select 1 from ${eventFires} join ${events} on ${events.id} = ${eventFires.eventId} where ${eventFires.status} = 'deferred' and ${events.actor}->>'runId' = ${runs.id})`,
+    ),
+    notExists(sql`(select 1 from ${roots} where ${roots.runId} = ${runs.id} and ${roots.kind} = 'chat' and (
+      exists (select 1 from runs other where other.root_id = ${roots.id} and other.status in ('running', 'waiting'))
+      or exists (select 1 from ${events} where ${events.rootId} = ${roots.id} and ${events.processedAt} is null)
+      or exists (select 1 from ${eventFires} join ${events} on ${events.id} = ${eventFires.eventId} where ${events.rootId} = ${roots.id} and ${eventFires.status} = 'deferred')))`),
+    notExists(sql`(select 1 from ${pollItems} where ${pollItems.triggerId} = ${runs.triggerId} and ${pollItems.itemId} = ${runs.cause}->>'itemId' and (
+      ${pollItems.status} = 'deferred'
+      or (${pollItems.status} = 'started' and exists (select 1 from runs held where held.id = ${pollItems.runId} and held.status in ('running', 'waiting')))))`),
+  );
+
+/**
+ * Deletes the due runs, `RECORD_BATCH` at a time, each batch locked first (skipping any another
+ * transaction holds), then deleted while still due, checked again in that statement (an Approval
+ * asked since the batch was read keeps its run), with one Audit row per workspace for what went
+ * (`workspace.contentRemoved`, the count as `jobs`), in one transaction, until a batch comes back
+ * short. Returns how many it deleted.
+ */
+export async function removeRunRecords(db: Db, now: Date): Promise<number> {
+  let removed = 0;
+  for (;;) {
+    const { read, gone } = await db.transaction(async (tx) => {
+      const due = await tx
+        .select({ id: runs.id, workspaceId: runs.workspaceId })
+        .from(runs)
+        .where(runRecordDue(now))
+        .limit(RECORD_BATCH)
+        .for("update", { skipLocked: true });
+      if (due.length === 0) return { read: 0, gone: 0 };
+      const gone = await tx
+        .delete(runs)
+        .where(
+          and(
+            inArray(
+              runs.id,
+              due.map((r) => r.id),
+            ),
+            runRecordDue(now),
+          ),
+        )
+        .returning({ workspaceId: runs.workspaceId });
+      await audited(tx, gone, (jobs) => ({ jobs }));
+      return { read: due.length, gone: gone.length };
+    });
+    // Counted as each batch commits: a later failure leaves what was removed counted.
+    if (gone > 0) counts.counter("dispand.retention.removed").add(gone, { "dispand.retention.kind": "run_record" });
+    removed += gone;
+    if (read < RECORD_BATCH) return removed;
+  }
+}

@@ -13,7 +13,7 @@ the organization (`workspace.retentionChanged`, no details).
 | Period | Column | Default | What it covers |
 | --- | --- | --- | --- |
 | Deleted people | `person_retention_days` | 90 | How long an archived person is kept before the nightly purge deletes them (`workspace/purge.ts`, `dispand_purge_person`). |
-| Audit records | `audit_retention_days` | 730 | How long Audit rows are kept (`audit/sweep.ts`). |
+| Audit records | `audit_retention_days` | 730 | How long Audit rows are kept (`audit/sweep.ts`). A run's record is kept 730 days, or this long when it is longer (see Run records). |
 | Content | `content_retention_days` | 90 | How long a run's content is kept once the run has ended, and a row change's values and a polled item's content once recorded. |
 
 ## Content and records
@@ -94,3 +94,35 @@ the rows still holding their content.
 
 A started item's Job that fails on an error that may pass hands its item back only while it holds
 its content (`retryPollItem`): another Job would be told nothing of it.
+
+## Run records
+
+We decided that a run's record is kept 730 days after the run ended, or as long as the Audit's rows
+when the organization keeps those longer: its record period is the greater of `audit_retention_days`
+and 730 days (`MIN_RECORD_DAYS`, `period.ts`). A run also waits until no Audit row about it is
+left (a row written after it ended, as its content's removal or a failure seen to, goes with the
+Audit's own sweep first). So the Audit never lists rows about a run that is gone, no run goes before 730 days, and lowering the Audit's period prunes only the Audit. Past its
+record period, a run is deleted with every row of it, by the same sweep after the content phases (span `retention.records`, counted as
+`run_record`): its steps, messages, streamed parts, queued messages, artifacts, questions and their
+pushes, and cloud sessions (their foreign keys cascade). A run is due once it ended longer ago
+than its organization's record period (an index on `finished_at`, bounded first by the shortest
+record period of any organization) and nothing of it is live: no step still running or waiting, no
+question still to answer, no row change it wrote still to match or with a fire deferred (the
+scheduler reads its writer, so a Job's own write never starts a Job of its agent; an index on the
+writer of the changes still to match finds them). An organization its install refuses keeps the
+runs its changes still waiting to be matched name until it is allowed again and they are matched:
+the rest of retention goes on for it. A chat is kept too while a chat root it started has a Job still
+going, a change still to match or a fire deferred (a checkpoint of that root asks in the chat;
+another root's asks in the Job that reaches it), and a poll's Job while its item is deferred, or
+started with a Job still going (`retryPollItem` counts the item's Jobs). Its content keeps to the
+content period all the same, which no Audit period changes. Runs are
+deleted 100 at a time, each batch locked first (skipping any another transaction holds), then
+deleted while still due, checked again in that statement, and recorded with one Audit row per
+workspace for what went (`workspace.contentRemoved`, the count as `jobs`), in one transaction.
+Every column the delete clears or cascades through is indexed (migration 0144), so it reads no
+whole table. What points at a run from outside it only loses the link:
+a polled item, an event's or a trigger's or a schedule's fire, a consult, a plugin conflict (their
+`run_id` is set to null), and a file of the Job, which the attachment sweep then deletes as any
+file of no Job and no table. A root cause keeps the id of the run it started from, and the Audit
+keeps the Job's id on its rows. A content period longer than the Audit's ends with the record.
+

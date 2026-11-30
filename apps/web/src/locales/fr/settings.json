@@ -82,7 +82,7 @@
     "auditAfter": "jours",
     "contentBefore": "Effacer les transcriptions, les valeurs des modifications de lignes et les éléments relevés de plus de",
     "contentAfter": "jours",
-    "contentKept": "Les messages, questions et réponses, appels d’outils, artefacts, valeurs des modifications de lignes et éléments relevés sont effacés. Ce qui s’est passé reste : l’état de chaque exécution, ses heures, qui ou quoi l’a lancée et ses jetons, et chaque modification et élément relevé. Une modification ou un élément dont la tâche reste à venir garde ses valeurs jusqu’à ce qu’elle commence, et un élément relevé garde l’identifiant que son outil lui a donné.",
+    "contentKept": "Les messages, questions et réponses, appels d’outils, artefacts, valeurs des modifications de lignes et éléments relevés sont effacés. Ce qui s’est passé reste : l’état de chaque exécution, ses heures, qui ou quoi l’a lancée et ses jetons, pendant 730 jours, ou aussi longtemps que les enregistrements d’Audit si vous les gardez plus longtemps ; et chaque modification et élément relevé. Une modification ou un élément dont la tâche reste à venir garde ses valeurs jusqu’à ce qu’elle commence, et un élément relevé garde l’identifiant que son outil lui a donné.",
     "save": "Enregistrer",
     "range": "Un nombre entier de jours de {{min}} à {{max}}"
   },
