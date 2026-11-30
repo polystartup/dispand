@@ -40,9 +40,9 @@
     "prepack": "node ../prepare-tarball.mjs assistant/skill && tsc -p tsconfig.pack.json"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
+    "@anthropic-ai/sdk": "^1.13.0",
     "@dispand/runner-protocol": "workspace:*",
-    "@electric-sql/pglite": "^0.5.17",
+    "@electric-sql/pglite": "^0.6.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@opentelemetry/api": "1.10.0",
@@ -61,7 +61,7 @@
     "croner": "^11.0.1",
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
-    "openai": "^7.62.0",
+    "openai": "^7.63.0",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "ulid": "^3.0.2",
