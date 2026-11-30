@@ -73,7 +73,8 @@ doesn't reach them.
 
 ## Row changes and polled items
 
-The same sweep, in the same workspace's scope, then empties what triggers were given, in batches
+The same sweep, in the same workspace's scope, then empties what triggers were given (spans
+`retention.events` and `retention.poll_items`), in batches
 of 1,000, each locked first (skipping any row a scheduler tick holds) and recorded in its
 transaction with one Audit row per workspace (`workspace.contentRemoved`, about the workspace, by
 the scheduler, with the count: `events` or `items`), until a batch comes back short. Both rows stay:
@@ -83,7 +84,7 @@ the rows still holding their content.
 
 | Rows | Due | Removed | Kept |
 | --- | --- | --- | --- |
-| `events` | A row change, processed, recorded before the period, and no fire of it deferred (a deferred fire reads its values when it starts). A Job's or a Question's event (`job`, `interaction`) holds ids, kinds and statuses, the record itself, and is kept as it is | `before`, `after` (emptied) | Its ids, table, row, operation, changed fields' ids, actor, root cause and times |
+| `events` | A row change, processed, recorded before the period, and no fire of it deferred (a deferred fire reads its values when it starts). A Job's or a Question's event (`job`, `interaction`) holds ids, kinds and statuses, the record itself: it is kept as it is, only marked, and counted nowhere | `before`, `after` (emptied) | Its ids, table, row, operation, changed fields' ids, actor, root cause and times |
 | `poll_items` | Seen before the period, and not deferred (waiting for its Job) | `content` (emptied) | Its ids, status, Job, refusal message and times, and its item id: what the poll knows it by, taken from the tool's answer at the trigger's `idPath` (a trigger that names its items by their content keeps that, as its Jobs' triggers do) |
 
 A started item's Job that fails on an error that may pass hands its item back only while it holds

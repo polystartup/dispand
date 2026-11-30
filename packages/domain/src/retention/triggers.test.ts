@@ -59,12 +59,13 @@ test("a row change's values go once past the content period, unless it is waitin
   const fire = (id: string, eventId: string, status: "deferred" | "started") => ({ id, triggerId: "trg_1", eventId, status, createdAt: daysAgo(91) });
   await db.insert(eventFires).values([fire("fire_1", "evt_deferred", "deferred"), fire("fire_2", "evt_started", "started")]);
 
+  // The two record-only events are only marked: they hold nothing to remove, and count nowhere.
   expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 2, items: 0 });
   const rows = await db.select().from(events).orderBy(asc(events.id));
   expect(rows.map((e) => [e.id, e.before, e.after, e.contentRemovedAt])).toEqual([
     ["evt_deferred", { fld_salary: "3000" }, { fld_salary: "3500" }, null],
-    ["evt_interaction", { fld_salary: "3000" }, { kind: "question" }, null],
-    ["evt_job", { fld_salary: "3000" }, { agentId: "agt_1", status: "succeeded" }, null],
+    ["evt_interaction", { fld_salary: "3000" }, { kind: "question" }, now],
+    ["evt_job", { fld_salary: "3000" }, { agentId: "agt_1", status: "succeeded" }, now],
     ["evt_old", {}, {}, now],
     ["evt_recent", { fld_salary: "3000" }, { fld_salary: "3500" }, null],
     ["evt_started", {}, {}, now],

@@ -65,7 +65,10 @@ export async function sweepContent(db: Db, now: Date): Promise<{ runs: number; e
           if (due.length < RUN_BATCH) break;
           after = due.at(-1)!.id;
         }
-        emptied = { events: emptied.events + (await removeEventContent(db, now)), items: emptied.items + (await removePollContent(db, now)) };
+        // Each phase in a span of its own, so a failure says which kind it stopped at.
+        const events = await inSpan(traces, "retention.events", {}, errorKind, () => removeEventContent(db, now));
+        const items = await inSpan(traces, "retention.poll_items", {}, errorKind, () => removePollContent(db, now));
+        emptied = { events: emptied.events + events, items: emptied.items + items };
       },
     );
     span.setAttributes({ "dispand.retention.runs": removed, "dispand.retention.events": emptied.events, "dispand.retention.items": emptied.items });

@@ -1,4 +1,4 @@
-import { and, inArray, isNull, isNotNull, ne, notExists, notInArray, sql } from "drizzle-orm";
+import { and, inArray, isNull, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { INTERACTION, JOB } from "../triggers/model.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -16,15 +16,16 @@ const counts = meter("retention");
 /** Rows emptied per transaction, so one sweep never holds a long lock on a large table. */
 export const CONTENT_BATCH = 1000;
 
+/** A Job's or a Question's event (`JOB`, `INTERACTION`): ids, kinds and statuses, the record itself, kept as it is. */
+const recordOnly = inArray(events.tableId, [JOB, INTERACTION]);
+
 /**
- * A row change whose values are due: processed, past its organization's period, and with no fire
- * left that will read them. A Job's or a Question's event (`JOB`, `INTERACTION`) holds ids, kinds
- * and statuses, the record of what happened, and is kept as it is.
+ * An event whose values are due: processed, past its organization's period, and with no fire left
+ * that will read them. A record-only one is due too, and only marked, so it leaves the index.
  */
 export const eventContentDue = (now: Date) =>
   and(
     isNull(events.contentRemovedAt),
-    notInArray(events.tableId, [JOB, INTERACTION]),
     isNotNull(events.processedAt),
     pastContentPeriod(events.createdAt, events.workspaceId, now),
     notExists(sql`(select 1 from ${eventFires} where ${eventFires.eventId} = ${events.id} and ${eventFires.status} = 'deferred')`),
@@ -60,29 +61,35 @@ async function audited(tx: Tx, removed: { workspaceId: string }[], details: (n: 
 export async function removeEventContent(db: Db, now: Date): Promise<number> {
   let removed = 0;
   for (;;) {
-    const n = await db.transaction(async (tx) => {
+    const { n, emptied } = await db.transaction(async (tx) => {
       const due = await tx
-        .select({ id: events.id, workspaceId: events.workspaceId })
+        .select({ id: events.id, workspaceId: events.workspaceId, tableId: events.tableId })
         .from(events)
         .where(eventContentDue(now))
         .limit(CONTENT_BATCH)
         .for("update", { skipLocked: true });
-      if (due.length === 0) return 0;
+      if (due.length === 0) return { n: 0, emptied: 0 };
       await tx
         .update(events)
-        .set({ before: {}, after: {}, contentRemovedAt: now })
+        .set({
+          before: sql`case when ${recordOnly} then ${events.before} else '{}'::jsonb end`,
+          after: sql`case when ${recordOnly} then ${events.after} else '{}'::jsonb end`,
+          contentRemovedAt: now,
+        })
         .where(
           inArray(
             events.id,
             due.map((e) => e.id),
           ),
         );
-      await audited(tx, due, (events) => ({ events }));
-      return due.length;
+      // Only the row changes had values to remove: a record-only event is counted nowhere.
+      const changes = due.filter((e) => e.tableId !== JOB && e.tableId !== INTERACTION);
+      await audited(tx, changes, (events) => ({ events }));
+      return { n: due.length, emptied: changes.length };
     });
     // Counted as each batch commits: a later failure leaves what was removed counted.
-    if (n > 0) counts.counter("dispand.retention.removed").add(n, { "dispand.retention.kind": "event" });
-    removed += n;
+    if (emptied > 0) counts.counter("dispand.retention.removed").add(emptied, { "dispand.retention.kind": "event" });
+    removed += emptied;
     if (n < CONTENT_BATCH) return removed;
   }
 }
