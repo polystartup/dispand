@@ -118,10 +118,6 @@ test("AddRunner › every setup file and README a target links to is in deploy/r
   const user = await added();
   // The repository, by path: jsdom replaces the URL class node:fs knows.
   const root = fileURLToPath(import.meta.url).replace(/apps\/web\/src\/.*$/, "");
-  // shortcut: digitalocean/README.md comes with the change that makes the targets run the image they're given, which this
-  // branch doesn't have yet. This fails once it does: then drop the exception.
-  const pending = "deploy/runner/digitalocean/README.md";
-  expect(existsSync(root + pending), "drop the exception").toBe(false);
   for (const target of TARGETS) {
     await user.click(screen.getAllByRole("radio")[TARGETS.indexOf(target)]!);
     const paths = [...document.body.innerHTML.matchAll(new RegExp(`${COMMIT}/(deploy/runner/[\\w./-]+)`, "g"))].map((m) => m[1]!);
@@ -129,7 +125,7 @@ test("AddRunner › every setup file and README a target links to is in deploy/r
       paths.some((path) => path.endsWith("README.md")),
       target,
     ).toBe(true);
-    for (const path of paths.filter((p) => p !== pending)) expect(existsSync(root + path), path).toBe(true);
+    for (const path of paths) expect(existsSync(root + path), path).toBe(true);
   }
 });
 
