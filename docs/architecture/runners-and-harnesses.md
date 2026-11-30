@@ -45,7 +45,33 @@
   the hub has handled events up to it, it calls the caught-up handler (`Engine.reconcile`),
   which resends what didn't arrive; if that fails the connection is dropped and the next
   `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
-  closes its socket; it is refused while a harness uses the runner. A workspace manager can call
+  closes its socket; it is refused while a harness uses the runner. A manager first moves the
+  runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
+  transaction locks both runner rows, refuses a target that never connected or can't run a moved
+  harness (its CLI, and what `cliProblem` asks of a start) and a source that holds a personal
+  enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. A step
+  not started yet follows its harness: a fresh start's scope is checked against the runner its
+  harness names then (`openSession`), not one a former session left on the row, which may be
+  revoked; a chat's next session follows it too. Live sessions,
+  and steps that resume one, stay where they ran until they end. The source's runner tools follow
+  (`runners/move-tools.ts`), each in a transaction of its own that locks the tool row, then its poll
+  triggers (an agent save shares the tool row; a poll's record locks its trigger), once every agent
+  that has it runs on the target and nothing on the source still uses it: a live session that has
+  it (as `narrowSessions` reads a session's tooling), a question about it still owed, an open Job a
+  poll on it started, a poll on it with deferred items or a walk under way. The target must report
+  each tool's server (refused before anything moves otherwise). A moved tool is re-pointed: its
+  actions are discovered again on the target, its Run grants reset (Off choices stay), a
+  `tool.moved` Audit row is written, and its polls start over with a baseline: no cursor,
+  watermark or item of the source's server crosses, and a page the source still answers is skipped
+  (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).
+  A session that starts on the source between the check and the write keeps the tool's server
+  until it ends, its grants reset; the move lists the tools it left, and running it again moves
+  them. A poll whose walk can't finish (its source no longer takes the token) would hold its tool
+  for good: a manager may move such a tool anyway (`abandon`), once told it drops that walk and its
+  deferred items; the Audit row says so (`outcome: poll-abandoned`). Anything else holding the tool
+  still keeps it. `runners.work` lists what is
+  still pinned to a runner, the Jobs the person may read, and tells a manager whether others remain.
+  A workspace manager can call
   `runners.refreshClis` to send a live runner a `clis.request`. Its matching `clis.replied`
   replaces the stored CLI inventory, including when the report is empty. An unasked one is
   ignored, except that one carrying `subscriptions` (the runner sends it as soon as a personal

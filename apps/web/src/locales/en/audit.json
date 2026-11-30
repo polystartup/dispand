@@ -58,7 +58,8 @@
       "call": "Dispand tool called"
     },
     "tool": {
-      "call": "Tool action called"
+      "call": "Tool action called",
+      "moved": "Runner tool moved to another runner"
     },
     "poll": {
       "run": "Tool polled",
@@ -80,6 +81,7 @@
       "renamed": "Workspace renamed",
       "runnerRegistered": "Runner registered",
       "runnerRevoked": "Runner revoked",
+      "harnessMoved": "Harness moved to another runner",
       "subscriptionEnrolled": "Personal subscription enrolled",
       "subscriptionEnded": "Personal subscription ended",
       "invited": "Workspace invitation issued",

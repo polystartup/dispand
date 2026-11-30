@@ -706,7 +706,12 @@
     "groupByRunner": "Group native installation targets by runner.",
     "noNativeSource": "This plugin has no supported HTTPS Git source for native installation.",
     "wholePlugin": "Install or remove the whole native plugin instead of copying its skills separately.",
-    "refreshInventory": "Refresh native inventory before changing plugins; the runner could not verify its managed bindings."
+    "refreshInventory": "Refresh native inventory before changing plugins; the runner could not verify its managed bindings.",
+    "move": {
+      "sameRunner": "Pick another runner to move to.",
+      "targetUnseen": "{{runner}} hasn't connected yet: pair it, then move to it.",
+      "enrolled": "A personal subscription is enrolled on this runner. Its subscriber ends it first, then enrolls again on the other runner."
+    }
   },
   "pages": {
     "notFound": "This page doesn't exist.",

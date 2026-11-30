@@ -206,6 +206,7 @@
     "startFailed": "Impossible de lancer la mise à jour. Vérifiez que le runner est joignable et réessayez.",
     "name": "Nom du runner",
     "confirm": "Supprimer {{name}} ? Sa machine est déconnectée et devra être appairée à nouveau pour revenir.",
+    "confirmWork": "Du travail tourne encore sur ce runner, ou l’attend : le supprimer fait échouer ce travail. Déplacez d’abord ses harnais, et supprimez-le quand il ne reste plus rien.",
     "delete": "Supprimer le runner",
     "keep": "Le garder",
     "save": "Enregistrer",
@@ -325,5 +326,39 @@
     "signInNeededShort": "Connexion nécessaire",
     "enrolledShort": "Abonnement enregistré",
     "loadFailed": "Impossible de charger les abonnements."
+  },
+  "move": {
+    "work": "Encore en cours sur ce runner, ou en attente de lui",
+    "job": "Un Job",
+    "live": "en cours",
+    "waiting": "en attente de démarrer ici",
+    "otherWork": "D’autres travaux restent sur ce runner.",
+    "title": "Déplacer vers un autre runner",
+    "text": "Ses harnais sont déplacés tout de suite : les prochaines sessions de ses agents démarrent sur l’autre runner. Ce qui tourne encore ici y reste jusqu’à la fin.",
+    "target": "Autre runner",
+    "pick": "Choisissez un runner",
+    "confirm": "Déplacer les harnais de {{from}} vers {{to}} ?",
+    "button": "Déplacer les harnais",
+    "keep": "Les garder ici",
+    "failed": "Impossible de déplacer les harnais. Réessayez.",
+    "moved_one": "1 harnais déplacé vers {{to}}.",
+    "moved_other": "{{count}} harnais déplacés vers {{to}}.",
+    "bypass": "Réglez allowBypass sur {{to}} pour ce qui tourne en mode bypass : {{names}}.",
+    "codex": "Les chats Codex ordinaires demandent gVisor sur l’autre runner.",
+    "folders": "Les fichiers des dossiers de travail restent sur la machine de ce runner : copiez ce dont vous avez besoin.",
+    "tool": "{{name}} est déplacé aussi : ses actions y sont listées à nouveau, et les agents redemandent avant de les lancer.",
+    "toolPolls": "{{name}} est déplacé aussi : les agents redemandent avant de lancer ses actions, et ses relevés repartent de zéro ({{polls}}) : autorisez à nouveau ce qu’ils lancent.",
+    "otherPolls": "d’autres relevés",
+    "toolLeft": "{{name}} reste ici pour l’instant ({{reasons}}) : déplacez à nouveau quand ce sera fini.",
+    "reason": {
+      "harnessElsewhere": "un agent qui l’a tourne sur un autre runner",
+      "session": "une session en cours ici l’a",
+      "question": "une question à son sujet est ouverte",
+      "job": "un Job lancé par son relevé est ouvert",
+      "poll": "son relevé a des éléments en attente ou un parcours en cours"
+    },
+    "toolsHere": "Outils encore sur ce runner : {{names}}. Déplacez à nouveau quand ce qui les retient sera fini.",
+    "abandon": "Déplacer {{name}} quand même, en abandonnant le parcours de son relevé et ses éléments en attente",
+    "abandoned": "Le parcours du relevé de {{name}} et ses éléments en attente ont été abandonnés."
   }
 }

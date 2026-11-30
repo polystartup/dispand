@@ -248,9 +248,19 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  const [updated] = await db.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
-  if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  return updated;
+  // Only while the tool still stands for what was asked, at the permission revision it was asked at:
+  // a reply from a runner it has left (moved, re-pointed since), or one a grant change overtook, never
+  // overwrites what was listed since. Dropped, the listing is asked again by the next refresh.
+  const sameServer = row.runnerTool === null ? isNull(toolsTable.runnerTool) : eq(toolsTable.runnerTool, row.runnerTool);
+  const [updated] = await db
+    .update(toolsTable)
+    .set(values)
+    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.runnerId, row.runnerId!), sameServer, eq(toolsTable.permissionRevision, row.permissionRevision)))
+    .returning();
+  if (updated) return updated;
+  const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
+  if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  return current;
 }
 
 /** Lists the tool's actions again, however it is reached. */

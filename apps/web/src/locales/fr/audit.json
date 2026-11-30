@@ -58,7 +58,8 @@
       "call": "Outil Dispand appelé"
     },
     "tool": {
-      "call": "Action d’outil appelée"
+      "call": "Action d’outil appelée",
+      "moved": "Outil de runner déplacé vers un autre runner"
     },
     "poll": {
       "run": "Outil interrogé",
@@ -80,6 +81,7 @@
       "renamed": "Espace de travail renommé",
       "runnerRegistered": "Runner enregistré",
       "runnerRevoked": "Runner révoqué",
+      "harnessMoved": "Harnais déplacé vers un autre runner",
       "subscriptionEnrolled": "Abonnement personnel enrôlé",
       "subscriptionEnded": "Abonnement personnel terminé",
       "invited": "Invitation à l’espace de travail créée",

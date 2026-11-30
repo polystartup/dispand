@@ -783,6 +783,8 @@ export const NOT_TOOLS: string[] = [
   "runners.update",
   "runners.refreshClis",
   "runners.revoke",
+  "runners.move",
+  "runners.work",
   // Native installation is an owner action, never a Job tool.
   "runners.plugins",
   "runners.installUpdate",

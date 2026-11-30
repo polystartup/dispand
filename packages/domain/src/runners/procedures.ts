@@ -10,6 +10,7 @@ import { newId } from "../ids.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
 import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
 import { createRunner, revokeRunner } from "./pairing.ts";
+import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { workspacePlugin, workspaceSkills } from "./workspace-plugin.ts";
 import { message } from "../messages/index.ts";
@@ -150,4 +151,16 @@ const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() }))
   if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
 });
 
-export const runners = { create, list, update, revoke, plugins, workspacePlugin, workspaceSkills, installUpdate, refreshClis, ...subscriptionProcedures };
+export const runners = {
+  create,
+  list,
+  update,
+  revoke,
+  plugins,
+  workspacePlugin,
+  workspaceSkills,
+  installUpdate,
+  refreshClis,
+  ...subscriptionProcedures,
+  ...moveProcedures,
+};

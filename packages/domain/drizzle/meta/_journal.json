@@ -1023,6 +1023,13 @@
       "when": 1796040375928,
       "tag": "0145_runner_open_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1796066696203,
+      "tag": "0146_harness_tool_moved",
+      "breakpoints": true
     }
   ]
 }
