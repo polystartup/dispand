@@ -68,6 +68,8 @@ export const METRICS = {
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.
   "dispand.audit.swept": [],
+  // Runs, events and polled items whose content retention removed (`retention/sweep.ts`), by kind.
+  "dispand.retention.removed": ["dispand.retention.kind"],
   // People deleted for good by the nightly purge (`workspace/purge.ts`).
   "dispand.people.purged": [],
   // Tool headers sealed again with their tool's origin at server start (`tools/reseal.ts`).

@@ -222,6 +222,8 @@ export async function reopen(
   expectRunLocked(tx, step.runId);
   const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
   const def = run && (await defOf(run, tx));
+  // Retention emptied it (`retention/runs.ts`, under this run's lock): it stays over for good.
+  if (run?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
   if (!run || !def || continuationNode(run, def) !== step.nodeId || step.status !== run.status || (run.tokenSealed && !secrets))
     throw new EngineError("CLOSED", message("engine.chatOver"));
   // Retain automatic continuation for a successful chat with history. A failure racing an

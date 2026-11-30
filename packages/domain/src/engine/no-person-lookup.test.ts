@@ -139,6 +139,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // The Audit row of a run whose content retention removed is filed under the run's person, as its own rows are.
+  [
+    "retention/runs.ts",
+    "removeRunContent",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, jobId: runId, ownerId: run.ownerId, actor: { type: "scheduler" }, agentId: null, action: "workspace.contentRemoved", resource: { type: "job", id: runId } });',
+    1,
+    "identity",
+  ],
   // The Audit row of a poll item a failed Job hands back names the Job's person, as the Job's own rows do.
   [
     "engine/poll-retry.ts",

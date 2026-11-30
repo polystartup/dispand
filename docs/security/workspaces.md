@@ -24,8 +24,18 @@
   called for anyone else, it deletes nothing and returns false. It deletes the person (their
   Assistant, its chats and Jobs go with them, through `dispand_person_deleted()`) and writes the
   `workspace.personPurged` Audit rows. A login may be granted EXECUTE on it and no DELETE on `user`.
-  The purge, like the Audit and attachment sweeps, runs for an organization its install refuses
+  The purge, like the Audit, attachment and content sweeps, runs for an organization its install refuses
   too: retention never waits for an organization to be allowed again.
+- **A run's content is kept no longer than its organization's content period.** Once a run has
+  ended longer ago than `organizations.content_retention_days` (90 by default), the content sweep
+  empties its messages, streamed parts, queued messages, artifacts, its questions' and answers'
+  words, its steps' prompts, outputs and errors, its error and what its trigger gave it, and deletes
+  its cloud sessions' history, in one transaction with its Audit row; its record (ids, statuses,
+  times, token counts, who or what started it) and its configuration stay
+  ([Retention](../architecture/retention.md) lists every column). An emptied run is over for good:
+  its chat can't be continued, so no answer, approval or message of it is delivered or used again. The sweep runs in each workspace's
+  scope, from a list read under SYSTEM of ids, statuses and times only, and writes nothing else.
+  What a runner's CLI keeps on its own machine is outside its reach.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
@@ -35,7 +45,7 @@
   the request names, `orgOwner` in the organization it names, or `signedIn` with a check of the resource itself. Runner credentials and job tokens retain
   their separate grants.
 - **Pages are each person's; memory is the workspace's.** A person's Home and pages, in each workspace, are theirs alone; their widgets show the workspace's tables, workflows and triggers (but other people's Assistants'), whoever made them. Every member reads and writes the workspace's memory, and its writes record who made them.
-- **A workspace's settings are its managers'; an agent has its person's rights.** Every member reads the workspace's settings; only its managers change the checkpoint and strict permissions, and only the organization's owner its files limit and its data retention (archived people and the Audit). The Audit is read by managers. We decided an agent has the rights of the person it acts for, checked at each call: a Job a person started by hand, or a person's Assistant (its scheduled review included), passes a manager's procedure, such as reading the Audit (still limited to the Job's own tables' rows), only while that person manages the workspace; what a trigger, a schedule, a poll, an event or a consult fired acts for no one, whoever wrote the trigger. What a manager's Job reads, it may repeat in its transcript, which the workspace's members read: we accept it, as the manager chose to run it. What needs a proposal still needs one; when its procedure is a manager's, the item is made only while the person the Job acts for or the item's approver manages the workspace (a Job no person stands behind has only its approver). Each person's push devices are theirs.
+- **A workspace's settings are its managers'; an agent has its person's rights.** Every member reads the workspace's settings; only its managers change the checkpoint and strict permissions, and only the organization's owner its files limit and its data retention (archived people, the Audit and run content). The Audit is read by managers. We decided an agent has the rights of the person it acts for, checked at each call: a Job a person started by hand, or a person's Assistant (its scheduled review included), passes a manager's procedure, such as reading the Audit (still limited to the Job's own tables' rows), only while that person manages the workspace; what a trigger, a schedule, a poll, an event or a consult fired acts for no one, whoever wrote the trigger. What a manager's Job reads, it may repeat in its transcript, which the workspace's members read: we accept it, as the manager chose to run it. What needs a proposal still needs one; when its procedure is a manager's, the item is made only while the person the Job acts for or the item's approver manages the workspace (a Job no person stands behind has only its approver). Each person's push devices are theirs.
 - **A workspace's plugins and marketplaces are its managers' to change.** Every member sees the plugins installed in the workspace, its marketplaces and what an update or a removal would ask; only its managers add, sync or remove a marketplace, and install, set up, update, resolve or remove a plugin. Each plugin's elements are looked up in the workspace that installed it, never by the person who did.
 - **A profile is written only by its person, as the session of the moment.** `profile.update`
   and `profile.get` are for a signed-in person and never a Job's tool, and write only that

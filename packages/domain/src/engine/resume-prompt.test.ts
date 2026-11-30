@@ -42,4 +42,15 @@ test("a fresh chat session's context keeps the newest turns that fit and skips t
   expect(tight).not.toContain("old old");
   expect(earlierConversation([], 10_000)).toBe("");
   expect(earlierConversation([...rows], 10)).toBe("");
+  // Messages whose content retention removed tell nothing: with only those, there is nothing earlier.
+  expect(earlierConversation([{ role: "user", text: "" }, { role: "assistant", text: "" }, ...rows], 10_000)).toBe(all);
+  expect(
+    earlierConversation(
+      [
+        { role: "user", text: "" },
+        { role: "assistant", text: "" },
+      ],
+      10_000,
+    ),
+  ).toBe("");
 });

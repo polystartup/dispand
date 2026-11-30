@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { sweepAudit } from "../audit/sweep.ts";
 import { sweepAttachments } from "../data/files.ts";
+import { sweepContent } from "../retention/sweep.ts";
 import { attachments, audit, eventFires, events, pollItems, polls, runs, scheduleFires, triggerFires, triggers, user } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
@@ -220,7 +221,7 @@ test("work that falls due after the tick asked about its organization waits for 
   expect(await f.state(f.b, false)).toEqual(waiting);
 });
 
-test("retention runs for a refused organization while its due work stays held: the purge, the Audit sweep and the attachment sweep", async () => {
+test("retention runs for a refused organization while its due work stays held: the purge, the Audit, attachment and content sweeps", async () => {
   const f = await twoOrganizations();
   const old = new Date(Date.now() - 800 * 86_400_000);
   await f.db.insert(user).values([
@@ -250,6 +251,10 @@ test("retention runs for a refused organization while its due work stays held: t
     image: false,
     createdAt: old,
   });
+  // And a run over since before the content period.
+  await f.db
+    .insert(runs)
+    .values({ id: "run_old", workspaceId: f.workspaceId, ownerId: f.ownerId, version: 1, status: "failed", error: "words", finishedAt: old });
   f.refuse(f.organizationId);
   expect(await purgeArchivedPeople(f, new Date())).toEqual({ purged: 2 });
   expect(
@@ -262,6 +267,8 @@ test("retention runs for a refused organization while its due work stays held: t
   expect(await f.db.select({ id: audit.id }).from(audit).where(eq(audit.id, "aud_old"))).toEqual([]);
   expect(await sweepAttachments(f.db, f.files, new Date())).toEqual({ removed: 1 });
   expect(await f.db.select({ id: attachments.id }).from(attachments).where(eq(attachments.id, "att_held"))).toEqual([]);
+  expect(await sweepContent(f.db, new Date())).toEqual({ runs: 1 });
+  expect(await f.db.select({ error: runs.error }).from(runs).where(eq(runs.id, "run_old"))).toEqual([{ error: null }]);
   // Its due work is still held.
   f.clock.set(DUE);
   await f.scheduler.tick();

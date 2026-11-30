@@ -1,0 +1,72 @@
+# Retention
+
+What Dispand keeps, for how long, and what retention removes and keeps.
+
+## Periods
+
+Each organization's owner sets three periods, for all its workspaces, under People → Data
+retention (`organization.retention`, `organization.setRetention`: the owner's only, in
+`NOT_TOOLS`, so no agent reads or changes them, not even through a proposal). Each is a whole
+number of days from 1 to 3,650 on `organizations`, and a change is recorded in every workspace of
+the organization (`workspace.retentionChanged`, no details).
+
+| Period | Column | Default | What it covers |
+| --- | --- | --- | --- |
+| Deleted people | `person_retention_days` | 90 | How long an archived person is kept before the nightly purge deletes them (`workspace/purge.ts`, `dispand_purge_person`). |
+| Audit records | `audit_retention_days` | 730 | How long Audit rows are kept (`audit/sweep.ts`). |
+| Content | `content_retention_days` | 90 | How long a run's content is kept once the run has ended. |
+
+## Content and records
+
+Content is what people, agents, tools and data said: what a run's transcript holds, what it was
+told, what it answered. A record is what happened: ids, kinds, statuses, times, counts, who or what
+started it. Once content is older than its organization's content period, retention removes it and
+keeps the record, so run pages, the Audit and Your work still list what happened, and say that
+retention removed its content. Removing content keeps every row other rows point to, so ids,
+counts and links stay valid. Erasing a person (`dispand_purge_person`) is separate, and unchanged
+by any of this.
+
+## Runs
+
+`sweepContent` (`retention/sweep.ts`, span `retention.sweep`, counted in `dispand.retention.removed`
+by kind) runs beside the Audit's sweep, on boot and hourly. A run's content is due once the run
+has ended (succeeded or failed) longer ago than its organization's content period, retention hasn't
+emptied it (`runs.content_removed_at`, null until then, with a partial index on the runs still holding
+theirs, which the shortest period of any organization bounds before each run's own is checked:
+`period.ts`), and no step of it is still running or waiting (a failed run's other branch may go
+on; a step an ended run left pending never starts). An emptied run is over for good: its page
+offers no chat to continue (`continuationNode`), continuing it or sending it a message is refused
+(`reopen`, `Engine.chatInput`, under the run's lock, which the sweep takes too), and a message it
+still had queued is closed (`removed`), so nothing is sent, edited, delivered, approved or written
+into it again, and it is emptied once. Its view carries
+`contentRemovedAt`. The sweep lists the workspaces with a due run under SYSTEM,
+from ids, statuses and times only, and works in each workspace's scope (`eachScope`): through the
+due runs in id order, 100 at a time, each emptied in a transaction of its own that locks the run,
+then its questions still to answer, and skips it while another transaction holds either (a chat
+reopening, an answer under way), for a later sweep: an answer either commits first, and the sweep
+empties it with the rest, or waits for the sweep and finds the run emptied. Each
+emptied run gets an Audit row in the same transaction (`workspace.contentRemoved`, about the Job,
+by the scheduler, no details): the run's Audit says when its content went.
+
+`retention/runs.ts` lists every column of a run's rows as removed or kept, and a test fails on a
+column it doesn't list, or on a table pointing at a run's rows that isn't listed.
+
+| Rows | Removed | Kept |
+| --- | --- | --- |
+| `runs` | `error`, but a stop's marker (a message key: a stopped run needs nobody); `trigger`'s outputs (the change, the polled item or the question it was started with) | Every id; `source`, `version`, `agent_name`, `status`; `trigger`'s type and ids; `cause`, `root_id`; `def`, `snapshot` and `remembered` (the definition, the agent and the remembered permissions as they were: configuration); its token's hash and sealed form; trace and span ids; every time, the failure's acknowledgement included |
+| `step_runs` | `start` (its prompt), `outputs`, `error` | Every id, the session's and the CLI's included; status, harness, placement, native plugins (ids and names), slot and queue state; every time; the token counts |
+| `messages` | `text`, `files`, `tool_call`, `result` | The row: id, position, role, author, run and step, its times |
+| `message_parts` | The rows | |
+| `chat_queue` | `text`, `files`, `error`; a message still queued is closed (`removed`) | The row: id, position, state, skill id, its times |
+| `artifacts` | `title`, `code` | The row: id, format, the artifact it replaces, its message, its time |
+| `questions` | A payload's words (a choice's questions, a permission's tool input, the values to confirm, a consult's question); an answer's words (a choice's answers, a permission's message, a confirmation's feedback, a consult's text); what it offered to remember (`remember`, which may hold a command's words; a rule someone chose to remember is kept where it was saved). A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and it holds the root's kind, agents' names and counts, no one's words; answered later, it keeps its decision and no words (`Engine.recordAnswer`, through the same `retention/words.ts`) | Its kind, a permission's tool name and whether it could be always allowed, a consult's agent; an answer's kind, decision, remembered scope, confirmation and outcome; who it was for, who answered and when; its route, consent and every other id and time; the tool and action asked about as configured (`about`) |
+| `cloud_sessions` | The rows: a cloud session's history as its model saw it, its start and queued messages | The step keeps the session's id and token counts |
+
+Kept as they are: proposals (the configuration a Job proposed, which is the workspace's once
+made), a plugin update's conflicts still to decide (`plugin_conflicts`: what the owner compares
+before deciding, kept until the plugin or its element goes), memory, and rows of tables (data, not
+a run's content). A Job's files no table took go with
+the messages that carried them: once a message's `files` are emptied, the attachment sweep deletes
+them at its next pass, as it does any Job file no message carries an hour after its Job ended. A
+runner keeps its CLI's own transcript files on its machine, outside the database: retention
+doesn't reach them.
