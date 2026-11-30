@@ -22,6 +22,7 @@ import {
   queuedWithRoom,
   recoverScopes,
   redrainScopes,
+  sessionlessEnded,
   unansweredConsult,
   waitingConsult,
 } from "./discovery.ts";
@@ -111,7 +112,7 @@ import {
 } from "./views.ts";
 import { answerText, earlierConversation, resumePrompt } from "./answers.ts";
 import { othersValues, renderPrompt } from "./prompt-data.ts";
-import { EngineError, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
+import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
 import { runIssues, startProblem } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
@@ -191,6 +192,17 @@ function runOf(e: RowEvent): string {
  */
 function holdsSlot(step: Pick<StepRow, "working" | "harnessId">): boolean {
   return step.working || !step.harnessId;
+}
+
+/** A step of a run that had ended closed, as nothing would let it go on (`closeEnded`): counted, with its ids on the span. */
+function endedStep(runId: string, stepId: string) {
+  spanEvent("engine.ended", { "dispand.run.id": runId, "dispand.step.id": stepId });
+  counts.counter("dispand.engine.ended_steps").add(1);
+}
+
+/** A session's turn under way: running on its slot, nothing handed to it still to do. All of a run that has ended that goes on (`closeEnded`). */
+function turnUnderWay(step: StepRow): boolean {
+  return step.status === "running" && !!step.sessionId && holdsSlot(step) && !step.pendingAction;
 }
 
 /**
@@ -2328,6 +2340,16 @@ export class Engine {
         await this.advance(id);
       });
     }
+    // Runs that ended with a step left open and no session to close it: a Tool step a restart cut
+    // fails as above, and what else can't go on closes (`closeEnded`).
+    const ended = await this.db.selectDistinct({ id: runs.id }).from(runs).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(sessionlessEnded);
+    for (const { id } of ended)
+      await inRunScope(this.db, id, async () => {
+        await this.failInterruptedTools(id);
+        const out: Out[] = [];
+        await this.runTx(id, (tx) => this.closeEnded(tx, id, out));
+        this.publish(out);
+      });
     // Steps handed a slot to deliver answers and messages, or to resume, before the process stopped.
     const handed = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(handedStep);
     for (const { id, runId } of handed) await inRunScope(this.db, runId, () => this.handOver(id));
@@ -2467,11 +2489,13 @@ export class Engine {
   async reconcile(runnerId: string, liveSessions: string[], connection?: string): Promise<void> {
     await this.holdingDeliveries(async () => {
       const steps = await this.db
-        .select({ step: stepRuns, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
+        .select({ step: stepRuns, run: runs.status, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
         .from(stepRuns)
         .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .where(and(eq(stepRuns.runnerId, runnerId), inArray(runs.status, ACTIVE_RUN), inArray(stepRuns.status, ACTIVE_STEP)));
-      for (const { step: listed, placed } of steps) {
+        .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP)));
+      // The sessions of runs that ended, each decided below and never ended again after.
+      const decided = new Set<string>();
+      for (const { step: listed, run, placed } of steps) {
         // Another process's session (the gate refuses): left as it is, neither failed nor found lost.
         if (this.gate && !(await this.admits("reconcile", listed))) continue;
         if (!placed) {
@@ -2479,6 +2503,32 @@ export class Engine {
           continue;
         }
         const sessionId = listed.sessionId!;
+        // Its run has ended (`closeEnded`): it goes on while its turn is under way on its live
+        // session, or while its start may still be on its way (written on this connection, or being
+        // written); otherwise it closes, and its live session is told to end.
+        if (!ACTIVE_RUN.includes(run)) {
+          decided.add(sessionId);
+          // Decided as below, once no start of it is under way, on the step as it is then (a
+          // sibling's close may have closed it, its session told to end then).
+          const claim = await this.claimSettled(listed);
+          if (!claim) continue;
+          try {
+            const { step } = claim;
+            const live = liveSessions.includes(sessionId);
+            // Going on, under its permissions narrowed, with what it missed: an answer given before its run ended.
+            if (live && turnUnderWay(step)) {
+              await this.adapter.narrowPermissions?.(sessionId);
+              await this.flush(step);
+              continue;
+            }
+            if (!live && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
+            await this.failNow(step, RUN_ENDED);
+            if (live) this.stopSession(sessionId, runnerId);
+          } finally {
+            claim.end();
+          }
+          continue;
+        }
         // Decided on the step as it is once no start of it is under way (one that was is waited for),
         // holding its start meanwhile: no other start of it settles while this decides. A start
         // written on the connection that reported came after its report: absent from it, the session
@@ -2567,9 +2617,9 @@ export class Engine {
       // Sessions it still runs that no step still going is waiting on are ended: a stop that
       // never reached it, or a run deleted since (with its workflow or its agent). Decided from
       // the steps as they are now, not from the rows of the finished ones, which may be gone.
-      const going = new Set(steps.filter(({ placed }) => placed).map(({ step }) => step.sessionId));
+      const going = new Set(steps.filter(({ placed, run }) => placed && ACTIVE_RUN.includes(run)).map(({ step }) => step.sessionId));
       for (const sessionId of liveSessions) {
-        if (!going.has(sessionId) && !this.starts.has(sessionId)) this.stopSession(sessionId, runnerId);
+        if (!going.has(sessionId) && !decided.has(sessionId) && !this.starts.has(sessionId)) this.stopSession(sessionId, runnerId);
       }
     });
   }
@@ -2611,6 +2661,9 @@ export class Engine {
     const { step } = claim;
     const sessionId = step.sessionId!;
     const out: Out[] = [];
+    // Its run has ended: a lost session of it never resumes (`closeEnded`).
+    const [run] = await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
+    if (run && !ACTIVE_RUN.includes(run.status)) return this.failNow(step, RUN_ENDED);
     // A chat whose harness was moved since starts fresh on the harness's runner instead (`followHarness`).
     if (step.start?.interactive) {
       const moved: Out[] = [];
@@ -3111,6 +3164,13 @@ export class Engine {
         return null;
       }
       case "question": {
+        // Its run has ended: nobody is asked, and no slot would take the answer to it (`closeEnded`).
+        const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
+        if (run && !ACTIVE_RUN.includes(run.status)) {
+          await this.fail(tx, step, RUN_ENDED, out);
+          out.push({ type: "end", steps: [step] });
+          return null;
+        }
         // A call of one of the Job's exposed tools is asked under a short name, a runner tool's
         // under its session server's: say which tool and action it is.
         const offer = await offerForQuestion(tx, {
@@ -4265,6 +4325,7 @@ export class Engine {
   private async fail(tx: Tx, step: StepRow, error: string, out: Out[], stop?: StopReason) {
     const row = await endStep(tx, step, { status: "failed", error }, out);
     if (!row) return;
+    if (error === RUN_ENDED) endedStep(row.runId, row.id);
     await this.consentsEnded(tx, row, out);
     // A failed iteration fails its loop too: nothing else would close the loop's row.
     if (step.iteration > 0) {
@@ -4283,8 +4344,7 @@ export class Engine {
     await this.expire(tx, eq(questions.runId, step.runId), out, stop);
     await this.finishRun(tx, step.runId, "failed", error, out, stop);
     // Nothing more of the run starts or resumes: its steps queued (to start, for an answer or a
-    // message, or to resume) or handed a slot leave the queue. Its steps waiting on a question
-    // (expired above) never go on: one still holding a slot gives it back.
+    // message, or to resume) or handed a slot leave the queue, and one still holding a slot gives it back.
     const waiting = await tx
       .select()
       .from(stepRuns)
@@ -4296,8 +4356,39 @@ export class Engine {
         ),
       );
     for (const s of waiting) await release(tx, s, out, this.refused);
+    // Those that can't go on close now; a stop fails every step itself (`stopIn`).
+    if (!stop) await this.closeEnded(tx, step.runId, out);
     // Last, once its run is over: none of the run's steps is handed the slot.
     await release(tx, row, out, this.refused);
+  }
+
+  /**
+   * The run has ended, and nothing hands its steps a slot again (`slots.ts`): a step of it goes on
+   * only while its turn is under way, a session's on its slot (`turnUnderWay`) or a Tool step's
+   * call. Every other step still running or waiting fails with `RUN_ENDED` (a waiting one's
+   * questions expired with the run), gives back what it held, and its session is told to end once
+   * `tx` commits. A step left pending never starts. A Job has one step, so this closes none of a
+   * Job's but in the transaction that records its end; a workflow's steps write no Audit row.
+   */
+  private async closeEnded(tx: Tx, runId: string, out: Out[]) {
+    const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+    if (!run || ACTIVE_RUN.includes(run.status)) return;
+    const def = await defOf(run, tx);
+    const open = await tx
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, ACTIVE_STEP)));
+    const closed: StepRow[] = [];
+    for (const s of open) {
+      if (turnUnderWay(s) || (s.status === "running" && def.steps.find((n) => n.id === s.nodeId)?.type === "tool")) continue;
+      const row = await endStep(tx, s, { status: "failed", error: RUN_ENDED }, out);
+      if (!row) continue;
+      await this.consentsEnded(tx, row, out);
+      await release(tx, s, out, this.refused);
+      endedStep(runId, s.id);
+      closed.push(s);
+    }
+    if (closed.length) out.push({ type: "end", steps: closed });
   }
 
   /**
