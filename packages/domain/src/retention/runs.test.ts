@@ -179,7 +179,7 @@ test("a run's content goes once it has been over for its organization's content 
   const before = await rowsOf(db, "run_old");
   const untouched = { recent: await rowsOf(db, "run_recent"), going: await rowsOf(db, "run_going") };
 
-  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
   const after = await rowsOf(db, "run_old");
   for (const { table, removed, kept } of RUN_ROWS) {
     const name = getTableName(table);
@@ -237,8 +237,8 @@ test("a run's content goes once it has been over for its organization's content 
   ).toEqual([{ jobId: "run_old", actor: { type: "scheduler" }, resourceType: "job", resourceId: "run_old", details: {} }]);
 
   // Nothing more to do; once the recent one is past the period too, it goes on the next sweep.
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0 });
-  expect(await sweepContent(db, new Date(now.getTime() + 2 * DAY))).toEqual({ runs: 1, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
+  expect(await sweepContent(db, new Date(now.getTime() + 2 * DAY))).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
 });
 
 test("a run keeps its content while a step of it still goes on; a checkpoint still to answer stays as it is", async () => {
@@ -257,7 +257,7 @@ test("a run keeps its content while a step of it still goes on; a checkpoint sti
   await pastRun(db, "run_stopped", { workspaceId, ownerId }, daysAgo(91));
   await db.update(runs).set({ error: STOPPED }).where(eq(runs.id, "run_stopped"));
   await db.insert(stepRuns).values({ id: "run_stopped_next", runId: "run_stopped", nodeId: "next", status: "pending" });
-  expect(await sweepContent(db, now)).toEqual({ runs: 2, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 2, events: 0, items: 0, records: 0 });
   expect(
     (await db.select({ id: runs.id, error: runs.error, at: runs.contentRemovedAt }).from(runs).orderBy(runs.id)).map((r) => [r.id, r.error, r.at]),
   ).toEqual([
@@ -268,7 +268,7 @@ test("a run keeps its content while a step of it still goes on; a checkpoint sti
   ]);
   expect((await db.select({ payload: questions.payload }).from(questions).where(eq(questions.id, "run_asked_permission")))[0]!.payload).toEqual(checkpoint);
   await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, "run_branch_other"));
-  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
 });
 
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
@@ -296,10 +296,10 @@ test.skipIf(!onPostgres)("an answer under way holds its run out of the sweep; on
     await answering.catch(() => {});
   });
   await isLocked;
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
   release();
   await answering;
-  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
   expect((await db.select({ answer: questions.answer }).from(questions).where(eq(questions.id, "run_cp_permission")))[0]!.answer).toEqual({
     kind: "permission",
     decision: "deny",
@@ -314,13 +314,13 @@ test("each organization's runs keep their content for its own period, which its 
   await pastRun(db, "run_a", { workspaceId: workspaceId, ownerId }, daysAgo(20));
   await pastRun(db, "run_b", { workspaceId: "ws_b", ownerId }, daysAgo(20));
   await db.update(organizations).set({ contentRetentionDays: 30 }).where(eq(organizations.id, "org_b"));
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
   await call(
     router.organization.setRetention,
     { personDays: 90, auditDays: 730, contentDays: 10 },
     { context: { ...context, headers: new Headers([...context.headers, [ORGANIZATION_HEADER, organizationId]]) } },
   );
-  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
   expect((await db.select({ id: runs.id, at: runs.contentRemovedAt }).from(runs).orderBy(runs.id)).map((r) => [r.id, r.at !== null])).toEqual([
     ["run_a", true],
     ["run_b", false],
@@ -341,7 +341,7 @@ test("a sweep goes through every due run, a batch at a time", async () => {
       finishedAt: daysAgo(100),
     })),
   );
-  expect(await sweepContent(db, now)).toEqual({ runs: due, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: due, events: 0, items: 0, records: 0 });
   expect(await db.select({ error: runs.error }).from(runs).where(eq(runs.error, "words"))).toEqual([]);
 });
 

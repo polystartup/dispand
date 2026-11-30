@@ -60,7 +60,7 @@ test("a row change's values go once past the content period, unless it is waitin
   await db.insert(eventFires).values([fire("fire_1", "evt_deferred", "deferred"), fire("fire_2", "evt_started", "started")]);
 
   // The two record-only events are only marked: they hold nothing to remove, and the Audit row counts them.
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 2, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 2, items: 0, records: 0 });
   const rows = await db.select().from(events).orderBy(asc(events.id));
   expect(rows.map((e) => [e.id, e.before, e.after, e.contentRemovedAt])).toEqual([
     ["evt_deferred", { fld_salary: "3000" }, { fld_salary: "3500" }, null],
@@ -81,7 +81,7 @@ test("a row change's values go once past the content period, unless it is waitin
   ).toEqual([{ details: { events: 4 }, resourceType: "workspace", actor: { type: "scheduler" } }]);
 
   // Nothing more to do until the deferred fire starts.
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
   await db.update(eventFires).set({ status: "started" }).where(eq(eventFires.id, "fire_1"));
   expect(await sweepContent(db, now)).toMatchObject({ events: 1 });
 });
@@ -105,7 +105,7 @@ test("a polled item's content goes once past the content period, unless its Job 
       item("deferred", "deferred", daysAgo(91)),
       item("recent", "started", daysAgo(89)),
     ]);
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 3 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 3, records: 0 });
   expect((await db.select().from(pollItems).orderBy(asc(pollItems.id))).map((i) => [i.id, i.itemId, i.status, i.content, i.contentRemovedAt])).toEqual([
     ["baseline", "mail_baseline", "baseline", "", now],
     ["deferred", "mail_deferred", "deferred", '{"subject":"Salary"}', null],
@@ -114,7 +114,7 @@ test("a polled item's content goes once past the content period, unless its Job 
     ["started", "mail_started", "started", "", now],
   ]);
   expect(await db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.contentRemoved"))).toEqual([{ details: { items: 3 } }]);
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
 });
 
 test("events go in batches until none is due, each organization after its own period", async () => {
@@ -125,7 +125,7 @@ test("events go in batches until none is due, each organization after its own pe
   const due = CONTENT_BATCH + 5;
   await db.insert(events).values(Array.from({ length: due }, (_, i) => event(`evt_${i}`, workspaceId, daysAgo(100))));
   await db.insert(events).values(event("evt_b", "ws_b", daysAgo(100)));
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: due, items: 0 });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: due, items: 0, records: 0 });
   expect(await db.select({ id: events.id }).from(events).where(eq(events.workspaceId, "ws_b"))).toEqual([{ id: "evt_b" }]);
   expect((await db.select({ at: events.contentRemovedAt }).from(events).where(eq(events.id, "evt_b")))[0]!.at).toBeNull();
   expect(

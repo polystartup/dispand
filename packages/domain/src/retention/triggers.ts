@@ -1,6 +1,7 @@
 import { and, inArray, isNull, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { INTERACTION, JOB } from "../triggers/model.ts";
 import { recordAudit } from "../audit/record.ts";
+import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, events, pollItems, triggers } from "../db/schema.ts";
 import { pastContentPeriod } from "./period.ts";
@@ -39,7 +40,7 @@ export const pollContentDue = (now: Date) =>
   and(isNull(pollItems.contentRemovedAt), ne(pollItems.status, "deferred"), pastContentPeriod(pollItems.firstSeen, itemWorkspace, now));
 
 /** One Audit row per workspace for what one batch emptied, in that batch's transaction. */
-async function audited(tx: Tx, removed: { workspaceId: string }[], details: (n: number) => { events: number } | { items: number }) {
+export async function audited(tx: Tx, removed: { workspaceId: string }[], details: (n: number) => AuditDetails) {
   const perWorkspace = new Map<string, number>();
   for (const { workspaceId } of removed) perWorkspace.set(workspaceId, (perWorkspace.get(workspaceId) ?? 0) + 1);
   for (const [workspaceId, n] of perWorkspace)

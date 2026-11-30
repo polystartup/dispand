@@ -1,0 +1,156 @@
+import { call } from "@orpc/server";
+import { asc, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import type { Db } from "../db/client.ts";
+import { attachments, audit, events, messages, organizations, pollItems, questions, roots, runs, stepRuns, triggers, workspaces } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { RECORD_BATCH } from "./records.ts";
+import { sweepContent } from "./sweep.ts";
+
+const DAY = 24 * 60 * 60_000;
+const now = new Date("2026-06-01T12:00:00Z");
+const daysAgo = (days: number) => new Date(now.getTime() - days * DAY);
+
+/** A run of `workspaceId` ended `finishedAt`, its content already removed, with a step, a message, a question and a file of its own. */
+async function endedRun(db: Db, id: string, place: { workspaceId: string; ownerId: string }, finishedAt: Date) {
+  await db.insert(runs).values({ id, ...place, version: 1, status: "succeeded", finishedAt, contentRemovedAt: finishedAt });
+  await db.insert(stepRuns).values({ id: `${id}_step`, runId: id, nodeId: "job", status: "succeeded" });
+  await db.insert(messages).values({ id: `${id}_m`, runId: id, stepRunId: `${id}_step`, role: "user", text: "" });
+  await db.insert(questions).values({
+    id: `${id}_q`,
+    runId: id,
+    stepRunId: `${id}_step`,
+    placement: "chat",
+    payload: { kind: "choice", questions: [] },
+    status: "answered",
+  });
+  await db.insert(attachments).values({ id: `${id}_file`, ...place, jobId: id, name: "a.txt", mime: "application/octet-stream", size: 1, image: false });
+}
+
+const ids = async (db: Db, table: typeof runs | typeof stepRuns | typeof messages | typeof questions) =>
+  (await db.select({ id: table.id }).from(table).orderBy(asc(table.id))).map((r) => r.id);
+
+test("a run's record goes with every row of it once past its organization's Audit period; what points at it loses the link", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  await db.insert(organizations).values({ id: "org_b" });
+  await db.insert(workspaces).values({ id: "ws_b", organizationId: "org_b" });
+  await db.update(organizations).set({ auditRetentionDays: 1000 }).where(eq(organizations.id, "org_b"));
+  await endedRun(db, "run_old", { workspaceId, ownerId }, daysAgo(731));
+  await endedRun(db, "run_recent", { workspaceId, ownerId }, daysAgo(729));
+  await endedRun(db, "run_b", { workspaceId: "ws_b", ownerId }, daysAgo(731));
+
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 1 });
+  expect(await ids(db, runs)).toEqual(["run_b", "run_recent"]);
+  expect(await ids(db, stepRuns)).toEqual(["run_b_step", "run_recent_step"]);
+  expect(await ids(db, messages)).toEqual(["run_b_m", "run_recent_m"]);
+  expect(await ids(db, questions)).toEqual(["run_b_q", "run_recent_q"]);
+  // Its file stays, no longer the Job's: the attachment sweep takes it as any file of no Job.
+  expect(await db.select({ id: attachments.id, jobId: attachments.jobId }).from(attachments).where(eq(attachments.id, "run_old_file"))).toEqual([
+    { id: "run_old_file", jobId: null },
+  ]);
+  expect(await db.select({ details: audit.details, actor: audit.actor }).from(audit).where(eq(audit.action, "workspace.contentRemoved"))).toEqual([
+    { details: { jobs: 1 }, actor: { type: "scheduler" } },
+  ]);
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
+});
+
+test("a run keeps its record while something of it is live, and the sweep goes through every due run, a batch at a time", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  await endedRun(db, "run_branch", { workspaceId, ownerId }, daysAgo(800));
+  await db.insert(stepRuns).values({ id: "run_branch_other", runId: "run_branch", nodeId: "other", status: "running" });
+  await endedRun(db, "run_asked", { workspaceId, ownerId }, daysAgo(800));
+  // A checkpoint's Approval its root still waits on.
+  await db.update(questions).set({ status: "pending" }).where(eq(questions.id, "run_asked_q"));
+  // A row it wrote, still to match: the scheduler reads its writer.
+  await endedRun(db, "run_wrote", { workspaceId, ownerId }, daysAgo(800));
+  await db.insert(events).values({
+    id: "evt_held",
+    workspaceId,
+    tableId: "tbl_1",
+    rowId: "row_1",
+    operation: "updated",
+    changedFieldIds: [],
+    before: {},
+    after: {},
+    actor: { type: "job", runId: "run_wrote" },
+    createdAt: daysAgo(800),
+  });
+  const due = RECORD_BATCH + 3;
+  await db.insert(runs).values(
+    Array.from({ length: due }, (_, i) => ({
+      id: `run_${String(i).padStart(4, "0")}`,
+      workspaceId,
+      ownerId,
+      version: 1,
+      status: "failed" as const,
+      finishedAt: daysAgo(800),
+      contentRemovedAt: daysAgo(700),
+    })),
+  );
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: due });
+  expect(await ids(db, runs)).toEqual(["run_asked", "run_branch", "run_wrote"]);
+  // Matched since, its fires all started: its writer goes on the next sweep, its values with the event's own.
+  await db
+    .update(events)
+    .set({ processedAt: daysAgo(799) })
+    .where(eq(events.id, "evt_held"));
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 1, items: 0, records: 1 });
+  expect(await ids(db, runs)).toEqual(["run_asked", "run_branch"]);
+});
+
+test("a chat keeps its record while a Job of its root still goes on, and a poll's Job while its item waits for another", async () => {
+  const context = await ownerContext();
+  const { db, ownerId, workspaceId } = context;
+  // A chat whose root still has a Job going: a checkpoint would ask in the chat.
+  await endedRun(db, "run_chat", { workspaceId, ownerId }, daysAgo(800));
+  await db.insert(roots).values({ id: "root_chat", workspaceId, ownerId, kind: "chat", runId: "run_chat" });
+  await db.insert(runs).values({ id: "run_child", workspaceId, ownerId, version: 1, status: "running", rootId: "root_chat" });
+  // A poll's Job, its item handed back and waiting for another Job: its Jobs are what the retry counts.
+  const { runnerId } = await runnerWithClis(context, "Runner");
+  const harness = await call(router.harnesses.create, { name: "Codex", runnerId, kind: "codex", permissionMode: "default" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  await db.insert(triggers).values({
+    id: "trg_poll",
+    ownerId,
+    agentId: agent.id,
+    kind: "poll",
+    name: "New mail",
+    instructions: "Triage.",
+    config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
+    enabled: true,
+  } as never);
+  await endedRun(db, "run_polled", { workspaceId, ownerId }, daysAgo(800));
+  await db
+    .update(runs)
+    .set({ triggerId: "trg_poll", cause: { kind: "poll", triggerId: "trg_poll", itemId: "mail_1", depth: 0 } })
+    .where(eq(runs.id, "run_polled"));
+  await db.insert(pollItems).values({ id: "item_1", triggerId: "trg_poll", itemId: "mail_1", content: "", firstSeen: daysAgo(801), status: "deferred" });
+  expect(await sweepContent(db, now)).toMatchObject({ records: 0 });
+  // The item started its next Job, which is still going: it may still hand the item back.
+  await db.insert(runs).values({ id: "run_next", workspaceId, ownerId, version: 1, status: "running" });
+  await db.update(pollItems).set({ status: "started", runId: "run_next" }).where(eq(pollItems.id, "item_1"));
+  expect(await sweepContent(db, now)).toMatchObject({ records: 0 });
+  // Both Jobs ended: the chat, its Job and the poll's first Job go; the recent one stays.
+  await db
+    .update(runs)
+    .set({ status: "succeeded", finishedAt: daysAgo(800), contentRemovedAt: daysAgo(700) })
+    .where(eq(runs.id, "run_child"));
+  await db
+    .update(runs)
+    .set({ status: "succeeded", finishedAt: daysAgo(1) })
+    .where(eq(runs.id, "run_next"));
+  expect(await sweepContent(db, now)).toMatchObject({ records: 3 });
+  expect(await ids(db, runs)).toEqual(["run_next"]);
+});
+
+test("a record kept past the Audit's period holds no words: content goes at the earlier of the two periods", async () => {
+  const { db, ownerId, organizationId, workspaceId } = await ownerContext();
+  await db.update(organizations).set({ auditRetentionDays: 30, contentRetentionDays: 90 }).where(eq(organizations.id, organizationId));
+  await db.insert(runs).values({ id: "run_chat", workspaceId, ownerId, version: 1, status: "succeeded", error: "words", finishedAt: daysAgo(40) });
+  await db.insert(roots).values({ id: "root_chat", workspaceId, ownerId, kind: "chat", runId: "run_chat" });
+  // A Job of its chat root still going keeps its record.
+  await db.insert(runs).values({ id: "run_child", workspaceId, ownerId, version: 1, status: "running", rootId: "root_chat" });
+  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
+  expect(await db.select({ error: runs.error }).from(runs).where(eq(runs.id, "run_chat"))).toEqual([{ error: null }]);
+});

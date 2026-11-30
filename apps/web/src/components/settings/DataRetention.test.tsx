@@ -23,7 +23,7 @@ test("the organization's data retention shows its three settings and saves them 
   );
   expect(await screen.findByRole("heading", { name: "Data retention" })).toBeTruthy();
   const person = screen.getByLabelText<HTMLInputElement>("Permanently delete users and their data");
-  const audit = screen.getByLabelText<HTMLInputElement>("Prune audit records older than");
+  const audit = screen.getByLabelText<HTMLInputElement>("Prune audit records and runs older than");
   const content = screen.getByLabelText<HTMLInputElement>("Remove run transcripts, row change values and polled items older than");
   expect([person.value, audit.value, content.value]).toEqual(["90", "730", "90"]);
   expect(content.getAttribute("aria-describedby")).toBe("retention-content-kept");

@@ -1,9 +1,9 @@
-import { and, count, eq, inArray, isNull, ne, notExists, sql, type Table } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, notExists, or, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, questions, runs, stepRuns } from "../db/schema.ts";
-import { pastContentPeriod } from "./period.ts";
+import { pastAuditPeriod, pastContentPeriod } from "./period.ts";
 
 // A run's content, and what retention does with it (`docs/architecture/retention.md`). Every
 // column of a run's rows is either part of its record (kept) or content (removed); a table whose
@@ -147,7 +147,8 @@ export const runContentDue = (now: Date) =>
   and(
     isNull(runs.contentRemovedAt),
     inArray(runs.status, ["succeeded", "failed"]),
-    pastContentPeriod(runs.finishedAt, runs.workspaceId, now),
+    // The earlier of the two periods: a record kept past the Audit's (`records.ts`) holds no words.
+    or(pastContentPeriod(runs.finishedAt, runs.workspaceId, now), pastAuditPeriod(runs.finishedAt, runs.workspaceId, now)),
     notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
   );
 
