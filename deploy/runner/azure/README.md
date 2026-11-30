@@ -3,7 +3,7 @@
 [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fpolystartup%2Fdispand%2Fmain%2Fdeploy%2Frunner%2Fazure%2Fazuredeploy.json)
 
 `main.bicep` (compiled to `azuredeploy.json`, which the button deploys) creates one Ubuntu 24.04
-VM (x64) that runs `../cloud-init.sh` as its custom data, in its own virtual network, with a
+VM (x64) that runs `../cloud-init.sh` as its custom data, with the runner image you give, in its own virtual network, with a
 network security group that only opens SSH to the addresses you give. The runner connects out
 to Dispand, so nothing else is open.
 
@@ -13,13 +13,15 @@ to Dispand, so nothing else is open.
 ## Launch it
 
 Choose the button above, pick a resource group (a new one keeps the runner apart), and give
-your SSH public key and the addresses allowed to reach SSH (yours, as `<address>/32`).
+your SSH public key, the addresses allowed to reach SSH (yours, as `<address>/32`) and the runner
+image Dispand names when you add a runner (`runnerImage`, built from its own commit; `latest` by
+default).
 
 Or with the Azure CLI:
 
 ```sh
 az deployment group create --resource-group <group> --template-file main.bicep \
-  --parameters sshPublicKey="$(cat ~/.ssh/id_ed25519.pub)" sshSourceAddress=<address>/32
+  --parameters sshPublicKey="$(cat ~/.ssh/id_ed25519.pub)" sshSourceAddress=<address>/32 runnerImage=<image>
 ```
 
 ## Pair it

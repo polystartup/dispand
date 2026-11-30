@@ -3,3 +3,8 @@
 /.github/CODEOWNERS  @politician
 /.github/workflows/  @politician
 AGENTS*.md           @politician
+CLAUDE*.md           @politician
+/SECURITY.md         @politician
+/.github/*.sh        @politician
+/.github/scrub-allow.txt @politician
+.claude/             @politician

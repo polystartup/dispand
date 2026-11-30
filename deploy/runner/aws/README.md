@@ -1,7 +1,7 @@
 # A runner on AWS
 
 `runner.yaml` is a CloudFormation template: one Ubuntu 24.04 instance (amd64 by default) that runs
-`../cloud-init.sh` as its user data, and a security group that only opens SSH to the
+`../cloud-init.sh` as its user data, with the runner image you give, and a security group that only opens SSH to the
 addresses you give. The runner connects out to Dispand, so nothing else is open.
 
 - IMDSv2 only, with a hop limit of 1, so containers can't reach the metadata service.
@@ -12,7 +12,8 @@ addresses you give. The runner connects out to Dispand, so nothing else is open.
 
 In the CloudFormation console, choose **Create stack**, then **Upload a template file**, and
 pick `runner.yaml`. Give it your key pair, the addresses allowed to reach SSH (yours, as
-`<address>/32`) and, if you want, another instance type. For an arm64 (Graviton) one, such as
+`<address>/32`), the runner image Dispand names when you add a runner (`RunnerImage`, built from
+its own commit; `latest` by default) and, if you want, another instance type. For an arm64 (Graviton) one, such as
 `t4g.medium`, also set `ImageId` to
 `/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id`.
 
@@ -22,7 +23,8 @@ Or with the AWS CLI:
 
 ```sh
 aws cloudformation create-stack --stack-name dispand-runner --template-body file://runner.yaml \
-  --parameters ParameterKey=KeyName,ParameterValue=<key pair> ParameterKey=SshCidr,ParameterValue=<address>/32
+  --parameters ParameterKey=KeyName,ParameterValue=<key pair> ParameterKey=SshCidr,ParameterValue=<address>/32 \
+    ParameterKey=RunnerImage,ParameterValue=<image>
 ```
 
 ## Pair it
