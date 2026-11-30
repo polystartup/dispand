@@ -21,11 +21,15 @@ type Step = RunSnapshot["steps"][number];
 /** What the server answers a message for a chat that is over: an ended chat, or one retention emptied. */
 const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
 
-/** Whether the server refused a send because the chat is over. Emptied while it was open, its page reads it again. */
+/**
+ * Whether the server refused a send because the chat is over. Its page reads it again: it may have
+ * been emptied while it was open, and then says so where its messages were.
+ */
 function closedBy(err: unknown, runId: string | null | undefined): boolean {
-  const key = (err as { data?: { key?: string } } | null)?.data?.key ?? "";
-  if (key === "engine.chatRemoved" && runId) void refreshRun(runId);
-  return CLOSED.has(key);
+  const closed = CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "");
+  // A failed read leaves the page as it was: the refusal is already shown.
+  if (closed && runId) refreshRun(runId).catch(() => {});
+  return closed;
 }
 
 /**
