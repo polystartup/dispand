@@ -79,7 +79,7 @@ const PrimitiveConfig = z
   })
   .strict()
   .refine((c) => retiredTable(c.table) || c.operations.every((o) => ROW_OPERATIONS.includes(o as never)), {
-    message: "triggers.invalid.operations" satisfies MessageKey,
+    error: "triggers.invalid.operations" satisfies MessageKey,
     path: ["operations"],
   });
 
@@ -88,7 +88,7 @@ const [Manual, Schedule, , Poll] = TriggerConfig.options;
 const PollConfig = Poll.omit({ toolId: true })
   .extend({ server: Name.optional(), catalog: Name.optional() })
   .strict()
-  .refine((c) => (c.server === undefined) !== (c.catalog === undefined), { message: "triggers.invalid.pollSource" satisfies MessageKey, path: ["server"] });
+  .refine((c) => (c.server === undefined) !== (c.catalog === undefined), { error: "triggers.invalid.pollSource" satisfies MessageKey, path: ["server"] });
 
 const TriggerDefinition = TriggerFields.omit({ config: true })
   .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]) })
