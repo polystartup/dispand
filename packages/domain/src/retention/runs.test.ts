@@ -170,7 +170,7 @@ async function rowsOf(db: Db, id: string) {
   } as Record<string, Record<string, unknown>[]>;
 }
 
-const empty = (value: unknown) => value === null || value === "" || (typeof value === "object" && Object.keys(value as object).length === 0);
+const empty = (value: unknown) => value === null || value === "" || (typeof value === "object" && Object.keys(value).length === 0);
 
 test("a run's content goes once it has been over for its organization's content period; its record stays", async () => {
   const { db, ownerId, workspaceId } = await ownerContext();
