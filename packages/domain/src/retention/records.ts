@@ -1,6 +1,6 @@
 import { and, inArray, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { eventFires, events, pollItems, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { audit, eventFires, events, pollItems, questions, roots, runs, stepRuns } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
 import { pastRecordPeriod } from "./period.ts";
 import { audited } from "./triggers.ts";
@@ -17,8 +17,9 @@ const counts = meter("retention");
 export const RECORD_BATCH = 100;
 
 /**
- * A run whose record is past its organization's record period (`pastRecordPeriod`): ended before it, and nothing of it
- * live. No step still running or waiting; no question still to answer (a checkpoint's Approval,
+ * A run whose record is past its organization's record period (`pastRecordPeriod`): ended before
+ * it, no Audit row about it left (a row written since it ended, as its content's removal or a
+ * failure seen to, goes with the Audit's own sweep first), and nothing of it live. No step still running or waiting; no question still to answer (a checkpoint's Approval,
  * which its root waits on); no row change it wrote still to match or with a fire deferred (the
  * scheduler reads its writer: never a Job of the agent whose own write it was); no chat root it
  * started with a Job still going, a change still to match or a fire deferred (a checkpoint of that
@@ -30,6 +31,7 @@ export const runRecordDue = (now: Date) =>
   and(
     inArray(runs.status, ["succeeded", "failed"]),
     pastRecordPeriod(runs.finishedAt, runs.workspaceId, now),
+    notExists(sql`(select 1 from ${audit} where ${audit.workspaceId} = ${runs.workspaceId} and ${audit.jobId} = ${runs.id})`),
     notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
     notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
     notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actor}->>'runId' = ${runs.id})`),

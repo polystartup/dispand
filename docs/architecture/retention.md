@@ -99,8 +99,9 @@ its content (`retryPollItem`): another Job would be told nothing of it.
 
 We decided that a run's record is kept 730 days after the run ended, or as long as the Audit's rows
 when the organization keeps those longer: its record period is the greater of `audit_retention_days`
-and 730 days (`MIN_RECORD_DAYS`, `period.ts`). So the Audit never lists rows about a run that is
-gone, no run goes before 730 days, and lowering the Audit's period prunes only the Audit. Past its
+and 730 days (`MIN_RECORD_DAYS`, `period.ts`). A run also waits until no Audit row about it is
+left (a row written after it ended, as its content's removal or a failure seen to, goes with the
+Audit's own sweep first). So the Audit never lists rows about a run that is gone, no run goes before 730 days, and lowering the Audit's period prunes only the Audit. Past its
 record period, a run is deleted with every row of it, by the same sweep after the content phases (span `retention.records`, counted as
 `run_record`): its steps, messages, streamed parts, queued messages, artifacts, questions and their
 pushes, and cloud sessions (their foreign keys cascade). A run is due once it ended longer ago

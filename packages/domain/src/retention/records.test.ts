@@ -156,7 +156,25 @@ test("a 90-day Audit period keeps run records 730 days; a 1000-day one keeps the
   await endedRun(db, "run_long_731", { workspaceId: "ws_long", ownerId }, daysAgo(731));
   await endedRun(db, "run_long_999", { workspaceId: "ws_long", ownerId }, daysAgo(999));
   await endedRun(db, "run_long_1001", { workspaceId: "ws_long", ownerId }, daysAgo(1001));
-  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 2 });
+  // An Audit row about one, written since it ended (its failure seen to on day 700): the run waits for it.
+  await db.insert(audit).values({
+    id: "aud_ack",
+    workspaceId,
+    ownerId,
+    at: daysAgo(31),
+    actor: { type: "user", userId: ownerId },
+    jobId: "run_short_731",
+    action: "job.failureAcknowledged",
+    resourceType: "job",
+    resourceId: "run_short_731",
+    result: "ok",
+    details: {},
+  });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 1 });
+  expect(await ids(db, runs)).toEqual(["run_long_731", "run_long_999", "run_short_100", "run_short_729", "run_short_731"]);
+  // The Audit's sweep takes the row past its 90 days: the run goes on the next sweep.
+  await db.delete(audit).where(eq(audit.id, "aud_ack"));
+  expect(await sweepContent(db, now)).toMatchObject({ records: 1 });
   expect(await ids(db, runs)).toEqual(["run_long_731", "run_long_999", "run_short_100", "run_short_729"]);
 });
 

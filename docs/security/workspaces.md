@@ -40,7 +40,7 @@
   period, unless a deferred fire or a deferred item still needs them; both rows stay.
   Past its record period, the greater of `audit_retention_days` and 730 days (so the Audit never
   lists a run that is gone, and a shorter Audit period prunes only the Audit), the same sweep
-  deletes a run that nothing of it still needs, with every row of it. What still needs a run keeps
+  deletes a run that nothing of it still needs and no Audit row names, with every row of it. What still needs a run keeps
   its record; its content keeps to the content period, once no step of it is running or waiting.
   What keeps it: a step running or waiting, a question to
   answer, a row change it wrote still to match or with a fire deferred (the scheduler's same-agent
