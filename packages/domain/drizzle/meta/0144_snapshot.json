@@ -1,5 +1,5 @@
 {
-  "id": "2786fe26-2ff9-4a3f-8ad1-07bb45622b1b",
+  "id": "26a1584a-3160-41c8-a415-6ea53543fa6b",
   "prevId": "406e7136-073f-4028-b847-113ce81b1d2b",
   "version": "7",
   "dialect": "postgresql",
@@ -2065,6 +2065,22 @@
           ],
           "isUnique": false,
           "where": "\"events\".\"content_removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_root_pending_idx": {
+          "name": "events_root_pending_idx",
+          "columns": [
+            {
+              "expression": "root_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"processed_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

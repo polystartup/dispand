@@ -1281,6 +1281,10 @@ export const events = pgTable(
     index("events_content_idx")
       .on(t.createdAt)
       .where(sql`${t.contentRemovedAt} is null`),
+    // The root of a row change still to match: a chat that started it keeps its record (`retention/records.ts`).
+    index("events_root_pending_idx")
+      .on(t.rootId)
+      .where(sql`${t.processedAt} is null`),
     // The writer of a row change still to match: a run it names keeps its record (`retention/records.ts`).
     index("events_writer_idx")
       .on(sql`(${t.actor}->>'runId')`)
