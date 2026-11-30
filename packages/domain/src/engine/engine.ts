@@ -3322,7 +3322,7 @@ export class Engine {
           ? run.trigger.outputs
           : undefined;
       for (const [i, action] of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) }).entries()) {
-        // An action before it may have failed the run (a start's `failNow`, a Tool's call): nothing more of the batch applies.
+        // An action before it may have failed the run (a start's `failNow`, or a Tool's call already settled): nothing more of the batch applies.
         if (i > 0 && !ACTIVE_RUN.includes((await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status)) return;
         const out: Out[] = [];
         if (action.type === "finish") {
