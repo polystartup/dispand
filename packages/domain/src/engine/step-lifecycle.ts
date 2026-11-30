@@ -1,8 +1,8 @@
 import { endStepGrants } from "../runners/grants.ts";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
-import { messages, runners, runs, stepRuns } from "../db/schema.ts";
+import { harnesses, messages, questions, runners, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { message, storedText } from "../messages/index.ts";
 import { issueJobToken } from "../platform/token.ts";
@@ -14,7 +14,8 @@ import { foldParts } from "./message-parts.ts";
 import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
 import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
-import { defOf, expectRunLocked } from "./step-rows.ts";
+import type { Refused } from "./slots.ts";
+import { defOf, expectRunLocked, release } from "./step-rows.ts";
 import { continuationNode, type Out, runView, type StepRow, stepView } from "./views.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
@@ -60,6 +61,132 @@ export async function replaceSession(tx: Tx, step: StepRow & { sessionId: string
   return row!;
 }
 
+/**
+ * Its next session starts fresh, on `runnerId`, told the conversation so far (`openSession`): it is
+ * pending again, with nothing of its former session, transcript or harness.
+ */
+const freshSession = (runnerId: string | null) => ({
+  ...NEW_SESSION,
+  status: "pending" as const,
+  sessionId: null,
+  harness: null,
+  start: null,
+  runnerId,
+  cliSessionId: null,
+  pendingAction: null,
+  resumeAfterSession: null,
+});
+
+/**
+ * A fresh session is told the conversation through the agent's last answer (`deliveredTranscript`):
+ * the owner's messages written to the old session before that answer began count as delivered, even
+ * those a lost session's resume would have carried again (`unconfirm`). Any other goes to the new
+ * session as a message again, with its files: one written later, or never (held while the session
+ * started), though it sits before the answer, which it never had.
+ */
+async function retell(tx: Tx, stepId: string) {
+  const [answer] = await tx
+    .select({ position: messages.position, createdAt: messages.createdAt })
+    .from(messages)
+    .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "assistant")))
+    .orderBy(desc(messages.position))
+    .limit(1);
+  if (answer)
+    await tx
+      .update(messages)
+      .set({ deliveredAt: new Date() })
+      .where(
+        and(
+          eq(messages.stepRunId, stepId),
+          eq(messages.role, "user"),
+          isNull(messages.deliveredAt),
+          sql`${messages.position} < ${answer.position}`,
+          lt(messages.writtenAt, answer.createdAt),
+        ),
+      );
+  // A message delivered (not forgotten) yet written after the answer began is not one it answered either.
+  if (answer)
+    await tx
+      .update(messages)
+      .set({ deliveredAt: null })
+      .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), gte(messages.writtenAt, answer.createdAt)));
+  await tx
+    .update(messages)
+    .set({ deliveredAt: null })
+    .where(
+      and(
+        eq(messages.stepRunId, stepId),
+        eq(messages.role, "user"),
+        isNotNull(messages.deliveredAt),
+        answer ? sql`${messages.position} > ${answer.position}` : undefined,
+      ),
+    );
+}
+
+/**
+ * The runner the step's own harness names now, when its session ran on another (the harness was
+ * moved since): a chat's next session starts there, fresh, rather than resume where it ran. Null for
+ * a cloud harness, or one still on the step's runner. A personal step's credential is its subscriber's
+ * enrollment on the runner it ran on and is never switched (`runners/grants.ts`): it follows only once
+ * its owner continues it and its credential is chosen again (`reopen` with `continueChat`).
+ */
+export async function movedRunner(tx: Tx, step: StepRow): Promise<string | null> {
+  if (!step.harness || isCloud(step.harness) || !step.runnerId || step.placement?.kind === "personal") return null;
+  const [h] = await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, step.harness.id));
+  return h?.runnerId && h.runnerId !== step.runnerId ? h.runnerId : null;
+}
+
+/**
+ * An open chat whose session is gone (lost, or about to be replaced) and whose harness has moved
+ * (`movedRunner`): its next session starts fresh on the harness's runner, its slot given back, and a
+ * Job's token replaced, so the runner it leaves holds none that still works. Not while that session
+ * still owes something: a pending question, or an answer the owner gave after the agent's last
+ * message, which only that transcript can take; it resumes where it ran then, as before. Undefined
+ * when it doesn't follow.
+ */
+export async function followHarness(
+  tx: Tx,
+  step: StepRow,
+  out: Out[],
+  { refused, secrets }: { refused: Refused; secrets?: SecretBox | undefined },
+): Promise<StepRow | undefined> {
+  expectRunLocked(tx, step.runId);
+  if (!step.start?.interactive || !step.sessionId || !ACTIVE_STEP.includes(step.status)) return undefined;
+  const [run] = await tx.select({ source: runs.source, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, step.runId));
+  // Without the workspace's secrets its token can't be replaced: it stays where it ran, as `reopen` refuses.
+  if (!run || (run.tokenSealed && !secrets)) return undefined;
+  const runnerId = await movedRunner(tx, step);
+  if (!runnerId) return undefined;
+  const [last] = await tx
+    .select({ at: messages.createdAt })
+    .from(messages)
+    .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "assistant")))
+    .orderBy(desc(messages.position))
+    .limit(1);
+  const [owed] = await tx
+    .select({ id: questions.id })
+    .from(questions)
+    .where(
+      and(
+        eq(questions.sessionId, step.sessionId),
+        or(
+          eq(questions.status, "pending"),
+          and(eq(questions.status, "answered"), isNull(questions.deliveredAt), last ? gt(questions.answeredAt, last.at) : undefined),
+        ),
+      ),
+    )
+    .limit(1);
+  if (owed) return undefined;
+  const token = run.source === "agent" && secrets ? issueJobToken(secrets, step.runId) : null;
+  if (token) await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+  await release(tx, step, out, refused);
+  await retell(tx, step.id);
+  const [row] = await tx.update(stepRuns).set(freshSession(runnerId)).where(eq(stepRuns.id, step.id)).returning();
+  out.push({ type: "step", step: stepView(row!) });
+  spanEvent("engine.follow", { "dispand.job.id": step.runId, "dispand.step.id": step.id, "dispand.runner.id": runnerId });
+  return row;
+}
+
 /** The harness said the step's transcript can't resume: its next session starts fresh (`reopen`). */
 export async function transcriptGone(tx: Tx, step: StepRow) {
   await tx.update(stepRuns).set({ cliSessionId: null }).where(eq(stepRuns.id, step.id));
@@ -95,6 +222,8 @@ export async function reopen(
   expectRunLocked(tx, step.runId);
   const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
   const def = run && (await defOf(run, tx));
+  // Retention emptied it (`retention/runs.ts`, under this run's lock): it stays over for good.
+  if (run?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
   if (!run || !def || continuationNode(run, def) !== step.nodeId || step.status !== run.status || (run.tokenSealed && !secrets))
     throw new EngineError("CLOSED", message("engine.chatOver"));
   // Retain automatic continuation for a successful chat with history. A failure racing an
@@ -103,6 +232,7 @@ export async function reopen(
   let harness = step.harness;
   let sameHarness = true;
   let placement = step.placement;
+  let moved: string | null = null;
   if (continueChat) {
     const node = nodesOf(def).find((n) => n.id === step.nodeId)!;
     // The owner's new message authorizes it afresh: its credential is chosen again.
@@ -115,6 +245,10 @@ export async function reopen(
     harness = current.harness;
     placement = current.placement;
     sameHarness = harness.id === step.harness?.id && harness.kind === step.harness.kind && (isCloud(harness) || harness.runnerId === step.runnerId);
+  } else {
+    // Its harness was moved to another runner: it continues there, fresh, whatever became of the old one.
+    moved = await movedRunner(tx, step);
+    if (moved) sameHarness = false;
   }
   if (sameHarness && step.runnerId && step.runnerId !== CLOUD_SOURCE) {
     const [runner] = await tx
@@ -132,6 +266,9 @@ export async function reopen(
       status: "running",
       error: null,
       finishedAt: null,
+      // Going again: a later failure needs its person anew (`jobs/failures.ts`).
+      failureAcknowledgedAt: null,
+      failureAcknowledgedBy: null,
       ...(job ? { rootId: await newRoot(tx, run.ownerId, run.workspaceId, "chat", run.id) } : {}),
       ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}),
     })
@@ -149,37 +286,8 @@ export async function reopen(
           status: "running" as const,
           harness,
         }
-      : {
-          status: "pending" as const,
-          sessionId: null,
-          harness: null,
-          start: null,
-          runnerId: harness ? (isCloud(harness) ? CLOUD_SOURCE : harness.runnerId) : null,
-          cliSessionId: null,
-          pendingAction: null,
-          resumeAfterSession: null,
-        };
-  if (!next.sessionId) {
-    // A fresh session hasn't had the owner's messages since the agent's last answer: they go to
-    // it as messages again (with their files); what came before is told in its start prompt.
-    const [answer] = await tx
-      .select({ position: messages.position })
-      .from(messages)
-      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "assistant")))
-      .orderBy(desc(messages.position))
-      .limit(1);
-    await tx
-      .update(messages)
-      .set({ deliveredAt: null })
-      .where(
-        and(
-          eq(messages.stepRunId, step.id),
-          eq(messages.role, "user"),
-          isNotNull(messages.deliveredAt),
-          answer ? sql`${messages.position} > ${answer.position}` : undefined,
-        ),
-      );
-  }
+      : freshSession(moved ?? (harness ? (isCloud(harness) ? CLOUD_SOURCE : harness.runnerId) : null));
+  if (!next.sessionId) await retell(tx, step.id);
   const [chat] = await tx
     .update(stepRuns)
     .set({ ...NEW_SESSION, ...next, placement, error: null, outputs: null, finishedAt: null })

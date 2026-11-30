@@ -367,11 +367,15 @@ async function run(args: string[]) {
     const key = `${harness}:${enrollment.identity}`;
     let source = credentials.get(key);
     if (!source) {
-      const onSignInNeeded = () => void subscriptions.signInNeeded(harness, (m) => conn.reply(m));
+      // Dispand hears of each change at once, both ways: the subscriber's card follows the login.
+      const told = {
+        onSignInNeeded: () => void subscriptions.signInNeeded(harness, (m) => conn.reply(m)),
+        onServesAgain: () => void subscriptions.report((m) => conn.reply(m)),
+      };
       source =
         harness === "codex"
-          ? new CodexSubscription({ subscriptions, configDir: dir, codexPath: () => detected.codexPath, env, identity: enrollment.identity, onSignInNeeded })
-          : new ClaudeSubscription({ subscriptions, configDir: dir, identity: enrollment.identity, onSignInNeeded });
+          ? new CodexSubscription({ subscriptions, configDir: dir, codexPath: () => detected.codexPath, env, identity: enrollment.identity, ...told })
+          : new ClaudeSubscription({ subscriptions, configDir: dir, identity: enrollment.identity, ...told });
       credentials.set(key, source);
     }
     return source;

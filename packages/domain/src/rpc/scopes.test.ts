@@ -47,10 +47,12 @@ function organizationScopes(): string[] {
   return found;
 }
 
-test("only orgOwner procedures and workspace.contacts open an organization scope", () => {
+test("only orgOwner procedures, workspace.contacts and accepting an invitation to several workspaces open an organization scope", () => {
   // The organization scope (no workspace) is opened in `orgOwner`, after `authorizeOrganization`, and in `workspace.contacts`,
   // for the organizations the caller's own membership rows (read under the person alone) name: it reads their owners, nothing else.
-  expect(organizationScopes()).toEqual(["rpc/context.ts:orgOwner", "workspace/people.ts:contacts"]);
+  // `inPlace` opens it for the recipient of an invitation to several workspaces (their token's rows, read under SYSTEM, name it),
+  // so all its assignments commit together: it claims the token's rows, checks its inviter and writes the memberships and Audit.
+  expect(organizationScopes()).toEqual(["rpc/context.ts:orgOwner", "workspace/invitations.ts:inPlace", "workspace/people.ts:contacts"]);
   const all = procedures(router);
   expect(all.length).toBeGreaterThan(100);
   // Every organization procedure goes through `orgOwner`.
@@ -59,6 +61,7 @@ test("only orgOwner procedures and workspace.contacts open an organization scope
     "organization.directory",
     "organization.assign",
     "organization.unassign",
+    "organization.invite",
     "organization.removeMember",
     "organization.archiveMember",
     "organization.archived",
@@ -126,6 +129,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "profile.update",
     "runners.endSubscription",
     "runners.startEnrollment",
+    "runs.acknowledge",
     "runs.editQueued",
     "runs.interruptChat",
     "runs.removeQueued",

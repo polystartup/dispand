@@ -108,3 +108,19 @@ test("a conversation the person can go on with says so; words from outside have 
   await user.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
 });
+
+test("an emptied run says retention removed its reason and its tools' names, rather than leaving them blank", async () => {
+  render(
+    <StoppedWork
+      def={undefined}
+      run={snapshot({
+        run: { contentRemovedAt: at(10) },
+        steps: [step("s_chat", "failed", null, 1, 3)],
+        messages: [message("m1", "tool", "", 2)],
+      })}
+    />,
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: "Inspect what happened" }));
+  expect(part(/^Stopped on /).getByText("Retention removed the reason with the content.")).toBeTruthy();
+  expect(part("Recorded activity").getByText("Tool called")).toBeTruthy();
+});

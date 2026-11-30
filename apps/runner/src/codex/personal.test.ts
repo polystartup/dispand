@@ -75,11 +75,12 @@ async function supervisor(env: Record<string, string> = {}) {
   });
   const subscriptions = new Subscriptions({ configDir, codexPath: () => codex.path, env: codex.env });
   const onSignInNeeded = vi.fn();
+  const onServesAgain = vi.fn();
   const options = { subscriptions, configDir, codexPath: () => codex.path, env: codex.env };
-  const credential = new CodexSubscription({ ...options, identity: identityDigest("user-1", "acct-1"), onSignInNeeded });
+  const credential = new CodexSubscription({ ...options, identity: identityDigest("user-1", "acct-1"), onSignInNeeded, onServesAgain });
   const refreshes = async () =>
     (await codex.received()).filter((m) => m.method === "account/read" && (m.params as { refreshToken?: boolean }).refreshToken).length;
-  return { home, sessionsFile, authFile, subscriptions, options, credential, onSignInNeeded, refreshes, received: codex.received };
+  return { home, sessionsFile, authFile, subscriptions, options, credential, onSignInNeeded, onServesAgain, refreshes, received: codex.received };
 }
 
 const listen = async (handler: Parameters<typeof createServer>[1]) => {
@@ -189,6 +190,8 @@ test("a renewal in the supervisor serves the next read, and no token reaches the
   const seen = JSON.stringify([envs, received]);
   for (const secret of [OLD, NEW, "acct-1"]) expect(seen).not.toContain(secret);
   expect(s.onSignInNeeded).not.toHaveBeenCalled();
+  // It never stopped serving: serving is no news.
+  expect(s.onServesAgain).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -200,9 +203,12 @@ test.each([
   expect(await s.credential.renew(before!)).toBeUndefined();
   expect(await s.credential.read()).toBeUndefined();
   expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
-  // Signed in as the enrolled identity again: the same source serves it.
+  expect(s.onServesAgain).not.toHaveBeenCalled();
+  // Signed in as the enrolled identity again: the same source serves it, and says so once.
   await writeFile(s.sessionsFile, signedInAs("user-1", "acct-1"));
   expect(await s.credential.read()).toEqual({ authorization: `Bearer ${NEW}`, "chatgpt-account-id": "acct-1" });
+  expect(await s.credential.read()).toEqual({ authorization: `Bearer ${NEW}`, "chatgpt-account-id": "acct-1" });
+  expect(s.onServesAgain).toHaveBeenCalledTimes(1);
 });
 
 test("a login signed in as someone else since is not renewed for a refused request", async () => {
@@ -235,13 +241,52 @@ test.each([
   expect(await s.refreshes()).toBe(RENEWAL_ATTEMPTS);
   expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
   expect(logged).toHaveBeenCalledTimes(1);
+  expect(s.onServesAgain).not.toHaveBeenCalled();
   // A fresh sign-in as the same account rewrites the login: the same source serves it, with no restart.
   await writeFile(join(s.home, "auth.json"), JSON.stringify({ signedIn: "again" }));
   await writeFile(s.authFile, auth(NEW));
   expect(await r.send()).toBe(200);
+  expect(await r.send()).toBe(200);
   expect(r.seen.at(-1)).toBe(`Bearer ${NEW}`);
+  expect(s.onServesAgain).toHaveBeenCalledTimes(1);
   expect(await s.subscriptions.status()).toEqual([expect.objectContaining({ harness: "codex", signInNeeded: false })]);
   r.end();
+});
+
+test("Dispand hears once that the login stopped serving, and once that it serves again", async () => {
+  const s = await supervisor({ FAKE_CODEX_REFRESH: "fail" });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const enrolled = s.subscriptions.enroll("codex", "c".repeat(32), (msg) => {
+    queueMicrotask(() => s.subscriptions.enrolled({ type: "subscription.enrolled", askId: msg.askId, enrollmentId: "enr_1" }));
+    return true;
+  });
+  expect(await enrolled).toMatchObject({ ok: true });
+  const sent: unknown[] = [];
+  const send = (m: unknown) => sent.push(m) > 0;
+  // Wired as the runner's `main` wires each source; every report goes through `report`.
+  const reports = vi.spyOn(s.subscriptions, "report");
+  const credential = new CodexSubscription({
+    ...s.options,
+    identity: identityDigest("user-1", "acct-1"),
+    onSignInNeeded: () => void s.subscriptions.signInNeeded("codex", send),
+    onServesAgain: () => void s.subscriptions.report(send),
+  });
+  const report = (signInNeeded: boolean) => ({
+    type: "clis.replied",
+    requestId: expect.any(String),
+    clis: { subscriptions: [{ harness: "codex", identity: identityDigest("user-1", "acct-1"), signInNeeded }] },
+  });
+  const refused = (await credential.read())!;
+  for (let i = 0; i < RENEWAL_ATTEMPTS + 2; i++) expect(await credential.renew(refused)).toBeUndefined();
+  for (let i = 0; i < 3; i++) expect(await credential.read()).toBeUndefined();
+  expect(reports).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(sent).toEqual([report(true)]));
+  // A fresh sign-in as the same account: reads serve again, and Dispand hears of it once.
+  await writeFile(join(s.home, "auth.json"), JSON.stringify({ signedIn: "again" }));
+  await writeFile(s.authFile, auth(NEW));
+  for (let i = 0; i < 3; i++) expect(await credential.read()).toMatchObject({ authorization: `Bearer ${NEW}` });
+  expect(reports).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(sent).toEqual([report(true), report(false)]));
 });
 
 test("reads and renewals of the store never overlap", async () => {
@@ -275,7 +320,7 @@ test("every reader of the Codex store reaches it one at a time", async () => {
   const s = await supervisor({ FAKE_CODEX_RUNS: runs, FAKE_CODEX_INIT_DELAY: "150" });
   const before = await s.credential.read();
   // Another source on the same store, as a re-enrollment leaves one.
-  const other = new CodexSubscription({ ...s.options, identity: identityDigest("user-1", "acct-1"), onSignInNeeded: vi.fn() });
+  const other = new CodexSubscription({ ...s.options, identity: identityDigest("user-1", "acct-1"), onSignInNeeded: vi.fn(), onServesAgain: vi.fn() });
   await writeFile(runs, "");
   const enrolled = s.subscriptions.enroll("codex", "c".repeat(32), (msg) => {
     queueMicrotask(() => s.subscriptions.enrolled({ type: "subscription.enrolled", askId: msg.askId, enrollmentId: "enr_2" }));

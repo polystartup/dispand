@@ -76,7 +76,10 @@ function questionText(q: QuestionRow): string {
  * fit. Empty when there is nothing earlier.
  */
 export function earlierConversation(rows: Pick<MessageRow, "role" | "text">[], room: number): string {
-  const lines = rows.flatMap((m) => (m.role === "assistant" ? [`You answered: ${m.text}`] : m.role === "user" ? [`The owner wrote: ${m.text}`] : []));
+  // A message retention emptied tells nothing (`retention/runs.ts`).
+  const lines = rows.flatMap((m) =>
+    !m.text ? [] : m.role === "assistant" ? [`You answered: ${m.text}`] : m.role === "user" ? [`The owner wrote: ${m.text}`] : [],
+  );
   const head = "Earlier in this conversation, in a session that has ended (context: don't redo what it already did):";
   const kept: string[] = [];
   let length = head.length;

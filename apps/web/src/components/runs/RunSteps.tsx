@@ -153,6 +153,16 @@ function StepCard({
           )}
         </p>
       )}
+      {step.usage && (
+        <p className="mt-1 text-[13px] text-muted">
+          {t("usage", {
+            input: format.number(step.usage.input),
+            output: format.number(step.usage.output),
+            read: format.number(step.usage.cacheRead),
+            written: format.number(step.usage.cacheWrite),
+          })}
+        </p>
+      )}
       {step.error && <p className="mt-2 whitespace-pre-wrap text-[14px] text-danger">{stored(step.error)}</p>}
       <div className="mt-3 flex flex-col gap-2">
         {step.outputs && (
@@ -165,11 +175,15 @@ function StepCard({
             <pre className="whitespace-pre-wrap break-words text-[13px]">{step.prompt}</pre>
           </Fold>
         )}
-        {transcript.length > 0 && (
-          <Fold title={t("transcript", { count: transcript.length })}>
-            <ChatTranscript messages={transcript} />
-          </Fold>
-        )}
+        {transcript.length > 0 &&
+          (state.run.contentRemovedAt ? (
+            // Its words went with retention: how many messages there were stays.
+            <p className="text-[13px] text-muted">{t("transcriptRemoved", { count: transcript.length })}</p>
+          ) : (
+            <Fold title={t("transcript", { count: transcript.length })}>
+              <ChatTranscript messages={transcript} />
+            </Fold>
+          ))}
         {asked.length > 0 && (
           <Fold title={t("questions", { count: asked.length })} open={asked.some((q) => q.yoursToConsent || q.recovery)}>
             <ol className="flex flex-col gap-3">

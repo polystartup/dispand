@@ -45,8 +45,9 @@
   `runners.refreshClis` to send a live runner a `clis.request`. Its matching `clis.replied`
   replaces the stored CLI inventory, including when the report is empty. An unasked one is
   ignored, except that one carrying `subscriptions` (the runner sends it as soon as a personal
-  subscription stops serving, with every enrolled one in it) updates those as `hello` does, and
-  never the inventory; a server from before this drops it, and the next report says the same.
+  subscription stops serving, and again once it serves again, with every enrolled one in it)
+  updates those as `hello` does, and never the inventory; a server from before this drops it,
+  and the next report says the same.
   Personal CLI subscriptions (protocol 37, `runner-protocol/src/subscriptions.ts`): the runner
   reports each subscription signed in on its supervisor as a digest of the provider identity,
   never a token; a personal action's `session.start` carries a `grant` with a short relative
@@ -68,6 +69,9 @@
   enrollment kept; everything else (schedules, triggers, events, polls, consults, workflow runs,
   no person) on the workspace's credential, and a CLI whose login is an enrolled subscription
   serves no workspace-credential step without a workspace model key (`engine.fail.personalOnly`).
+  A container runner (`clis.sandboxed`) signs its workers in to no CLI: without the model key for
+  the harness's provider it serves no workspace-credential step either, and the step fails naming
+  `dispand-runner model-key` (`engine.fail.modelKeyMissing`, Codex's `codex login` problem included).
   Each start or resume of a personal step gets a new grant (`personal_grants`, 5 minutes) after
   checking again the run's person, the enrollment (same id, runner and harness) and their access,
   ending the step's earlier one; so does each message or answer before delivery. A failed check
@@ -176,3 +180,27 @@
   minutes) or else 5 s doubling (`retryDelay`, `cloud/clients.ts`; the SDKs' own retries are
   off, as each bounds its waits its own way). Not once the answer's text began to stream, and in
   this process only: the wait is kept nowhere, so a restart makes the call at once.
+  Each model call sends that history within a context budget (`budgetContext`,
+  `cloud/model-client.ts`): the model's input limit (`contextBudget`, `cloud/models.ts`, a table
+  by model id; 128k tokens for a model it doesn't know) less the answer's room (the harness's max
+  tokens, else an eighth) and a fifth to spare. Tokens are estimated, not counted (a token per
+  3 bytes of UTF-8, the assistant's raw content as sent, a file as `fileInput` sends it). Past
+  the budget, the oldest messages are left out of the call, each run of them replaced by a line
+  saying so, never the first user message, the latest one, nor the latest message with its tool
+  results; a tool call and its results go or stay together. The cut moves in steps of a quarter
+  of the budget, so the provider's prompt cache holds between steps. What is always kept is sent
+  as it is even past the budget. Once anything is left out, an Anthropic call asks the API to drop
+  the thinking blocks that no longer hold (`prefix_mismatch_behavior: "drop_block"`, beta
+  `thinking-binding-controls-2026-08-01`) instead of refusing the call: a block holds only after
+  the exact messages it was written after (out of scope: an Anthropic-compatible gateway that
+  refuses that beta fails such a call). The stored history stays whole. A provider refusing a
+  call as too long for the model (`contextTooLong`, `cloud/clients.ts`: OpenAI's
+  `context_length_exceeded`, Anthropic's "prompt is too long", the words of OpenAI-compatible
+  servers) has it made again at once, once, with half of what was sent, a cap kept for the rest
+  of the session's loop in this process; refused again, the step fails saying the conversation
+  no longer fits. Each call's tokens, as the provider counts them, add up on its step
+  (`step_runs.input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`: input
+  includes the cached part, read from or written to the cache, the latter Anthropic's only),
+  shown on the run page's step; counts no provider could mean (negative, fractional) are left
+  out, as are the calls a stop cut before they answered. A runner session's step has none: its
+  usage needs a protocol change.

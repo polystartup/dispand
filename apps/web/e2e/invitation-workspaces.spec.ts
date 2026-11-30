@@ -1,0 +1,87 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { rpc } from "./fixtures.ts";
+import { hydrated } from "./hydrated.ts";
+import { signIn } from "./session.ts";
+
+// The organization's owner invites one person to two workspaces, a role in each, and the person joins both. On the app
+// of consent-escalation.spec.ts (`playwright.config.ts`), the one whose organizations may have several workspaces
+// (`DISPAND_UNLIMITED_WORKSPACES`, development only): the other apps keep one, as a self-hosted install does.
+const BASE = "http://localhost:3107";
+test.use({ baseURL: BASE });
+
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const owner = { name: "Ada", email: "ada@example.com", password: "correct horse battery" };
+const recipient = { name: "Kim", email: "kim@example.test", password: "kim's own password" };
+type Workspace = { organizationId: string; workspaceId: string; name: string };
+
+/** The page in light then dark, kept with the test's output. */
+async function shot(page: Page, name: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: test.info().outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+test("the owner invites a new person to two workspaces with a role in each, and they join both at once", async ({ page, browser }) => {
+  await signIn(page, owner);
+  const mine = () => rpc<Workspace[]>(page, "workspace/mine");
+  const [engineering] = await mine();
+  const asOwner = { "x-csrf-token": "orpc", "dispand-organization": engineering!.organizationId };
+  if (!(await mine()).some((w) => w.name === "Finance")) {
+    const created = await page.request.post("/api/rpc/workspace/create", { headers: asOwner, data: { json: { name: "Finance" } } });
+    expect(created.ok(), `workspace/create: ${created.status()}`).toBe(true);
+  }
+  const finance = (await mine()).find((w) => w.name === "Finance")!;
+
+  await page.goto(`/settings/people?w=${engineering!.workspaceId}`);
+  await hydrated(page);
+  await page.getByRole("button", { name: "Invite person" }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite person" });
+  await dialog.getByLabel("Email address").fill(recipient.email);
+  // This workspace is preselected as Member; Finance is added as Manager.
+  await expect(dialog.getByLabel("Engineering")).toHaveValue("member");
+  await dialog.getByLabel("Finance").selectOption("manager");
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+  await shot(page, "invite-several");
+  await dialog.getByRole("button", { name: "Create link" }).click();
+  const link = await page.getByRole("textbox", { name: "Invitation link" }).inputValue();
+  expect(link).toMatch(/\/invitation#[A-Za-z0-9_-]{43}$/);
+  await page.getByRole("button", { name: "Done" }).click();
+  // Each workspace lists its own part: here, Kim as a member.
+  await expect(page.getByText(recipient.email, { exact: true })).toBeVisible();
+
+  const elsewhere = await browser.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] } });
+  try {
+    const kim = await elsewhere.newPage();
+    await kim.goto(new URL(link).pathname + new URL(link).hash);
+    await hydrated(kim);
+    await kim.getByRole("button", { name: "Create an account" }).click();
+    await kim.getByLabel("Email").fill(recipient.email);
+    await kim.getByRole("button", { name: "Review invitation" }).click();
+    const workspaces = kim.getByRole("definition").filter({ has: kim.getByRole("list") });
+    await expect(workspaces.getByRole("listitem")).toHaveText(["Engineering · Member", "Finance · Manager"]);
+    await expect(kim.getByText("Ada", { exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page: kim }).withTags(WCAG).analyze()).violations).toEqual([]);
+    await shot(kim, "invitation-several");
+    await kim.getByLabel("Name").fill(recipient.name);
+    await kim.getByLabel("Password").fill(recipient.password);
+    await kim.getByRole("button", { name: "Create account and accept" }).click();
+    await expect(kim.getByText("Invitation accepted")).toBeVisible();
+  } finally {
+    await elsewhere.close();
+  }
+
+  const directory = await page.request.post("/api/rpc/organization/directory", { headers: asOwner, data: {} });
+  const people = (await directory.json()).json.people as { email: string; role: string; workspaces: { workspaceId: string; role: string }[] }[];
+  const kim = people.find((p) => p.email === recipient.email)!;
+  expect(kim.role).toBe("member");
+  expect(kim.workspaces).toEqual(
+    expect.arrayContaining([
+      { workspaceId: engineering!.workspaceId, role: "member" },
+      { workspaceId: finance.workspaceId, role: "manager" },
+    ]),
+  );
+  expect(kim.workspaces).toHaveLength(2);
+});

@@ -118,7 +118,7 @@
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
   the runner" carries its `catalog_id` (`tools.create` takes a runner entry's id). A tool pointed
   at another URL, transport or runner tool loses its `catalog_id`.
-- **Skills:** a skill package (`skill_packages`, owner-scoped) holds one or more skills, a folder
+- **Skills:** a skill package (`skill_packages`, a workspace's) holds one or more skills, a folder
   each with its `SKILL.md` (YAML frontmatter `name`, equal to the folder, and `description`), and
   their files (`skill_files`, `bytea`, keyed by package and `<skill>/<path>`); `skills` lists each
   package's skills. `validatePackage` (`packages/domain/src/skills/package.ts`, pure) is the one
@@ -136,7 +136,7 @@
   packages (a row expands to its skills) and edits user-made ones in a sheet.
 - **Plugins:** Settings › Plugins has Discover (every marketplace's entries, searchable, and the
   Marketplaces list: add any by `https://` Git URL or GitHub `owner/repo`, sync, last error) and Installed. A marketplace
-  (`marketplaces`, owner-scoped; `claude-plugins-official` and `anthropics/skills` are built in,
+  (`marketplaces`, a workspace's; `claude-plugins-official` and `anthropics/skills` are built in,
   seeded at setup and by migration 0017, not removable) is a Git repository with a
   `.claude-plugin/marketplace.json`; a sync (`plugins/git.ts` `fetchGit`, then
   `marketplace.ts` `parseMarketplace`) stores its entries, and a failed one keeps them and stores

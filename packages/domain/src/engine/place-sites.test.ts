@@ -71,7 +71,8 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "step-lifecycle.ts#NO_TURN": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#NEW_SESSION": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#replacement": ["row", "a new session's rows: its start goes through resume (gated)"],
-  "step-lifecycle.ts#reopen": ["row", "a reopened chat's rows: what it sends goes through resume or launch (gated)"],
+  "step-lifecycle.ts#freshSession": ["row", "a fresh session's rows: its start goes through openSession's launch (gated)"],
+  "step-lifecycle.ts#retell": ["row", "which messages a fresh session is told and sent: they go after its launch (gated)"],
 };
 
 /** Where the engine asks for each kind of work (`this.admits("…"`), by function, once per ask: a move or a new ask fails until listed. */

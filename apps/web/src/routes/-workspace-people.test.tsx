@@ -29,9 +29,11 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function open() {
+type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" };
+
+function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: "owner" }]) {
   // The organization's data retention, shown to its owner below the directory.
-  if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730 });
+  if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
   workspace.invitations.mockResolvedValue([]);
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
@@ -40,7 +42,7 @@ function open() {
   const Page = Route.options.component as () => React.JSX.Element;
   // The tab works in `w`; WorkspaceScope's own cache is unused here, the page reads `client`.
   render(
-    <WorkspaceScope workspaces={[{ ...scope, name: "Engineering", role: "owner" }]} w="w">
+    <WorkspaceScope workspaces={workspaces} w="w">
       <QueryClientProvider client={client}>
         <Page />
       </QueryClientProvider>
@@ -136,7 +138,7 @@ test("the organization's owner deletes a person after a confirmation that says h
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  organization.retention.mockResolvedValue({ personDays: 30, auditDays: 730 });
+  organization.retention.mockResolvedValue({ personDays: 30, auditDays: 730, contentDays: 90 });
   organization.archived.mockResolvedValue([]);
   organization.archiveMember.mockResolvedValue({ archived: true });
   // Delete is in the organization's members list.
@@ -220,4 +222,35 @@ test("a workspace manager who doesn't own the organization sees no Delete and no
   expect(screen.queryByRole("button", { name: "Delete Sam from the organization" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Deleted people" })).toBeNull();
   expect(organization.archived).not.toHaveBeenCalled();
+});
+
+test("the organization's owner invites to any of its workspaces; a manager of several, to this one only", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner]);
+  const finance = { organizationId: "o", workspaceId: "f", name: "Finance" };
+  // Another organization's workspace is never offered.
+  const elsewhere = { organizationId: "other", workspaceId: "x", name: "Elsewhere", role: "owner" as const };
+  open([{ ...scope, name: "Engineering", role: "owner" }, { ...finance, role: "owner" }, elsewhere]);
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  let dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("combobox")
+      .map((c) => c.getAttribute("id")),
+  ).toEqual(["invite-role-w", "invite-role-f"]);
+  cleanup();
+
+  workspace.managed.mockResolvedValue([{ ...managedScope }]);
+  open([
+    { ...scope, name: "Engineering", role: "manager" },
+    { ...finance, role: "manager" },
+  ]);
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("combobox")
+      .map((c) => c.getAttribute("id")),
+  ).toEqual(["invite-role"]);
 });

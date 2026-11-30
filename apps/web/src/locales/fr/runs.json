@@ -26,14 +26,17 @@
     "run": "Exécution",
     "version": "Version {{version}}",
     "started": "Démarrée {{when}}",
-    "took": "a duré {{duration}}"
+    "took": "a duré {{duration}}",
+    "contentRemoved": "La conservation des données a effacé le contenu de cette exécution le {{when}}. Ce qui s’est passé reste : ses étapes, ses heures, qui ou quoi l’a lancée et ses jetons."
   },
   "list": {
     "failed": "Impossible de charger les exécutions.",
     "emptyTitle": "Aucune exécution pour l’instant",
     "emptyText": "Les exécutions lancées depuis l’Accueil apparaissent ici, avec ce qu’a fait chaque étape.",
     "workflow": "Workflow",
-    "job": "Job"
+    "job": "Job",
+    "loadMore": "Charger plus",
+    "contentRemoved": "Contenu effacé"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",
@@ -49,6 +52,7 @@
   "formerMember": "un ancien membre",
   "askedStarter": "Posée à {{name}}, qui l’a lancée",
   "nativePlugins": "Plugins natifs : {{names}}",
+  "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {
     "personal": "Abonnement personnel",
     "workspace": "Identifiant de l’espace de travail"
@@ -62,5 +66,21 @@
     "approver": "En pause : la personne qui a répondu ne peut plus répondre",
     "worker": "En pause : son worker a disparu",
     "grant": "En pause : son autorisation a pris fin en cours de tour ; elle reprend une fois son worker arrêté"
-  }
+  },
+  "work": {
+    "title": "Votre travail",
+    "subtitle": "Tout ce que vous avez lancé dans cet espace : exécutions de workflows, Jobs et conversations, les plus récents en premier.",
+    "emptyTitle": "Rien n’a encore été lancé",
+    "emptyText": "Vos exécutions de workflows, vos Jobs et vos conversations apparaissent ici dès qu’ils démarrent.",
+    "link": "Toutes vos exécutions, vos Jobs et vos conversations sont dans Votre travail."
+  },
+  "failure": {
+    "acknowledgedBy": "Échec pris en compte par {{name}} le {{when}}.",
+    "acknowledged": "Échec pris en compte le {{when}}.",
+    "acknowledge": "Prendre en compte",
+    "hint": "Il quitte la boîte de réception de sa personne ; l’exécution reste en échec.",
+    "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez."
+  },
+  "transcriptRemoved_one": "{{count}} message, effacé par la conservation des données",
+  "transcriptRemoved_other": "{{count}} messages, effacés par la conservation des données"
 }

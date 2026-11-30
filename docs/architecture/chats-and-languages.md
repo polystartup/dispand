@@ -21,7 +21,13 @@ resumes its transcript, unless the harness said it can't (an `error` event of ki
 the resumed CLI failed before reporting anything). When no transcript can resume or the harness changed, the normal start path
 creates a fresh session on the same step, told the conversation so far in its start prompt (the
 newest turns that fit the prompt bound); the owner's messages since the agent's last answer go
-to it again as messages, with their files. Its visible messages, attachments, and questions keep
+to it again as messages, with their files. A chat follows its harness: once the harness names
+another runner, its next session starts that way on the harness's runner, with or without an
+explicit continuation, and also when an open chat's lost session gets its next message or a skill
+replaces its session (`followHarness`). An open chat whose gone session still has a question
+open, or an answer given after the agent's last message, resumes where it ran instead: only that
+transcript can take it. A personal step follows only when its owner continues it explicitly,
+which chooses its credential again. A live session is never moved. Its visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
 that already ran, or a finished run's skipped branches, don't run again. A send racing a failure
 keeps its draft for the owner to edit or resend. A message queued before a run failed or was
@@ -85,7 +91,7 @@ while the turn runs; otherwise the item says it goes when the turn ends.
 ## Assistant slash picker
 
 The Assistant composer requests `assistantCommands` while typing a leading `/` token. The
-owner-scoped procedure reads the existing conversation's stored harness, or the Assistant's
+person's own procedure reads the existing conversation's stored harness, or the Assistant's
 current harness for a new chat. Protocol 25 adds correlated `commands.request`/`commands.replied`
 messages. Live sessions use Claude SDK `supportedCommands()` or Codex `skills/list` in their
 own context; new chats discover without a model turn. No local paths enter the browser catalog.
@@ -93,7 +99,7 @@ Codex exposes skills, not its built-in command menu. Discovery errors leave Disp
 available with an explicit warning. Names and aliases deduplicate native invocations; qualified
 plugin skills remain distinct.
 
-A selected Dispand entry carries its owner-scoped skill id. `jobs.start` loads it before the
+A selected Dispand entry carries its skill id, looked up in the conversation's workspace. `jobs.start` loads it before the
 new conversation starts; `runs.sendChat` resolves it again on submission. Explicit choices are
 recorded in `snapshot.invokedSkills`, extending only this conversation's packages and their
 required tools. They do not edit agent settings or automatically approve tools. An idle live
@@ -113,8 +119,7 @@ chat) before anything changes, live or ended chat (a queued message fails with i
 is idle, as one that can't go does): a skill that adds a tool to a Codex chat with a thread to
 resume, on a sandboxed runner. Claude Code chats, Codex chats on a
 bare runner (Codex reloads MCP servers on resume), a chat with no thread yet and a skill that
-adds no tool reload as above. The sandboxed runner also refuses, for now, any start with skill
-packages (`SANDBOX_UNSUPPORTED`), so this refusal matters once skills reach its workers. It goes
+adds no tool reload as above. The refusal goes
 once the generated protocol's `ThreadResumeParams` takes `dynamicTools`:
 `apps/runner/src/codex/resume-tools.test.ts` then fails typecheck, saying to pass them on resume
 in `codex/session.ts` and remove the refusal (#244).

@@ -85,9 +85,9 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.delivered",
-    "await this.db.update(table).set({ deliveredAt: new Date(), delivering: null }).where(eq(table.delivering, token));",
+    "await this.db.update(table as typeof messages).set({ deliveredAt: at, delivering: null, ...written }).where(eq(table.delivering, token));",
     1,
-    "only its own claim's rows",
+    "only its own claim's rows (a chat message keeps its first write)",
   ],
   [
     ENGINE,
@@ -137,7 +137,7 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.apply",
-    "await tx.update(messages).set({ deliveredAt: new Date() }).where(eq(messages.id, step.codexInputId));",
+    "await tx.update(messages).set({ deliveredAt: new Date(), writtenAt: sql`coalesce(${messages.writtenAt}, now())` }).where(eq(messages.id, step.codexInputId));",
     1,
     "turn-start: Codex's input",
   ],
@@ -148,11 +148,25 @@ const WRITES: [string, string, string, number, string][] = [
     1,
     "turn-start: Codex's input",
   ],
-  // A reopened chat on a fresh session: what came after the agent's last answer goes to it again.
+  // A chat on a fresh session (reopened, or following its harness): told the conversation through the agent's last answer, sent what it never had.
   [
     "engine/step-lifecycle.ts",
-    "reopen",
-    'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));',
+    "retell",
+    'if (answer) await tx.update(messages).set({ deliveredAt: new Date() }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNull(messages.deliveredAt), sql`${messages.position} < ${answer.position}`, lt(messages.writtenAt, answer.createdAt)));',
+    1,
+    "told in the fresh session's start prompt: only what the old session had before that answer began",
+  ],
+  [
+    "engine/step-lifecycle.ts",
+    "retell",
+    'if (answer) await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), gte(messages.writtenAt, answer.createdAt)));',
+    1,
+    "written once that answer had begun: not one it answered",
+  ],
+  [
+    "engine/step-lifecycle.ts",
+    "retell",
+    'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), isNotNull(messages.deliveredAt), answer ? sql`${messages.position} > ${answer.position}` : undefined));',
     1,
     "the fresh session hasn't had them",
   ],

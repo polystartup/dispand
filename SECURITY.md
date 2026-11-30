@@ -39,7 +39,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **Every API procedure checks authorization**, through a gate, but the few meant to be public.
   [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "every procedure admits its caller through a gate, but the few meant to be public".
-  No test enforces that only the public ones are exposed through OpenAPI.
+  The test lists the public ones, so a new one fails it until it is listed.
 - **Every input is validated**, and what PostgreSQL can't store is refused before any query reads it.
   [`storable.test.ts`](packages/domain/src/rpc/storable.test.ts): "an input PostgreSQL can't store is refused before any query reads it, its field named".
   No test checks that every procedure has a Zod schema.
@@ -126,13 +126,16 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 ### [Plugins and skills](docs/security/plugins.md)
 
-- **A runner runs a plugin's code only when its own record matches.**
+- **A runner runs a plugin's stdio server only when its own record matches.**
   [`plugin-servers.test.ts`](apps/runner/src/plugin-servers.test.ts): "a plugin reference the record doesn't hold is refused before anything is fetched; files under another name are refused".
-  In the container runner, a native plugin runs instead on its agent's grant:
+  On the bare install, Dispand installs a native plugin only where the runner's own config opted in. In the container runner, it runs instead on its agent's grant:
   [`native-plugins.test.ts`](packages/domain/src/agents/native-plugins.test.ts): "a member, a Job, another workspace's or a generated plugin can't be granted; nothing is saved".
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".
+- **Skill files reach a session readable, never editable, and only that session's.** In the container image:
+  [`skills.test.ts`](apps/runner/test/sandbox/skills.test.ts): "the packages are read-only in the worker and gone after the session",
+  "a conversation can't see another conversation's packages", "a package's hook or settings file doesn't load in a %s session".
 
 ### [Sessions on the runner's machine](docs/security/sessions.md)
 

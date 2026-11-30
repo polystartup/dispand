@@ -193,6 +193,19 @@ test("a loop of two agents pauses at the checkpoint with one Approval; approving
   expect(await s.approvals()).toHaveLength(2);
 });
 
+test("a checkpoint answered after retention emptied its run keeps the decision, not the words", async () => {
+  const s = await setup(4);
+  await s.personWrites();
+  const made = await relay(s, 10);
+  const [asked] = await s.approvals();
+  await s.context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, asked!.runId));
+  await s.engine.answer(asked!.id, { kind: "permission", decision: "deny", message: "Stop: the salary table is wrong" }, by(s));
+  const [answered] = await s.context.db.select().from(questions).where(eq(questions.id, asked!.id));
+  expect(answered).toMatchObject({ status: "answered", answer: { kind: "permission", decision: "deny" } });
+  expect(answered!.answer).not.toHaveProperty("message");
+  expect((await s.rootOf(made[0]!)).state).toBe("stopped");
+});
+
 test("a checkpoint's Approval is announced once, even by two announcements running at once", async () => {
   const s = await setup(4);
   await s.personWrites();

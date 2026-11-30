@@ -8,6 +8,32 @@ export const DEFAULT_BASE_URLS: Record<Exclude<CloudKind, "openai-compatible">, 
   openai: "https://api.openai.com/v1",
 };
 
+/**
+ * The most tokens a model takes in, by id: its context window, or its stated input limit when
+ * lower (OpenAI's GPT-5 family). Matched anywhere in the id, so a gateway's `anthropic/claude-…`
+ * counts too. Any other model gets `DEFAULT_CONTEXT_LIMIT`: set too high, a call is refused once
+ * and made again smaller (`contextTooLong`); set too low, a chat would forget for nothing.
+ */
+const CONTEXT_LIMITS: [RegExp, number][] = [
+  [/claude-(?:fable|mythos)|claude-(?:opus|sonnet|haiku)-(?:4-[6-9]|[5-9])/i, 1_000_000],
+  [/claude/i, 200_000],
+  [/gpt-6|gpt-5\.(?:[4-9]|\d\d)(?!-(?:mini|nano))/i, 922_000],
+  [/gpt-5/i, 272_000],
+  [/gpt-4\.1/i, 1_000_000],
+  [/\bo[134]\b/i, 200_000],
+];
+export const DEFAULT_CONTEXT_LIMIT = 128_000;
+
+/**
+ * The tokens a call's input may take (`budgetContext`): the model's limit less the answer's room
+ * (the harness's max tokens, else an eighth of the limit; at most half), and a fifth of that to
+ * spare, since tokens are estimated, not counted.
+ */
+export function contextBudget(h: { model: string; maxTokens?: number }): number {
+  const limit = CONTEXT_LIMITS.find(([pattern]) => pattern.test(h.model))?.[1] ?? DEFAULT_CONTEXT_LIMIT;
+  return Math.floor((limit - Math.min(h.maxTokens ?? limit / 8, limit / 2)) * 0.8);
+}
+
 export type ModelOption = { id: string; label: string };
 
 /** A short, safe reason: never the provider's body, which may echo the key. */

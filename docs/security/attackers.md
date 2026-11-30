@@ -20,8 +20,9 @@ expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](worksp
 Someone with an account who isn't a member of the workspace or its organization, a removed member
 included.
 
-**Reaches:** their own session and profile, unsubscribing their own browser from pushes, and the
-invitations made out to them.
+**Reaches:** their own session and profile, unsubscribing their own browser from pushes, the
+invitations made out to them and, for each organization they belong to, its name and its owner's
+name and e-mail address (`workspace.contacts`).
 
 **What Dispand does:** the role is read at each request and before each later event of a stream: a
 request into a workspace or organization they aren't in is refused as not found, a stream open when
@@ -78,20 +79,24 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 - tools: their address, transport, headers and an OAuth tool's entered client; runners: registering one, whose machine then receives
   the sessions of the agents set on it; plugins, marketplaces and native plugin grants, which bring
   instructions and, on runners that allow it, code;
-- the workspace's settings, its Audit and who is in it.
+- the workspace's settings, its Audit and who is in it;
+- acknowledging the failure of a Job it may read, another member's too (`runs.acknowledge`): the
+  failure leaves that member's Inbox and bell, the run stays failed, and an Audit row names the
+  manager. Never another person's Assistant chat or workflow run, which it can't read.
 
 **Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
 
 **What Dispand does:** a manager is trusted with the workspace. A tool pointed at another origin
 loses its saved headers, a runner's own config bounds what the server may make it run, and a
-runner runs a plugin's code only on its own record or, in the container runner, in a worker.
+runner runs a plugin's code only on its own record, on its local native opt-in or, in the container runner, in a worker.
 [services.md](services.md), [runner.md](runner.md), [plugins.md](plugins.md).
 
 ## The organization's owner
 
 **Reaches:** every workspace of the organization as its manager, its files limit and data
-retention, and invitations that let a new account set a password. Not another person's Assistant
+retention, its members (assigning them to workspaces, removing, archiving and restoring them),
+handing over ownership, and invitations that let a new account set a password. Not another person's Assistant
 chats through the app.
 
 ## Authors of what agents read

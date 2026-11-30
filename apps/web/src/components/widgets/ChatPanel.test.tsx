@@ -291,6 +291,34 @@ test("while the chat's question waits, sending is off with a hint", async () => 
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").disabled).toBe(true);
 });
 
+test("an emptied chat still shows a question waiting in it, which the hint under its closed composer points to", async () => {
+  const snap = snapshot([
+    {
+      id: "q1",
+      about: null,
+      proposalId: null,
+      proposal: null,
+      rootId: null,
+      runId: "run_1",
+      stepRunId: "s_chat",
+      placement: "chat",
+      status: "pending",
+      answer: null,
+      createdAt: at,
+      payload: { kind: "choice", questions: [{ question: "Who?", header: "Who", options: [{ label: "Me" }], multiSelect: false }] },
+    },
+  ]);
+  snap.run = { ...snap.run, status: "succeeded", finishedAt: at, contentRemovedAt: at };
+  Object.assign(snap.steps[0]!, { status: "succeeded", finishedAt: at });
+  // An ended run's snapshot is read again once its stream ends.
+  fake.runs.get.mockResolvedValue(snap);
+  fake.runs.stream.mockImplementation(streamOf(snap));
+  mount("run_1");
+  expect(await screen.findByText(/^Retention removed this conversation's content/)).toBeTruthy();
+  expect(screen.getByText("Who?")).toBeTruthy();
+  expect(screen.getByText("Answer the question above to continue.")).toBeTruthy();
+});
+
 test("a first message that fails after the run started is kept and goes to that run on retry", async () => {
   fake.runs.start.mockResolvedValue({ runId: "run_1" });
   fake.runs.sendChat.mockRejectedValueOnce(new Error("The runner is offline")).mockResolvedValueOnce({});
@@ -444,6 +472,18 @@ function steerableSnapshot(steering: { interruptsTools: boolean } | undefined, q
   if (steering) snap.steps[0]!.steering = steering;
   return snap;
 }
+
+test("an emptied chat lists none of its queued messages, and says retention removed why it stopped", async () => {
+  const snap = busySnapshot([{ state: "failed", text: "" }]);
+  snap.run = { ...snap.run, status: "failed", finishedAt: at, contentRemovedAt: at };
+  Object.assign(snap.steps[0]!, { status: "failed", turnStatus: "idle", turnId: null, finishedAt: at });
+  fake.runs.get.mockResolvedValue(snap);
+  fake.runs.stream.mockImplementation(streamOf(snap));
+  mount("run_1");
+  expect(await screen.findByText("The conversation stopped. Retention removed its reason with its content.")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull();
+  expect(screen.queryByText(/^Not sent/)).toBeNull();
+});
 
 test.each([
   [true, "Interrupt and send", "Stops the agent's running tool and sends this message into its turn"],

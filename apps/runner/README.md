@@ -116,10 +116,10 @@ docker exec -it dispand-runner dispand-runner model-key anthropic   # or openai
 A session's tools (the Job's, tools by URL, runner tools) are connected by the supervisor and
 reach the CLI only over its own channel, each call after the permission broker
 (`src/sandbox/tools.ts`). Command and model discovery run in a scratch worker, and a plugin's server
-(code from Dispand) in a worker of its own, its files read-only. Skills don't reach a worker
-yet: those sessions are refused. The sandbox's tests run on real gVisor in `.github/workflows/runner-sandbox.yml`
+(code from Dispand) in a worker of its own, its files read-only. A session's skill packages are
+written by the supervisor and mounted read-only in its worker, that session's folder alone. The sandbox's tests run on real gVisor in `.github/workflows/runner-sandbox.yml`
 (`DISPAND_SANDBOX_RUNTIME=runsc DISPAND_SANDBOX_IMAGE=<worker image> vitest run test/sandbox`;
-`runc` works locally for the contract test).
+`runc` works locally for the contract test and the Claude Code cases).
 
 ## Configuration
 
@@ -355,7 +355,8 @@ tool's page.
   it send subscription-mode requests, and the relay swaps the subscription's token in. The relay
   sends only Codex's `POST /responses` and Claude Code's `POST /v1/messages`, and refuses the rest
   (Claude Code's `HEAD /api/hello` too) without ending the turn. Schedules, triggers, other people's Jobs and the
-  other unattended work never do: they use the runner's model key, and wait without one.
+  other unattended work never do: they use the runner's model key, and fail without one, naming
+`dispand-runner model-key`.
 
 ## Development
 

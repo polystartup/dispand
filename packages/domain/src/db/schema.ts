@@ -86,10 +86,13 @@ export const organizations = pgTable(
     personRetentionDays: integer("person_retention_days").notNull().default(90),
     // Days Audit rows are kept in every workspace of the organization (`audit/sweep.ts`).
     auditRetentionDays: integer("audit_retention_days").notNull().default(730),
+    // Days the content of runs, row change events and polled items is kept before retention removes it, their records staying.
+    contentRetentionDays: integer("content_retention_days").notNull().default(90),
   },
   (t) => [
     check("organizations_person_retention_range", sql`${t.personRetentionDays} between 1 and 3650`),
     check("organizations_audit_retention_range", sql`${t.auditRetentionDays} between 1 and 3650`),
+    check("organizations_content_retention_range", sql`${t.contentRetentionDays} between 1 and 3650`),
   ],
 );
 
@@ -151,11 +154,17 @@ export const workspaceInvitations = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     role: text("role", { enum: WORKSPACE_ROLES }).notNull(),
-    tokenHash: text("token_hash").notNull().unique(),
+    // An invitation to several workspaces is one row per workspace, all with the same token.
+    tokenHash: text("token_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // On each row of an invitation to several workspaces: all of them as issued, so a workspace deleted since is still named.
+    invited: jsonb("invited").$type<InvitedWorkspace[]>(),
   },
-  (t) => [unique().on(t.workspaceId, t.email), oneOf(t.role, WORKSPACE_ROLES)],
+  (t) => [unique().on(t.workspaceId, t.email), unique().on(t.tokenHash, t.workspaceId), oneOf(t.role, WORKSPACE_ROLES)],
 );
+
+/** One workspace of an invitation as its owner issued it. */
+export type InvitedWorkspace = { workspaceId: string; workspaceName: string; role: (typeof WORKSPACE_ROLES)[number] };
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -510,6 +519,10 @@ export const roots = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // The roots a run started: a chat keeps its record while one of them is live (`retention/records.ts`).
+    index("roots_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
     index("roots_paused_idx")
       .on(t.ownerId)
       .where(sql`${t.state} = 'paused'`),
@@ -568,12 +581,27 @@ export const runs = pgTable(
     spanId: text("span_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // A failure seen to (`jobs/failures.ts`): when and by whom (its person, or a manager of its workspace). Its status stays failed.
+    failureAcknowledgedAt: timestamp("failure_acknowledged_at", { withTimezone: true }),
+    failureAcknowledgedBy: text("failure_acknowledged_by").references(() => user.id, { onDelete: "set null" }),
+    // When retention last removed its content: what the run held before then is gone, its record stays.
+    contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
+    // The runs whose content retention hasn't removed: what its sweep looks through.
+    index("runs_content_idx")
+      .on(t.finishedAt)
+      .where(sql`${t.contentRemovedAt} is null`),
+    // The ended runs, oldest first: what the sweep of records past the Audit's period looks through.
+    index("runs_finished_idx")
+      .on(t.finishedAt)
+      .where(sql`${t.finishedAt} is not null`),
     index("runs_agent_idx").on(t.agentId, t.createdAt),
     index("runs_status_idx").on(t.status),
     index("runs_root_idx").on(t.rootId),
+    // A person's runs in a workspace, newest first (`runs.list`, read backwards, and its cursor).
+    index("runs_owner_idx").on(t.ownerId, t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
   ],
@@ -657,7 +685,14 @@ export const triggerFires = pgTable(
     message: text("message"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique().on(t.triggerId, t.scheduledFor), oneOf(t.status, SCHEDULE_FIRE_STATUSES)],
+  (t) => [
+    unique().on(t.triggerId, t.scheduledFor),
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("trigger_fires_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
+    oneOf(t.status, SCHEDULE_FIRE_STATUSES),
+  ],
 );
 
 /** A schedule-triggered workflow's next fire; the scheduler claims due rows. */
@@ -693,7 +728,14 @@ export const scheduleFires = pgTable(
     message: text("message"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique().on(t.workflowId, t.scheduledFor), oneOf(t.status, SCHEDULE_FIRE_STATUSES)],
+  (t) => [
+    unique().on(t.workflowId, t.scheduledFor),
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("schedule_fires_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
+    oneOf(t.status, SCHEDULE_FIRE_STATUSES),
+  ],
 );
 
 /** One node of a run: the trigger or a step. A node with a session has one harness session. */
@@ -754,6 +796,12 @@ export const stepRuns = pgTable(
     placement: jsonb("placement").$type<Placement>(),
     // The native plugins its last start or resume named (`cli-harness.ts`), by id and their name then: ids and names only.
     nativePlugins: jsonb("native_plugins").$type<{ pluginId: string; name: string }[]>(),
+    // The tokens its cloud session's model calls used, summed as the provider counted them (`cloud/runner.ts`):
+    // input includes the cached part, read from or written to the cache. Null: no call reported any (a runner session).
+    inputTokens: bigint("input_tokens", { mode: "number" }),
+    outputTokens: bigint("output_tokens", { mode: "number" }),
+    cacheReadTokens: bigint("cache_read_tokens", { mode: "number" }),
+    cacheWriteTokens: bigint("cache_write_tokens", { mode: "number" }),
   },
   (t) => [
     unique().on(t.runId, t.nodeId, t.iteration),
@@ -803,6 +851,9 @@ export const messages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     // User messages: when the hub wrote them to the runner (null: resent on recovery).
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    // User messages: when the hub first wrote them to a session, kept when a lost session's delivery is
+    // forgotten (`unconfirm`): a fresh session is told only those written before the agent's last answer.
+    writtenAt: timestamp("written_at", { withTimezone: true }),
     // The delivery under way that claimed it (`Engine.claimInputs`): its engine's id, then its own.
     delivering: text("delivering"),
   },
@@ -851,7 +902,13 @@ export const artifacts = pgTable(
     replaces: text("replaces"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("artifacts_run_idx").on(t.runId), oneOf(t.format, ARTIFACT_FORMATS)],
+  (t) => [
+    index("artifacts_run_idx").on(t.runId),
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("artifacts_step_idx").on(t.stepRunId),
+    index("artifacts_message_idx").on(t.messageId),
+    oneOf(t.format, ARTIFACT_FORMATS),
+  ],
 );
 
 /**
@@ -930,7 +987,11 @@ export const cloudSessions = pgTable(
     lastEvent: jsonb("last_event").$type<CloudEvent>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [oneOf(t.status, CLOUD_SESSION_STATUSES)],
+  (t) => [
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("cloud_sessions_step_idx").on(t.stepRunId),
+    oneOf(t.status, CLOUD_SESSION_STATUSES),
+  ],
 );
 
 export const QUESTION_STATUSES = ["pending", "answered", "expired"] as const;
@@ -1071,6 +1132,10 @@ export const questions = pgTable(
     consent: jsonb("consent").$type<Consent>(),
   },
   (t) => [
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("questions_step_idx")
+      .on(t.stepRunId)
+      .where(sql`${t.stepRunId} is not null`),
     unique().on(t.sessionId, t.runnerQuestionId),
     index("questions_run_idx").on(t.runId),
     index("questions_consult_run_idx").on(t.consultRunId),
@@ -1209,8 +1274,21 @@ export const events = pgTable(
     rootId: text("root_id").references(() => roots.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    // When retention removed its values (`before`, `after`), its record staying.
+    contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
+    index("events_content_idx")
+      .on(t.createdAt)
+      .where(sql`${t.contentRemovedAt} is null`),
+    // The root of a row change still to match: a chat that started it keeps its record (`retention/records.ts`).
+    index("events_root_pending_idx")
+      .on(t.rootId)
+      .where(sql`${t.processedAt} is null`),
+    // The writer of a row change still to match: a run it names keeps its record (`retention/records.ts`).
+    index("events_writer_idx")
+      .on(sql`(${t.actor}->>'runId')`)
+      .where(sql`${t.processedAt} is null`),
     index("events_unprocessed_idx")
       .on(t.createdAt)
       .where(sql`${t.processedAt} is null`),
@@ -1246,6 +1324,10 @@ export const eventFires = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }),
   },
   (t) => [
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("event_fires_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
     unique().on(t.triggerId, t.eventId),
     index("event_fires_deferred_idx")
       .on(t.createdAt)
@@ -1309,9 +1391,18 @@ export const pollItems = pgTable(
     message: text("message"),
     // When its Job was created: what the rate cap counts.
     startedAt: timestamp("started_at", { withTimezone: true }),
+    // When retention removed its content; the row stays, so the item is never taken for new.
+    contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
+    // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
+    index("poll_items_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
     unique().on(t.triggerId, t.itemId),
+    index("poll_items_content_idx")
+      .on(t.firstSeen)
+      .where(sql`${t.contentRemovedAt} is null`),
     index("poll_items_deferred_idx")
       .on(t.firstSeen)
       .where(sql`${t.status} = 'deferred'`),

@@ -12,6 +12,7 @@ import {
 } from "./model-client.ts";
 
 const DEFAULT_MAX_TOKENS = 64_000;
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 // Messages API. No `temperature`: API version 2026-10-21 refuses sampling parameters; `effort`
 // takes its place. Thinking is adaptive and its blocks go back unchanged in `raw`.
@@ -29,6 +30,10 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
   });
   return {
     async turn({ system, items, tools, signal, onText }) {
+      // A thinking block holds only after the very messages it was written after: once some are left
+      // out (`budgetContext`), the API is asked to drop the blocks that no longer hold, rather than
+      // refuse the call. Only then: it costs the model's thinking again.
+      const trimmed = items.some((x) => x.role === "user" && x.omission);
       const stream = client.messages.stream(
         {
           model: h.model,
@@ -46,11 +51,14 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
                 tool_choice: { type: "auto" as const },
               }
             : {}),
-          thinking: { type: "adaptive" },
+          // `block_binding` is in the SDK's beta types only.
+          thinking: trimmed
+            ? ({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } as Anthropic.ThinkingConfigAdaptive)
+            : { type: "adaptive" },
           ...(h.effort ? { output_config: { effort: h.effort } } : {}),
           cache_control: { type: "ephemeral" },
         },
-        { signal },
+        { signal, ...(trimmed ? { headers: { "anthropic-beta": BINDING_BETA } } : {}) },
       );
       // Tool input as the model wrote it, so a cut or malformed one is seen as such (the SDK's
       // own parse is tolerant and would hand back a partial object).
@@ -74,6 +82,8 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
         usage: {
           input: message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0),
           output: message.usage.output_tokens,
+          cacheRead: message.usage.cache_read_input_tokens ?? 0,
+          cacheWrite: message.usage.cache_creation_input_tokens ?? 0,
         },
       };
     },

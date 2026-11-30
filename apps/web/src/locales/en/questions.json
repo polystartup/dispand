@@ -428,7 +428,7 @@
     "agentEmptyText": "When another agent asks it something, it shows up here, answered by a Job of this agent.",
     "failed": "Could not load the Inbox.",
     "emptyTitle": "Nothing waits for you",
-    "emptyText": "When an agent needs an answer or an approval, it shows up here.",
+    "emptyText": "When an agent needs an answer or an approval, or one of your runs fails, it shows up here.",
     "waiting": "Waiting for you",
     "done": "Done",
     "browser": {
@@ -472,5 +472,17 @@
     "recovery": "Answered. The action is paused and needs recovery before it can continue.",
     "ended": "Answered. The Job ended before the subscriber continued with this answer.",
     "answeredByOther": "Answered by someone else"
+  },
+  "failure": {
+    "section": "Failed",
+    "tag": "Failed",
+    "label": "Failure of {{from}}",
+    "at_one": "Failed on {{when}}",
+    "at_other": "Failed {{count}} times, last on {{when}}",
+    "acknowledge": "Acknowledge",
+    "acknowledgeFailed": "Could not acknowledge it. Try again.",
+    "hint_one": "It leaves the Inbox; the run stays failed.",
+    "hint_other": "They leave the Inbox; the runs stay failed.",
+    "loadFailed": "Could not load your failed runs."
   }
 }

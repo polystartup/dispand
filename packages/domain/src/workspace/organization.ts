@@ -11,6 +11,7 @@ import { message } from "../messages/index.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
 import { removeAssignments } from "./people.ts";
+import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
@@ -256,10 +257,14 @@ const restoreMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
 /** Days kept: 1 to 3650 (ten years). */
 const Days = z.number().int().min(1).max(3650);
 
-/** The organization's data retention: days a deleted person is kept before the nightly purge, and days Audit rows are kept. */
+/**
+ * The organization's data retention: days a deleted person is kept before the nightly purge, days
+ * Audit rows are kept, and days the content of runs, events and polled items is kept, their records
+ * staying (`docs/architecture/retention.md`).
+ */
 const retention = orgOwnerProcedure.handler(async ({ context }) => {
   const [row] = await context.db
-    .select({ personDays: organizations.personRetentionDays, auditDays: organizations.auditRetentionDays })
+    .select({ personDays: organizations.personRetentionDays, auditDays: organizations.auditRetentionDays, contentDays: organizations.contentRetentionDays })
     .from(organizations)
     .where(eq(organizations.id, context.access.organizationId));
   if (!row) throw missing();
@@ -268,18 +273,30 @@ const retention = orgOwnerProcedure.handler(async ({ context }) => {
 
 /**
  * Sets the organization's data retention, for all its workspaces. Shortening it deletes archived
- * people and their Assistants sooner, or erases the trail of what agents did: its owner's only, never
- * a Job's, and recorded in every workspace.
+ * people and their Assistants sooner, erases the trail of what agents did, or removes what runs said
+ * sooner: its owner's only, never a Job's, and recorded in every workspace.
  */
-const setRetention = orgOwnerProcedure.input(z.object({ personDays: Days, auditDays: Days })).handler(({ context, input }) =>
+const setRetention = orgOwnerProcedure.input(z.object({ personDays: Days, auditDays: Days, contentDays: Days })).handler(({ context, input }) =>
   asOwner(context, async (tx) => {
     await tx
       .update(organizations)
-      .set({ personRetentionDays: input.personDays, auditRetentionDays: input.auditDays })
+      .set({ personRetentionDays: input.personDays, auditRetentionDays: input.auditDays, contentRetentionDays: input.contentDays })
       .where(eq(organizations.id, context.access.organizationId));
     await auditedEverywhere(tx, context, "workspace.retentionChanged", {});
     return input;
   }),
 );
 
-export const organization = { directory, assign, unassign, removeMember, archiveMember, archived, restoreMember, transferOwnership, retention, setRetention };
+export const organization = {
+  directory,
+  assign,
+  unassign,
+  invite: inviteToWorkspaces,
+  removeMember,
+  archiveMember,
+  archived,
+  restoreMember,
+  transferOwnership,
+  retention,
+  setRetention,
+};

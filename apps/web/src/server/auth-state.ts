@@ -1,6 +1,7 @@
 import { getRequestHeaders, setResponseHeader } from "@tanstack/react-start/server";
 import { resolveLanguage } from "../lib/i18n.ts";
 import { organizationRefusalOf } from "../lib/organization-refusal.ts";
+import { BUILD_ID } from "./build-id.ts";
 
 /**
  * Setup and session state, used by the route guards (on the server and on navigation), and the
@@ -19,7 +20,7 @@ export async function authState() {
     path: ["auth", "status"],
   });
   const acceptLanguage = headers.get("accept-language");
-  if (needsSetup) return { needsSetup, enrollsAccounts, user: null, workspaces: [], language: resolveLanguage(null, acceptLanguage) };
+  if (needsSetup) return { needsSetup, enrollsAccounts, user: null, workspaces: [], language: resolveLanguage(null, acceptLanguage), build: BUILD_ID };
   const { headers: fresh, response: session } = await auth.api.getSession({ headers, returnHeaders: true });
   // A refreshed session cookie has to reach the browser.
   const cookies = fresh.getSetCookie();
@@ -35,6 +36,7 @@ export async function authState() {
     user: session ? { name: session.user.name, email: session.user.email, language } : null,
     workspaces,
     language: resolveLanguage(language, acceptLanguage),
+    build: BUILD_ID,
   };
 }
 

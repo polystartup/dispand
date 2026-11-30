@@ -3,6 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, eq, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { cloudSessions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
@@ -35,9 +36,18 @@ import {
   submitOutputsSpec,
   TEXTS,
 } from "./builtins.ts";
-import { createModelClient, retryDelay } from "./clients.ts";
-import { budgetFiles, type ChatItem, type ClientHarness, type ModelClient, type ModelTurn, type ToolCall, type ToolSpec } from "./model-client.ts";
-import { DEFAULT_BASE_URLS } from "./models.ts";
+import { contextTooLong, createModelClient, retryDelay } from "./clients.ts";
+import {
+  budgetContext,
+  budgetFiles,
+  type ChatItem,
+  type ClientHarness,
+  type ModelClient,
+  type ModelTurn,
+  type ToolCall,
+  type ToolSpec,
+} from "./model-client.ts";
+import { contextBudget, DEFAULT_BASE_URLS } from "./models.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -76,9 +86,17 @@ export function combineToolCallers(...callers: ToolCaller[]): ToolCaller {
 const traces = tracer("cloud");
 const counts = meter("cloud");
 
-/** One model call in a span: the harness's kind, how the turn ended and how many tools it asked for; never the prompt or the answer. */
-function modelCall(kind: string, sessionId: string, turn: () => Promise<ModelTurn>): Promise<ModelTurn> {
-  return traces.startActiveSpan("model.turn", { attributes: { "dispand.harness.kind": kind, "dispand.session.id": sessionId } }, async (span) => {
+/**
+ * One model call in a span: the harness's kind, how many history items `budgetContext` left out,
+ * how the turn ended and how many tools it asked for; never the prompt or the answer.
+ */
+function modelCall(kind: string, sessionId: string, omitted: number, turn: () => Promise<ModelTurn>): Promise<ModelTurn> {
+  if (omitted > 0)
+    counts
+      .counter("dispand.model.trimmed_calls", { description: "Model calls of a cloud session sent with earlier history left out" })
+      .add(1, { "dispand.harness.kind": kind });
+  const attributes = { "dispand.harness.kind": kind, "dispand.session.id": sessionId, "dispand.model.items_omitted": omitted };
+  return traces.startActiveSpan("model.turn", { attributes }, async (span) => {
     const started = performance.now();
     let result = "error";
     try {
@@ -116,8 +134,13 @@ export const noTools: ToolCaller = {
 type Row = typeof cloudSessions.$inferSelect;
 type Patch = Partial<Omit<Row, "id" | "seq" | "lastEvent">>;
 type Handler = (sessionId: string, event: CloudEvent, seq: number) => Promise<void>;
-/** A session's loop in this process: `retries` counts the model calls retried since the last that succeeded (`retryDelay`). */
-type Execution = { controller: AbortController; text: string; turnId: string; retries: number };
+/**
+ * A session's loop in this process: `retries` counts the model calls retried since the last that
+ * succeeded (`retryDelay`). `contextCap` lowers the context budget once a provider refused a call
+ * as too long (`contextTooLong`), for the rest of the loop; `shrunk`: the call under way was made
+ * again for that already.
+ */
+type Execution = { controller: AbortController; text: string; turnId: string; retries: number; contextCap?: number; shrunk?: boolean };
 
 /** A provider may finish after cancellation; its detached result cannot write into the next turn. */
 async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
@@ -143,6 +166,7 @@ export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; ba
   const status = (err as { status?: unknown } | null)?.status;
   if (status === 401 || status === 403) return stored("cloud.fail.keyRefused");
   if (status === 429) return stored("cloud.fail.rateLimited");
+  if (contextTooLong(err)) return stored("cloud.fail.contextTooLong");
   if (typeof status === "number") return stored("cloud.fail.providerError", { status });
   const base = h.baseUrl ?? (h.kind === "openai-compatible" ? "" : DEFAULT_BASE_URLS[h.kind]);
   try {
@@ -611,6 +635,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       });
     });
     let turn: ModelTurn;
+    let sentTokens = 0;
     try {
       const { specs, names } = await this.specs(row.id);
       // The agent's skills as they are now, read at every turn like its tools.
@@ -625,12 +650,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ...(skills.length > 0 ? [readSkillSpec] : []),
         ...specs.map((s) => ({ ...s.spec, name: names.toName(s.key) })),
       ];
-      const sent = await this.withFileBytes(workspaceId ?? "", items, harness.kind);
-      turn = await modelCall(harness.kind, id, () =>
+      const system = [harness.systemPrompt, start.systemPrompt, skillsPrompt(skills)].filter(Boolean).join("\n\n");
+      const fit = budgetContext(await this.withFileBytes(workspaceId ?? "", items, harness.kind), {
+        budget: Math.min(contextBudget(harness), execution.contextCap ?? Infinity),
+        system,
+        tools,
+        pdf: harness.kind !== "openai-compatible",
+      });
+      sentTokens = fit.tokens;
+      turn = await modelCall(harness.kind, id, fit.omitted, () =>
         cancellable(execution.controller.signal, () =>
           this.client(harness).turn({
-            system: [harness.systemPrompt, start.systemPrompt, skillsPrompt(skills)].filter(Boolean).join("\n\n"),
-            items: sent,
+            system,
+            items: fit.items,
             tools,
             signal: execution.controller.signal,
             onText: text.push,
@@ -650,11 +682,25 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         await sleep(wait, undefined, { signal: execution.controller.signal });
         return;
       }
+      // Too long for the model: made again at once, once, with half of what was sent (the limit
+      // known for the model, or the default for one unknown, was too high).
+      if (!execution.text && !execution.shrunk && sentTokens > 0 && contextTooLong(err)) {
+        execution.shrunk = true;
+        execution.contextCap = Math.floor(sentTokens / 2);
+        counts
+          .counter("dispand.model.context_retries", {
+            description: "Model calls of a cloud session made again with less history after the provider found them too long",
+          })
+          .add(1, { "dispand.harness.kind": harness.kind });
+        return;
+      }
       await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: providerError(err, harness) }));
       return;
     }
     await text.done();
     execution.retries = 0;
+    execution.shrunk = false;
+    await this.countUsage(row.stepRunId, turn.usage);
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
@@ -672,6 +718,26 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (now.reminded) return this.emit(id, { items: after, status: "done" }, { type: "error", message: stored("engine.fail.noOutputs") });
       return this.write(id, { items: [...after, { role: "user", text: TEXTS.reminder(fields) }], reminded: true });
     });
+  }
+
+  /**
+   * Adds a model call's tokens to its step, outside the session's lock: the call was made, whatever
+   * the session does next. Only counts that can be (an endpoint of the owner's can send anything).
+   */
+  private async countUsage(stepRunId: string, usage: ModelTurn["usage"]) {
+    if (!usage) return;
+    const { input, output, cacheRead = 0, cacheWrite = 0 } = usage;
+    if (![input, output, cacheRead, cacheWrite].every((n) => Number.isSafeInteger(n) && n >= 0)) return;
+    const add = (column: AnyPgColumn, n: number) => sql`coalesce(${column}, 0) + ${n}`;
+    await this.db
+      .update(stepRuns)
+      .set({
+        inputTokens: add(stepRuns.inputTokens, input),
+        outputTokens: add(stepRuns.outputTokens, output),
+        cacheReadTokens: add(stepRuns.cacheReadTokens, cacheRead),
+        cacheWriteTokens: add(stepRuns.cacheWriteTokens, cacheWrite),
+      })
+      .where(eq(stepRuns.id, stepRunId));
   }
 
   /** One tool call of the model's last answer: answered at once, asked about, or run. */

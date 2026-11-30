@@ -34,7 +34,7 @@ async function twoWorkspaces() {
   let n = 0;
   const id = (prefix: string) => `${prefix}_${++n}`;
   /** A run in B, with `status`, and a step of it. */
-  const run = async (status: "running" | "succeeded", step: Partial<typeof stepRuns.$inferInsert> = {}) => {
+  const run = async (status: "running" | "succeeded" | "failed", step: Partial<typeof stepRuns.$inferInsert> = {}) => {
     const runId = id("run");
     await base.db.insert(runs).values({ id: runId, workspaceId: b.workspaceId, ownerId, workflowId: inB.workflowId, version: 1, status });
     const stepId = id("step");
@@ -116,6 +116,7 @@ const cases: [string, Listing, (f: Fixture) => Promise<unknown>][] = [
   ],
   ["a step queued for a slot", recoverScopes, async (f) => f.run("succeeded", { queuedAt: PAST, queueClass: "new" })],
   ["a step handed a slot to deliver", recoverScopes, async (f) => f.run("succeeded", { working: true, pendingAction: { kind: "deliver" } as never })],
+  ["a step an ended run left running with no session", recoverScopes, async (f) => f.run("failed", { status: "running" })],
   [
     "a held step of a root that went on",
     recoverScopes,

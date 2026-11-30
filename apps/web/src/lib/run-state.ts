@@ -54,10 +54,12 @@ export function canReopen(state: RunSnapshot | null): boolean {
 
 /**
  * Whether nothing in the run changes any more. A failed run may still have steps at work (parallel
- * branches go on after one fails): their results and questions still come.
+ * branches go on after one fails): their results and questions still come. A checkpoint's Approval
+ * still to answer outlives its run (emptied too): its answer is still to come. The run's own
+ * questions expire as it ends.
  */
 export function runOver(state: RunSnapshot | null): boolean {
-  if (canReopen(state)) return false;
+  if (canReopen(state) || state?.questions.some((q) => q.status === "pending" && q.rootId)) return false;
   if (state?.run.status === "succeeded") return true;
   return state?.run.status === "failed" && !state.steps.some((s) => s.status === "running" || s.status === "waiting");
 }

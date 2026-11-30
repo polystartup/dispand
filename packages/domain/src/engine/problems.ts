@@ -1,7 +1,7 @@
 import { SessionStart, TEXT } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
 import type { Placement, runners } from "../db/schema.ts";
-import { personalOnly } from "../runners/grants.ts";
+import { personalOnly, PROVIDER } from "../runners/grants.ts";
 import { type MessageKey, stored } from "../messages/index.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
@@ -39,14 +39,20 @@ export function startProblem(harness: CliHarness, { runKey, ...start }: StartPar
 }
 
 /**
- * Why the runner can't run this CLI, as it last reported it (`hello.clis`); null when it can or
- * hasn't reported yet. The runner checks Codex's sign-in once, when it starts.
+ * Why the runner can't run this CLI on the workspace's credential, as it last reported it
+ * (`hello.clis`); null when it can or hasn't reported yet. The runner checks Codex's sign-in once,
+ * when it starts. A container runner (`clis.sandboxed`) signs its workers in to no CLI: they run on
+ * its model key for the CLI's provider, which `dispand-runner model-key` sets there.
  */
 export function cliProblem(kind: string, runner: Pick<RunnerRow, "name" | "clis" | "lastSeenAt">): string | null {
-  if (kind !== "codex" || runner.lastSeenAt === null) return null;
-  if (!runner.clis.codex) return stored("engine.fail.codexMissing", { runner: runner.name });
+  if (runner.lastSeenAt === null) return null;
+  const { codex, modelKeys, sandboxed } = runner.clis;
+  if (kind === "codex" && !codex) return stored("engine.fail.codexMissing", { runner: runner.name });
+  const provider = kind in PROVIDER ? PROVIDER[kind as keyof typeof PROVIDER] : null;
+  const keyed = provider !== null && !!modelKeys?.includes(provider);
+  if (sandboxed) return provider && !keyed ? stored("engine.fail.modelKeyMissing", { runner: runner.name, provider }) : null;
   // A runner whose workers use its own OpenAI key needs no Codex login.
-  if (!runner.clis.codex.signedIn && !runner.clis.modelKeys?.includes("openai")) return stored("engine.fail.codexSignIn", { runner: runner.name });
+  if (kind === "codex" && codex && !codex.signedIn && !keyed) return stored("engine.fail.codexSignIn", { runner: runner.name });
   return null;
 }
 

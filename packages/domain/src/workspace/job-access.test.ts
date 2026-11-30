@@ -54,7 +54,7 @@ test("a signed-in person's job reads follow current workspace access, including 
   expect(snapshot.run.id).toBe(runId);
   expect(snapshot.queue).toEqual([]);
   await expect(get("workflow-run")).rejects.toMatchObject(missing);
-  await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({ canManage: false });
+  await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({ canManage: false, acknowledged: null, canAcknowledge: false });
   await expect(call(router.jobs.def, { runId }, { context })).resolves.toEqual(def);
   await expect(call(router.jobs.get, { id: runId }, { context })).resolves.toMatchObject({ id: runId });
   // The original job owner still needs current access to the workspace.

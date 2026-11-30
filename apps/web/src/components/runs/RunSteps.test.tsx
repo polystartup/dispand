@@ -106,6 +106,19 @@ test("without the list's value the iterations are numbered without a total", () 
   expect(screen.getAllByText(/^Iteration \d/).map((s) => s.textContent)).toEqual(["Iteration 1"]);
 });
 
+test("a step whose content retention removed says how many messages it had, and shows none", () => {
+  const messages = ["m1", "m2"].map((id) => ({ id, runId: "run_1", stepRunId: "s0", role: "user", text: "", createdAt: new Date(2026, 10, 7) }));
+  render(
+    <RunSteps
+      state={{ ...snapshot([row("s0", "n_brief", 0)]), run: { contentRemovedAt: new Date(2026, 11, 7) }, messages } as unknown as RunSnapshot}
+      def={workflow()}
+      agentNames={new Map()}
+    />,
+  );
+  expect(screen.getByText("2 messages, removed by retention")).toBeTruthy();
+  expect(screen.queryByText(/^Transcript/)).toBeNull();
+});
+
 test("a consult is not listed among a step's questions: the Consults section shows it", () => {
   seconds = 0;
   const q = (id: string, payload: unknown) =>
@@ -221,6 +234,14 @@ test("a personal step lists the native plugins its session got; a workspace step
   expect(within(personal!).getByText("Native plugins: Forge, Notes")).toBeTruthy();
   expect(within(workspace!).queryByText(/Native plugins/)).toBeNull();
   expect(within(none!).queryByText(/Native plugins/)).toBeNull();
+});
+
+test("a cloud step shows its model tokens; a step without any doesn't", () => {
+  seconds = 0;
+  show([row("s0", "n_brief", 0, { usage: { input: 12_345, output: 678, cacheRead: 10_000, cacheWrite: 90 } }), row("s1", "n_wrap", 0)]);
+  const [cloud, other] = screen.getAllByRole("region", { name: /./ });
+  expect(within(cloud!).getByText("Model tokens: 12,345 in, 678 out · cache: 10,000 read, 90 written")).toBeTruthy();
+  expect(within(other!).queryByText(/Model tokens/)).toBeNull();
 });
 
 test("a step's question waiting for its subscriber shows the consent prompt, open", () => {
