@@ -14,12 +14,12 @@ the organization (`workspace.retentionChanged`, no details).
 | --- | --- | --- | --- |
 | Deleted people | `person_retention_days` | 90 | How long an archived person is kept before the nightly purge deletes them (`workspace/purge.ts`, `dispand_purge_person`). |
 | Audit records | `audit_retention_days` | 730 | How long Audit rows are kept (`audit/sweep.ts`). |
-| Content | `content_retention_days` | 90 | How long a run's content is kept once the run has ended. |
+| Content | `content_retention_days` | 90 | How long a run's content is kept once the run has ended, and a row change's values and a polled item's content once recorded. |
 
 ## Content and records
 
 Content is what people, agents, tools and data said: what a run's transcript holds, what it was
-told, what it answered. A record is what happened: ids, kinds, statuses, times, counts, who or what
+told, what it answered, the values a row change carried, what a poll found. A record is what happened: ids, kinds, statuses, times, counts, who or what
 started it. Once content is older than its organization's content period, retention removes it and
 keeps the record, so run pages, the Audit and Your work still list what happened, and say that
 retention removed its content. Removing content keeps every row other rows point to, so ids,
@@ -70,3 +70,22 @@ the messages that carried them: once a message's `files` are emptied, the attach
 them at its next pass, as it does any Job file no message carries an hour after its Job ended. A
 runner keeps its CLI's own transcript files on its machine, outside the database: retention
 doesn't reach them.
+
+## Row changes and polled items
+
+The same sweep, in the same workspace's scope, then empties what triggers were given (spans
+`retention.events` and `retention.poll_items`), in batches
+of 1,000, each locked first (skipping any row a scheduler tick holds) and recorded in its
+transaction with one Audit row per workspace (`workspace.contentRemoved`, about the workspace, by
+the scheduler, with the count: `events` or `items`), until a batch comes back short. Both rows stay:
+an event is the record of a data change, and a polled item stays seen, so its poll never takes it
+for new and never starts a Job for it again. Each gets `content_removed_at`, with a partial index on
+the rows still holding their content.
+
+| Rows | Due | Removed | Kept |
+| --- | --- | --- | --- |
+| `events` | A row change, processed, recorded before the period, and no fire of it deferred (a deferred fire reads its values when it starts). A Job's or a Question's event (`job`, `interaction`) holds ids, kinds and statuses, the record itself: it is kept as it is and only marked, counted in its batch's Audit row and not in the metric | `before`, `after` (emptied) | Its ids, table, row, operation, changed fields' ids, actor, root cause and times |
+| `poll_items` | Seen before the period, and not deferred (waiting for its Job) | `content` (emptied) | Its ids, status, Job, refusal message and times, and its item id: what the poll knows it by, taken from the tool's answer at the trigger's `idPath` (a trigger that names its items by their content keeps that, as its Jobs' triggers do) |
+
+A started item's Job that fails on an error that may pass hands its item back only while it holds
+its content (`retryPollItem`): another Job would be told nothing of it.
