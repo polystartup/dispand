@@ -43,6 +43,7 @@
   "over": "This conversation is over",
   "answerAbove": "Answer the question above to continue.",
   "draftWhileWaiting": "You can draft a message here. Send it after each proposal has a decision.",
+  "answerAboveOver": "Your answer above decides whether the work this conversation started goes on. The conversation itself can't continue.",
   "newConversation": "New conversation",
   "send": "Send",
   "hintSend": "Enter to send · Shift+Enter for a new line",

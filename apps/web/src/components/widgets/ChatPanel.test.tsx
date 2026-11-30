@@ -291,7 +291,7 @@ test("while the chat's question waits, sending is off with a hint", async () => 
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").disabled).toBe(true);
 });
 
-test("an emptied chat still shows a question waiting in it, which the hint under its closed composer points to", async () => {
+test("an emptied chat still shows a question waiting in it, which the hint under its closed composer points to without promising it goes on", async () => {
   const snap = snapshot([
     {
       id: "q1",
@@ -316,7 +316,8 @@ test("an emptied chat still shows a question waiting in it, which the hint under
   mount("run_1");
   expect(await screen.findByText(/^Retention removed this conversation's content/)).toBeTruthy();
   expect(screen.getByText("Who?")).toBeTruthy();
-  expect(screen.getByText("Answer the question above to continue.")).toBeTruthy();
+  expect(screen.getByText(/^Your answer above decides whether the work this conversation started goes on/)).toBeTruthy();
+  expect(screen.queryByText("Answer the question above to continue.")).toBeNull();
 });
 
 test("a first message that fails after the run started is kept and goes to that run on retry", async () => {

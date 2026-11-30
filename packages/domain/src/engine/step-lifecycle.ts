@@ -229,6 +229,14 @@ export async function reopen(
   // Retain automatic continuation for a successful chat with history. A failure racing an
   // initial send needs a new submission from the owner before starting work again.
   if (!continueChat && !(run.status === "succeeded" && step.cliSessionId)) throw new EngineError("CLOSED", message("engine.chatOver"));
+  // Another step that failed after it started never waits again (only those that never started
+  // do, below): the run could never finish, so it stays over (`canReopen` in the web app agrees).
+  const [started] = await tx
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, run.id), ne(stepRuns.id, step.id), eq(stepRuns.status, "failed"), isNotNull(stepRuns.startedAt)))
+    .limit(1);
+  if (started) throw new EngineError("CLOSED", message("engine.chatOver"));
   let harness = step.harness;
   let sameHarness = true;
   let placement = step.placement;

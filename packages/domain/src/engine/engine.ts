@@ -3321,7 +3321,9 @@ export class Engine {
         run.trigger.type === "event" || run.trigger.type === "poll" || run.trigger.type === "consult" || run.trigger.type === "stem"
           ? run.trigger.outputs
           : undefined;
-      for (const action of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) })) {
+      for (const [i, action] of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) }).entries()) {
+        // An action before it may have failed the run (a start's `failNow`, a Tool's call): nothing more of the batch applies.
+        if (i > 0 && !ACTIVE_RUN.includes((await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status)) return;
         const out: Out[] = [];
         if (action.type === "finish") {
           await this.runTx(runId, (tx) => this.finishRun(tx, runId, action.status, null, out));

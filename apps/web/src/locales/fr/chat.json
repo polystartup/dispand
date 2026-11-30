@@ -43,6 +43,7 @@
   "over": "Cette conversation est terminée",
   "answerAbove": "Répondez à la question ci-dessus pour continuer.",
   "draftWhileWaiting": "Vous pouvez rédiger un message ici. Vous pourrez l’envoyer une fois que chaque proposition aura reçu une réponse.",
+  "answerAboveOver": "Votre réponse ci-dessus décide si le travail lancé par cette conversation continue. La conversation elle-même ne peut pas reprendre.",
   "newConversation": "Nouvelle conversation",
   "send": "Envoyer",
   "hintSend": "Entrée pour envoyer · Maj+Entrée pour un retour à la ligne",
