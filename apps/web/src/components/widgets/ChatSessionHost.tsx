@@ -21,6 +21,13 @@ type Step = RunSnapshot["steps"][number];
 /** What the server answers a message for a chat that is over: an ended chat, or one retention emptied. */
 const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
 
+/** Whether the server refused a send because the chat is over. Emptied while it was open, its page reads it again. */
+function closedBy(err: unknown, runId: string | null | undefined): boolean {
+  const key = (err as { data?: { key?: string } } | null)?.data?.key ?? "";
+  if (key === "engine.chatRemoved" && runId) void refreshRun(runId);
+  return CLOSED.has(key);
+}
+
 /**
  * Whether the chat takes a message: a new one, or one going or that may continue. Never once
  * retention removed its content, whatever its steps were left as.
@@ -147,7 +154,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
-      setError(CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "") ? { closed: true } : reason);
+      setError(closedBy(err, runId) ? { closed: true } : reason);
       // The library returns the submitted draft, including files and quote, without losing newer typing.
       throw new MessageNotSentError(reason);
     } finally {

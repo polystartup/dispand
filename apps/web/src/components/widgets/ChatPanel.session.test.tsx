@@ -208,16 +208,16 @@ test("stopping in the background retains its draft, quote, file and skill in the
 });
 
 test("a chat whose content retention removed takes no message, whatever its steps were left as", async () => {
+  const emptied = (runId: string) => {
+    const s = snapshot(runId);
+    return { ...s, run: { ...s.run, status: "failed" as const, contentRemovedAt: at }, steps: [{ ...s.steps[0]!, status: "pending" as const }] };
+  };
+  // Its final snapshot is read once the stream ends, as for any run that is over.
+  fake.runs.get.mockImplementation(async ({ runId }: { runId: string }) => emptied(runId));
   fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }) =>
     (async function* () {
-      const emptied = snapshot(runId);
       // Its chat step left pending by a failed run: still the composer stays closed.
-      yield {
-        type: "snapshot",
-        ...emptied,
-        run: { ...emptied.run, status: "failed", contentRemovedAt: at },
-        steps: [{ ...emptied.steps[0]!, status: "pending" }],
-      };
+      yield { type: "snapshot", ...emptied(runId) };
     })(),
   );
   mountSession([{ surfaceKey: "left", runId: "run_1" }]);
