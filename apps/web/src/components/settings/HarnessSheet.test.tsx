@@ -27,7 +27,7 @@ test("HarnessSheet › the bypass hint follows the runner's kind: its container'
         <HarnessSheet harness={harness as never} runners={[runnerRow({ kind })]} onClose={() => {}} onSaved={() => {}} />
       </QueryClientProvider>,
     );
-    const hint = screen.getByText(/set allowBypass to true/).textContent!;
+    const hint = screen.getByText(/set allowBypass to true/).textContent;
     expect(hint).toContain(shown);
     if (hidden) expect(hint).not.toContain(hidden);
     if (kind === "unknown") expect(hint).toContain("in a container, in /var/lib/dispand-runner/.config/dispand-runner/config.json");
