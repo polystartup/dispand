@@ -144,13 +144,26 @@ test("a chat keeps its record while a Job of its root still goes on, and a poll'
   expect(await ids(db, runs)).toEqual(["run_next"]);
 });
 
-test("a record kept past the Audit's period holds no words: content goes at the earlier of the two periods", async () => {
+test("a 90-day Audit period keeps run records 730 days; a 1000-day one keeps them 1000", async () => {
+  const { db, ownerId, organizationId, workspaceId } = await ownerContext();
+  await db.insert(organizations).values({ id: "org_long" });
+  await db.insert(workspaces).values({ id: "ws_long", organizationId: "org_long" });
+  await db.update(organizations).set({ auditRetentionDays: 90 }).where(eq(organizations.id, organizationId));
+  await db.update(organizations).set({ auditRetentionDays: 1000 }).where(eq(organizations.id, "org_long"));
+  await endedRun(db, "run_short_100", { workspaceId, ownerId }, daysAgo(100));
+  await endedRun(db, "run_short_729", { workspaceId, ownerId }, daysAgo(729));
+  await endedRun(db, "run_short_731", { workspaceId, ownerId }, daysAgo(731));
+  await endedRun(db, "run_long_731", { workspaceId: "ws_long", ownerId }, daysAgo(731));
+  await endedRun(db, "run_long_999", { workspaceId: "ws_long", ownerId }, daysAgo(999));
+  await endedRun(db, "run_long_1001", { workspaceId: "ws_long", ownerId }, daysAgo(1001));
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 2 });
+  expect(await ids(db, runs)).toEqual(["run_long_731", "run_long_999", "run_short_100", "run_short_729"]);
+});
+
+test("a short Audit period prunes only the Audit: a run's content keeps to the content period", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
   await db.update(organizations).set({ auditRetentionDays: 30, contentRetentionDays: 90 }).where(eq(organizations.id, organizationId));
-  await db.insert(runs).values({ id: "run_chat", workspaceId, ownerId, version: 1, status: "succeeded", error: "words", finishedAt: daysAgo(40) });
-  await db.insert(roots).values({ id: "root_chat", workspaceId, ownerId, kind: "chat", runId: "run_chat" });
-  // A Job of its chat root still going keeps its record.
-  await db.insert(runs).values({ id: "run_child", workspaceId, ownerId, version: 1, status: "running", rootId: "root_chat" });
-  expect(await sweepContent(db, now)).toEqual({ runs: 1, events: 0, items: 0, records: 0 });
-  expect(await db.select({ error: runs.error }).from(runs).where(eq(runs.id, "run_chat"))).toEqual([{ error: null }]);
+  await db.insert(runs).values({ id: "run_40", workspaceId, ownerId, version: 1, status: "succeeded", error: "words", finishedAt: daysAgo(40) });
+  expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
+  expect(await db.select({ error: runs.error, removed: runs.contentRemovedAt }).from(runs)).toEqual([{ error: "words", removed: null }]);
 });

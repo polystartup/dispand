@@ -2,11 +2,12 @@ import { and, inArray, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { eventFires, events, pollItems, questions, roots, runs, stepRuns } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
-import { pastAuditPeriod } from "./period.ts";
+import { pastRecordPeriod } from "./period.ts";
 import { audited } from "./triggers.ts";
 
-// A run's record is kept as long as the Audit's rows are (`organizations.audit_retention_days`),
-// then deleted with every row of it (`docs/architecture/retention.md`): its steps, messages,
+// A run's record is kept 730 days (`MIN_RECORD_DAYS`), or as long as the Audit's rows when its
+// organization keeps them longer (`audit_retention_days`), so the Audit never lists a run that is
+// gone; then it is deleted with every row of it (`docs/architecture/retention.md`): its steps, messages,
 // questions, artifacts and queue go with it (their foreign keys cascade), and what points at it
 // from outside it (a poll item, an event's fire, a consult, a file) only loses the link.
 
@@ -16,7 +17,7 @@ const counts = meter("retention");
 export const RECORD_BATCH = 100;
 
 /**
- * A run whose record is past its organization's Audit period: ended before it, and nothing of it
+ * A run whose record is past its organization's record period (`pastRecordPeriod`): ended before it, and nothing of it
  * live. No step still running or waiting; no question still to answer (a checkpoint's Approval,
  * which its root waits on); no row change it wrote still to match or with a fire deferred (the
  * scheduler reads its writer: never a Job of the agent whose own write it was); no chat root it
@@ -28,7 +29,7 @@ export const RECORD_BATCH = 100;
 export const runRecordDue = (now: Date) =>
   and(
     inArray(runs.status, ["succeeded", "failed"]),
-    pastAuditPeriod(runs.finishedAt, runs.workspaceId, now),
+    pastRecordPeriod(runs.finishedAt, runs.workspaceId, now),
     notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
     notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
     notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actor}->>'runId' = ${runs.id})`),

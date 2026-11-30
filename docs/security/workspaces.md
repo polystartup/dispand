@@ -38,9 +38,11 @@
   What a runner's CLI keeps on its own machine is outside its reach. The same sweep empties a row
   change's values (`events.before`, `after`) and a polled item's content once recorded before the
   period, unless a deferred fire or a deferred item still needs them; both rows stay.
-  Past the Audit's period (`audit_retention_days`), the same sweep deletes a run that nothing of it
-  still needs, with every row of it. What still needs a run keeps its record; its content goes at the
-  earlier of the two periods once no step of it is running or waiting. What keeps it: a step running or waiting, a question to
+  Past its record period, the greater of `audit_retention_days` and 730 days (so the Audit never
+  lists a run that is gone, and a shorter Audit period prunes only the Audit), the same sweep
+  deletes a run that nothing of it still needs, with every row of it. What still needs a run keeps
+  its record; its content keeps to the content period, once no step of it is running or waiting.
+  What keeps it: a step running or waiting, a question to
   answer, a row change it wrote still to match or with a fire deferred (the scheduler's same-agent
   check reads the writer), a chat root it started that is still live (a checkpoint asks in the
   chat), or a polled item it was a Job of still deferred, or started with another Job still going

@@ -78,11 +78,11 @@
     "text": "For the whole organization: how long deleted people, Audit records and content are kept before they are removed for good.",
     "personBefore": "Permanently delete users and their data",
     "personAfter": "days after deletion",
-    "auditBefore": "Prune audit records and runs older than",
+    "auditBefore": "Prune audit records older than",
     "auditAfter": "days",
     "contentBefore": "Remove run transcripts, row change values and polled items older than",
     "contentAfter": "days",
-    "contentKept": "Messages, questions and answers, tool calls, artifacts, the values a row change carried and what a poll found go. What happened stays: each run's status, times, who or what started it and its token counts, until the audit records go and the run with them; and each change and polled item. A change or an item whose Job is still to come keeps its values until it starts, and a polled item keeps the id its tool gave it.",
+    "contentKept": "Messages, questions and answers, tool calls, artifacts, the values a row change carried and what a poll found go. What happened stays: each run's status, times, who or what started it and its token counts, for 730 days, or as long as the audit records if you keep those longer; and each change and polled item. A change or an item whose Job is still to come keeps its values until it starts, and a polled item keeps the id its tool gave it.",
     "save": "Save",
     "range": "A whole number of days from {{min}} to {{max}}"
   },
