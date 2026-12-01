@@ -74,3 +74,16 @@ test("each list says what to do first when it is empty", async () => {
   show(Agents, "en");
   expect(await screen.findByText("Add a harness first")).toBeTruthy();
 });
+
+test("Harnesses no longer hold the checkpoint: it moved to Spending", async () => {
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Claude API" })]);
+  fake.runners.list.mockResolvedValue([]);
+  fake.harnesses.limits.mockResolvedValue([
+    { id: "h1", name: "Claude API", type: "cloud", kind: "anthropic", model: "model-1", runner: null, maxWorking: 5, working: 0, queued: 0 },
+  ]);
+  fake.workspace.checkpoint.mockResolvedValue({ checkpoint: 100 });
+  show(Harnesses, "en");
+  expect(await screen.findByText("At most at once")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Checkpoint" })).toBeNull();
+  expect(screen.queryByLabelText("Ask every")).toBeNull();
+});

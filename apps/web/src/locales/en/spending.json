@@ -34,6 +34,7 @@
     "stemValue_month": "{{amount}} a month",
     "timeZone": "Budget time zone",
     "timeZoneHint": "Days and months reset at midnight there. Changing it moves the next reset; this month's spend stays.",
+    "checkpointValue": "Ask every {{jobs}} Jobs",
     "invalidAmount": "An amount in dollars, up to {{max}}",
     "unknownZone": "Unknown time zone.",
     "lowered": "This workspace has spent {{spent}} this month. At {{limit}}, its work pauses until {{date}}.",
