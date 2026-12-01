@@ -1,10 +1,9 @@
 import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, stepRuns } from "../db/schema.ts";
+import { runs, spendingCalls, stepRuns } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { agentLimitsOf } from "./limits.ts";
-import { jobSpent } from "./reservations.ts";
 import { limitsFor, stepOf } from "./scopes.ts";
 
 /** Millionths of a dollar in a cent. */
@@ -23,7 +22,11 @@ export type JobLimitSubject = { scope: "workspace" } | { scope: "agent"; agentId
  * a step on a person's own subscription have no limit per Job.
  */
 export async function jobsPast(db: Db | Tx, workspaceId: string, subject: JobLimitSubject, cents: number, readable: SQL | undefined): Promise<number> {
-  const open = await db
+  // What each step's Job spent, as `jobSpent` counts it: its run's calls, a workflow run's step's own.
+  const spent = sql`coalesce((select sum(${spendingCalls.costMicros}) from ${spendingCalls} where ${spendingCalls.runId} = ${runs.id}
+    and (${runs.source} <> 'workflow' or ${spendingCalls.stepRunId} = ${stepRuns.id})), 0)`;
+  // Only the steps already past the amount are looked at one by one.
+  const past = await db
     .select({ id: stepRuns.id })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
@@ -37,14 +40,14 @@ export async function jobsPast(db: Db | Tx, workspaceId: string, subject: JobLim
         sql`coalesce(${stepRuns.pendingAction}->>'paused', '') <> 'jobLimit'`,
         // The agent's Jobs, and the workflow runs' steps, whose node names their agent.
         subject.scope === "agent" ? or(eq(runs.agentId, subject.agentId), eq(runs.source, "workflow")) : undefined,
+        sql`${spent} >= ${cents * MICROS_PER_CENT}`,
       ),
     );
-  let past = 0;
-  for (const { id } of open) {
+  let held = 0;
+  for (const { id } of past) {
     const s = await stepOf(db, id);
     if (!s?.agentId || (await limitsFor(db, s)).jobLimitCents === null) continue;
-    const subjects = subject.scope === "agent" ? s.agentId === subject.agentId : (await agentLimitsOf(db, workspaceId, s.agentId)).jobLimitCents === null;
-    if (subjects && (await jobSpent(db, s, id)) >= cents * MICROS_PER_CENT) past++;
+    if (subject.scope === "agent" ? s.agentId === subject.agentId : (await agentLimitsOf(db, workspaceId, s.agentId)).jobLimitCents === null) held++;
   }
-  return past;
+  return held;
 }
