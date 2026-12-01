@@ -454,9 +454,10 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   it goes on once the budget is raised. A person who manages the workspace sets an agent's or a
   trigger's budget and its limit per Job (`spending.setBudget` and `spending.setJobLimit` with
   `scope: agent` or `trigger`; none, or inherited, deletes its row). A Stem's agent and triggers take
-  no budget or limit per Job of their own, and a Chat trigger no limit per Job: the writes refuse
-  them, and rows set on them are not read. A trigger is share-locked while its limits are written, so
-  its deletion keeps what was set.
+  no budget or limit per Job of their own: the writes refuse them, and rows set on them are not read.
+  A Chat trigger takes no new limit per Job (a chat has none); one set while it was a button holds
+  the Jobs it made then, and can be taken back. A trigger is share-locked while its limits are
+  written, so its deletion keeps what was set.
 - **Trigger budgets:** a trigger's budget holds the Jobs made from it, which keep the trigger they
   were made from and its name then (`runs.job_trigger_id`, `job_trigger_name`, no key), so a deleted
   trigger's Jobs still count toward it in the ledger. Deleting a trigger keeps its budget holding them

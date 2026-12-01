@@ -248,12 +248,13 @@ export async function setAgentJobLimit(tx: Tx, at: Setter, agentId: string, cent
 }
 
 /**
- * The workspace's trigger `triggerId` whose `kind` limit `at.by` sets, shared-locked until the write
- * commits so a deletion that would keep its limits waits for it. Another person's Stem's trigger
- * isn't found; a Stem's trigger is refused (only Stem's budget for each person holds a Stem), and so
- * is a Chat trigger's limit per Job (a chat has none).
+ * The workspace's trigger `triggerId` whose limit `at.by` sets, shared-locked until the write commits
+ * so a deletion that would keep its limits waits for it. Another person's Stem's trigger isn't found;
+ * a Stem's trigger is refused (only Stem's budget for each person holds a Stem), and so is a new limit
+ * per Job on a Chat trigger (`chatRefused`: a chat has none). One set while it was a button can
+ * always be taken back.
  */
-async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, kind: "budget" | "jobLimit") {
+async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused: boolean) {
   const [trigger] = await tx
     .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id, builtIn: agents.builtIn })
     .from(triggers)
@@ -262,14 +263,14 @@ async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, kind: "budg
     .for("share", { of: triggers });
   if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   if (trigger.builtIn) throw new ORPCError("BAD_REQUEST", message("spending.stemTrigger"));
-  if (kind === "jobLimit" && trigger.config.kind === "manual" && trigger.config.placement === "chat")
+  if (chatRefused && trigger.config.kind === "manual" && trigger.config.placement === "chat")
     throw new ORPCError("BAD_REQUEST", message("spending.chatTrigger"));
   return trigger;
 }
 
 /** A trigger's budget, per day or per month, holding its Jobs only; `budget` null: none, a trigger's default. */
 export async function setTriggerBudget(tx: Tx, at: Setter, triggerId: string, budget: Budget | null): Promise<Change> {
-  const trigger = await limitedTrigger(tx, at, triggerId, "budget");
+  const trigger = await limitedTrigger(tx, at, triggerId, false);
   const before = (await triggerLimitsOf(tx, at.workspaceId, trigger.id, new Date())).budget;
   if (budget) await putLimit(tx, at, { kind: "budget", scope: "trigger", triggerId: trigger.id, period: budget.period, cents: budget.cents });
   else await dropOwnLimit(tx, at, "budget", { triggerId: trigger.id });
@@ -278,7 +279,7 @@ export async function setTriggerBudget(tx: Tx, at: Setter, triggerId: string, bu
 
 /** A trigger's own limit per Job, for its Jobs; `cents` null: its agent's, else the workspace's. */
 export async function setTriggerJobLimit(tx: Tx, at: Setter, triggerId: string, cents: number | null): Promise<Change> {
-  const trigger = await limitedTrigger(tx, at, triggerId, "jobLimit");
+  const trigger = await limitedTrigger(tx, at, triggerId, cents !== null);
   const before = (await triggerLimitsOf(tx, at.workspaceId, trigger.id, new Date())).jobLimitCents;
   if (cents !== null) await putLimit(tx, at, { kind: "jobLimit", scope: "trigger", triggerId: trigger.id, period: null, cents });
   else await dropOwnLimit(tx, at, "jobLimit", { triggerId: trigger.id });
