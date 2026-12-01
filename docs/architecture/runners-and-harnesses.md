@@ -52,15 +52,26 @@
   enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. A step
   not started yet follows its harness: a fresh start's scope is checked against the runner its
   harness names then (`openSession`), not one a former session left on the row, which may be
-  revoked; a chat's next session follows it too. Live sessions,
+  revoked; a chat's next session follows it too. So does a session the source never got the start
+  of (no start written, no event of it: a runner that died), decided under its start claim
+  (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
+  in the queue, and starts there once the tools below have moved (not a run that has ended). Its
+  Job token is replaced, as a chat's that follows its harness is. It writes no Audit row of its own:
+  the harness's `workspace.harnessMoved` row says where it went, and its start there its
+  `job.started`. Live sessions,
   and steps that resume one, stay where they ran until they end. The source's runner tools follow
-  (`runners/move-tools.ts`), each in a transaction of its own that locks the tool row, then its poll
-  triggers (an agent save shares the tool row; a poll's record locks its trigger), once every agent
+  (`runners/move-tools.ts`), each in a transaction of its own that locks its poll triggers first
+  (no key update), then the tool row: the order of a poll that starts a Job (its trigger, then its
+  agent) and of an agent save (its agent, then the tool). A tool moves once every agent
   that has it runs on the target and nothing on the source still uses it: a live session that has
   it (as `narrowSessions` reads a session's tooling), a question about it still owed, an open Job a
   poll on it started, a poll on it with deferred items or a walk under way. The target must report
-  each tool's server (refused before anything moves otherwise). A moved tool is re-pointed: its
-  actions are discovered again on the target, its Run grants reset (Off choices stay), a
+  each tool's server (refused before anything moves otherwise). A revoked source has no harness
+  left: moving it again moves the runner tools it
+  was revoked with, whose sessions the revoke ended. A moved tool is re-pointed: its
+  actions are discovered again on the target (or, offline, once it connects: the runner tools never
+  listed on a runner are listed when its `hello` is caught up, each as `tools.refresh` lists one;
+  while its organization is refused, at its next connection or by a refresh), its Run grants reset (Off choices stay), a
   `tool.moved` Audit row is written, and its polls start over with a baseline: no cursor,
   watermark or item of the source's server crosses, and a page the source still answers is skipped
   (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).

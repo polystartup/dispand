@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
@@ -11,9 +12,12 @@ import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
+import type { Engine } from "../engine/engine.ts";
+import { emitLog } from "../telemetry/index.ts";
 import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
+import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { oauthStore } from "./oauth-store.ts";
@@ -261,6 +265,32 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
   const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
   if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return current;
+}
+
+/**
+ * The runner tools never listed on `runnerId` (moved to it, or pointed at it, while it was away):
+ * listed now that it has connected, each as `tools.refresh` lists one. Before each, a refused
+ * organization starts no tool work (its runner still connects: they are listed at its next
+ * connection, or by a refresh); after each, under strict permissions read then, running sessions
+ * lose the grants the listing ended. One that fails (deleted meanwhile) leaves the others to list.
+ */
+export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, engine: Pick<Engine, "narrowWorkspaceSessions">, runnerId: string) {
+  const rows = await db
+    .select()
+    .from(toolsTable)
+    .where(and(eq(toolsTable.kind, "runner"), eq(toolsTable.runnerId, runnerId), isNull(toolsTable.refreshedAt)));
+  let listed = 0;
+  for (const row of rows) {
+    if (await workspaceRefusal(db, row.workspaceId, "work")) break;
+    try {
+      await refreshRunnerActions(db, hub, row);
+      listed++;
+      if (await strictPermissionsOf(db, row.workspaceId)) await engine.narrowWorkspaceSessions(row.workspaceId, db);
+    } catch (err) {
+      logError("runner tool not listed on connect", err, { runnerId, ref: row.id });
+    }
+  }
+  if (rows.length) emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": listed });
 }
 
 /** Lists the tool's actions again, however it is reached. */

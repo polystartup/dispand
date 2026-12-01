@@ -31,6 +31,7 @@ import { installedToolCaller } from "../tools/cloud.ts";
 import type { ClientHarness, ModelClient } from "../cloud/model-client.ts";
 import type { SecretBox } from "../secrets.ts";
 import { connectorToolExecutor, InstalledTools } from "../tools/executor.ts";
+import { discoverUnlisted } from "../tools/store.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { type AgentAnswerer, type CliHarness, type HarnessAdapter, type InterruptOutcome, type StartParams } from "./harness.ts";
 import { newId } from "../ids.ts";
@@ -293,7 +294,11 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     cli.acknowledge(runnerId, sessionId, event);
     return engine.onHarnessEvent(sessionId, event, { runnerId, seq });
   });
-  hub.onCaughtUp((runnerId, liveSessions, connection) => engine.reconcile(runnerId, liveSessions, connection));
+  hub.onCaughtUp(async (runnerId, liveSessions, connection) => {
+    await engine.reconcile(runnerId, liveSessions, connection);
+    // Not awaited: its replies come through this connection's receive loop, which waits on this handler.
+    void discoverUnlisted(db, hub, engine, runnerId).catch((err: unknown) => logError("runner tools not listed on connect", err, { runnerId }));
+  });
   cloud.onEvent((sessionId, event, seq) => inSessionRun(sessionId, () => engine.onCloudEvent(sessionId, event, seq)));
   return engine;
 }

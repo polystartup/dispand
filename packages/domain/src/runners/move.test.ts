@@ -22,7 +22,8 @@ import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "./test-support.ts";
+import { discoverUnlisted } from "../tools/store.ts";
+import { ownerContext, personContext, refusing, runnerWithClis, secondWorkspace } from "./test-support.ts";
 
 // A manager moves a runner's harnesses to another runner of the workspace, so the old one can be
 // revoked: steps not started yet and a chat's next session follow; live sessions stay.
@@ -147,11 +148,12 @@ test("runners.work › the card lists only readable work; a manager's says other
   const mia = await personContext(s.context, "mia", "manager");
   const pat = await personContext(s.context, "pat", "member");
   // The owner's Assistant chat: theirs alone to read.
-  await pinnedJob(s, true);
+  const runId = await pinnedJob(s, true);
   expect(await call(router.runners.work, { runnerId: s.source }, { context: s.context })).toMatchObject({ otherWork: false, work: [{ live: false }] });
   expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
   expect(await call(router.runners.work, { runnerId: s.source }, { context: pat })).toEqual({ tools: [], work: [] });
-  // Moved, the chat's session stays pinned where it ran, and the card still says so.
+  // Its start reached the source: moved, the chat's session stays pinned where it ran, and the card still says so.
+  await s.context.db.update(stepRuns).set({ startDeliveredAt: new Date() }).where(eq(stepRuns.runId, runId));
   await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
   expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
 });
@@ -183,6 +185,120 @@ test("runners.move › a chat continued after the move starts on the target, tol
   const { harness, start } = adapter.starts[1]!;
   expect((harness as CliHarness).runnerId).toBe(s.target);
   expect(start.prompt).toContain("You answered: First answer.");
+});
+
+test("runners.move › a start the dead source never got runs on the target, keeping its slot, with the tools that moved", async () => {
+  const s = await setup();
+  await s.context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, s.harness.id));
+  const { agent, trigger } = await withTool(s);
+  // Nothing holds the tool but the session below, which never reached the source.
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  // The source died: no start reaches it.
+  const adapter = new FakeAdapter();
+  adapter.online = false;
+  const engine = new Engine(s.context.db, adapter, undefined, undefined, undefined, s.context.secrets);
+  onTestFinished(() => engine.stop());
+  const context = { ...s.context, engine };
+  const { id: triggerId } = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Sort the mail.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const stepOf = async (runId: string) => (await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  const first = await engine.startJob(triggerId, s.context.ownerId);
+  await vi.waitFor(async () => expect(await stepOf(first)).toMatchObject({ status: "running", runnerId: s.source, working: true, startDeliveredAt: null }));
+  const second = await engine.startJob(triggerId, s.context.ownerId);
+  // Its one slot is the first Job's: the second queues behind it.
+  await vi.waitFor(async () => expect((await stepOf(second)).queuedAt).not.toBeNull());
+  const unseen = (await stepOf(first)).sessionId;
+  const tokenOf = async () => (await s.context.db.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, first)))[0]!.tokenHash;
+  const token = await tokenOf();
+  adapter.online = true;
+  const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context });
+  expect(moved.tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
+  // A new session, on the target, with the slot it held: started, never queued again.
+  await vi.waitFor(async () => expect((await stepOf(first)).startDeliveredAt).not.toBeNull());
+  const now = await stepOf(first);
+  expect(now).toMatchObject({ status: "running", runnerId: s.target, working: true, queuedAt: null });
+  expect(now.sessionId).not.toBe(unseen);
+  // A start written just before a crash may have reached the source: its Job token there no longer works.
+  expect(await tokenOf()).not.toBe(token);
+  expect(adapter.starts.map((st) => (st.harness as CliHarness).runnerId)).toEqual([s.source, s.target]);
+  expect((await stepOf(second)).queuedAt).not.toBeNull();
+  // Nothing is pinned to the source any more: revoking it fails no Job.
+  expect(await call(router.runners.work, { runnerId: s.source }, { context })).toEqual({ tools: [], work: [], otherWork: false });
+});
+
+test("runners.move › a start the source never got that waits in the harness's queue keeps its place there", async () => {
+  const s = await setup();
+  const runId = await pinnedJob(s);
+  // Its root went on while the harness was full: it waits in the queue to start (`wake`).
+  const queuedAt = new Date("2026-11-30T09:00:00.000Z");
+  await s.context.db
+    .update(stepRuns)
+    .set({ working: false, queuedAt, queueClass: "new", pendingAction: { kind: "start" } })
+    .where(eq(stepRuns.runId, runId));
+  await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(step).toMatchObject({
+    status: "pending",
+    runnerId: s.target,
+    sessionId: null,
+    working: false,
+    queuedAt,
+    queueClass: "new",
+    pendingAction: { kind: "start" },
+  });
+});
+
+test("runners.move › moves the runner tools a revoked source was revoked with", async () => {
+  const s = await setup();
+  const { trigger } = await withTool(s);
+  // Left by the move while its walk was under way.
+  expect((await moveTo(s)).tools.left.map((t) => t.id)).toEqual(["tool_mail"]);
+  await call(router.runners.revoke, { runnerId: s.source }, { context: s.context });
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  expect((await moveTo(s)).tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
+  expect((await s.context.db.select({ runnerId: tools.runnerId }).from(tools).where(eq(tools.id, "tool_mail")))[0]!.runnerId).toBe(s.target);
+  // Never to a revoked target.
+  await expect(call(router.runners.move, { runnerId: s.target, targetId: s.source }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("runners.move › a tool moved to a target that is away is listed there once it connects", async () => {
+  const s = await setup();
+  const { trigger } = await withTool(s);
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  const tool = async () => (await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail")))[0]!;
+  // No runner is connected: the target can't list the moved tool's actions yet.
+  expect((await moveTo(s)).tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
+  expect(await tool()).toMatchObject({ runnerId: s.target, actions: [], refreshedAt: null });
+  const asked: string[] = [];
+  // A refused organization's runner connects, but starts no tool work.
+  const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  s.context.hub.request = async (runnerId) => {
+    asked.push(runnerId);
+    throw new Error("not asked");
+  };
+  await discoverUnlisted(s.context.db, s.context.hub, s.context.engine, s.target);
+  expect(asked).toEqual([]);
+  lift();
+  // It connects: once its hello is caught up, the tool is listed there. The handler doesn't wait for
+  // the listing, whose reply comes through the connection's own receive loop.
+  let reply!: () => void;
+  const replied = new Promise<void>((resolve) => (reply = resolve));
+  s.context.hub.request = async (runnerId, msg) => {
+    asked.push(runnerId);
+    await replied;
+    return { type: "tool.discovered", requestId: msg.requestId, actions: [{ name: "list-mail", description: "Lists.", inputSchema: { type: "object" } }] };
+  };
+  const caughtUp = (s.context.hub as unknown as { caughtUpHandler: (runnerId: string, live: string[], connection: string) => Promise<void> }).caughtUpHandler;
+  await caughtUp(s.target, [], "conn_1");
+  reply();
+  await vi.waitFor(async () => expect(await tool()).toMatchObject({ actions: [{ name: "list-mail" }], refreshedAt: expect.any(Date) }));
+  expect(asked).toEqual([s.target]);
+  // Listed, it isn't asked again at the next connection.
+  await caughtUp(s.target, [], "conn_2");
+  expect(asked).toEqual([s.target]);
 });
 
 /** A runner tool on the source (its server in both runners' config) that the agent of the move's harness has, with a poll on it. */
@@ -305,7 +421,7 @@ test("runners.move › leaves a runner tool a live session on the source has, an
   const s = await setup();
   const { agent, trigger } = await withTool(s);
   await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
-  // The tool's own agent has a session on the source: its start was written, so it stays there with the tool.
+  // The tool's own agent has a session on the source: its start reached it, so it stays there with the tool.
   const { id: chatId } = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Chat", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
@@ -319,6 +435,7 @@ test("runners.move › leaves a runner tool a live session on the source has, an
       .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
     expect(step?.runnerId).toBe(s.source);
   });
+  await s.context.db.update(stepRuns).set({ startDeliveredAt: new Date() }).where(eq(stepRuns.runId, runId));
   expect((await moveTo(s)).tools).toEqual({ moved: [], left: [{ id: "tool_mail", name: "Local mail", reasons: ["session"] }] });
   expect((await s.context.db.select({ runnerId: tools.runnerId }).from(tools).where(eq(tools.id, "tool_mail")))[0]!.runnerId).toBe(s.source);
   await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, runId));

@@ -16,10 +16,12 @@ const CLI = { "claude-code": ["claude", "Claude Code"], codex: ["codex", "Codex"
 /**
  * A manager moves a runner's harnesses to another runner of the workspace, at once, so its
  * agents' next sessions start there and it can then be revoked: a step not started yet follows
- * its harness, and a chat's next session does (`engine/step-lifecycle.ts`). Live sessions stay
- * where they run until they end, and so do the run folders' files. Refused when the target can't
- * run a moved harness (its CLI, its model key or sign-in, as a start would refuse it), when it
- * never connected, or when the source holds a personal subscription, which is bound to it.
+ * its harness, so does a session whose start never reached the source (`Engine.followMoved`), and a
+ * chat's next session does (`engine/step-lifecycle.ts`). Live sessions stay where they run until they
+ * end, and so do the run folders' files. Refused when the target can't run a moved harness (its CLI,
+ * its model key or sign-in, as a start would refuse it), when it never connected, or when the source
+ * holds a personal subscription, which is bound to it. A revoked source has no harness left: moving
+ * it again moves only the runner tools it was revoked with.
  */
 const move = managerProcedure
   .input(
@@ -36,14 +38,15 @@ const move = managerProcedure
     const moved = await context.db.transaction(async (tx) => {
       // Both rows locked, in id order: no enrollment, revoke or pairing lands on either mid-move.
       const rows = await tx
-        .select({ id: runners.id, name: runners.name, clis: runners.clis, tools: runners.tools, lastSeenAt: runners.lastSeenAt })
+        .select({ id: runners.id, name: runners.name, clis: runners.clis, tools: runners.tools, lastSeenAt: runners.lastSeenAt, revokedAt: runners.revokedAt })
         .from(runners)
-        .where(and(inArray(runners.id, [input.runnerId, input.targetId]), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)))
+        .where(and(inArray(runners.id, [input.runnerId, input.targetId]), eq(runners.workspaceId, workspaceId)))
         .orderBy(asc(runners.id))
         .for("update");
       const source = rows.find((r) => r.id === input.runnerId);
       const target = rows.find((r) => r.id === input.targetId);
-      if (!source || !target) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+      // A revoked source still gives up the runner tools it was revoked with: its sessions have failed.
+      if (!source || !target || target.revokedAt) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
       if (!target.lastSeenAt) throw new ORPCError("BAD_REQUEST", message("runners.move.targetUnseen", { runner: target.name }));
       const [enrolled] = await tx
         .select({ id: subscriptionEnrollments.id })
@@ -94,8 +97,16 @@ const move = managerProcedure
         });
       return { list, to };
     });
-    // The source's runner tools follow, each once nothing on the source still uses it.
-    const toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to, input.abandon);
+    // The sessions the source never got the start of follow their harness: they hold none of its tools.
+    const followed = await context.engine.followMoved(input.runnerId);
+    let toolsMoved;
+    try {
+      // The source's runner tools follow, each once nothing on the source still uses it.
+      toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to, input.abandon);
+    } finally {
+      // Then those sessions start, with the tools that moved: even if a tool's move failed, none is left waiting.
+      for (const runId of followed) await context.engine.continueRun(runId);
+    }
     emitLog("runners", "info", "runner harnesses moved", {
       "dispand.runner.id": input.runnerId,
       "dispand.count": moved.list.length,

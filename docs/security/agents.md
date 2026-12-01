@@ -476,7 +476,8 @@ transcript can take it), and a personal step, whose credential stays bound to it
 runner until its owner continues it and its credential is chosen again. So moving a harness
 doesn't by itself keep a chat off the old runner: revoking that runner does. When an open chat
 moves (its session lost, or replaced by a skill), its Job token is rotated in the same
-transaction, so the runner it left holds no token that still works.
+transaction, so the runner it left holds no token that still works; so is a Job's whose start a
+moved harness's old runner never got (`followUnseen`).
 
 A person may explicitly invoke an installed skill from the Assistant composer. Its
 skill id is resolved server-side, within the workspace, and extends only that conversation's snapshot (`invokedSkills`)

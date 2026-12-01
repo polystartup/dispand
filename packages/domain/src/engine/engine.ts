@@ -136,7 +136,18 @@ import { lostScope, withMemory } from "./job-reads.ts";
 import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, answererHolds, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
-import { ACTIVE_STEP, endStep, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession, transcriptGone } from "./step-lifecycle.ts";
+import {
+  ACTIVE_STEP,
+  endStep,
+  followHarness,
+  followUnseen,
+  movedRunner,
+  OPEN_STEP,
+  reopen,
+  replaceSession,
+  startUnseen,
+  transcriptGone,
+} from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 
@@ -391,6 +402,47 @@ export class Engine {
   async narrowWorkspaceSessions(workspaceId: string, db: Db = this.db): Promise<void> {
     const held = await db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
     for (const agent of held) await this.narrowSessions(agent.id, db);
+  }
+
+  /**
+   * The sessions on `runnerId` whose start it never got (`startUnseen`) and whose harness has moved
+   * since (`runners.move`): each is opened again on its harness's runner, keeping its slot or its
+   * place in the queue (`followUnseen`), so it no longer holds anything of the runner it left. Decided
+   * under its start claim, on its row as it is then: a start that reached the runner meanwhile stays
+   * there. Returns their runs, which start there once the caller goes on with them (`continueRun`).
+   */
+  async followMoved(runnerId: string): Promise<string[]> {
+    const listed = await this.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), startUnseen));
+    const followed: string[] = [];
+    for (const step of listed)
+      await inRunScope(this.db, step.runId, async () => {
+        if (this.gate && !(await this.admits("reconcile", step))) return;
+        const claim = await this.claimSettled(step);
+        if (!claim) return;
+        const out: Out[] = [];
+        try {
+          const row = await this.db.transaction(async (tx) => {
+            // A run that ended closes its steps its own way (`closeEnded`): none is opened again.
+            const run = await lockRun(tx, step.runId);
+            if (!run || !ACTIVE_RUN.includes(run.status)) return undefined;
+            const [now] = await tx
+              .select()
+              .from(stepRuns)
+              .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!), inArray(stepRuns.status, ACTIVE_STEP), startUnseen))
+              .for("update");
+            const to = now && (await movedRunner(tx, now));
+            return to ? followUnseen(tx, now, to, out, this.secrets) : undefined;
+          });
+          if (row) followed.push(row.runId);
+        } finally {
+          claim.end();
+        }
+        this.publish(out);
+      });
+    return followed;
   }
 
   /** Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id. */
