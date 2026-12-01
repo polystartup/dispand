@@ -34,8 +34,9 @@ const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
 async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
   const at = { workspaceId: context.access.workspaceId, by: context.actorId };
   const release = await context.db.transaction(async (tx) => {
-    await write(tx, at);
-    return context.engine.budgetChanged(tx, at.workspaceId);
+    const change = await write(tx, at);
+    // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
+    return context.engine.budgetChanged(tx, at.workspaceId, change.setting === "budget" && change.after === null ? "removal" : "raise");
   });
   await release();
 }

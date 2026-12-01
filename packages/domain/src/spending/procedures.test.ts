@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, gt, lte } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
+import { agents, audit, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -370,4 +370,59 @@ test("a price change applies to the calls recorded after it", async () => {
   expect((await context.db.select({ cost: spendingCalls.costMicros }).from(spendingCalls).orderBy(spendingCalls.costMicros)).map((c) => c.cost)).toEqual([
     1000, 5000,
   ]);
+});
+
+test("budget.set records each change with its values before and after, by the person who made it", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 18_000 }, { context: owner });
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: owner });
+  await call(router.spending.setBudget, { scope: "stem", period: "month", cents: 2000 }, { context: owner });
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context: owner });
+  await call(router.spending.setTimeZone, { timeZone: "Europe/Paris" }, { context: owner });
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: { free: true } }, { context: owner });
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: null }, { context: owner });
+  const rows = await owner.db
+    .select({ actor: audit.actor, ownerId: audit.ownerId, resource: audit.resourceType, details: audit.details })
+    .from(audit)
+    .where(eq(audit.action, "budget.set"))
+    .orderBy(audit.id);
+  expect(rows.every((r) => r.ownerId === owner.ownerId && r.resource === "budget")).toBe(true);
+  expect(rows.map((r) => r.actor)).toContainEqual({ type: "user", userId: owner.ownerId });
+  const $1 = 1_000_000;
+  const rates = (n: number, suffix = "") => ({
+    [`inputPrice${suffix}`]: n,
+    [`outputPrice${suffix}`]: n,
+    [`cacheReadPrice${suffix}`]: n,
+    [`cacheWritePrice${suffix}`]: n,
+  });
+  expect(rows.map((r) => r.details)).toEqual([
+    // The endpoint's price set by `endpoint`, over the list's.
+    { setting: "price", harnessId: harness.id, model: "m", ...rates($1) },
+    { setting: "budget", scope: "workspace", period: "month", before: 5000, after: 18_000 },
+    // A removal keeps no "after".
+    { setting: "budget", scope: "workspace", period: "month", before: 18_000 },
+    { setting: "budget", scope: "stem", period: "month", before: 500, after: 2000 },
+    { setting: "job-limit", scope: "workspace", before: 500, after: 1000 },
+    { setting: "time-zone", timeZone: "Europe/Paris", timeZoneBefore: "UTC" },
+    // "Doesn't charge" is $0 at every rate; back to the list price keeps no rates after.
+    { setting: "price", harnessId: harness.id, model: "m", ...rates(0), ...rates($1, "Before") },
+    { setting: "price", harnessId: harness.id, model: "m", ...rates(0, "Before") },
+  ]);
+});
+
+test("work a removed budget held goes on, its budget.resumed saying why", async () => {
+  const model = fakeModel(paid, say("Done."));
+  const { context, engine, workflow } = await engineOn(model);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 5 }, { context });
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(async () => expect((await note(engine, runId)).pendingAction?.paused).toBe("budget"));
+  await engine.idle();
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context });
+  await vi.waitFor(async () => expect(await statusOf(engine, runId)).toBe("succeeded"));
+  await vi.waitFor(async () =>
+    expect((await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.resumed"))).map((r) => r.details.why)).toEqual([
+      "removal",
+    ]),
+  );
 });
