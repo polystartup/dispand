@@ -215,13 +215,22 @@ test("80% opens one notice a month, with no push, and writes budget.warned; an a
   expect(send).not.toHaveBeenCalled();
 });
 
-test("a month that passes its whole budget at once opens no 80% notice: its budget is reached, which its own item tells", async () => {
+test("a month past 80% opens no notice while a step is held at its budget, whose reach tells it; spent with nothing held, it is warned", async () => {
   const context = await ownerContext();
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
   const { spend } = await spender(context);
-  await spend(10.5);
+  // A step held at the workspace's budget, its next call needing more than is left.
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget", need: 2_000_000, by: { scope: "workspace", period: "month" } } as never })
+    .where(eq(stepRuns.id, "step_1"));
+  await spend(8.5);
   expect(await notices(context)).toEqual([]);
-  expect(await context.db.select().from(audit).where(eq(audit.action, "budget.warned"))).toEqual([]);
+
+  // Nothing held any more, the month spent past its budget: nobody else would tell it.
+  await context.db.update(stepRuns).set({ pendingAction: null }).where(eq(stepRuns.id, "step_1"));
+  await spend(2);
+  expect((await notices(context)).map((n) => n.notice.notice)).toEqual(["warned"]);
 });
 
 test("acknowledging a notice records the person as its actor; a Job can't, and nobody acknowledges it twice", async () => {
