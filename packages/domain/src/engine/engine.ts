@@ -167,6 +167,7 @@ import {
   recordResumed,
   type ResumedWhy,
 } from "../spending/audit.ts";
+import { closeRelieved } from "../spending/items.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
@@ -2374,6 +2375,8 @@ export class Engine {
         .set({ nextFireAt: now })
         .where(and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace)));
       await this.releaseBudgets(workspaceId, why);
+      // The items of the budgets that hold nothing any more close (`spending/items.ts`).
+      if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
     };
   }
 
@@ -5007,7 +5010,7 @@ export class Engine {
           this.db.transaction(async (tx) => {
             for (const b of budgets) await recordReached(tx, workspaceId, b, need);
           }),
-        );
+        ).then(() => this.questionChanged(workspaceId));
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
       } else this.events.publish(runOf(e), e);
     }

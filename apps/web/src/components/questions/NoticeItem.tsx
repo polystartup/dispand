@@ -7,18 +7,35 @@ import { useFormat } from "../../lib/format.ts";
 import { useAmount, useResetDate } from "../spending/ThisMonth.tsx";
 
 export type NoticeEntry = Awaited<ReturnType<typeof api.questions.notices>>[number];
+type Reached = Extract<NoticeEntry["notice"], { notice: "reached" }>;
 
 /** Each control full width on a phone, stacked. */
 const control = "w-full sm:w-auto";
 
-/** What a notice says: its title, its text, a line under it when it has one, and the link it offers. */
+/** When a reached budget's work goes on, in its time zone: "at midnight", "on 1 December", for its words and its Wait. */
+function useReset() {
+  const { t } = useTranslation("questions");
+  const resetDate = useResetDate();
+  return (notice: Reached) => {
+    const date = resetDate(new Date(notice.end), notice.timeZone);
+    const zoned = notice.timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const reset =
+      notice.period === "day" ? t(zoned ? "budget.reset.dayZoned" : "budget.reset.day", { zone: notice.timeZone }) : t("budget.reset.month", { date });
+    return { reset, until: (key: "wait" | "waited") => t(`budget.${key}.${notice.period}`, { date }) };
+  };
+}
+
+/** What a notice says: its title, its text, lines under it, the link it offers, its action while it waits, and how it was closed. */
 function useNoticeWords() {
   const { t } = useTranslation("questions");
   const { t: ts } = useTranslation("spending");
   const format = useFormat();
   const amount = useAmount();
   const resetDate = useResetDate();
-  return (notice: NoticeEntry["notice"]) => {
+  const resetOf = useReset();
+  const acknowledged = (notice: NoticeEntry) => t(notice.answeredBy?.type === "user" ? "notice.acknowledgedByYou" : "notice.acknowledged");
+  return (entry: NoticeEntry) => {
+    const notice = entry.notice;
     switch (notice.notice) {
       case "warned": {
         const { line, split } = amount({ estimatedMicros: notice.estimatedMicros, subscriptionMicros: notice.subscriptionMicros, limitCents: null });
@@ -30,22 +47,63 @@ function useNoticeWords() {
         });
         // The subscription-use line once, when the amount holds some.
         const lines = [...(split ? [split] : []), ...(notice.subscriptionMicros > 0 ? [ts("subscriptionUse")] : [])];
-        return { title: t("notice.warned.title", { month }), text, lines, link: t("notice.openSpending") };
+        return {
+          title: t("notice.warned.title", { month }),
+          text,
+          lines,
+          link: t("notice.openSpending"),
+          act: t("notice.acknowledge"),
+          done: acknowledged(entry),
+        };
+      }
+      case "reached": {
+        const { reset, until } = resetOf(notice);
+        const title =
+          notice.scope === "workspace" ? t("budget.title.workspace") : t(`budget.title.${notice.scope}.${notice.period}`, { agent: notice.name ?? "" });
+        const answer = entry.answer;
+        const done =
+          answer?.action === "waited"
+            ? until("waited")
+            : answer?.action === "topped-up"
+              ? t(`budget.toppedUp.${notice.period}`, { amount: format.money.limit(answer.cents) })
+              : answer?.action === "raised"
+                ? answer.budget
+                  ? t(`budget.raised.${answer.budget.period}`, { amount: format.money.limit(answer.budget.cents) })
+                  : t("budget.removed")
+                : t("budget.wentOn", { reset });
+        // Its person's Stem: theirs to wait for, never to change.
+        const stem = notice.scope === "stem";
+        return {
+          title,
+          text: t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset }),
+          lines: [],
+          link: stem ? null : t("notice.changeBudget"),
+          act: until("wait"),
+          done,
+        };
       }
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
-        return { title: t("notice.upgrade.title", values), text: t("notice.upgrade.text", values), lines: [], link: t("notice.changeBudget") };
+        const text = t("notice.upgrade.text", values);
+        return {
+          title: t("notice.upgrade.title", values),
+          text,
+          lines: [],
+          link: t("notice.changeBudget"),
+          act: t("notice.acknowledge"),
+          done: acknowledged(entry),
+        };
       }
     }
   };
 }
 
-/** A notice of the Inbox: what it tells, a link to where its budget lives, and Acknowledge while it waits; then who acknowledged it and when. */
+/** A notice of the Inbox: what it tells, a link to where its budget lives, and its action while it waits; then how it was closed and when. */
 export function NoticeItem({ notice }: { notice: NoticeEntry }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
-  const words = useNoticeWords()(notice.notice);
+  const words = useNoticeWords()(notice);
   const queryClient = useQueryClient();
   const acknowledge = useMutation(
     orpc.questions.acknowledge.mutationOptions({
@@ -68,16 +126,18 @@ export function NoticeItem({ notice }: { notice: NoticeEntry }) {
       ))}
       {open ? (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <Button variant="outline" asChild className={control}>
-            <Link to="/settings/spending">{words.link}</Link>
-          </Button>
+          {words.link && (
+            <Button variant="outline" asChild className={control}>
+              <Link to="/settings/spending">{words.link}</Link>
+            </Button>
+          )}
           <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
-            {t("notice.acknowledge")}
+            {words.act}
           </Button>
         </div>
       ) : (
         <p className="mt-3 text-[13px] text-faint">
-          {t(notice.answeredBy?.type === "user" ? "notice.acknowledgedByYou" : "notice.acknowledged")}
+          {words.done}
           {notice.answeredAt ? ` · ${format.dateTimeSeconds(notice.answeredAt)}` : ""}
         </p>
       )}

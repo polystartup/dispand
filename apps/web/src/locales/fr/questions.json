@@ -503,5 +503,21 @@
       "title": "Cet espace de travail a utilisé 80 % de son budget pour {{month}}",
       "text": "{{amount}} jusqu’ici. À {{limit}}, tout son travail mesuré se met en pause jusqu’au {{date}}."
     }
+  },
+  "budget": {
+    "title": {
+      "workspace": "Cet espace de travail a atteint son budget mensuel",
+      "agent": { "day": "{{agent}} a atteint son budget quotidien", "month": "{{agent}} a atteint son budget mensuel" },
+      "stem": { "day": "Votre Stem a atteint son budget quotidien", "month": "Votre Stem a atteint son budget mensuel" }
+    },
+    "reset": { "day": "à minuit", "dayZoned": "à minuit ({{zone}})", "month": "le {{date}}" },
+    "goesOn": "Son travail reprend {{reset}} avec le même budget, que quelqu’un réponde ou non.",
+    "stemGoesOn": "Son travail reprend {{reset}}.",
+    "wait": { "day": "Attendre jusqu’à minuit", "month": "Attendre jusqu’au {{date}}" },
+    "waited": { "day": "Attendu jusqu’à minuit", "month": "Attendu jusqu’au {{date}}" },
+    "toppedUp": { "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui", "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci" },
+    "raised": { "day": "Relevé à {{amount}} par jour", "month": "Relevé à {{amount}} par mois" },
+    "removed": "Son budget a été retiré",
+    "wentOn": "A repris {{reset}} avec le même budget"
   }
 }

@@ -7,6 +7,7 @@ import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
+import { openReached } from "./items.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, periodState, type Subject } from "./scopes.ts";
 
@@ -153,6 +154,21 @@ export async function recordReached(tx: Tx, workspaceId: string, b: Applying, ne
   );
   counts.counter("dispand.spending.reached", { description: "Budgets reached, once per period" }).add(1, { "dispand.spending.scope": b.scope });
   emitLog("spending", "info", "budget reached", { "dispand.spending.scope": b.scope });
+  await openReached(
+    tx,
+    workspaceId,
+    b,
+    {
+      spendingId: state.id!,
+      start: claimed.start!,
+      end: claimed.end!,
+      limitMicros: state.limitMicros,
+      settledMicros: claimed.settled,
+      subscriptionMicros: Number(plan?.micros ?? 0),
+      needMicros: needMicros ?? null,
+    },
+    now,
+  );
   return true;
 }
 
