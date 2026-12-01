@@ -36,6 +36,8 @@ export const PendingAction = z.object({
       id: z.string().max(200).optional(),
       period: z.enum(["day", "month"]),
       name: z.string().max(200).optional(),
+      // Its call needs more than the whole budget: no reset lets it go, only a raise.
+      never: z.literal(true).optional(),
     })
     .optional(),
 });

@@ -5,6 +5,7 @@ import { agents, audit, modelPrices, runs, spendingLimits, stepRuns } from "../d
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed } from "./audit.ts";
@@ -256,4 +257,29 @@ test("audit › work a limit per Job held, going on, names the agent whose limit
   expect(await context.db.select({ agentId: audit.actorAgentId, details: audit.details }).from(audit).where(eq(audit.action, "budget.resumed"))).toEqual([
     { agentId: a, details: { scope: "job", why: "raise", jobs: 2 } },
   ]);
+});
+
+test("scopes › a call that needs more than Stem's whole daily budget is held and told it goes on once that budget is raised, not at a reset", async () => {
+  const { context, harness } = await workspace();
+  const stem = await stemOf(context, harness.id, context.ownerId);
+  // $0.01 a day: a call's worst case, its 16,000-token cap at $1 per million, is more than the whole day.
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context });
+  const model = fakeModel(say("Done."));
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  const withEngine = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: stem, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: withEngine },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
+  const held = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day", never: true }));
+  expect(model.inputs).toHaveLength(0);
+  expect(stepView(await held()).pausedBy).toEqual({ scope: "stem", period: "day", never: true });
+
+  // Raised so the call fits: it goes on.
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 10 }, { context: withEngine });
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
 });

@@ -145,6 +145,9 @@ export async function periodState(
 /** Whether a period has no room for a call of `need`: spent, or that call could pass it. */
 export const noRoom = (st: PeriodState, need: number) => st.settledMicros >= st.limitMicros || st.settledMicros + need > st.limitMicros;
 
+/** Whether a call of `need` can never fit budget `b`, even right after its reset (a top-up lasts its period): only a raise lets it go. */
+export const exceeds = (b: Applying, need: number) => need > b.budget.cents * MICROS_PER_CENT;
+
 /** An agent's or a trigger's budget's, by its name then, for the words that tell its hold; nothing for another subject. */
 export async function agentNameOf(db: Db | Tx, b: Applying): Promise<{ name?: string }> {
   if (b.scope === "trigger") return b.name ? { name: b.name } : {};

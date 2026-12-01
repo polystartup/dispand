@@ -449,10 +449,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   row, then the agent's, the trigger's, the Stem's), each call reserves on every row in force and is
   held by the first with no room; a held step goes on once none holds it, at the latest of their
   resets, and its mark names whose budget held it (`by`), for its words and its counts
-  (`waitingCounts`). A person who manages the workspace sets an agent's budget and its limit per Job
-  (`spending.setBudget` and `spending.setJobLimit` with `scope: agent`; none, or inherited, deletes its
-  row). A Stem's agent and triggers take no budget or limit per Job of their own: the write refuses
-  the agent's, and rows set on them are not read.
+  (`waitingCounts`). A call that needs more than that budget's whole amount is never let past it
+  (no cap is lowered for it): its mark says so (`never`), and its words promise no reset, only that
+  it goes on once the budget is raised. A person who manages the workspace sets an agent's budget
+  and its limit per Job (`spending.setBudget` and `spending.setJobLimit` with `scope: agent`; none,
+  or inherited, deletes its row). A Stem's agent and triggers take no budget or limit per Job of
+  their own: the write refuses the agent's, and rows set on them are not read.
 - **Trigger budgets:** a trigger's budget holds the Jobs made from it, which keep the trigger they
   were made from and its name then (`runs.job_trigger_id`, `job_trigger_name`, no key), so a deleted
   trigger's Jobs still count toward it in the ledger. Deleting a trigger keeps its budget holding them

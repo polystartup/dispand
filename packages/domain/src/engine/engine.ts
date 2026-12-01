@@ -156,7 +156,7 @@ import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
 import { byOf, type HeldBy, recordJobLimitReached, subjectKey, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
-import { agentNameOf, type Applying, stepOf } from "../spending/scopes.ts";
+import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -2310,7 +2310,9 @@ export class Engine {
    */
   private async remark(stepId: string, workspaceId: string, mark: PendingAction | null, holds: Held) {
     const first = holds.hold === "budget" ? holds.by[0]! : null;
-    const by = first ? { ...byOf(first), ...(await agentNameOf(this.db, first)) } : undefined;
+    const by = first
+      ? { ...byOf(first), ...(await agentNameOf(this.db, first)), ...(exceeds(first, mark?.need ?? 0) ? { never: true as const } : {}) }
+      : undefined;
     if (mark?.paused === holds.hold && JSON.stringify(mark.by ?? null) === JSON.stringify(by ?? null)) return;
     const [step] = await this.db
       .update(stepRuns)
@@ -2377,7 +2379,7 @@ export class Engine {
         ? same
           ? step.pendingAction?.by
           : holders[0]
-            ? { ...byOf(holders[0]), ...(await agentNameOf(tx, holders[0])) }
+            ? { ...byOf(holders[0]), ...(await agentNameOf(tx, holders[0])), ...(exceeds(holders[0], needs ?? 0) ? { never: true as const } : {}) }
             : undefined
         : undefined;
     // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.

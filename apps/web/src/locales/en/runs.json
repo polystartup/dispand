@@ -75,7 +75,17 @@
     "stem_day": "Paused: your Stem's daily budget is reached; it goes on at midnight",
     "stem_month": "Paused: your Stem's monthly budget is reached; it goes on next month",
     "trigger_day": "Paused: the daily budget of its trigger {{trigger}} is reached; it goes on at midnight",
-    "trigger_month": "Paused: the monthly budget of its trigger {{trigger}} is reached; it goes on next month"
+    "trigger_month": "Paused: the monthly budget of its trigger {{trigger}} is reached; it goes on next month",
+    "never": {
+      "workspace_day": "Paused: this call needs more than the workspace's whole daily budget; it goes on once that budget is raised",
+      "workspace_month": "Paused: this call needs more than the workspace's whole monthly budget; it goes on once that budget is raised",
+      "agent_day": "Paused: this call needs more than {{agent}}'s whole daily budget; it goes on once that budget is raised",
+      "agent_month": "Paused: this call needs more than {{agent}}'s whole monthly budget; it goes on once that budget is raised",
+      "trigger_day": "Paused: this call needs more than the whole daily budget of its trigger {{trigger}}; it goes on once that budget is raised",
+      "trigger_month": "Paused: this call needs more than the whole monthly budget of its trigger {{trigger}}; it goes on once that budget is raised",
+      "stem_day": "Paused: this call needs more than your Stem's whole daily budget; it goes on once that budget is raised",
+      "stem_month": "Paused: this call needs more than your Stem's whole monthly budget; it goes on once that budget is raised"
+    }
   },
   "work": {
     "title": "Your work",
