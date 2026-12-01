@@ -1,0 +1,101 @@
+import { ORPCError } from "@orpc/server";
+import { z } from "zod";
+import { BUDGET_PERIODS } from "../db/schema.ts";
+import { ModelName } from "../harnesses/procedures.ts";
+import { message } from "../messages/index.ts";
+import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import type { Tx } from "../db/client.ts";
+import {
+  budgetZone,
+  type Change,
+  cloudHarness,
+  harnessPrices,
+  setJobLimit as writeJobLimit,
+  setPrice as writePrice,
+  setStemBudget,
+  setTimeZone as writeTimeZone,
+  setWorkspaceBudget,
+  type Setter,
+  workspaceSpending,
+} from "./settings.ts";
+
+// Settings › Spending: members read what the workspace may spend; only a person who manages it
+// changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
+// releases what a budget held once it commits (`Engine.budgetChanged`).
+
+/** An amount in cents: up to a million dollars. */
+const Cents = z.number().int().min(0).max(100_000_000);
+/** A rate in millionths of a dollar per million tokens: up to a million dollars. */
+const Rate = z.number().int().min(0).max(1_000_000_000_000);
+
+const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
+
+/** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
+async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
+  const at = { workspaceId: context.access.workspaceId, by: context.actorId };
+  const release = await context.db.transaction(async (tx) => {
+    await write(tx, at);
+    return context.engine.budgetChanged(tx, at.workspaceId);
+  });
+  await release();
+}
+
+/** The workspace's limits and its month, as members read them. */
+const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
+
+/** Its cloud harnesses' models with their prices. */
+const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId));
+
+/** The workspace's monthly budget (null: none), or Stem's budget for each person, per day or per month, which is never none. */
+const setBudget = managerProcedure
+  .use(notJob)
+  .input(
+    z.discriminatedUnion("scope", [
+      z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
+      z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
+    ]),
+  )
+  .handler(({ input, context }) =>
+    changing(context, (tx, at) =>
+      input.scope === "workspace" ? setWorkspaceBudget(tx, at, input.cents) : setStemBudget(tx, at, { cents: input.cents, period: input.period }),
+    ),
+  );
+
+/** The workspace's limit per Job, for the Jobs whose agent and trigger set none. */
+const setJobLimit = managerProcedure
+  .use(notJob)
+  .input(z.object({ scope: z.literal("workspace"), cents: Cents }))
+  .handler(({ input, context }) => changing(context, (tx, at) => writeJobLimit(tx, at, input.cents)));
+
+/** The time zone its days and months are counted in: a named zone, never an offset. */
+const setTimeZone = managerProcedure
+  .use(notJob)
+  .input(z.object({ timeZone: z.string().max(64) }))
+  .handler(async ({ input, context }) => {
+    const at = now(context);
+    const zone = await budgetZone(context.db, input.timeZone, at);
+    if (!zone) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
+    await changing(context, (tx, setter) => writeTimeZone(tx, setter, zone, at));
+  });
+
+/**
+ * A model's prices on a cloud harness: its four rates, "this endpoint doesn't charge" (on an
+ * OpenAI-compatible harness only), or null to take the list price back. New calls only.
+ */
+const setPrice = managerProcedure
+  .use(notJob)
+  .input(
+    z.object({
+      harnessId: z.string(),
+      model: ModelName,
+      price: z.union([z.object({ free: z.literal(true) }), z.object({ input: Rate, output: Rate, cacheRead: Rate, cacheWrite: Rate }), z.null()]),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const harness = await cloudHarness(context.db, context.access.workspaceId, input.harnessId);
+    if (!harness) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
+    if (input.price && "free" in input.price && harness.kind !== "openai-compatible") throw new ORPCError("BAD_REQUEST", message("harness.cloud.free"));
+    await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
+  });
+
+export const spending = { workspace, prices, setBudget, setJobLimit, setTimeZone, setPrice };

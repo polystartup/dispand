@@ -617,7 +617,8 @@
       "needsBaseUrl": "Un fournisseur compatible OpenAI a besoin d’une URL de base.",
       "needsKey": "Une clé d’API est requise.",
       "keyHttps": "Une clé n’est envoyée qu’à une URL de base en https://.",
-      "temperature": "La température ne concerne que les fournisseurs compatibles OpenAI."
+      "temperature": "La température ne concerne que les fournisseurs compatibles OpenAI.",
+      "free": "Seul un fournisseur compatible OpenAI peut être déclaré gratuit."
     },
     "models": {
       "unreachable": "Impossible de joindre {{host}}.",

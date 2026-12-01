@@ -133,6 +133,8 @@ export const METRICS = {
   "dispand.spending.pauses": ["dispand.pause.reason"],
   "dispand.spending.reached": ["dispand.spending.scope"],
   "dispand.spending.resumed": ["dispand.spending.why"],
+  // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `timeZone` or `price`.
+  "dispand.spending.set": ["dispand.spending.setting"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
   // The instrumentations' own (`apps/web/telemetry-preload.mjs`): methods, codes and peers, never a path or a query.
