@@ -52,3 +52,19 @@ export async function limitsOf(db: Db | Tx, workspaceId: string): Promise<Worksp
     stem: stem?.cents != null && stem.period ? { cents: stem.cents, period: stem.period } : DEFAULT_STEM_BUDGET,
   };
 }
+
+/** An agent's own limits: its budget (none until a person sets one), and its limit per Job (null: the workspace's). */
+export type AgentLimits = { budget: Budget | null; jobLimitCents: number | null };
+
+export async function agentLimitsOf(db: Db | Tx, workspaceId: string, agentId: string): Promise<AgentLimits> {
+  const set = await db
+    .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents })
+    .from(spendingLimits)
+    .where(and(eq(spendingLimits.workspaceId, workspaceId), eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, agentId)));
+  const budget = set.find((l) => l.kind === "budget");
+  const jobLimit = set.find((l) => l.kind === "jobLimit");
+  return {
+    budget: budget?.cents != null && budget.period ? { cents: budget.cents, period: budget.period } : null,
+    jobLimitCents: jobLimit?.cents ?? null,
+  };
+}

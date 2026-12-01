@@ -1,0 +1,134 @@
+import { and, eq, isNull } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
+import { stepAgentId } from "../engine/tooling.ts";
+import { newId } from "../ids.ts";
+import { agentLimitsOf, type Budget, limitsOf } from "./limits.ts";
+import { periodOf } from "./periods.ts";
+
+// Which budgets hold a step's calls, and their rows in the current period, read at use: the one
+// reading the gate (`reservations.ts`), the holds (`holds.ts`) and the counts share, so they never
+// disagree. In lock order: the workspace's row, then its agent's, then its person's Stem's.
+
+/** Millionths of a dollar in a cent. */
+const MICROS_PER_CENT = 10_000;
+
+/** Whose budget: the workspace's, an agent's, or a person's Stem's. */
+export type Subject = { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "stem"; personId: string };
+/** A budget in force on a subject. */
+export type Applying = Subject & { budget: Budget };
+
+/**
+ * A step as its limits see it: its run, its harness, and its agent (the Job's, or the one its
+ * workflow node names), with whether that agent is a person's Stem.
+ */
+export async function stepOf(db: Db | Tx, stepId: string) {
+  const [row] = await db
+    .select({
+      workspaceId: runs.workspaceId,
+      runId: runs.id,
+      nodeId: stepRuns.nodeId,
+      run: { source: runs.source, agentId: runs.agentId, def: runs.def, workflowId: runs.workflowId, version: runs.version },
+      harnessId: stepRuns.harnessId,
+      kind: harnesses.kind,
+      placement: stepRuns.placement,
+      pendingAction: stepRuns.pendingAction,
+      start: stepRuns.start,
+    })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+    .where(eq(stepRuns.id, stepId));
+  if (!row) return undefined;
+  const id = await stepAgentId(db, row.run, row.nodeId);
+  const [agent] = id ? await db.select({ name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id)) : [];
+  return {
+    ...row,
+    source: row.run.source,
+    agentId: agent ? id! : null,
+    agentName: agent?.name ?? null,
+    stem: agent?.builtIn === "assistant",
+    ownerId: agent?.ownerId ?? null,
+    chat: !!row.start?.interactive,
+  };
+}
+export type StepSubject = NonNullable<Awaited<ReturnType<typeof stepOf>>>;
+
+/**
+ * The limits on a step's work: the budgets in force on it, in lock order (the workspace's, its
+ * agent's, its person's Stem's), and its limit per Job (the agent's, else the workspace's; null for
+ * a chat, a person's Stem's work and a step on a person's own subscription). A Stem's agent takes no
+ * budget or limit per Job of its own: only Stem's budget for each person holds it.
+ */
+export async function limitsFor(db: Db | Tx, s: Pick<StepSubject, "workspaceId" | "agentId" | "stem" | "ownerId" | "chat" | "placement">) {
+  const limits = await limitsOf(db, s.workspaceId);
+  const own = s.agentId && !s.stem ? await agentLimitsOf(db, s.workspaceId, s.agentId) : null;
+  const budgets: Applying[] = [];
+  if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
+  if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
+  if (s.stem && s.ownerId) budgets.push({ scope: "stem", personId: s.ownerId, budget: limits.stem });
+  const jobLimitCents = s.chat || s.stem || s.placement?.kind === "personal" ? null : (own?.jobLimitCents ?? limits.jobLimitCents);
+  return { timeZone: limits.timeZone, budgets, jobLimitCents };
+}
+
+/** A budget's row in its current period: what it may spend (a top-up of the period added), what it settled, when the period ends. */
+export type PeriodState = { id: string | null; limitMicros: number; settledMicros: number; end: Date };
+
+/** The row's key columns for a subject: the workspace's month has no period kind, an agent's and a Stem's rows have theirs. */
+export function rowOf(b: Applying) {
+  return {
+    scope: b.scope,
+    agentId: b.scope === "agent" ? b.agentId : null,
+    personId: b.scope === "stem" ? b.personId : null,
+    period: b.scope === "workspace" ? null : b.budget.period,
+  };
+}
+
+/**
+ * `b`'s row in the period containing `now`, in the budget time zone `zone`. With `lock` (the gate,
+ * after `lockedZone`), made first when missing, then locked until the transaction ends.
+ */
+export async function periodState(
+  db: Db | Tx,
+  workspaceId: string,
+  b: Applying,
+  { zone, now, lock = false }: { zone: string; now: Date; lock?: boolean },
+): Promise<PeriodState> {
+  const p = await periodOf(db, b.budget.period, zone, now);
+  const key = rowOf(b);
+  if (lock)
+    await db
+      .insert(spending)
+      .values({ id: newId("spend"), workspaceId, ...key, periodStart: p.start, periodEnd: p.end })
+      .onConflictDoNothing();
+  const query = db
+    .select({ id: spending.id, settled: spending.settledMicros, topUpCents: spending.topUpCents })
+    .from(spending)
+    .where(
+      and(
+        eq(spending.workspaceId, workspaceId),
+        eq(spending.scope, key.scope),
+        key.agentId ? eq(spending.agentId, key.agentId) : isNull(spending.agentId),
+        key.personId ? eq(spending.personId, key.personId) : isNull(spending.personId),
+        key.period ? eq(spending.period, key.period) : isNull(spending.period),
+        eq(spending.periodStart, p.start),
+      ),
+    );
+  const [row] = lock ? await query.for("update") : await query;
+  return {
+    id: row?.id ?? null,
+    limitMicros: (b.budget.cents + (row?.topUpCents ?? 0)) * MICROS_PER_CENT,
+    settledMicros: row?.settled ?? 0,
+    end: p.end,
+  };
+}
+
+/** Whether a period has no room for a call of `need`: spent, or that call could pass it. */
+export const noRoom = (st: PeriodState, need: number) => st.settledMicros >= st.limitMicros || st.settledMicros + need > st.limitMicros;
+
+/** An agent's budget's agent, by its name then, for the words that tell its hold; nothing for another subject. */
+export async function agentNameOf(db: Db | Tx, b: Applying): Promise<{ name?: string }> {
+  if (b.scope !== "agent") return {};
+  const [agent] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, b.agentId));
+  return agent ? { name: agent.name } : {};
+}

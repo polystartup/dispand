@@ -174,8 +174,8 @@ export async function budgetZone(db: Db, zone: string, now: Date): Promise<strin
 /**
  * The budget time zone, a zone `budgetZone` gave. The month going now keeps its spend and ends at
  * the new zone's next reset: its row moves to the new zone's month, so the ledger's next call counts
- * in that same row, which a call recorded meanwhile waits for (`lockedZone`). Only the workspace's
- * month has a row until agent, trigger and Stem totals exist.
+ * in that same row, which a call recorded meanwhile waits for (`lockedZone`): the workspace's month,
+ * and each agent's and person's Stem's day and month.
  */
 export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): Promise<Change> {
   const before = await lockedZone(tx, at.workspaceId, true);
@@ -183,19 +183,21 @@ export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): 
     .insert(workspaceSettings)
     .values({ workspaceId: at.workspaceId, budgetTimeZone: zone })
     .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { budgetTimeZone: zone } });
-  const month = await periodOf(tx, "month", zone, now);
-  await tx
-    .update(spending)
-    .set({ periodStart: month.start, periodEnd: month.end })
-    .where(
-      and(
-        eq(spending.workspaceId, at.workspaceId),
-        eq(spending.scope, "workspace"),
-        isNull(spending.agentId),
-        lte(spending.periodStart, now),
-        gt(spending.periodEnd, now),
-      ),
-    );
+  // The current month's rows (the workspace's, and each agent's and Stem's), then their current days.
+  for (const period of ["month", "day"] as const) {
+    const p = await periodOf(tx, period, zone, now);
+    await tx
+      .update(spending)
+      .set({ periodStart: p.start, periodEnd: p.end })
+      .where(
+        and(
+          eq(spending.workspaceId, at.workspaceId),
+          period === "month" ? or(and(eq(spending.scope, "workspace"), isNull(spending.period)), eq(spending.period, "month")) : eq(spending.period, "day"),
+          lte(spending.periodStart, now),
+          gt(spending.periodEnd, now),
+        ),
+      );
+  }
   return changed(tx, at, { setting: "timeZone", before, after: zone });
 }
 

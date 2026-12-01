@@ -1193,7 +1193,7 @@ test("a call stopped while it reserves is neither sent nor counted", async () =>
   const { runner, sessionId, session, context } = await cloudChat(model, fakeTools().tools, async () => {
     asked++;
     await reserving;
-    return { kind: "go", id: null };
+    return { kind: "go", ids: [] };
   });
   try {
     await runner.send(sessionId, "First input");

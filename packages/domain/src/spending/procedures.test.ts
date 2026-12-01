@@ -203,7 +203,9 @@ test("lowering the budget below the spend pauses the next work at once, and open
   // $0.20 spent; $0.10 is below it.
   await call(router.spending.setBudget, { scope: "workspace", cents: 10 }, { context });
   const second = await engine.startRun(workflow.id);
-  await vi.waitFor(async () => expect((await note(engine, second)).pendingAction).toEqual({ kind: "start", paused: "budget" }));
+  await vi.waitFor(async () =>
+    expect((await note(engine, second)).pendingAction).toEqual({ kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } }),
+  );
   expect(model.inputs).toHaveLength(3);
   expect(await context.db.select().from(questions)).toEqual([]);
 });
@@ -263,10 +265,21 @@ test("a time-zone change moves the reset and keeps this period's spend, in one r
   const month = await periodOf(context.db, "month", "Pacific/Kiritimati", now);
   expect((await call(router.spending.workspace, undefined, { context })).month).toMatchObject({ start: month.start, end: month.end, spentMicros: 1000 });
 
-  // The next call counts in that same row.
+  // The next call counts in that same row, and in its agent's day and month, moved the same way.
   await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 2000, output: 0 } });
   expect(await covering(context, now)).toEqual([{ settled: 3000, end: month.end }]);
   expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 3000 });
+  const day = await periodOf(context.db, "day", "Pacific/Kiritimati", now);
+  expect(
+    await context.db
+      .select({ period: spending.period, settled: spending.settledMicros, end: spending.periodEnd })
+      .from(spending)
+      .where(and(eq(spending.scope, "agent"), lte(spending.periodStart, now), gt(spending.periodEnd, now)))
+      .orderBy(spending.period),
+  ).toEqual([
+    { period: "day", settled: 3000, end: day.end },
+    { period: "month", settled: 3000, end: month.end },
+  ]);
 });
 
 test("a call recorded while the time zone changes waits for the change, and counts in the moved row", async () => {

@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, BUDGET_PERIODS, runs, spending, spendingCalls, spendingReservations, stepRuns, triggers } from "../db/schema.ts";
 import type { Usage } from "../cloud/model-client.ts";
@@ -47,8 +47,8 @@ export type Call = {
   /** What the provider reported; `estimated` when it reported none, from the size of what went and came. */
   usage: Usage;
   estimated?: boolean;
-  /** The worst case reserved for it (`reservations.ts`): settled to its real cost with it. */
-  reservation?: string | null;
+  /** The worst case reserved for it on each budget's row (`reservations.ts`): settled to its real cost with it. */
+  reservation?: string[] | null;
 };
 
 /**
@@ -136,7 +136,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ ...subject!, period, periodStart: p.start, periodEnd: p.end });
       }
-      if (call.reservation) await tx.delete(spendingReservations).where(eq(spendingReservations.id, call.reservation));
+      if (call.reservation?.length) await tx.delete(spendingReservations).where(inArray(spendingReservations.id, call.reservation));
       const priced = price.free ? "free" : price.notSet ? "notSet" : "priced";
       span.setAttributes({ "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated });
       counts
