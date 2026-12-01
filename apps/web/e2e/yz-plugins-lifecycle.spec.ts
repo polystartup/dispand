@@ -84,6 +84,8 @@ test("install a plugin with its definitions, override an agent, update, uninstal
     model: "lifecycle-model",
     systemPrompt: "",
   });
+  // A local model that doesn't charge: Stem's budget for each person never holds its calls.
+  await rpc(page, "spending/setPrice", { harnessId: harness.id, model: "lifecycle-model", price: { free: true } });
 
   // 1. Add the marketplace; Stem proposes the install, the owner approves it in the chat.
   await page.goto("/settings/plugins");
