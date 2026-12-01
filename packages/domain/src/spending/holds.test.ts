@@ -327,6 +327,8 @@ test("a turn claimed once a budget holds its chat gives the slot back and is mar
   await engine.sendChat(runId, "First.");
   await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
   await engine.idle();
+  // Its turn ended, as the engine sees it: `idle()` doesn't wait for a cloud turn, which records its call first.
+  await vi.waitFor(async () => expect((await chatStep(engine, runId)).turnStatus).not.toBe("running"));
   const step = await chatStep(engine, runId);
   // Another session spends the month meanwhile.
   await engine.db.update(spendingLimits).set({ amountCents: 0 }).where(eq(spendingLimits.id, "lim"));
@@ -345,6 +347,7 @@ test("a message to a chat holding its slot once a budget holds it gives the slot
   await engine.sendChat(runId, "First.");
   await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
   await engine.idle();
+  await vi.waitFor(async () => expect((await chatStep(engine, runId)).turnStatus).not.toBe("running"));
   const step = await chatStep(engine, runId);
   // Idle, its slot still held for its next message, when another session spends the month.
   await engine.db.update(stepRuns).set({ working: true }).where(eq(stepRuns.id, step.id));
