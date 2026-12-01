@@ -106,6 +106,8 @@ function ending(over: { state?: Partial<ClaudeState>; waiting?: number; steering
     reportedTurnId: "turn_1",
     interrupted: false,
     turnAbort: new AbortController(),
+    held: false,
+    tasks: new Set(),
     askedWhileSteering: false,
     approval: null,
     ...over.state,
@@ -116,6 +118,7 @@ function ending(over: { state?: Partial<ClaudeState>; waiting?: number; steering
     steering: () => over.steering ?? false,
     steersQueued: vi.fn(),
     waiting: () => over.waiting ?? 0,
+    inCli: () => over.waiting ?? 0,
   };
   const outcome = { turnEnded: vi.fn() };
   return { state, input, outcome, ctx: { state, input, outcome } };
@@ -225,4 +228,25 @@ test.each([
       "dispand-runner: session ses_1: Claude Code stopped with an error:",
       how.end instanceof Error ? how.end.message : how.end,
     );
+});
+
+test("held and stopped, the SDK's throw once the input closes after the cut turn's error result fails nothing", async () => {
+  const finish = vi.fn();
+  const input = { isClosed: () => true, close: vi.fn() };
+  const run = (held: boolean) =>
+    readToEnd({
+      q: stream([result({ subtype: "error_during_execution" })], { thrown: new Error("returned an error result") }),
+      read: vi.fn(),
+      input,
+      questions: { endAll: vi.fn() },
+      finish,
+      sessionId: "ses_1",
+      held: () => held,
+    });
+  await run(true);
+  expect(finish).not.toHaveBeenCalled();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  await run(false);
+  expect(finish).toHaveBeenCalledOnce();
 });

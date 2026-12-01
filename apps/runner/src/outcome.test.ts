@@ -45,3 +45,28 @@ test("a proposal that isn't an id is a bad call, not a request without one: the 
   }
   expect(asked).toEqual([]);
 });
+
+test("outcome › a held turn ends held, never with an error or a reminder; with outputs accepted it is the result", async () => {
+  for (const interactive of [false, true]) {
+    const emitted: HarnessEvent[] = [];
+    const finished: HarnessEvent[] = [];
+    const said: string[] = [];
+    const outcome = sessionOutcome(
+      { expectedOutputs: [{ name: "summary", type: "string" }], interactive },
+      { emit: (e) => emitted.push(e), ask: async () => null, finish: (e) => finished.push(e), say: (t) => said.push(t) },
+    );
+    outcome.turnEnded({ interrupted: true, held: true, text: "", queued: false, error: "aborted" });
+    expect(emitted).toEqual([{ type: "turn-end", held: true }]);
+    // A turn the CLI still has to cut comes first: held once it ends.
+    outcome.turnEnded({ interrupted: true, held: true, text: "", queued: true });
+    expect([finished, said, emitted.length]).toEqual([[], [], 1]);
+  }
+  const finished: HarnessEvent[] = [];
+  const outcome = sessionOutcome(
+    { expectedOutputs: [], interactive: false },
+    { emit: () => {}, ask: async () => null, finish: (e) => finished.push(e), say: () => {} },
+  );
+  await outcome.submit({}, new AbortController().signal);
+  outcome.turnEnded({ interrupted: true, held: true, text: "Done", queued: false });
+  expect(finished).toEqual([{ type: "result", text: "Done" }]);
+});

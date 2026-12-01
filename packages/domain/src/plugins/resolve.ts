@@ -36,6 +36,7 @@ import type { TableChange } from "./table-merge.ts";
 import { agentValues } from "./update.ts";
 import { writeFields } from "./write-field.ts";
 import { addresseeOf } from "../engine/addressee.ts";
+import { isRunBound, type QuestionRow, runBound } from "../engine/views.ts";
 
 // "Let Stem deal with it": an update's conflicts the owner handed to Stem, one field each, and
 // how Stem's decisions apply. A decision applies only while the field is still the owner's value
@@ -361,7 +362,7 @@ export async function forgetConflicts(tx: Db | Tx, elementIds: string[]): Promis
  * Approval becomes one Approval in the Inbox, for the whole Job, returned so its Inbox hears of
  * it (and a push goes, once). It stays when the Job is over: no session waits on it.
  */
-export async function closeStemJob(tx: Tx, runId: string): Promise<typeof questions.$inferSelect | null> {
+export async function closeStemJob(tx: Tx, runId: string): Promise<QuestionRow | null> {
   // A table Stem didn't decide is dropped: its changes stay out of the table's definition, offered by the next update.
   await tx.delete(pluginConflicts).where(and(eq(pluginConflicts.runId, runId), eq(pluginConflicts.status, "stem"), eq(pluginConflicts.kind, "table")));
   await tx
@@ -389,9 +390,10 @@ export async function closeStemJob(tx: Tx, runId: string): Promise<typeof questi
       status: "pending",
     })
     .returning();
-  await recordInteraction(tx, row!, "created");
+  const approval = runBound(row!);
+  await recordInteraction(tx, approval, "created");
   counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "approval" });
-  return row!;
+  return approval;
 }
 
 const isUpdateApproval = sql`${questions.payload} ->> 'toolName' = ${PLUGIN_UPDATE}`;
@@ -424,7 +426,7 @@ export async function settleApprovals(tx: Tx, runIds: (string | null)[], by?: { 
       .set(by ? { status: "answered", answer: { kind: "permission", decision: "allow" }, answeredAt: new Date(), answeredBy: by } : { status: "expired" })
       .where(and(eq(questions.id, approval.id), eq(questions.status, "pending")))
       .returning();
-    for (const q of done) await recordInteraction(tx, q, by ? "answered" : "expired", by);
+    for (const q of done.filter(isRunBound)) await recordInteraction(tx, q, by ? "answered" : "expired", by);
     closed ||= done.length > 0;
   }
   return closed;

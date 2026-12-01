@@ -127,6 +127,8 @@ export const RUN_ROWS = [
       "answerBy",
       "grantId",
       "consent",
+      // A run-less item's spending row: a run's own questions have none.
+      "spendingId",
     ],
   ),
 ] as const;

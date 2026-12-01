@@ -125,6 +125,8 @@ test("only a mutation made by oRPC has a key to read from", () => {
   expect(staleQueries(undefined)).toEqual([]);
   expect(staleQueries(["turn", "run_1", "stop"])).toEqual([]);
   expect(staleQueries([["tables", "rename"], { type: "mutation" }])).toEqual(["tables"]);
+  // Add Runner shows the new runner's code once this read ends: never after the unchanged setup's.
+  expect(staleQueries([["runners", "create"], { type: "mutation" }])).toEqual(["runners.list"]);
   expect(staleQueries([["plugins", "install"], { type: "mutation" }])).toEqual(
     expect.arrayContaining(["plugins", "tables", "triggers", "tools", "skills", "agents"]),
   );

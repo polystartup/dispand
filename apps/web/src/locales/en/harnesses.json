@@ -118,6 +118,23 @@
     "low": "Low",
     "medium": "Medium",
     "high": "High",
+    "prices": "Prices of {{model}}, per million tokens",
+    "priceList": "List price",
+    "priceRates": "Its own prices",
+    "priceFree": "This endpoint doesn’t charge",
+    "priceListHint": "Counted at the list price, or at the dearest list price for a model the list doesn’t have.",
+    "priceNotSet": "Price not set: estimated at {{input}} / {{output}}",
+    "priceValues": "{{input}} input, {{output}} output, {{cacheRead}} cache read, {{cacheWrite}} cache write",
+    "rate": {
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write"
+    },
+    "invalidPrice": "Enter each price in dollars, with up to six decimals.",
+    "budget": "Monthly budget for this workspace",
+    "budgetHint": "Set to {{amount}} until you change it. When it is reached, this workspace’s work pauses until the month resets; none is lost.",
+    "invalidBudget": "An amount in dollars, up to {{max}}",
     "invalid": {
       "name": "Enter a name of at most 100 characters.",
       "baseUrl": "Enter an http:// or https:// address.",
@@ -131,6 +148,7 @@
   },
   "addRunner": {
     "createFailed": "Could not create the runner. Check the name and try again.",
+    "setupFailed": "Could not load the setup steps. Try again.",
     "name": "Runner name",
     "nameHint": "The machine that will run Claude Code, for example its host name.",
     "create": "Add the runner",
@@ -148,7 +166,7 @@
     },
     "compose": {
       "label": "Docker Compose",
-      "text": "A Linux home server or NAS with Docker Compose: run these in a new folder.",
+      "text": "A Linux home server or NAS with Docker Compose. Install gVisor (runsc) on it and register it with Docker first, as cloud-init.sh does: without it, the runner refuses the session modes that need it. Then run these in a new folder.",
       "commands": "Commands to run in a new folder",
       "desktop": "With Docker Desktop or rootless Docker, also add the machine's addresses to .env (DISPAND_HOST_ADDRESSES): the README says how."
     },
@@ -193,16 +211,11 @@
       "cli": "Or with linode-cli, the user data saved as user-data.sh",
       "noButton": "Linode has no link that creates a Linode with user data, so there is no deploy button."
     },
-    "images": {
-      "label": "VM image",
-      "download": "Download runner.qcow2 or runner.ova",
-      "text": "Create a VM from runner.qcow2 (KVM) or runner.ova (ESXi, Synology Virtual Machine Manager) with 2 vCPUs, 4 GiB of memory and Internet access, and give it this cloud-init user data, with your SSH key.",
-      "userData": "Cloud-init user data"
-    },
     "pair": "2. Pair it",
+    "pairIntro": "Once the machine is up, name the runner to get its pairing code.",
     "codeText": "The pairing code works once and expires in 15 minutes.",
     "code": "Pairing code",
-    "pairText": "Once the machine is up, run this on it. It asks for the code.",
+    "pairText": "Run this on the machine. It asks for the code.",
     "pairCommand": "Pair command",
     "modelKeyText": "Then give it the provider key its workers use (anthropic or openai; it asks for the key), and restart it:",
     "modelKey": "Model key command",

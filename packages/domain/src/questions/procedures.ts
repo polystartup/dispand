@@ -7,7 +7,7 @@ import { agents, questions as questionsTable, runs, stepRuns, triggers, user, wo
 import { answerText } from "../engine/answers.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
-import { awaitsConsentOf, questionView } from "../engine/views.ts";
+import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
@@ -191,7 +191,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
           .orderBy(desc(sql`coalesce(${questionsTable.answeredAt}, ${questionsTable.createdAt})`), desc(questionsTable.id))
           .limit(MAX_DONE)
       : [];
-  const rows = [...open, ...done];
+  // Joined on their runs: a run's questions only.
+  const rows = [...open, ...done].flatMap((r) => (isRunBound(r.q) ? [{ ...r, q: r.q }] : []));
   const versions = new Map<string, Map<string, string>>();
   const names = (def: WorkflowDef | undefined) => new Map((def ? nodesOf(def) : []).map((n) => [n.id, n.name]));
   const stepName = async (r: (typeof rows)[number]) => {

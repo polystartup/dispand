@@ -1,0 +1,54 @@
+import { and, eq, inArray } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { spendingLimits, workspaces, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
+
+// A workspace's limits, read at use. No row is the default, as `checkpointOf` reads the checkpoint,
+// so every workspace, however it was made, has them with nothing written.
+
+/** The workspace's monthly budget while no person has set or removed it: $50. */
+export const DEFAULT_BUDGET_CENTS = 5000;
+/** The limit per Job while no person has changed it: $5. */
+export const DEFAULT_JOB_LIMIT_CENTS = 500;
+/** Stem's budget for each person while no person has changed it: $5 a day. */
+export const DEFAULT_STEM_BUDGET = { cents: 500, period: "day" } as const satisfies Budget;
+export const DEFAULT_TIME_ZONE = "UTC";
+
+export type Budget = { cents: number; period: BudgetPeriod };
+
+export type WorkspaceLimits = {
+  /** The IANA time zone its days and months are counted in. */
+  timeZone: string;
+  /** Its monthly budget; null once a person removed it. */
+  budget: Budget | null;
+  /** Whether a person set or removed the budget: until then it is the default. */
+  budgetSet: boolean;
+  /** When its budgets started counting, for a workspace that existed when budgets came. */
+  since: Date | null;
+  /** The limit per Job of its Jobs whose agent and trigger set none. */
+  jobLimitCents: number;
+  /** Stem's budget, for each person's Stem on its own. */
+  stem: Budget;
+};
+
+export async function limitsOf(db: Db | Tx, workspaceId: string): Promise<WorkspaceLimits> {
+  const [workspace] = await db
+    .select({ since: workspaces.budgetsSince, timeZone: workspaceSettings.budgetTimeZone })
+    .from(workspaces)
+    .leftJoin(workspaceSettings, eq(workspaceSettings.workspaceId, workspaces.id))
+    .where(eq(workspaces.id, workspaceId));
+  const set = await db
+    .select({ kind: spendingLimits.kind, scope: spendingLimits.scope, period: spendingLimits.period, cents: spendingLimits.amountCents })
+    .from(spendingLimits)
+    .where(and(eq(spendingLimits.workspaceId, workspaceId), inArray(spendingLimits.scope, ["workspace", "stem"])));
+  const budget = set.find((l) => l.kind === "budget" && l.scope === "workspace");
+  const jobLimit = set.find((l) => l.kind === "jobLimit" && l.scope === "workspace");
+  const stem = set.find((l) => l.kind === "budget" && l.scope === "stem");
+  return {
+    timeZone: workspace?.timeZone ?? DEFAULT_TIME_ZONE,
+    budget: !budget ? { cents: DEFAULT_BUDGET_CENTS, period: "month" } : budget.cents === null ? null : { cents: budget.cents, period: "month" },
+    budgetSet: !!budget,
+    since: workspace?.since ?? null,
+    jobLimitCents: jobLimit?.cents ?? DEFAULT_JOB_LIMIT_CENTS,
+    stem: stem?.cents != null && stem.period ? { cents: stem.cents, period: stem.period } : DEFAULT_STEM_BUDGET,
+  };
+}

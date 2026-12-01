@@ -1,0 +1,50 @@
+{
+  "title": "Dépenses",
+  "subtitle": "Ce que vos agents dépensent sur les clés de cet espace de travail, et combien ils le peuvent.",
+  "counted": "Estimé d’après le prix de chaque modèle. La facture de votre fournisseur peut différer.",
+  "subscriptionUse": "L’usage d’abonnement est ce que coûteraient au prix public les appels passés par l’abonnement Claude ou ChatGPT d’un runner. Il n’est pas facturé : les budgets le comptent pour qu’un travail qui s’emballe n’épuise pas l’abonnement.",
+  "failed": "Impossible de charger ce que dépense cet espace de travail.",
+  "zoned": "{{date}} ({{zone}})",
+  "month": {
+    "nothing": "Rien de dépensé ce mois-ci.",
+    "since": "Depuis le {{date}}",
+    "estimatedOf": "Estimé : {{spent}} sur {{limit}}",
+    "subscriptionOf": "Usage d’abonnement : {{spent}} sur {{limit}}",
+    "bothOf": "{{spent}} sur {{limit}}",
+    "estimated": "Coût estimé : {{spent}}",
+    "subscription": "Usage d’abonnement : {{spent}}",
+    "both": "{{spent}}",
+    "split": "{{estimated}} estimés, {{subscription}} d’usage d’abonnement",
+    "left": "Il reste {{left}} · remise à zéro le {{date}}",
+    "reached": "Atteint · son travail est en pause jusqu’au {{date}}",
+    "noBudget": "Pas de budget mensuel pour cet espace de travail. Seuls la limite par Job et les budgets d’agents ou de déclencheurs plafonnent ses dépenses."
+  },
+  "workspace": {
+    "title": "Cet espace de travail",
+    "budget": "Budget mensuel de cet espace de travail",
+    "budgetHint": "Une fois atteint, son travail est en pause jusqu’à la remise à zéro. Les éléments et les changements de tables attendent ; aucun n’est perdu.",
+    "perMonth": "Par mois",
+    "none": "Aucun",
+    "jobLimit": "Limite par Job",
+    "jobLimitHint": "Un Job qui l’atteint se met en pause jusqu’à ce que quelqu’un le laisse continuer.",
+    "stem": "Budget de Stem, pour chaque personne",
+    "stemHint": "Toujours fixé : les Jobs de Stem n’ont pas de limite par Job à eux.",
+    "perDay": "Par jour",
+    "stemValue_day": "{{amount}} par jour",
+    "stemValue_month": "{{amount}} par mois",
+    "timeZone": "Fuseau horaire des budgets",
+    "timeZoneHint": "Jours et mois repartent à zéro à minuit dans ce fuseau. Le changer déplace la prochaine remise à zéro ; les dépenses de ce mois restent.",
+    "checkpointValue": "Demander tous les {{jobs}} Jobs",
+    "invalidAmount": "Un montant en dollars, jusqu’à {{max}}",
+    "unknownZone": "Fuseau horaire inconnu.",
+    "lowered": "Cet espace de travail a dépensé {{spent}} ce mois-ci. À {{limit}}, son travail est en pause jusqu’au {{date}}.",
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "managersChange": "Les gestionnaires les modifient."
+  },
+  "zone": {
+    "title": "Dans quel fuseau horaire les budgets comptent-ils ?",
+    "text": "Jours et mois repartent à zéro à minuit dans ce fuseau. Celui de votre navigateur est proposé.",
+    "save": "Enregistrer"
+  }
+}

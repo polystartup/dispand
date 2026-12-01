@@ -409,8 +409,8 @@
   `CloudRunner.recover` runs no turn of a paused root: reported not live, it is held to resume.
   The Inbox and the chat show it as a checkpoint (`QuestionForm`'s `Checkpoint`, told apart by the
   question's `rootId`, never by its tool name): the root, its Jobs, the agents and since when, with
-  "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on the
-  Harnesses page (`CheckpointSetting`: `workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
+  "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on
+  Settings › Spending, in This workspace (`workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
   100,000) and by a person's Stem alone, through a proposal that person approved
   (`workspace_set_checkpoint`, a grant whose item names the checkpoint it changes from, compared in
   the write: [Agents](../security/agents.md); `workspace_checkpoint` reads it); each root's next
@@ -419,6 +419,24 @@
   `dispand.checkpoints.reached`, `dispand.checkpoints.answered` (by `dispand.checkpoint.answer`:
   `approve`, `dont-ask`, `decline`), the `dispand.roots.paused` gauge, an `engine.checkpoint`
   span event (root id, kind and Jobs counted) and `engine.slot` events with action `hold`.
+- **Budgets:** a workspace's monthly budget (`spending/limits.ts`, $50 until a person sets or
+  removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
+  read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
+  The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
+  hand-over, a wake, a chat message and a delivery; a cloud session asks before each model call
+  (`Engine.mayCallModel`), so a turn stops before the call that would pass the budget, gives its
+  slot back and keeps its transcript. A step on its person's own subscription costs nothing and is
+  never held, nor is a step with no harness. `hold` marks a step a budget holds
+  (`pending_action.paused: "budget"`), told once (`job.paused`, and the period's spending row's
+  `reached_at`, claimed once). The limit never fails, stops or drops work: held runs stay running.
+  It goes on at the month's reset (`releaseBudgets`, from the scheduler's tick in each workspace with
+  held work) or at once when a budget is raised, removed or topped up (`budgetChanged(tx, workspaceId)`,
+  whose returned release runs once the write commits): each held step wakes (`wake` asks the budget
+  again, and clears the mark as the step takes a slot or queues), one not started yet starts as its
+  run advances, and a turn held mid-way goes on in the same turn. Until calls reserve their worst
+  case, concurrent sessions can each pass the check: a budget can be passed by one call per working
+  session. A provider's own limit (a 429) stays a failure. Telemetry: `dispand.spending.pauses`,
+  `dispand.spending.reached`, `dispand.spending.resumed`.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a
   step run with `working` set (`engine/slots.ts`). `Engine.openSession` takes one before it

@@ -26,6 +26,13 @@
 // - FAKE_CODEX_TURN_START_DELAY: milliseconds `turn/start` waits before its reply and `turn/started`.
 // - FAKE_CODEX_PROFILE: the `activePermissionProfile.id` that `thread/start` and `thread/resume`
 //   report (default "dispand"; empty for none, as when `sandbox_mode` is set).
+// - FAKE_CODEX_MODEL, FAKE_CODEX_PROVIDER: the model and provider `thread/start` and `thread/resume` report
+//   (default "gpt-5-codex" and "openai").
+// - FAKE_CODEX_RESUME_NOTIFY: JSON array of `{ method, params }` sent before `thread/resume`'s reply,
+//   as Codex replays a thread's last token usage.
+// - FAKE_CODEX_SKILLS_DELAY: milliseconds `skills/list` waits before its reply (no skill).
+// - FAKE_CODEX_INTERRUPT_NOTIFY: JSON array of `{ method, params }`: on a `turn/interrupt`, those whose
+//   `params.threadId` is the one interrupted are sent (a subagent's turn ending, for one).
 // - FAKE_CODEX_TURNS: JSON array, one entry per `turn/start`: the steps that turn plays in order,
 //   then `turn/completed`. A step is `{ notify, params }` (a notification), `{ request, params }`
 //   (a server request, ids "r0", "r1"..., waited on), `{ waitInterrupt: true }` (until
@@ -55,7 +62,8 @@ if (env.FAKE_CODEX_RUNS) {
   process.on("exit", () => appendFileSync(runs, "-"));
   process.on("SIGTERM", () => process.exit(0));
 }
-if (env.FAKE_CODEX_ENV_LOG) writeFileSync(env.FAKE_CODEX_ENV_LOG, JSON.stringify(Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith("DISPAND_")))));
+if (env.FAKE_CODEX_ENV_LOG)
+  writeFileSync(env.FAKE_CODEX_ENV_LOG, JSON.stringify(Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith("DISPAND_")))));
 let batch: string[] | undefined;
 const send = (msg: unknown) => {
   const line = `${JSON.stringify(msg)}\n`;
@@ -84,7 +92,13 @@ let onInterrupt: (() => void) | undefined;
 let activeTurn: string | undefined;
 
 async function play(steps: Step[], threadId: string, turnId: string) {
-  const fill = (v: unknown) => JSON.parse(JSON.stringify(v ?? {}).replaceAll("$THREAD", threadId).replaceAll("$TURN", turnId).replaceAll("$CWD", process.cwd())) as unknown;
+  const fill = (v: unknown) =>
+    JSON.parse(
+      JSON.stringify(v ?? {})
+        .replaceAll("$THREAD", threadId)
+        .replaceAll("$TURN", turnId)
+        .replaceAll("$CWD", process.cwd()),
+    ) as unknown;
   let status = "completed";
   let error: { message: string } | null = null;
   for (const step of steps) {
@@ -125,26 +139,38 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.id === undefined) return;
   const reply = (result: unknown) => send({ id: msg.id, result });
   if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_WRITES_LOGIN) appendFileSync(`${env.CODEX_HOME}/auth.json`, " ");
-  if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_ALSO_WRITES) writeFileSync(env.FAKE_CODEX_REFRESH_ALSO_WRITES, `${Math.random()}`);
+  if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH_ALSO_WRITES)
+    writeFileSync(env.FAKE_CODEX_REFRESH_ALSO_WRITES, `${Math.random()}`);
   if (msg.method === "initialize") {
     initialized = true;
     const init = { userAgent: "fake", codexHome: "/nonexistent", platformFamily: "unix", platformOs: "linux" };
     if (env.FAKE_CODEX_INIT_DELAY) setTimeout(() => reply(init), Number(env.FAKE_CODEX_INIT_DELAY));
     else reply(init);
   } else if (!initialized) send({ id: msg.id, error: { code: -32600, message: "Not initialized" } });
-  else if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH === "fail") send({ id: msg.id, error: { code: -32603, message: "refresh token revoked" } });
+  else if (msg.method === "account/read" && msg.params?.refreshToken && env.FAKE_CODEX_REFRESH === "fail")
+    send({ id: msg.id, error: { code: -32603, message: "refresh token revoked" } });
   else if (msg.method === "account/read") {
     if (msg.params?.refreshToken && env.FAKE_CODEX_AUTH && env.FAKE_CODEX_AUTH_RENEWED) writeFileSync(env.FAKE_CODEX_AUTH, env.FAKE_CODEX_AUTH_RENEWED);
-    if (msg.params?.refreshToken && env.FAKE_CODEX_SESSIONS && env.FAKE_CODEX_SESSIONS_RENEWED) writeFileSync(env.FAKE_CODEX_SESSIONS, env.FAKE_CODEX_SESSIONS_RENEWED);
+    if (msg.params?.refreshToken && env.FAKE_CODEX_SESSIONS && env.FAKE_CODEX_SESSIONS_RENEWED)
+      writeFileSync(env.FAKE_CODEX_SESSIONS, env.FAKE_CODEX_SESSIONS_RENEWED);
     reply(account);
-  }
-  else if (msg.method === "getAuthStatus") reply(JSON.parse(env.FAKE_CODEX_AUTH ? readFileSync(env.FAKE_CODEX_AUTH, "utf8") : '{"authMethod":null,"authToken":null,"requiresOpenaiAuth":true}'));
-  else if (msg.method === "accountSession/list") reply(JSON.parse(env.FAKE_CODEX_SESSIONS ? readFileSync(env.FAKE_CODEX_SESSIONS, "utf8") : '{"activeSessionId":null,"sessions":[]}'));
+  } else if (msg.method === "getAuthStatus")
+    reply(JSON.parse(env.FAKE_CODEX_AUTH ? readFileSync(env.FAKE_CODEX_AUTH, "utf8") : '{"authMethod":null,"authToken":null,"requiresOpenaiAuth":true}'));
+  else if (msg.method === "accountSession/list")
+    reply(JSON.parse(env.FAKE_CODEX_SESSIONS ? readFileSync(env.FAKE_CODEX_SESSIONS, "utf8") : '{"activeSessionId":null,"sessions":[]}'));
+  else if (msg.method === "skills/list") setTimeout(() => reply({ data: [] }), Number(env.FAKE_CODEX_SKILLS_DELAY ?? 0));
   else if (msg.method === "config/read") reply({ config: JSON.parse(env.FAKE_CODEX_CONFIG ?? "{}") as unknown, origins: {}, layers: null });
-  else if (msg.method === "mcpServerStatus/list") setTimeout(() => reply(JSON.parse(env.FAKE_CODEX_MCP_STATUS ?? '{"data":[],"nextCursor":null}')), Number(env.FAKE_CODEX_MCP_STATUS_DELAY ?? 0));
+  else if (msg.method === "mcpServerStatus/list")
+    setTimeout(() => reply(JSON.parse(env.FAKE_CODEX_MCP_STATUS ?? '{"data":[],"nextCursor":null}')), Number(env.FAKE_CODEX_MCP_STATUS_DELAY ?? 0));
   else if (msg.method === "thread/start" || msg.method === "thread/resume") {
     const id = (msg.params?.threadId as string | undefined) ?? "thr_1";
-    reply({ thread: { id }, activePermissionProfile: profile ? { id: profile, extends: ":workspace" } : null });
+    if (msg.method === "thread/resume") for (const n of JSON.parse(env.FAKE_CODEX_RESUME_NOTIFY ?? "[]") as unknown[]) send(n);
+    reply({
+      thread: { id },
+      model: env.FAKE_CODEX_MODEL ?? "gpt-5-codex",
+      modelProvider: env.FAKE_CODEX_PROVIDER ?? "openai",
+      activePermissionProfile: profile ? { id: profile, extends: ":workspace" } : null,
+    });
   } else if (msg.method === "turn/start") {
     const turnId = `turn_${turnCount}`;
     const turn = turns[turnCount++] ?? [];
@@ -165,10 +191,22 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       setImmediate(refuse);
     } else {
       reply({ turnId: activeTurn });
-      if (env.FAKE_CODEX_STEER !== "drop") send({ method: "item/started", params: { threadId: msg.params?.threadId, turnId: activeTurn, item: { type: "userMessage", id: `u${requestCount++}`, clientId: msg.params?.clientUserMessageId, content: msg.params?.input } } });
+      if (env.FAKE_CODEX_STEER !== "drop")
+        send({
+          method: "item/started",
+          params: {
+            threadId: msg.params?.threadId,
+            turnId: activeTurn,
+            item: { type: "userMessage", id: `u${requestCount++}`, clientId: msg.params?.clientUserMessageId, content: msg.params?.input },
+          },
+        });
     }
   } else if (msg.method === "turn/interrupt") {
     reply({});
-    onInterrupt?.();
+    const others = (JSON.parse(env.FAKE_CODEX_INTERRUPT_NOTIFY ?? "[]") as { params: { threadId: string } }[]).filter(
+      (n) => n.params.threadId === msg.params?.threadId,
+    );
+    if (others.length) for (const n of others) send(n);
+    else onInterrupt?.();
   } else reply({});
 });

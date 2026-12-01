@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { id, jsonObject, record, short, string, text } from "./bounds.ts";
-import { Answer, HarnessEvent, OutputField } from "./harness.ts";
+import { Answer, HarnessEvent, HoldReason, OutputField } from "./harness.ts";
 import { PluginOperation, PluginReport } from "./plugins.ts";
 import { MAX_RESULT_FILES } from "./files.ts";
 import { isAttachmentPath, isMemoryPath } from "./paths.ts";
@@ -38,12 +38,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
  * change a runner of the previous version can't parse or honor; the hub turns older runners away.
  */
-export const PROTOCOL_VERSION = 41;
+export const PROTOCOL_VERSION = 42;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:84469c6e507ab810bc89abfa36c7716ca5a456e6fbb85fdae492de89ce7b0e43";
+export const PROTOCOL_DIGEST = "sha256:8704d3bf58d292e524be6049d30ffbccb0fa1bc50814a3a9d28376055f00dc9d";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -317,9 +317,21 @@ export const ServerToRunner = z.discriminatedUnion("type", [
     steer: z.object({ turnId: id().min(1), requestId: id().min(1) }).optional(),
   }),
   z.object({ type: z.literal("session.answer"), sessionId: id(), questionId: id(), answer: Answer }),
+  /**
+   * Cuts the session's running turn. `hold` (protocol 42): the server holds the session, which then starts no other
+   * turn and says so with a `held` turn-end, at once when no turn runs. A hold cuts whatever turn runs, so it is never
+   * targeted (Claude Code can't target an interrupt).
+   */
   z
-    .object({ type: z.literal("session.interrupt"), sessionId: id(), turnId: id().min(1).optional(), requestId: id().min(1).optional() })
-    .refine((message) => (message.turnId === undefined) === (message.requestId === undefined), "targeted interrupts require both turnId and requestId"),
+    .object({
+      type: z.literal("session.interrupt"),
+      sessionId: id(),
+      turnId: id().min(1).optional(),
+      requestId: id().min(1).optional(),
+      hold: HoldReason.optional(),
+    })
+    .refine((message) => (message.turnId === undefined) === (message.requestId === undefined), "targeted interrupts require both turnId and requestId")
+    .refine((message) => message.hold === undefined || message.turnId === undefined, "a hold is never targeted"),
   /** Ends the session now (its run was stopped): the CLI is stopped, and nothing is said back for a session that isn't running. */
   z.object({ type: z.literal("session.stop"), sessionId: id() }),
   z.object({ type: z.literal("ack"), seq: z.int().min(0).max(MAX_SEQ) }),

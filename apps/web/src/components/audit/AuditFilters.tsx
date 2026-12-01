@@ -49,6 +49,7 @@ export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange
     ["job", t("actor.aJob")],
     ["agent", t("actor.unattended")],
     ["scheduler", t("actor.scheduler")],
+    ["stem", t("actor.stem")],
   ];
   const fields = [
     pick("actorType", t("filters.actor"), actors),

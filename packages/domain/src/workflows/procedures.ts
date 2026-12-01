@@ -21,7 +21,18 @@ import {
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { runIssues } from "../engine/problems.ts";
-import { awaitsConsentOf, messageView, questionView, queuedView, runView, stepView, type RowEvent, type RunEvent } from "../engine/views.ts";
+import {
+  awaitsConsentOf,
+  isRunBound,
+  messageView,
+  questionView,
+  queuedView,
+  runBound,
+  runView,
+  stepView,
+  type RowEvent,
+  type RunEvent,
+} from "../engine/views.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
@@ -326,7 +337,7 @@ async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$infer
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
     questions: await Promise.all(
-      asked.map((q) => {
+      asked.filter(isRunBound).map((q) => {
         const step = steps.find((s) => s.id === q.stepRunId);
         return runQuestion(db, ownerId, { ...questionView(q, step), ...(awaitsConsentOf(q, step, ownerId) ? { yoursToConsent: true as const } : {}) });
       }),
@@ -360,7 +371,7 @@ async function reread(db: Db, runId: string, rows: Extract<RunEvent, { type: "ch
       if (q.runId !== runId) continue;
       // With its step's state (`recovery`), as `snapshot` reads it.
       const [step] = q.stepRunId ? await db.select().from(stepRuns).where(eq(stepRuns.id, q.stepRunId)) : [];
-      events.push({ type: "question", question: questionView(q, step) });
+      events.push({ type: "question", question: questionView(runBound(q), step) });
     } else {
       const [item] = await db.select().from(chatQueue).where(eq(chatQueue.id, id));
       if (!item) return undefined;

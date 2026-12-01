@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { BypassRefused, type ClaudeSession, DISPAND_TOOL_TIMEOUT_MS, pluginFailure, startClaudeSession } from "./claude.ts";
+import { BypassRefused, type ClaudeDeps, type ClaudeSession, DISPAND_TOOL_TIMEOUT_MS, pluginFailure, startClaudeSession } from "./claude.ts";
+import { cutTurn, mainCall, resultWith, resumedTurn, threeCalls } from "./fixtures/claude-usage.ts";
+import type { ClaudeTotals } from "./usage.ts";
 import { claudeEnv } from "./config.ts";
 import { TOOL_SHAPES } from "./boundary.ts";
 import { ambiguousServerError, reservedTakenError } from "./mcp.ts";
@@ -36,6 +38,11 @@ type Io = {
   callTool: (name: string, args: Record<string, unknown>) => Promise<string>;
   /** Settles once the runner called `interrupt()`. */
   interrupted: Promise<void>;
+  /** How many times the runner called `interrupt()`. */
+  interrupts: () => number;
+  /** The background tasks the runner stopped, and a promise settled at the first. */
+  stopped: string[];
+  stoppedOne: Promise<void>;
   /** The uuids of the user messages read so far, in order. */
   uuids: string[];
   /** For each message read, whether it came marked `client_composed` (delivered as written). */
@@ -57,7 +64,13 @@ const COMMANDS = [
 
 function fakeQuery(
   script: (io: Io) => AsyncGenerator<SDKMessage>,
-  mcp: { errors?: Record<string, string>; set?: Record<string, unknown>[]; status?: { name: string; status: string }[] } = {},
+  mcp: {
+    errors?: Record<string, string>;
+    set?: Record<string, unknown>[];
+    status?: { name: string; status: string }[];
+    /** What `accountInfo()` answers: by default, no subscription. */
+    account?: Record<string, unknown>;
+  } = {},
 ) {
   const calls: Options[] = [];
   const fn = ({ prompt, options }: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => {
@@ -68,9 +81,16 @@ function fakeQuery(
     const uuids: string[] = [];
     const composed: boolean[] = [];
     const priorities: (string | undefined)[] = [];
+    let interrupts = 0;
+    const stopped: string[] = [];
+    let onStop!: () => void;
+    const stoppedOne = new Promise<void>((resolve) => (onStop = resolve));
     const io: Io = {
+      stopped,
+      stoppedOne,
       priorities,
       interrupted,
+      interrupts: () => interrupts,
       uuids,
       composed,
       options: options!,
@@ -97,12 +117,18 @@ function fakeQuery(
     };
     return Object.assign(script(io), {
       supportedCommands: async () => COMMANDS,
+      accountInfo: async () => mcp.account ?? {},
       mcpServerStatus: async () => mcp.status ?? [],
       setMcpServers: async (servers: Record<string, unknown>) => {
         mcp.set?.push(servers);
         return { added: Object.keys(servers), removed: [], errors: mcp.errors ?? {} };
       },
+      stopTask: vi.fn(async (id: string) => {
+        stopped.push(id);
+        onStop();
+      }),
       interrupt: vi.fn(async () => {
+        interrupts += 1;
         onInterrupt();
         return undefined;
       }),
@@ -251,7 +277,7 @@ test("an explicitly scoped native answer caches only its matching rule in this s
 });
 
 /** Starts a session whose questions get the given answer. */
-function run(s: SessionStart, q: typeof query, answer?: (e: Extract<HarnessEvent, { type: "question" }>) => Answer) {
+function run(s: SessionStart, q: typeof query, answer?: (e: Extract<HarnessEvent, { type: "question" }>) => Answer, deps: ClaudeDeps = {}) {
   const events: HarnessEvent[] = [];
   const session: ClaudeSession = startClaudeSession(
     s,
@@ -260,7 +286,7 @@ function run(s: SessionStart, q: typeof query, answer?: (e: Extract<HarnessEvent
       events.push(e);
       if (e.type === "question" && answer) queueMicrotask(() => session.answer(e.questionId, answer(e)));
     },
-    { query: q },
+    { query: q, ...deps },
   );
   return { events, session };
 }
@@ -380,7 +406,11 @@ test("a steer the CLI starts only after its turn ended is the next message: its 
 });
 
 test("the first text of each assistant message says it starts a new message (#475)", async () => {
-  const opened = { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: {} } } as SDKMessage;
+  const opened = {
+    type: "stream_event",
+    parent_tool_use_id: null,
+    event: { type: "message_start", message: { id: "msg_1", model: "claude-sonnet-5-5", usage: { input_tokens: 1 } } },
+  } as SDKMessage;
   const fake = fakeQuery(async function* ({ next }) {
     await next();
     yield init;
@@ -2576,4 +2606,274 @@ test("a restricted start gets no built-in tool, no settings of the user's, no sk
   expect(fake.calls[0]!.plugins).toBeUndefined();
   const own = fake.calls[0]!.mcpServers!.dispand as unknown as { tools: { name: string }[] };
   expect(own.tools.map((t) => t.name)).toEqual(["submit_outputs"]);
+});
+
+const PLAN = { subscriptionType: "max", apiProvider: "firstParty" };
+const initFrom = (apiKeySource: string) => ({ ...init, apiKeySource }) as SDKMessage;
+const job: SessionStart = { ...start, interactive: false, expectedOutputs: [] };
+const usageOf = (events: HarnessEvent[]) => events.filter((e) => e.type === "usage");
+
+test("claude › each call is reported before the turn's end, under the login the CLI uses", async () => {
+  const cases: [Record<string, unknown>, string, string][] = [
+    [PLAN, "none", "plan"],
+    [PLAN, "ANTHROPIC_API_KEY", "key"],
+    [{ ...PLAN, apiProvider: "bedrock" }, "none", "key"],
+    [{}, "none", "key"],
+  ];
+  for (const [account, source, login] of cases) {
+    const fake = fakeQuery(
+      async function* ({ next }) {
+        await next();
+        yield initFrom(source);
+        yield* threeCalls;
+        await next();
+      },
+      { account },
+    );
+    const { events, session } = run(job, fake.query);
+    await session.done;
+    const usage = usageOf(events);
+    expect(usage).toHaveLength(4);
+    expect(usage.map((e) => e.type === "usage" && e.login)).toEqual([login, login, login, login]);
+    expect(events.findIndex((e) => e.type === "result")).toBeGreaterThan(events.findLastIndex((e) => e.type === "usage"));
+  }
+});
+
+test("claude › a hold cuts the turn: its calls are reported, it ends held, never failed, and a stop then ends the session quietly", async () => {
+  const fake = fakeQuery(async function* ({ next, interrupted }) {
+    await next();
+    yield init;
+    yield cutTurn[0]!;
+    await interrupted;
+    yield* cutTurn.slice(1);
+    // Stopped: the input closes, and the SDK throws after an error result.
+    if ((await next()) === null) throw new Error("Claude Code returned an error result");
+  });
+  const { events, session } = run(job, fake.query);
+  await vi.waitFor(() => expect(events.some((e) => e.type === "turn-start")).toBe(true));
+  await session.hold();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: "turn-end", turnId: expect.any(String), held: true }));
+  // The cut call (1 token out by its own delta) and the error result's rest: 173 out in all.
+  const sonnet = usageOf(events)
+    .flatMap((e) => (e.type === "usage" ? e.models : []))
+    .filter((m) => m.model === "claude-sonnet-5-5");
+  expect(sonnet.reduce((n, m) => n + m.output, 0)).toBe(173);
+  expect(session.endHeld()).toBe(true);
+  await session.done;
+  expect(events.filter((e) => e.type === "error" || e.type === "result")).toEqual([]);
+});
+
+test("claude › a hold between turns cuts nothing and says held at once; no message reaches the CLI after it", async () => {
+  const read: (string | null)[] = [];
+  const fake = fakeQuery(async function* ({ next }) {
+    read.push(await next());
+    yield init;
+    yield result();
+    read.push(await next());
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  await session.hold();
+  expect(events.at(-1)).toEqual({ type: "turn-end", held: true });
+  session.send("one more");
+  // Time for the CLI to read it, were it let through.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(session.endHeld()).toBe(true);
+  await session.done;
+  expect(read).toEqual(["Summarize", null]);
+  expect(events.filter((e) => e.type === "error")).toEqual([]);
+});
+
+test("claude › held, a turn the CLI took before the hold is cut as it starts, and the session ends held once none is left", async () => {
+  const fake = fakeQuery(async function* ({ next, interrupted, uuids, interrupts }) {
+    await next();
+    yield init;
+    await next();
+    await interrupted;
+    yield { ...(resultWith({}, true) as object), user_message_uuids: [uuids[0]] } as SDKMessage;
+    // The follow-up the CLI read runs next: cut as it starts, by a second interrupt.
+    yield init;
+    await vi.waitFor(() => expect(interrupts()).toBe(2));
+    yield* mainCall("msg_q", { input: 3, read: 100, write1h: 0 }, 2);
+    yield {
+      ...(resultWith({ "claude-sonnet-5-5": { input: 3, output: 9, read: 100, write: 0, write1h: 0 } }, true) as object),
+      user_message_uuids: [uuids[1]],
+    } as SDKMessage;
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.some((e) => e.type === "turn-start")).toBe(true));
+  session.send("And this");
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await session.hold();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end", held: true })));
+  expect(events.filter((e) => e.type === "turn-end")).toHaveLength(1);
+  expect(
+    usageOf(events)
+      .flatMap((e) => (e.type === "usage" ? e.models : []))
+      .reduce((n, m) => n + m.output, 0),
+  ).toBe(9);
+  session.endHeld();
+  await session.done;
+});
+
+test("claude › a resumed session doesn't count its saved totals twice", async () => {
+  const kept = new Map<string, ClaudeTotals>();
+  const usage = { load: (id: string) => kept.get(id) ?? {}, save: (id: string, totals: ClaudeTotals) => void kept.set(id, totals) };
+  const first = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield* cutTurn;
+    await next();
+  });
+  const cut = run(job, first.query, undefined, { usage });
+  await cut.session.done;
+  expect(kept.get("cli-1")).toBeDefined();
+  const second = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield* resumedTurn;
+    await next();
+  });
+  const resumed = run({ ...job, resumeCliSessionId: "cli-1" }, second.query, undefined, { usage });
+  await resumed.session.done;
+  // Only the resumed call: the result's totals also hold what the first process reported.
+  expect(usageOf(resumed.events)).toEqual([
+    { type: "usage", login: "key", models: [{ model: "claude-sonnet-5-5", input: 4, cacheRead: 20_331, cacheWrite: 362, cacheWrite1h: 362, output: 3 }] },
+  ]);
+});
+
+test("claude › a personal subscription's calls report a plan login; a session not held isn't ended by endHeld, and a held one stopped by the runner still ends with its error", async () => {
+  const fake = fakeQuery(async function* ({ next, interrupted }) {
+    await next();
+    yield init;
+    yield cutTurn[0]!;
+    await interrupted;
+    yield* cutTurn.slice(1);
+    await next();
+  });
+  const { events, session } = run(job, fake.query, undefined, { subscriptionRelay: { url: "http://relay.test", grant: "g" } });
+  await vi.waitFor(() => expect(events.some((e) => e.type === "turn-start")).toBe(true));
+  expect(session.endHeld()).toBe(false);
+  await session.hold();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end", held: true })));
+  expect(new Set(usageOf(events).map((e) => e.type === "usage" && e.login))).toEqual(new Set(["plan"]));
+  session.stop("Dispand unreachable");
+  await session.done;
+  expect(events.at(-1)).toEqual({ type: "error", message: "Dispand unreachable" });
+});
+
+test("claude › a message still being checked when the hold comes never reaches the CLI", async () => {
+  let release!: () => void;
+  const checked = new Promise<void>((resolve) => (release = resolve));
+  const read: (string | null)[] = [];
+  const fake = fakeQuery(async function* ({ next }) {
+    read.push(await next());
+    yield init;
+    yield result();
+    read.push(await next());
+  });
+  // A slash command waits for the CLI's command list before it goes.
+  let asked = false;
+  const slow = ((args: Parameters<typeof query>[0]) =>
+    Object.assign(fake.query(args), {
+      supportedCommands: () => {
+        asked = true;
+        return checked.then(() => COMMANDS);
+      },
+    })) as unknown as typeof query;
+  const { events, session } = run(start, slow);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  session.send("/my-command");
+  // Held while the command is checked.
+  await vi.waitFor(() => expect(asked).toBe(true));
+  await session.hold();
+  expect(events.at(-1)).toEqual({ type: "turn-end", held: true });
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(session.endHeld()).toBe(true);
+  await session.done;
+  expect(read).toEqual(["Summarize", null]);
+});
+
+test("claude › a hold during a turn the CLI started by itself cuts it, and says held once it ends", async () => {
+  const fake = fakeQuery(async function* ({ next, interrupted }) {
+    await next();
+    yield init;
+    yield result();
+    // The CLI starts a turn of its own (a background task ending), with no message of ours.
+    yield init;
+    yield cutTurn[0]!;
+    await interrupted;
+    yield* cutTurn.slice(1);
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "turn-start")).toHaveLength(2));
+  await session.hold();
+  expect(events.filter((e) => e.type === "turn-end" && e.held)).toEqual([]);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end", held: true })));
+  expect(events.filter((e) => e.type === "turn-end" && e.held)).toHaveLength(1);
+  session.endHeld();
+  await session.done;
+});
+
+test("claude › a report that comes once the session has ended is never kept as reported", async () => {
+  const kept = new Map<string, ClaudeTotals>();
+  const usage = { load: (id: string) => kept.get(id) ?? {}, save: (id: string, totals: ClaudeTotals) => void kept.set(id, totals) };
+  let go!: () => void;
+  const later = new Promise<void>((resolve) => (go = resolve));
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield cutTurn[0]!;
+    await later;
+    // Buffered frames the SDK still yields after the abort.
+    yield* cutTurn.slice(1, 3);
+  });
+  const { events, session } = run(job, fake.query, undefined, { usage });
+  await vi.waitFor(() => expect(events.some((e) => e.type === "turn-start")).toBe(true));
+  session.abort();
+  go();
+  await session.done;
+  expect(usageOf(events)).toEqual([]);
+  expect(kept.size).toBe(0);
+});
+
+const tasks = (...ids: string[]) =>
+  ({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: ids.map((task_id) => ({ task_id, task_type: "local_agent", description: "" })),
+    session_id: "cli-1",
+  }) as unknown as SDKMessage;
+
+test("claude › a hold stops the CLI's background tasks without waiting for them, and one that starts while held too", async () => {
+  let stoppedTasks: string[] = [];
+  const fake = fakeQuery(async function* ({ next, stopped }) {
+    stoppedTasks = stopped;
+    await next();
+    yield init;
+    // A background agent, and a shell, outlive the turn.
+    yield {
+      ...(tasks() as object),
+      tasks: [
+        { task_id: "agent_1", task_type: "local_agent", description: "" },
+        { task_id: "watch_1", task_type: "local_bash", description: "", ambient: true },
+      ],
+    } as SDKMessage;
+    yield result();
+    await vi.waitFor(() => expect(stopped).toEqual(["agent_1"]));
+    yield tasks("agent_1", "teammate_1");
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  await session.hold();
+  expect(events.at(-1)).toEqual({ type: "turn-end", held: true });
+  // Each once, though every snapshot lists it again.
+  await vi.waitFor(() => expect(stoppedTasks).toEqual(["agent_1", "teammate_1"]));
+  session.endHeld();
+  await session.done;
 });

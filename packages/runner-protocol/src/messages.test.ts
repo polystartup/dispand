@@ -3,7 +3,8 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { bounded } from "./bounds.ts";
 import {
-  type HarnessEvent,
+  HarnessEvent,
+  MAX_USAGE_TOKENS,
   OutputField,
   parseRunnerMessage,
   parseServerMessage,
@@ -20,6 +21,69 @@ test("targeted interrupts require a request id and turn id together", () => {
   for (const target of [{ turnId: "turn_1" }, { requestId: "request_1" }]) {
     expect(ServerToRunner.safeParse({ type: "session.interrupt", sessionId: "ses_1", ...target }).success).toBe(false);
   }
+});
+
+test("a hold is never targeted: it cuts whatever turn runs", () => {
+  expect(ServerToRunner.safeParse({ type: "session.interrupt", sessionId: "ses_1", hold: "budget" }).success).toBe(true);
+  expect(ServerToRunner.safeParse({ type: "session.interrupt", sessionId: "ses_1", turnId: "turn_1", requestId: "req_1", hold: "budget" }).success).toBe(false);
+  expect(ServerToRunner.safeParse({ type: "session.interrupt", sessionId: "ses_1", hold: "spending" }).success).toBe(false);
+});
+
+describe("usage reports", () => {
+  const counts = { input: 2, cacheRead: 13_386, cacheWrite: 7000, cacheWrite1h: 7000, output: 146 };
+  const usage = (models: unknown[], extra: object = {}) => HarnessEvent.safeParse({ type: "usage", login: "key", models, ...extra }).success;
+
+  test("a usage event holds counts and kinds only, so no field could hold text", () => {
+    const option = HarnessEvent.options.find((o) => o.shape.type.value === "usage")!;
+    const fields: Record<string, string> = {};
+    const walk = (schema: z.ZodType, path: string): void => {
+      const def = schema._zod.def as Record<string, unknown> & { type: string };
+      if (def.type === "optional") return walk(def.innerType as z.ZodType, path);
+      if (def.type === "object") for (const [key, value] of Object.entries(def.shape as Record<string, z.ZodType>)) walk(value, path ? `${path}.${key}` : key);
+      else if (def.type === "array") walk(def.element as z.ZodType, `${path}[]`);
+      else fields[path] = def.type;
+    };
+    walk(option, "");
+    expect(fields).toEqual({
+      type: "literal",
+      login: "enum",
+      estimated: "literal",
+      "models[].model": "string",
+      "models[].input": "number",
+      "models[].cacheRead": "number",
+      "models[].cacheWrite": "number",
+      "models[].cacheWrite1h": "number",
+      "models[].output": "number",
+    });
+    // The one string is a model id: no space, line break or punctuation that words need.
+    for (const model of [
+      "claude-sonnet-5-5",
+      "claude-opus-5-5[1m]",
+      "us.anthropic.claude-haiku-5-5-v1:0",
+      "claude-sonnet-5-5@20261001",
+      "org/model:latest",
+      "a",
+    ]) {
+      expect(usage([{ model, ...counts }]), model).toBe(true);
+    }
+    for (const model of ["", "two words", "line\nbreak", "-dash", "<synthetic>", "x".repeat(101), "quote'd", "semi;colon", "é"]) {
+      expect(usage([{ model, ...counts }]), model).toBe(false);
+    }
+  });
+
+  test("counts are bounded non-negative integers", () => {
+    for (const n of [0, 1, MAX_USAGE_TOKENS]) expect(usage([{ model: "m", ...counts, output: n }])).toBe(true);
+    for (const n of [-1, 1.5, MAX_USAGE_TOKENS + 1, Number.NaN, "12"]) expect(usage([{ model: "m", ...counts, output: n }])).toBe(false);
+    // The 1-hour writes are some of the writes.
+    expect(usage([{ model: "m", ...counts, cacheWrite: 10, cacheWrite1h: 11 }])).toBe(false);
+  });
+
+  test("a report names one to twenty models, a login kind and at most the estimate flag", () => {
+    expect(usage([])).toBe(false);
+    expect(usage(Array.from({ length: 21 }, () => ({ model: "m", ...counts })))).toBe(false);
+    expect(usage([{ model: "m", ...counts }], { login: "subscription" })).toBe(false);
+    expect(usage([{ model: "m", ...counts }], { estimated: false })).toBe(false);
+  });
 });
 
 const start: SessionStart = {
@@ -113,6 +177,8 @@ const serverMessages: ServerToRunner[] = [
   { type: "session.send", sessionId: "ses_1", text: "also this", steer: { turnId: "turn_1", requestId: "msg_1" } },
   { type: "session.interrupt", sessionId: "ses_1" },
   { type: "session.interrupt", sessionId: "ses_1", turnId: "turn_1", requestId: "req_1" },
+  { type: "session.interrupt", sessionId: "ses_1", hold: "budget" },
+  { type: "session.interrupt", sessionId: "ses_1", hold: "jobLimit" },
   { type: "session.stop", sessionId: "ses_1" },
   { type: "ack", seq: 42 },
 ];
@@ -168,6 +234,22 @@ const runnerMessages: RunnerToServer[] = [
       { type: "question", questionId: "q3", payload: { kind: "confirm-outputs", values: { summary: "hi" } } },
       { type: "turn-end" },
       { type: "turn-end", turnId: "turn_1" },
+      { type: "turn-end", turnId: "turn_1", held: true },
+      { type: "turn-end", held: true },
+      {
+        type: "usage",
+        login: "plan",
+        models: [
+          { model: "claude-sonnet-5-5", input: 2, cacheRead: 13_386, cacheWrite: 7000, cacheWrite1h: 7000, output: 146 },
+          { model: "claude-haiku-5-5", input: 1250, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 186 },
+        ],
+      },
+      {
+        type: "usage",
+        login: "key",
+        estimated: true,
+        models: [{ model: "gpt-5-codex", input: 260, cacheRead: 20_352, cacheWrite: 0, cacheWrite1h: 0, output: 40 }],
+      },
       { type: "interrupt-result", turnId: "turn_1", requestId: "req_1", outcome: "requested" },
       { type: "steer-result", turnId: "turn_1", requestId: "msg_1", outcome: "steered" },
       { type: "steer-result", turnId: "turn_1", requestId: "msg_2", outcome: "queued" },

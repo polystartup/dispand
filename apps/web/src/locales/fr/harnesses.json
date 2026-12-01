@@ -118,6 +118,23 @@
     "low": "Faible",
     "medium": "Moyen",
     "high": "Élevé",
+    "prices": "Prix de {{model}}, par million de jetons",
+    "priceList": "Prix public",
+    "priceRates": "Ses propres prix",
+    "priceFree": "Ce point d’accès ne facture rien",
+    "priceListHint": "Compté au prix public, ou au prix public le plus cher pour un modèle que la liste n’a pas.",
+    "priceNotSet": "Prix non fixé : estimé à {{input}} / {{output}}",
+    "priceValues": "{{input}} en entrée, {{output}} en sortie, {{cacheRead}} en lecture de cache, {{cacheWrite}} en écriture de cache",
+    "rate": {
+      "input": "Entrée",
+      "output": "Sortie",
+      "cacheRead": "Lecture de cache",
+      "cacheWrite": "Écriture de cache"
+    },
+    "invalidPrice": "Saisissez chaque prix en dollars, avec au plus six décimales.",
+    "budget": "Budget mensuel de cet espace de travail",
+    "budgetHint": "Fixé à {{amount}} tant que vous ne le changez pas. Une fois atteint, le travail de cet espace de travail est en pause jusqu’à la remise à zéro du mois ; rien n’est perdu.",
+    "invalidBudget": "Un montant en dollars, jusqu’à {{max}}",
     "invalid": {
       "name": "Saisissez un nom de 100 caractères au plus.",
       "baseUrl": "Saisissez une adresse http:// ou https://.",
@@ -131,6 +148,7 @@
   },
   "addRunner": {
     "createFailed": "Impossible de créer le runner. Vérifiez le nom et réessayez.",
+    "setupFailed": "Impossible de charger les étapes d’installation. Réessayez.",
     "name": "Nom du runner",
     "nameHint": "La machine qui exécutera Claude Code, par exemple son nom d’hôte.",
     "create": "Ajouter le runner",
@@ -148,7 +166,7 @@
     },
     "compose": {
       "label": "Docker Compose",
-      "text": "Un serveur domestique ou un NAS Linux avec Docker Compose : lancez ceci dans un nouveau dossier.",
+      "text": "Un serveur domestique ou un NAS Linux avec Docker Compose. Installez-y d’abord gVisor (runsc) et déclarez-le à Docker, comme le fait cloud-init.sh : sans lui, le runner refuse les modes de session qui en ont besoin. Puis lancez ceci dans un nouveau dossier.",
       "commands": "Commandes à lancer dans un nouveau dossier",
       "desktop": "Avec Docker Desktop ou Docker rootless, ajoutez aussi les adresses de la machine à .env (DISPAND_HOST_ADDRESSES) : le README explique comment."
     },
@@ -193,16 +211,11 @@
       "cli": "Ou avec linode-cli, le user data enregistré dans user-data.sh",
       "noButton": "Linode n’a pas de lien qui crée un Linode avec un user data : pas de bouton de déploiement."
     },
-    "images": {
-      "label": "Image de VM",
-      "download": "Télécharger runner.qcow2 ou runner.ova",
-      "text": "Créez une VM depuis runner.qcow2 (KVM) ou runner.ova (ESXi, Synology Virtual Machine Manager) avec 2 vCPU, 4 Gio de mémoire et un accès à Internet, et donnez-lui ce user data cloud-init, avec votre clé SSH.",
-      "userData": "User data cloud-init"
-    },
     "pair": "2. L’appairer",
+    "pairIntro": "Une fois la machine prête, nommez le runner pour obtenir son code d’appairage.",
     "codeText": "Le code d’appairage ne sert qu’une fois et expire dans 15 minutes.",
     "code": "Code d’appairage",
-    "pairText": "Une fois la machine prête, lancez ceci dessus. La commande demande le code.",
+    "pairText": "Lancez ceci sur la machine. La commande demande le code.",
     "pairCommand": "Commande d’appairage",
     "modelKeyText": "Puis donnez-lui la clé du fournisseur qu’utilisent ses workers (anthropic ou openai ; la commande demande la clé), et redémarrez-le :",
     "modelKey": "Commande de la clé de modèle",

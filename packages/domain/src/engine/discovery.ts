@@ -126,8 +126,13 @@ const goneAddressee = or(
 );
 // A person's Assistant chat is private: its questions wait for them, or for the purge.
 const inAssistantChat = sql`exists (select 1 from ${runs} join ${agents} on ${agents.id} = ${runs.agentId} where ${runs.id} = ${questions.runId} and ${agents.builtIn} = 'assistant')`;
+// An item with no run is never routed.
 export const lapsedEscalation = (now: Date) =>
-  and(eq(questions.status, "pending"), or(lte(questions.answerBy, now), and(goneAddressee, ne(questions.kind, "consult"), sql`not ${inAssistantChat}`)));
+  and(
+    eq(questions.status, "pending"),
+    isNotNull(questions.runId),
+    or(lte(questions.answerBy, now), and(goneAddressee, ne(questions.kind, "consult"), sql`not ${inAssistantChat}`)),
+  );
 export const unansweredConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), inArray(runs.status, ["succeeded", "failed"]));
 export const liveCloudStep = inArray(stepRuns.status, ["pending", "running", "waiting"]);
 

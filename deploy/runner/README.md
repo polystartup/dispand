@@ -9,8 +9,8 @@ named `dispand-runner`.
 The targets: [any Linux VM](#any-cloud-vm-cloud-initsh) (`cloud-init.sh`),
 [Docker Compose](compose/README.md) (a home server, a NAS), [AWS](aws/README.md),
 [Azure](azure/README.md), [DigitalOcean](digitalocean/README.md), [Google Cloud](gcp/README.md),
-[Oracle Cloud](oracle/README.md), [Linode](linode/README.md) and the [VM images](images/README.md)
-(qcow2, OVA).
+[Oracle Cloud](oracle/README.md) and [Linode](linode/README.md). The [VM images](images/README.md)
+(qcow2, OVA) join them once a release carries them.
 
 Nothing here holds a secret or your server's address: user data can be read back through the
 cloud provider's API, and a link lands in browser history. You pair the runner afterwards, in

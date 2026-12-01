@@ -100,9 +100,10 @@ export function OutdatedRunners({
     ));
 }
 
-/** A value to copy (a command, a code), with its copy button. */
+/** A value to copy (a command, a code), with its copy button, as a group its visible label names. */
 export function CopyField({ label, value }: { label: string; value: string }) {
   const { t } = useTranslation("harnesses");
+  const id = useId();
   const [state, setState] = useState<"copied" | "failed" | null>(null);
   async function copy() {
     try {
@@ -115,11 +116,11 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   }
   return (
     <div className="space-y-1">
-      <div className="relative">
-        <pre
-          aria-label={label}
-          className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-bg p-3 pr-12 font-mono text-[12.5px] leading-relaxed"
-        >
+      <p id={id} className="text-[13px] font-medium text-muted">
+        {label}
+      </p>
+      <div role="group" aria-labelledby={id} className="relative">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-bg p-3 pr-12 font-mono text-[12.5px] leading-relaxed">
           {value}
         </pre>
         <Button

@@ -3,7 +3,7 @@ import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-proto
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, harnesses as harnessesTable, runners, stepRuns } from "../db/schema.ts";
+import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
 import { listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
@@ -126,11 +126,13 @@ const update = managerProcedure
     const current = await find(context.db, context.access.workspaceId, id);
     if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
     let values;
+    let repointed = false;
     if (fields.type === "cloud") {
       // The address is listed without a user name and password an older save kept in it: sent back as listed, it keeps them.
       const baseUrl = current.baseUrl !== null && fields.baseUrl === withoutCredentials(current.baseUrl) ? current.baseUrl : fields.baseUrl;
-      // A saved key only ever goes to the provider and URL it was saved for.
+      // A saved key only ever goes to the provider and URL it was saved for, and so do the prices a manager set there.
       const sameTarget = fields.kind === current.kind && (baseUrl ?? null) === current.baseUrl;
+      repointed = !sameTarget;
       values = cloudValues({ ...fields, baseUrl }, id, context.secrets, sameTarget ? current.apiKeySealed : null);
     } else {
       // Keep existing harnesses editable when the runner or its CLI is gone.
@@ -139,12 +141,16 @@ const update = managerProcedure
       }
       values = { ...fields, type: "cli" as const, model: fields.model ?? null };
     }
-    const [row] = await context.db
-      .update(harnessesTable)
-      .set(values)
-      .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId)))
-      .returning();
-    return toHarness(row!);
+    const row = await context.db.transaction(async (tx) => {
+      if (repointed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
+      const [updated] = await tx
+        .update(harnessesTable)
+        .set(values)
+        .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId)))
+        .returning();
+      return updated!;
+    });
+    return toHarness(row);
   });
 
 const remove = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

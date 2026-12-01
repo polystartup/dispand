@@ -644,6 +644,17 @@ async function codexSetup(version: string | null = "0.166.0", env?: Record<strin
   return { base, codex, events, sessions, codexStart };
 }
 
+test("a hold reaches the session: its turn ends held, not failed, and a stop then ends it with session-ended alone", async () => {
+  const { events, sessions, codexStart } = await codexSetup("0.166.0", { FAKE_CODEX_TURNS: JSON.stringify([[{ waitInterrupt: true }]]) });
+  await sessions.handle({ type: "session.start", start: codexStart("ses_1", "run_a") });
+  await waitFor(() => expect(events).toContainEqual(["ses_1", { type: "turn-start", turnId: "turn_0", interruptible: true }]));
+  await sessions.handle({ type: "session.interrupt", sessionId: "ses_1", hold: "budget" });
+  await waitFor(() => expect(events.at(-1)).toEqual(["ses_1", { type: "turn-end", turnId: "turn_0", held: true }]));
+  await sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  await waitFor(() => expect(events.at(-1)).toEqual(["ses_1", { type: "session-ended" }]));
+  expect(events.filter(([, e]) => e.type === "error")).toEqual([]);
+});
+
 test("targeted interrupt results identify the request without ending the session", async () => {
   const { events, sessions, codexStart } = await codexSetup("0.166.0", { FAKE_CODEX_TURNS: JSON.stringify([[{ waitInterrupt: true }]]) });
   await sessions.handle({ type: "session.start", start: { ...codexStart("ses_1", "run_a"), interactive: true } });
