@@ -2183,7 +2183,19 @@ export class Engine {
 
   /** A held step takes a slot for what it waits to do, and does it once it holds one (`handOver`). */
   private async wake(step: StepRow) {
-    if (step.resumeAfterSession) return this.resume(step);
+    if (step.resumeAfterSession && (step.resumeAfterSession.ended || !step.pendingAction?.paused)) return this.resume(step);
+    // A CLI session held at a limit, still draining (`holdCli`): its held turn-end stops it, and its resume asks the limits again.
+    // Let go, it is held no more, so a release finds it once.
+    if (step.resumeAfterSession) {
+      if (await budgetHolds(this.db, step.id)) return;
+      const [going] = await this.db
+        .update(stepRuns)
+        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
+        .where(eq(stepRuns.id, step.id))
+        .returning();
+      if (going) this.publish([{ type: "step", step: stepView(going) }]);
+      return;
+    }
     if (this.gate && !(await this.admits("wake", step))) return;
     const undelivered = async () => (await this.undeliveredAnswers(step.sessionId!)).length > 0 || (await undeliveredMessages(this.db, step.id)).length > 0;
     const action: PendingAction | null = !step.startDeliveredAt

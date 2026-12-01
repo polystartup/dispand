@@ -2,7 +2,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { chatQueue, messages, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
+import { audit, chatQueue, messages, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -168,6 +168,29 @@ test("cli › a cloud call's reservation holds no CLI session, what was settled 
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
   expect(await b.step()).toMatchObject({ working: false, pendingAction: { paused: "budget" }, resumeAfterSession: { sessionId: b.sessionId, ended: true } });
   expect(w.fake.starts).toHaveLength(2);
+});
+
+test("cli › a release before a held session's end lets its step go once, and leaves the stop to that end", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  // Raised, then a scheduler tick, while the session still drains (a subagent's last calls).
+  await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  await w.engine.releaseBudgets();
+  const resumed = await w.context.db.select().from(audit).where(eq(audit.action, "budget.resumed"));
+  expect(resumed).toHaveLength(1);
+  expect(w.fake.stops).toEqual([]);
+  const step = await j.step();
+  expect(step).toMatchObject({ pendingAction: { kind: "resume" }, resumeAfterSession: { sessionId: j.sessionId, ended: false } });
+  expect(step.pendingAction).not.toHaveProperty("paused");
+  // Its held end stops it; ended, it resumes in a new turn.
+  await j.emit({ type: "turn-end", turnId: "first", held: true });
+  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
+  await j.emit({ type: "session-ended" });
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+  expect(w.fake.starts[1]!.start).toMatchObject({ sessionId: j.sessionId, resumeCliSessionId: `cli_${j.stepId}` });
 });
 
 test("cli › a CLI session past its limit per Job is held there", async () => {
