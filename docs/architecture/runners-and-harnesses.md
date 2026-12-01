@@ -206,7 +206,9 @@
     response too: we accept that over-count (mostly cache reads), so that cutting turns over and
     over never spends unseen. `account/read` gives the login: `plan` for a personal subscription's session or a ChatGPT account on OpenAI's own provider.
   - **A hold** cuts the running turn (Claude Code: `interrupt()`, a turn the CLI started by itself
-    included, then each turn it had already taken is cut as it starts; Codex: `turn/interrupt` of its turn and of each subagent's,
+    included, then each turn it had already taken is cut as it starts, and its background tasks (agents, teammates, shells), which may outlive their turn, are
+    stopped (`stopTask`), not waited for: what they used comes with the CLI's next result, or with
+    its totals on the resume, as the stop lets it exit cleanly; Codex: `turn/interrupt` of its turn and of each subagent's,
     which may outlive it, the held end coming once all have ended). No other turn starts, and its end
     is the `held` turn-end, never an error or the outputs reminder (with outputs accepted, the
     result). A stop then closes the input and lets the CLI exit: the SDK's throw after the cut

@@ -163,6 +163,8 @@ export type ClaudeState = {
   turnAbort: AbortController;
   /** Set by `hold()`: every turn is cut, no message goes to the CLI again, and a stop ends the session quietly. */
   held: boolean;
+  /** The CLI's live background tasks (agents, teammates, workflows, shells), by task id: one may outlive its turn. */
+  tasks: Set<string>;
   /**
    * A question was asked while a steer was on its way: the cut turn can't pass for the one that
    * goes on, or the engine would keep that question open. It ends, and the steer is the next turn.
@@ -789,6 +791,8 @@ function claudeMessages(ctx: {
   turnEnded: (msg: Extract<SDKMessage, { type: "result" }>) => void;
   input: ReturnType<typeof claudeInput>;
   usage: ReturnType<typeof claudeUsage>;
+  /** The CLI's live background tasks, as they change. */
+  tasks: (taskIds: string[]) => void;
   /** The init message's word on how the CLI reaches its models. */
   keySource: (apiKeySource: string | undefined) => void;
 }) {
@@ -811,6 +815,8 @@ function claudeMessages(ctx: {
         pluginFailure(msg.plugin_errors, nativePlugins, "native plugin");
       if (failure) finish({ type: "error", message: failure });
       else turnStarted();
+    } else if (msg.type === "system" && msg.subtype === "background_tasks_changed") {
+      ctx.tasks(msg.tasks.filter((t) => !t.ambient).map((t) => t.task_id));
     } else if (msg.type === "system" && msg.subtype === "session_state_changed" && (msg.state === "running" || msg.state === "requires_action")) {
       turnStarted();
     }
@@ -923,6 +929,47 @@ export async function readToEnd(ctx: {
 }
 
 /**
+ * A hold: the running turn cut (a turn the CLI started by itself too), and its held end once none runs.
+ * The CLI's background tasks are stopped, not waited for: what they used comes with the CLI's next
+ * result, or with its totals on the resume, as a stop lets it exit cleanly.
+ */
+function claudeHold(ctx: {
+  state: ClaudeState;
+  input: Pick<ReturnType<typeof claudeInput>, "hold" | "inCli">;
+  sdk: () => ReturnType<typeof query>;
+  emit: (e: HarnessEvent) => boolean;
+  cut: () => Promise<void>;
+}) {
+  const { state, input, emit, cut } = ctx;
+  /** The tasks asked to stop: each once. */
+  const asked = new Set<string>();
+  const stopAll = () => {
+    for (const id of state.tasks) {
+      if (asked.has(id)) continue;
+      asked.add(id);
+      void Promise.resolve()
+        .then(() => ctx.sdk().stopTask(id))
+        .catch(() => undefined);
+    }
+  };
+  return {
+    hold: async () => {
+      state.held = true;
+      input.hold();
+      stopAll();
+      // No turn runs (none the CLI started by itself either), or only messages it never read wait.
+      if (input.inCli() === 0 && !state.reportedTurnId) return void emit({ type: "turn-end", held: true });
+      await cut();
+    },
+    /** The CLI's live background tasks, as they change: held, one that starts is stopped too. */
+    tasks: (taskIds: string[]) => {
+      state.tasks = new Set(taskIds);
+      if (state.held) stopAll();
+    },
+  };
+}
+
+/**
  * What the session's calls used, reported under the login the CLI uses: a plan login when it is a
  * personal subscription's, or when the CLI's account names a subscription on Anthropic's own API and
  * no key is in use. What each CLI session reported is kept, so a resume subtracts it.
@@ -977,6 +1024,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     interrupted: false,
     turnAbort: new AbortController(),
     held: false,
+    tasks: new Set(),
     askedWhileSteering: false,
     approval: null,
   };
@@ -994,6 +1042,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     state.turnAbort = new AbortController();
     await q.interrupt();
   }
+  const holding = claudeHold({ state, input, sdk: () => q, emit: (e) => emit(e), cut });
   /** Whether `e` went out: nothing does once the session has its outcome. */
   const emit = (e: HarnessEvent): boolean => {
     if (state.finished) return false;
@@ -1086,6 +1135,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     input,
     usage: metering.usage,
     keySource: metering.keySource,
+    tasks: holding.tasks,
   });
   const done = readToEnd({ q, read: messages.read, input, questions, finish, sessionId: start.sessionId, held: () => state.held });
 
@@ -1106,13 +1156,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
       if (input.waiting() === 0) return;
       await cut();
     },
-    hold: async () => {
-      state.held = true;
-      input.hold();
-      // No turn runs (none the CLI started by itself either), or only messages it never read wait: no call is in flight.
-      if (input.inCli() === 0 && !state.reportedTurnId) return void emit({ type: "turn-end", held: true });
-      await cut();
-    },
+    hold: holding.hold,
     close: () => input.close(),
     toolsInFlight: messages.toolsInFlight,
     // Ended once its cut turn has (the CLI reports that turn's calls in its result), with no error, as nothing failed.

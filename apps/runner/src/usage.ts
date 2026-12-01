@@ -228,9 +228,11 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
       const now = codexTokens(total);
       // A thread's first update here counts from zero on a thread this process opened; else only its last response
       // when its turn started here (a subagent reloaded after a resume carries its saved sum); a resume's replay, nothing.
-      const before = t.total ?? (t.fresh ? NONE : live.has(`${threadId} ${turnId}`) ? beyond(now, codexTokens(last)) : now);
+      const replay = t.total === undefined && !t.fresh && !live.has(`${threadId} ${turnId}`);
+      const before = t.total ?? (t.fresh ? NONE : replay ? now : beyond(now, codexTokens(last)));
       const delta = beyond(now, before);
-      if (t.total === undefined && t.fresh && !openings.has(modelOf(t))) openings.set(modelOf(t), { ...codexTokens(last), output: 0 });
+      // A thread this process opened: its first input is Codex's own instructions and tools, and what it was sent.
+      if (t.total === undefined && t.fresh && t.model && !openings.has(t.model)) openings.set(t.model, { ...codexTokens(last), output: 0 });
       t.total = now;
       t.last = codexTokens(last);
       t.streamed = 0;

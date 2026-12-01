@@ -40,6 +40,9 @@ type Io = {
   interrupted: Promise<void>;
   /** How many times the runner called `interrupt()`. */
   interrupts: () => number;
+  /** The background tasks the runner stopped, and a promise settled at the first. */
+  stopped: string[];
+  stoppedOne: Promise<void>;
   /** The uuids of the user messages read so far, in order. */
   uuids: string[];
   /** For each message read, whether it came marked `client_composed` (delivered as written). */
@@ -79,7 +82,12 @@ function fakeQuery(
     const composed: boolean[] = [];
     const priorities: (string | undefined)[] = [];
     let interrupts = 0;
+    const stopped: string[] = [];
+    let onStop!: () => void;
+    const stoppedOne = new Promise<void>((resolve) => (onStop = resolve));
     const io: Io = {
+      stopped,
+      stoppedOne,
       priorities,
       interrupted,
       interrupts: () => interrupts,
@@ -115,6 +123,10 @@ function fakeQuery(
         mcp.set?.push(servers);
         return { added: Object.keys(servers), removed: [], errors: mcp.errors ?? {} };
       },
+      stopTask: vi.fn(async (id: string) => {
+        stopped.push(id);
+        onStop();
+      }),
       interrupt: vi.fn(async () => {
         interrupts += 1;
         onInterrupt();
@@ -2827,4 +2839,41 @@ test("claude › a report that comes once the session has ended is never kept as
   await session.done;
   expect(usageOf(events)).toEqual([]);
   expect(kept.size).toBe(0);
+});
+
+const tasks = (...ids: string[]) =>
+  ({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: ids.map((task_id) => ({ task_id, task_type: "local_agent", description: "" })),
+    session_id: "cli-1",
+  }) as unknown as SDKMessage;
+
+test("claude › a hold stops the CLI's background tasks without waiting for them, and one that starts while held too", async () => {
+  let stoppedTasks: string[] = [];
+  const fake = fakeQuery(async function* ({ next, stopped }) {
+    stoppedTasks = stopped;
+    await next();
+    yield init;
+    // A background agent, and a shell, outlive the turn.
+    yield {
+      ...(tasks() as object),
+      tasks: [
+        { task_id: "agent_1", task_type: "local_agent", description: "" },
+        { task_id: "watch_1", task_type: "local_bash", description: "", ambient: true },
+      ],
+    } as SDKMessage;
+    yield result();
+    await vi.waitFor(() => expect(stopped).toEqual(["agent_1"]));
+    yield tasks("agent_1", "teammate_1");
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  await session.hold();
+  expect(events.at(-1)).toEqual({ type: "turn-end", held: true });
+  // Each once, though every snapshot lists it again.
+  await vi.waitFor(() => expect(stoppedTasks).toEqual(["agent_1", "teammate_1"]));
+  session.endHeld();
+  await session.done;
 });

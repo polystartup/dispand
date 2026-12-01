@@ -107,6 +107,7 @@ function ending(over: { state?: Partial<ClaudeState>; waiting?: number; steering
     interrupted: false,
     turnAbort: new AbortController(),
     held: false,
+    tasks: new Set(),
     askedWhileSteering: false,
     approval: null,
     ...over.state,
