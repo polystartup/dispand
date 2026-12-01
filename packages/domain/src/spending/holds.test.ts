@@ -334,3 +334,25 @@ test("a turn claimed once a budget holds its chat gives the slot back and is mar
   expect(await engine.claimCloudTurn(step.sessionId!)).toBe(false);
   expect(await chatStep(engine, runId)).toMatchObject({ working: false, pendingAction: { kind: "deliver", paused: "budget" } });
 });
+
+test("a message to a chat holding its slot once a budget holds it gives the slot back and is marked, and its reply comes once released", async () => {
+  const model = fakeModel(say("Hello."), say("Again."));
+  const { context, engine, agent } = await setup(model, 1000);
+  const workflow = await call(router.workflows.create, { name: "Talk" }, { context });
+  await call(router.workflows.update, { id: workflow.id, name: "Talk", def: chat(agent.id) }, { context });
+  const runId = await engine.startRun(workflow.id);
+  await engine.idle();
+  await engine.sendChat(runId, "First.");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  await engine.idle();
+  const step = await chatStep(engine, runId);
+  // Idle, its slot still held for its next message, when another session spends the month.
+  await engine.db.update(stepRuns).set({ working: true }).where(eq(stepRuns.id, step.id));
+  await engine.db.update(spendingLimits).set({ amountCents: 0 }).where(eq(spendingLimits.id, "lim"));
+  await engine.sendChat(runId, "Second.");
+  expect(await chatStep(engine, runId)).toMatchObject({ working: false, pendingAction: { kind: "deliver", paused: "budget" } });
+  expect(model.inputs).toHaveLength(1);
+  await raise(engine, context.workspaceId, 1000);
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  expect(model.inputs[1]!.items).toContainEqual({ role: "user", text: "Second." });
+});

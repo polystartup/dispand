@@ -2286,8 +2286,9 @@ export class Engine {
     // A chat message arriving during a turn: the turn goes on with its slot, given back at its end
     // (`turn-end`). A slot just handed for what the step waited to do (`pending_action` set) is no turn.
     const turning = action.kind === "deliver" && step.working && step.status === "running" && !!step.startDeliveredAt && !step.pendingAction;
-    if (!turning) await release(tx, step, out, this.refused);
-    const budget = decided !== undefined ? decided : turning ? null : await budgetHolds(tx, stepId);
+    const budget = decided !== undefined ? decided : await budgetHolds(tx, stepId);
+    // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
+    if (!turning || budget) await release(tx, step, out, this.refused);
     const [held] = await tx
       .update(stepRuns)
       .set({ pendingAction: { kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind, ...(budget ? { paused: budget } : {}) } })

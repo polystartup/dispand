@@ -1157,6 +1157,26 @@ test("a call that fails after its provider reported usage is recorded, and one r
   ).toEqual([{ input: 100, cacheRead: 20, output: 7, estimated: false }]);
 });
 
+test("a call a stop cuts before any usage or text is still counted, estimated from what it sent", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  }, say("Next."));
+  const { runner, sessionId, session, context } = await cloudChat(model);
+  onTestFinished(() => release());
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
+  await vi.waitFor(async () => expect(await context.db.select().from(spendingCalls)).toHaveLength(1));
+  const [row] = await context.db.select().from(spendingCalls);
+  expect(row).toMatchObject({ estimated: true, outputTokens: 0 });
+  expect(row!.inputTokens).toBeGreaterThan(0);
+});
+
 test("a call whose provider reports no usage is estimated from its size and flagged", async () => {
   const model = fakeModel(say("Done, all of it."));
   const { engine, workflow } = await setup(buttonStep, { client: model.client });

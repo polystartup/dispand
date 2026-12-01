@@ -698,9 +698,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     } catch (err) {
       await text.done();
       // Billed for what the provider counted before it failed or was cut; with nothing counted, an
-      // answer that had begun to stream is estimated from its size, and a call refused before it, never.
+      // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
+      // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
       if (reported) await this.record(row, harness, at, reported);
-      else if (execution.text) await this.record(row, harness, at, { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) }, true);
+      else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
+        await this.record(row, harness, at, { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) }, true);
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
       // as at any model call), unless its answer had begun to stream: that text is shown already.
       const wait = execution.text ? undefined : retryDelay(err, execution.retries);
