@@ -68,6 +68,17 @@ export function heldByMark(by: Exclude<HeldBy, { scope: "job" }>) {
     : sql`${stepRuns.pendingAction}->>'paused' = 'budget' and ${stepRuns.pendingAction}->'by'->>'scope' = ${by.scope} and ${stepRuns.pendingAction}->'by'->>'id' = ${by.id ?? ""}`;
 }
 
+/** A budget of `workspaceId` whose work goes on, told once: its subject, whatever name its Jobs kept for it (a trigger or an agent renamed between them). */
+export function subjectKey(workspaceId: string, by: HeldBy): string {
+  return JSON.stringify([
+    workspaceId,
+    by.scope,
+    "id" in by ? by.id : null,
+    "period" in by ? by.period : null,
+    by.scope === "job" ? (by.agentId ?? null) : null,
+  ]);
+}
+
 /** A budget's subject as a mark and an Audit row name it. */
 export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
   b.scope === "workspace"

@@ -154,7 +154,7 @@ import {
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
-import { byOf, type HeldBy, recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
+import { byOf, type HeldBy, recordJobLimitReached, subjectKey, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, stepOf } from "../spending/scopes.ts";
 
@@ -2286,7 +2286,7 @@ export class Engine {
       const agentId = job?.source === "agent" ? job.agentId : null;
       const by: HeldBy =
         mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
-      const key = JSON.stringify([ws, by]);
+      const key = subjectKey(ws, by);
       if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
       going.get(key)!.runIds.add(runId);
       await inRunScope(this.db, runId, async () => {

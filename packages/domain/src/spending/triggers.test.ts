@@ -6,6 +6,7 @@ import { fakeModel } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
+import { subjectKey } from "./audit.ts";
 import { budgetHolds, heldBy } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { jobLimitOf } from "./reservations.ts";
@@ -191,4 +192,10 @@ test("trigger budgets › a Job keeps its trigger; deleting the agent stops it, 
   const calls = await context.db.select({ cost: spendingCalls.costMicros, trigger: spendingCalls.triggerName }).from(spendingCalls);
   expect(calls).toContainEqual({ cost: 1_000, trigger: "Mail" });
   expect(calls.every((c) => c.trigger === "Mail")).toBe(true);
+});
+
+test("trigger budgets › its Jobs going on are told once, whatever name each kept for the trigger", () => {
+  const by = (name: string) => ({ scope: "trigger" as const, id: "trg_1", period: "day" as const, name });
+  expect(subjectKey("ws_1", by("Mail"))).toBe(subjectKey("ws_1", by("Inbox")));
+  expect(subjectKey("ws_1", by("Mail"))).not.toBe(subjectKey("ws_1", { ...by("Mail"), id: "trg_2" }));
 });
