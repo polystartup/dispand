@@ -2,10 +2,11 @@ import type { Answer } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
-import { events, runs, type EventActor, type questions } from "../db/schema.ts";
+import { events, runs, type EventActor } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { meter } from "../telemetry/index.ts";
 import { INTERACTION } from "../triggers/model.ts";
+import type { QuestionRow } from "./views.ts";
 
 // Questions and Approvals as built-in primitives: asking, answering and expiring one
 // appends an `events` row in the same transaction, as a primitive table's write does, and an
@@ -13,10 +14,10 @@ import { INTERACTION } from "../triggers/model.ts";
 
 const counts = meter("engine");
 
-type Asked = Pick<typeof questions.$inferSelect, "id" | "ownerId" | "runId" | "stepRunId" | "kind"> & {
+type Asked = Pick<QuestionRow, "id" | "ownerId" | "runId" | "stepRunId" | "kind"> & {
   answer?: Answer | null;
   addresseeId?: string | null;
-  route?: (typeof questions.$inferSelect)["route"];
+  route?: QuestionRow["route"];
 };
 
 const AUDITED = { created: "question.asked", answered: "question.answered", expired: "question.expired" } as const;

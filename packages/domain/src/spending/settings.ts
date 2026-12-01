@@ -1,0 +1,293 @@
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { AuditDetails } from "../audit/model.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
+import type { CloudKind } from "../harnesses/cloud.ts";
+import { newId } from "../ids.ts";
+import { emitLog, meter } from "../telemetry/index.ts";
+import { knownTimezone } from "../workflows/schedule.ts";
+import { workspaceMonth } from "./holds.ts";
+import { type Budget, limitsOf } from "./limits.ts";
+import { lockedZone, periodOf } from "./periods.ts";
+import { listPrice, type Rates } from "./prices.ts";
+
+// What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
+// month, and its models' prices. Only a person who manages the workspace writes them
+// (`spending/procedures.ts`); each write returns what it changed.
+
+const counts = meter("spending");
+
+/** A workspace's limits and its month: spend by kind and what is left, in millionths of a dollar. */
+export async function workspaceSpending(db: Db | Tx, workspaceId: string, now: Date) {
+  const limits = await limitsOf(db, workspaceId);
+  const [zone] = await db.select({ set: workspaceSettings.budgetTimeZone }).from(workspaceSettings).where(eq(workspaceSettings.workspaceId, workspaceId));
+  const period = await periodOf(db, "month", limits.timeZone, now);
+  const { limitMicros, settledMicros, reached } = await workspaceMonth(db, workspaceId, now);
+  // Subscription use: calls through a runner's plan login, which no bill charges.
+  const [plan] = await db
+    .select({ micros: sql<string | null>`sum(${spendingCalls.costMicros})` })
+    .from(spendingCalls)
+    .where(
+      and(
+        eq(spendingCalls.workspaceId, workspaceId),
+        gte(spendingCalls.at, period.start),
+        lt(spendingCalls.at, period.end),
+        eq(spendingCalls.planLogin, true),
+        eq(spendingCalls.personal, false),
+      ),
+    );
+  const subscriptionMicros = Math.min(Number(plan?.micros ?? 0), settledMicros);
+  // Its first month says since when it counts: an upgraded workspace's start, else its first call.
+  const [first] = limits.since
+    ? [{ at: limits.since }]
+    : await db.select({ at: spendingCalls.at }).from(spendingCalls).where(eq(spendingCalls.workspaceId, workspaceId)).orderBy(asc(spendingCalls.at)).limit(1);
+  return {
+    timeZone: limits.timeZone,
+    timeZoneSet: !!zone?.set,
+    budget: limits.budget,
+    budgetSet: limits.budgetSet,
+    jobLimitCents: limits.jobLimitCents,
+    stem: limits.stem,
+    month: {
+      start: period.start,
+      end: period.end,
+      since: first && first.at >= period.start ? first.at : null,
+      spentMicros: settledMicros,
+      estimatedMicros: settledMicros - subscriptionMicros,
+      subscriptionMicros,
+      limitMicros,
+      leftMicros: limitMicros === null ? null : Math.max(0, limitMicros - settledMicros),
+      reached,
+    },
+  };
+}
+
+/** Who writes, where. */
+export type Setter = { workspaceId: string; by: string };
+
+/** One setting a person changed, with its value before and after (amounts in cents, rates in millionths of a dollar). */
+export type Change =
+  | { setting: "budget"; before: Budget | null; after: Budget | null }
+  | { setting: "stemBudget"; before: Budget; after: Budget }
+  | { setting: "jobLimit"; before: number; after: number }
+  | { setting: "timeZone"; before: string; after: string }
+  | { setting: "price"; harnessId: string; model: string; before: ModelPrice; after: ModelPrice };
+
+/** A model's price as a manager set it: its rates, `free`, or null for the list price. */
+export type ModelPrice = Rates | { free: true } | null;
+
+/** A price's four rates as `budget.set` keeps them, `suffix` naming the before's: none for the list price. */
+const rateDetails = (price: ModelPrice, suffix: "" | "Before") => {
+  if (!price) return {};
+  const r = "free" in price ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } : price;
+  return {
+    [`inputPrice${suffix}`]: r.input,
+    [`outputPrice${suffix}`]: r.output,
+    [`cacheReadPrice${suffix}`]: r.cacheRead,
+    [`cacheWritePrice${suffix}`]: r.cacheWrite,
+  };
+};
+
+/** What `budget.set` records of a change: its values before and after, none left out for "none". */
+function detailsOf(change: Change): AuditDetails {
+  switch (change.setting) {
+    case "budget":
+      return { setting: "budget", scope: "workspace", period: "month", before: change.before?.cents, after: change.after?.cents };
+    case "stemBudget":
+      return { setting: "budget", scope: "stem", period: change.after.period, before: change.before.cents, after: change.after.cents };
+    case "jobLimit":
+      return { setting: "job-limit", scope: "workspace", before: change.before, after: change.after };
+    case "timeZone":
+      return { setting: "time-zone", timeZone: change.after, timeZoneBefore: change.before };
+    case "price":
+      return { setting: "price", harnessId: change.harnessId, model: change.model, ...rateDetails(change.after, ""), ...rateDetails(change.before, "Before") };
+  }
+}
+
+/** Records a change in its transaction: `budget.set` by the person who made it, and its count and log by kind. */
+async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
+  await recordAudit(tx, {
+    workspaceId: at.workspaceId,
+    ownerId: at.by,
+    actor: { type: "user", userId: at.by },
+    action: "budget.set",
+    resource: { type: "budget" },
+    details: detailsOf(change),
+  });
+  counts.counter("dispand.spending.set", { description: "Spending settings people changed" }).add(1, { "dispand.spending.setting": change.setting });
+  emitLog("spending", "info", "spending setting changed", { "dispand.spending.setting": change.setting });
+  return change;
+}
+
+/** A workspace-wide limit: `cents` null is none. */
+type Limit = { kind: "budget" | "jobLimit"; scope: "workspace" | "stem"; period: BudgetPeriod | null; cents: number | null };
+
+/** Writes `limit` as `at.by` set it. */
+async function putLimit(tx: Tx, at: Setter, { kind, scope, period, cents }: Limit) {
+  await tx
+    .insert(spendingLimits)
+    .values({ id: newId("limit"), workspaceId: at.workspaceId, kind, scope, period, amountCents: cents, setBy: at.by })
+    .onConflictDoUpdate({
+      target: [spendingLimits.workspaceId, spendingLimits.kind, spendingLimits.scope, spendingLimits.agentId, spendingLimits.triggerId],
+      set: { period, amountCents: cents, setBy: at.by },
+    });
+}
+
+/** The workspace's monthly budget (`cents` null: none, kept as a person's removal). */
+export async function setWorkspaceBudget(tx: Tx, at: Setter, cents: number | null): Promise<Change> {
+  const before = (await limitsOf(tx, at.workspaceId)).budget;
+  await putLimit(tx, at, { kind: "budget", scope: "workspace", period: "month", cents });
+  return changed(tx, at, { setting: "budget", before, after: cents === null ? null : { cents, period: "month" } });
+}
+
+/** Stem's budget, for each person's Stem on its own: always set, so never none. */
+export async function setStemBudget(tx: Tx, at: Setter, budget: Budget): Promise<Change> {
+  const before = (await limitsOf(tx, at.workspaceId)).stem;
+  await putLimit(tx, at, { kind: "budget", scope: "stem", period: budget.period, cents: budget.cents });
+  return changed(tx, at, { setting: "stemBudget", before, after: budget });
+}
+
+/** The limit per Job of the workspace's Jobs whose agent and trigger set none. */
+export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Change> {
+  const before = (await limitsOf(tx, at.workspaceId)).jobLimitCents;
+  await putLimit(tx, at, { kind: "jobLimit", scope: "workspace", period: null, cents });
+  return changed(tx, at, { setting: "jobLimit", before, after: cents });
+}
+
+/**
+ * `zone` as the database and the browser both name it, or null for one either doesn't know or an
+ * offset ("+01:00"), which isn't a place's time.
+ */
+export async function budgetZone(db: Db, zone: string, now: Date): Promise<string | null> {
+  if (!knownTimezone(zone)) return null;
+  const named = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+  // A place's zone ("Europe/Paris") or UTC, as the Audit keeps it: no offset, no abbreviation ("CET").
+  if (named !== "UTC" && !/^[A-Za-z][^/]*\//.test(named)) return null;
+  // Every period is cut in the database, which must know it too.
+  return periodOf(db, "month", named, now).then(
+    () => named,
+    () => null,
+  );
+}
+
+/**
+ * The budget time zone, a zone `budgetZone` gave. The month going now keeps its spend and ends at
+ * the new zone's next reset: its row moves to the new zone's month, so the ledger's next call counts
+ * in that same row, which a call recorded meanwhile waits for (`lockedZone`). Only the workspace's
+ * month has a row until agent, trigger and Stem totals exist.
+ */
+export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): Promise<Change> {
+  const before = await lockedZone(tx, at.workspaceId, true);
+  await tx
+    .insert(workspaceSettings)
+    .values({ workspaceId: at.workspaceId, budgetTimeZone: zone })
+    .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { budgetTimeZone: zone } });
+  const month = await periodOf(tx, "month", zone, now);
+  await tx
+    .update(spending)
+    .set({ periodStart: month.start, periodEnd: month.end })
+    .where(
+      and(
+        eq(spending.workspaceId, at.workspaceId),
+        eq(spending.scope, "workspace"),
+        isNull(spending.agentId),
+        lte(spending.periodStart, now),
+        gt(spending.periodEnd, now),
+      ),
+    );
+  return changed(tx, at, { setting: "timeZone", before, after: zone });
+}
+
+/** A cloud harness of the workspace, or none. */
+export async function cloudHarness(db: Db | Tx, workspaceId: string, id: string) {
+  const [row] = await db
+    .select({ id: harnesses.id, kind: harnesses.kind })
+    .from(harnesses)
+    .where(and(eq(harnesses.id, id), eq(harnesses.workspaceId, workspaceId), eq(harnesses.type, "cloud")));
+  return row ? { id: row.id, kind: row.kind as CloudKind } : null;
+}
+
+/** The price `model` has on `harnessId` as a manager set it, or null for the list price. */
+async function setPriceOf(tx: Tx, harnessId: string, model: string): Promise<ModelPrice> {
+  const [row] = await tx
+    .select()
+    .from(modelPrices)
+    .where(and(eq(modelPrices.harnessId, harnessId), eq(modelPrices.model, model)));
+  if (!row) return null;
+  if (row.free) return { free: true };
+  return { input: row.inputMicros!, output: row.outputMicros!, cacheRead: row.cacheReadMicros!, cacheWrite: row.cacheWriteMicros! };
+}
+
+/**
+ * A model's price on a cloud harness, for the calls recorded from now: its four rates, `free` (an
+ * endpoint that doesn't charge, only an OpenAI-compatible one, which the caller checks), or null to
+ * take the list price back. Recorded calls keep the price they had. It holds while the harness
+ * keeps its provider and address (`harnesses.update` drops it otherwise).
+ */
+export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: string, price: ModelPrice): Promise<Change> {
+  const before = await setPriceOf(tx, harnessId, model);
+  if (price === null) await tx.delete(modelPrices).where(and(eq(modelPrices.harnessId, harnessId), eq(modelPrices.model, model)));
+  else {
+    const rates =
+      "free" in price
+        ? { free: true, inputMicros: null, outputMicros: null, cacheReadMicros: null, cacheWriteMicros: null }
+        : { free: false, inputMicros: price.input, outputMicros: price.output, cacheReadMicros: price.cacheRead, cacheWriteMicros: price.cacheWrite };
+    await tx
+      .insert(modelPrices)
+      .values({ harnessId, model, ...rates, setBy: at.by })
+      .onConflictDoUpdate({ target: [modelPrices.harnessId, modelPrices.model], set: { ...rates, setBy: at.by } });
+  }
+  return changed(tx, at, { setting: "price", harnessId, model, before, after: price });
+}
+
+/**
+ * Each cloud harness of the workspace with its models' prices: the harness's model, those its
+ * agents pick (of the Assistants, only the reader's own), and those a manager priced. A model
+ * nobody priced counts at the dearest rates (`notSet`), and comes first.
+ */
+export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: string) {
+  const cloud = await db
+    .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, model: harnesses.model })
+    .from(harnesses)
+    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.type, "cloud")))
+    .orderBy(asc(harnesses.createdAt), asc(harnesses.id));
+  const ids = cloud.map((h) => h.id);
+  const picked = ids.length
+    ? await db
+        .select({ harnessId: agents.harnessId, model: agents.model })
+        .from(agents)
+        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))))
+    : [];
+  const set = ids.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, ids)) : [];
+  return cloud.map((h) => {
+    const kind = h.kind as CloudKind;
+    const models = new Set([
+      h.model,
+      ...picked.filter((p) => p.harnessId === h.id).map((p) => p.model),
+      ...set.filter((s) => s.harnessId === h.id).map((s) => s.model),
+    ]);
+    return {
+      id: h.id,
+      name: h.name,
+      kind,
+      models: [...models]
+        .filter((m): m is string => !!m)
+        .map((model) => {
+          const row = set.find((s) => s.harnessId === h.id && s.model === model);
+          if (row?.free) return { model, rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, set: true, free: true, notSet: false };
+          if (row)
+            return {
+              model,
+              rates: { input: row.inputMicros!, output: row.outputMicros!, cacheRead: row.cacheReadMicros!, cacheWrite: row.cacheWriteMicros! },
+              set: true,
+              free: false,
+              notSet: false,
+            };
+          const list = listPrice(kind, model);
+          return { model, rates: list.rates, set: false, free: false, notSet: !!list.notSet };
+        })
+        .sort((a, b) => Number(b.notSet) - Number(a.notSet) || a.model.localeCompare(b.model)),
+    };
+  });
+}

@@ -5,7 +5,7 @@ import { currentTraceId, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, chatQueue, cloudSessions, harnesses, messages, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { audit, chatQueue, cloudSessions, harnesses, messages, questions, roots, runs, spendingCalls, stepRuns } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
@@ -1130,6 +1130,62 @@ test("a step adds up its model calls' tokens, cache reads and writes apart, and 
   expect(stepView(step).usage).toEqual({ input: 150, output: 15, cacheRead: 60, cacheWrite: 5 });
   // The button's own step made no model call: no usage.
   expect(stepView(await stepOf(engine, runId, "n_go"))).not.toHaveProperty("usage");
+});
+
+test("a call that fails after its provider reported usage is recorded, and one refused before any is not", async () => {
+  const model = fakeModel(
+    (input) => {
+      input.onUsage?.({ input: 120, output: 7, cacheRead: 20 });
+      throw Object.assign(new Error("cut"), { status: 400 });
+    },
+    () => {
+      throw Object.assign(new Error("refused"), { status: 400 });
+    },
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await until(engine, await engine.startRun(workflow.id), "failed");
+  await until(engine, await engine.startRun(workflow.id), "failed");
+  expect(
+    await engine.db
+      .select({
+        input: spendingCalls.inputTokens,
+        cacheRead: spendingCalls.cacheReadTokens,
+        output: spendingCalls.outputTokens,
+        estimated: spendingCalls.estimated,
+      })
+      .from(spendingCalls),
+  ).toEqual([{ input: 100, cacheRead: 20, output: 7, estimated: false }]);
+});
+
+test("a call a stop cuts before any usage or text is still counted, estimated from what it sent", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  }, say("Next."));
+  const { runner, sessionId, session, context } = await cloudChat(model);
+  onTestFinished(() => release());
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
+  await vi.waitFor(async () => expect(await context.db.select().from(spendingCalls)).toHaveLength(1));
+  const [row] = await context.db.select().from(spendingCalls);
+  expect(row).toMatchObject({ estimated: true, outputTokens: 0 });
+  expect(row!.inputTokens).toBeGreaterThan(0);
+});
+
+test("a call whose provider reports no usage is estimated from its size and flagged", async () => {
+  const model = fakeModel(say("Done, all of it."));
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await until(engine, await engine.startRun(workflow.id), "succeeded");
+  const [row] = await engine.db.select().from(spendingCalls);
+  // Its answer's 16 bytes at about 3 a token; its input as the context budget measured what it sent.
+  expect(row).toMatchObject({ outputTokens: 6, estimated: true, priceNotSet: true, model: "m" });
+  expect(row!.inputTokens).toBeGreaterThan(0);
+  expect(row!.costMicros).toBeGreaterThan(0);
 });
 
 test("a cloud Job's model turns and tool calls are in its trace, after a restart too", async () => {

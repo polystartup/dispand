@@ -58,6 +58,7 @@ import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockRoot } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
+import { heldScopes } from "../spending/holds.ts";
 
 /** The scopes, each workspace once. */
 const unique = (scopes: Scope[]) => [...new Map(scopes.map((s) => [s.workspaceId, s])).values()];
@@ -334,6 +335,10 @@ export class Scheduler {
     // What the organization gate held goes on once allowed again (nothing without a gate), before
     // new work takes the free places; its failure leaves the claims below to go on.
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
+    // What a budget held goes on once none holds it (a period reset), in each workspace with some.
+    await eachScope(this.db, heldScopes, async () => void (await this.engine.releaseBudgets())).catch((err: unknown) =>
+      logError("engine.releaseBudgets failed", err),
+    );
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];

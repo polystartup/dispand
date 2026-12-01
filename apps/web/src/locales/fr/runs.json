@@ -65,7 +65,8 @@
     "ended": "En pause : son action est terminée",
     "approver": "En pause : la personne qui a répondu ne peut plus répondre",
     "worker": "En pause : son worker a disparu",
-    "grant": "En pause : son autorisation a pris fin en cours de tour ; elle reprend une fois son worker arrêté"
+    "grant": "En pause : son autorisation a pris fin en cours de tour ; elle reprend une fois son worker arrêté",
+    "budget": "En pause : l’espace de travail a atteint son budget mensuel"
   },
   "work": {
     "title": "Votre travail",

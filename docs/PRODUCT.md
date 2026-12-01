@@ -180,6 +180,12 @@ Status: Prototype
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool
     before running it again.
   - A for-each loop over a list longer than its cap **fails before its first iteration**.
+  - Every workspace has a **monthly budget** for its cloud model calls, **$50** until a person
+    sets another or removes it, counted at list prices (or a manager's) in the budget time zone
+    (UTC until set). Once the month's spend reaches it, work **pauses**: a call is never sent past
+    it, and nothing is stopped, failed or dropped by the limit. It goes on at the month's reset, or
+    at once when the budget is raised or removed. Steps on a person's own subscription cost
+    nothing and never pause.
 - **Audit** (sidebar, and a section of each Job's page): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or

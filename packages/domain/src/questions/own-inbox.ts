@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, questions, roots, runs } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { runBound } from "../engine/views.ts";
 
 /** The most items an agent's inbox gives, newest first. */
 export const MAX_LISTED = 50;
@@ -20,7 +21,7 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
     .where(eq(runs.id, runId));
   if (!caller?.agentId || !["running", "waiting"].includes(caller.status)) return null;
   const configure = caller.snapshot?.bundles?.includes("configure") ?? false;
-  return db
+  const items = await db
     .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql })
     .from(questions)
     .innerJoin(runs, eq(runs.id, questions.runId))
@@ -39,4 +40,6 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
     )
     .orderBy(desc(questions.createdAt), desc(questions.id))
     .limit(MAX_LISTED);
+  // Joined on its run: never an item with none.
+  return items.map((item) => ({ ...item, q: runBound(item.q) }));
 }

@@ -9,6 +9,7 @@ import {
   type ClientHarness,
   type ModelClient,
   type ModelTurn,
+  type Usage,
 } from "./model-client.ts";
 
 const DEFAULT_MAX_TOKENS = 64_000;
@@ -29,7 +30,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
     maxRetries: 0,
   });
   return {
-    async turn({ system, items, tools, signal, onText }) {
+    async turn({ system, items, tools, signal, onText, onUsage }) {
       // A thinking block holds only after the very messages it was written after: once some are left
       // out (`budgetContext`), the API is asked to drop the blocks that no longer hold, rather than
       // refuse the call. Only then: it costs the model's thinking again.
@@ -63,7 +64,20 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
       // Tool input as the model wrote it, so a cut or malformed one is seen as such (the SDK's
       // own parse is tolerant and would hand back a partial object).
       const json = new Map<number, string>();
+      let usage: Usage | undefined;
       for await (const event of stream) {
+        // Counted as they come: the input at the start, the output so far with each delta.
+        if (event.type === "message_start") usage = usageOf(event.message.usage);
+        // A delta's counts are cumulative; its input ones, when it has them, revise the start's.
+        else if (event.type === "message_delta" && usage) {
+          // Each count a delta has replaces the one before; the others stay.
+          const d = event.usage;
+          const cacheRead = d.cache_read_input_tokens ?? usage.cacheRead ?? 0;
+          const cacheWrite = d.cache_creation_input_tokens ?? usage.cacheWrite ?? 0;
+          const uncached = d.input_tokens ?? usage.input - (usage.cacheRead ?? 0) - (usage.cacheWrite ?? 0);
+          usage = { input: uncached + cacheRead + cacheWrite, output: d.output_tokens, cacheRead, cacheWrite, cacheWrite1h: usage.cacheWrite1h ?? 0 };
+        }
+        if (usage && (event.type === "message_start" || event.type === "message_delta")) onUsage?.(usage);
         if (event.type !== "content_block_delta") continue;
         if (event.delta.type === "text_delta") onText(event.delta.text);
         else if (event.delta.type === "input_json_delta") json.set(event.index, (json.get(event.index) ?? "") + event.delta.partial_json);
@@ -79,14 +93,26 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
         toolCalls,
         raw: message.content,
         stop: stopOf(message.stop_reason),
-        usage: {
-          input: message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0),
-          output: message.usage.output_tokens,
-          cacheRead: message.usage.cache_read_input_tokens ?? 0,
-          cacheWrite: message.usage.cache_creation_input_tokens ?? 0,
-        },
+        usage: usageOf(message.usage),
       };
     },
+  };
+}
+
+/** Anthropic's counts, its input with both cache kinds in it as every client's is. */
+function usageOf(
+  u: Pick<Anthropic.Usage, "input_tokens" | "output_tokens" | "cache_read_input_tokens" | "cache_creation_input_tokens"> & {
+    cache_creation?: Anthropic.CacheCreation | null;
+  },
+): Usage {
+  const cacheRead = u.cache_read_input_tokens ?? 0;
+  const cacheWrite = u.cache_creation_input_tokens ?? 0;
+  return {
+    input: u.input_tokens + cacheWrite + cacheRead,
+    output: u.output_tokens,
+    cacheRead,
+    cacheWrite,
+    cacheWrite1h: u.cache_creation?.ephemeral_1h_input_tokens ?? 0,
   };
 }
 

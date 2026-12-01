@@ -20,6 +20,9 @@
     "kb": "{{size}} Ko",
     "mb": "{{size}} Mo"
   },
+  "money": {
+    "underCent": "moins de {{amount}}"
+  },
   "loading": "Chargement…",
   "status": {
     "pending": "en attente",

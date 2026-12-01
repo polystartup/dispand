@@ -196,6 +196,7 @@ const ROUTES = [
   "/settings/agents/new",
   "/settings/harnesses",
   "/settings/harnesses/runners",
+  "/settings/spending",
   "/settings/skills",
   "/settings/tools",
   "/settings/data",
@@ -207,7 +208,7 @@ const ROUTES = [
   "/settings/plugins/installed",
   "/settings/system",
 ];
-const ALSO_IN_DARK = ["/", "/assistant?run=new", "/audit", "/settings/agents", "/settings/data"];
+const ALSO_IN_DARK = ["/", "/assistant?run=new", "/audit", "/settings/agents", "/settings/data", "/settings/spending"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {

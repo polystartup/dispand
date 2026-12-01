@@ -219,6 +219,10 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
+- **No agent changes what the workspace may spend.** Its monthly budget, its limit per Job, Stem's
+  budget, the budget time zone and its models' prices are written only by a person who manages the
+  workspace, from their own session: every write of `spending/procedures.ts` refuses a Job
+  (`notJob`), even one whose person manages it, and no tool or proposal makes one.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
   deleting a trigger (what starts an agent's Jobs, and what the agent is told then) are in the registry with the same mark as

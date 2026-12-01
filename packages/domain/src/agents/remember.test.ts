@@ -9,6 +9,7 @@ import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { toolPermissionTarget } from "./tool-ask.ts";
 import { offerForQuestion, remember, toolAnswerPermission, rememberedDecision, type Subject } from "./remember.ts";
+import { runBound } from "../engine/views.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -255,13 +256,13 @@ test("an undelivered remembered allow is checked again before native caching", a
     .set({ status: "answered", answer: { kind: "permission", decision: "allow", remember: "run" } })
     .where(eq(questions.id, "q_tool"));
   const [q] = await s.context.db.select().from(questions).where(eq(questions.id, "q_tool"));
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("remember");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("remember");
   await call(
     router.agents.setToolPermission,
     { agentId: s.agent.id, toolId: s.subject.toolId, action: s.subject.action, permission: "off" },
     { context: s.context },
   );
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("deny");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("deny");
   await call(
     router.agents.setToolPermission,
     { agentId: s.agent.id, toolId: s.subject.toolId, action: s.subject.action, permission: "ask" },
@@ -271,7 +272,7 @@ test("an undelivered remembered allow is checked again before native caching", a
     .update(runs)
     .set({ remembered: { allow: [], deny: [] } })
     .where(eq(runs.id, s.runId));
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("once");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("once");
   await s.context.db.update(tools).set({ permissionRevision: 1 }).where(eq(tools.id, s.subject.toolId));
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("deny");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("deny");
 });

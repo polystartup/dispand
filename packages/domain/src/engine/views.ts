@@ -1,4 +1,4 @@
-import type { chatQueue, messages, questions, runs, stepRuns } from "../db/schema.ts";
+import type { chatQueue, messages, QuestionKind, questions, runs, stepRuns } from "../db/schema.ts";
 import type { Paused } from "../runners/grants.ts";
 import { deletedAgent } from "../jobs/agent-name.ts";
 import { steering } from "./harness.ts";
@@ -7,7 +7,22 @@ import type { WorkflowDef } from "../workflows/model.ts";
 export type RunRow = typeof runs.$inferSelect;
 export type StepRow = typeof stepRuns.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
-export type QuestionRow = typeof questions.$inferSelect;
+/** A question as stored: an Inbox item about spending has no run, and hangs on its spending row. */
+export type StoredQuestion = typeof questions.$inferSelect;
+type InRun = { runId: string; kind: Exclude<QuestionKind, "notice"> };
+/** A question asked in a run: what the engine, a Job's pages and the Inbox read. */
+export type QuestionRow = StoredQuestion & InRun;
+
+/** Whether `q` was asked in a run: for a list, which keeps only those. */
+export function isRunBound<Q extends Pick<StoredQuestion, "runId" | "kind">>(q: Q): q is Q & InRun {
+  return q.runId !== null && q.kind !== "notice";
+}
+
+/** `q`, read where only a question asked in a run can be (by its run, its step or its session). */
+export function runBound<Q extends Pick<StoredQuestion, "id" | "runId" | "kind">>(q: Q): Q & InRun {
+  if (!isRunBound(q)) throw new Error(`question ${q.id} has no run`);
+  return q;
+}
 export type QueuedRow = typeof chatQueue.$inferSelect;
 
 /**

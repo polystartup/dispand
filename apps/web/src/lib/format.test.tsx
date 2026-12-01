@@ -50,3 +50,20 @@ test("a choice reads with or, and a duration in the page's units", () => {
   );
   expect(screen.getByText(/min/).textContent).toBe("5 s|3 min 4 s|1 h 2 min");
 });
+
+test("money: a limit without cents when whole, spend always with cents, and less than a cent said so, in each language", () => {
+  function Amounts() {
+    const { money } = useFormat();
+    return <p>{[money.limit(1000), money.limit(984), money.spend(152_660_000), money.spend(4_000), money.spend(0)].join("|")}</p>;
+  }
+  render(<Amounts />);
+  expect(screen.getByText(/\$/).textContent).toBe("$10|$9.84|$152.66|less than $0.01|$0.00");
+  cleanup();
+  render(
+    <I18nextProvider i18n={createI18n("fr")}>
+      <Amounts />
+    </I18nextProvider>,
+  );
+  // French puts a narrow no-break space before "$US".
+  expect(screen.getByText(/\$US/).textContent.replace(/\s/g, " ")).toBe("10 $US|9,84 $US|152,66 $US|moins de 0,01 $US|0,00 $US");
+});
