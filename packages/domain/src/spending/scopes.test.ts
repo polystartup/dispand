@@ -9,7 +9,7 @@ import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed, sameBy } from "./audit.ts";
-import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
+import { budgetHolds, callHeld, heldBy, heldScopes, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, jobLimitOf } from "./reservations.ts";
 import { waitingCounts } from "./waits.ts";
@@ -349,4 +349,29 @@ test("scopes › a step still held when its budget's period begins again is told
   expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
     "workspace",
   ]);
+});
+
+test("scopes › a step that ends while held keeps no hold mark: the release sweep looks at it no more", async () => {
+  const { context, harness } = await workspace();
+  const stem = await stemOf(context, harness.id, context.ownerId);
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context });
+  const model = fakeModel(say("Done."));
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  const withEngine = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: stem, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: withEngine },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
+  const step = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  await vi.waitFor(async () => expect((await step()).pendingAction?.paused).toBe("budget"));
+  await engine.stopRun(runId);
+  await engine.idle();
+  const ended = await step();
+  expect(["succeeded", "failed"]).toContain(ended.status);
+  expect(ended.pendingAction?.paused).toBeUndefined();
+  expect(ended.pendingAction?.by).toBeUndefined();
+  expect(await heldScopes(engine.db)).toEqual([]);
 });
