@@ -165,15 +165,17 @@ test("pdf.js counts a PDF's pages in its current revision; one it can't read cou
 });
 
 test("pdf.js reads a PDF outside the server's process: a slow one never blocks it", async () => {
-  // About 10 MB of objects, which pdf.js takes over a second to scan.
+  // About 10 MB of objects, which pdf.js takes over half a second of CPU to scan.
   const slow = Buffer.from("%PDF-1.7\n" + "1 0 obj << >> endobj\n".repeat(500_000));
-  let ticks = 0;
-  const timer = setInterval(() => ticks++, 20);
-  const started = Date.now();
+  let turned = false;
+  setTimeout(() => (turned = true), 20);
+  const before = process.threadCpuUsage();
   expect(await pdfPages(slow)).toBeNull();
-  clearInterval(timer);
-  // The event loop kept turning all along.
-  expect(ticks).toBeGreaterThan((Date.now() - started) / 20 / 2);
+  const { user, system } = process.threadCpuUsage(before);
+  // The event loop wasn't blocked: it ran a timer during the read, and the scan's CPU time wasn't spent on this
+  // thread. Not a rate of timer ticks, which a loaded machine misses.
+  expect(turned).toBe(true);
+  expect(user + system).toBeLessThan(300_000);
 });
 
 test("a PDF past 100 pages, or unreadable, becomes a line; its pages count in the call's text budget where the provider takes PDFs", async () => {
