@@ -1,5 +1,5 @@
 import type { Db } from "../db/client.ts";
-import type { Answer, ClaudeSessionStart, Grant, SessionStart } from "@dispand/runner-protocol";
+import type { Answer, ClaudeSessionStart, Grant, HoldReason, SessionStart } from "@dispand/runner-protocol";
 import type { AnsweredBy, MessageFile } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import type { JobMemory } from "../memory/read.ts";
@@ -89,6 +89,11 @@ export interface HarnessAdapter<H extends Harness = Harness> {
   /** `by`: the agent that gave it (`inbox`), which the session is told with the answer; none for a person's. */
   answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer): Promise<boolean>;
   interrupt?(sessionId: string, turnId: string): Promise<InterruptOutcome>;
+  /**
+   * Holds a session at a limit (a runner's, protocol 42): its running turn is cut, it starts no
+   * other, and a `held` turn-end says so once no call of its turns is in flight. `source`: where it runs.
+   */
+  holdSession?(sessionId: string, source: string, reason: HoldReason): Promise<boolean>;
   /**
    * Ends the session now, whatever it is doing; true once the harness was told (or has no such
    * session). `source` is where it runs (a runner id, or `CLOUD_SOURCE`): its step may be gone.

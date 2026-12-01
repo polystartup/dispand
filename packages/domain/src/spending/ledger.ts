@@ -49,6 +49,10 @@ export type Call = {
   estimated?: boolean;
   /** The worst case reserved for it on each budget's row (`reservations.ts`): settled to its real cost with it. */
   reservation?: string[] | null;
+  /** Through a runner's plan login (`spending/cli.ts`): subscription use, counted at the same prices. */
+  planLogin?: boolean;
+  /** On a person's own subscription: it keeps its tokens, costs nothing and moves no budget. */
+  personal?: boolean;
 };
 
 /**
@@ -86,7 +90,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       const personId = stem ? agent.ownerId : null;
       const price = await priceOf(tx, call.harness, call.model);
       const c = countsOf(call.usage);
-      const cost = costOf(price, c);
+      const cost = call.personal ? 0 : costOf(price, c);
       await tx.insert(spendingCalls).values({
         id: newId("call"),
         workspaceId: who.workspaceId,
@@ -109,6 +113,8 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         costMicros: cost,
         priceNotSet: !!price.notSet,
         estimated: !!call.estimated,
+        planLogin: !!call.planLogin,
+        personal: !!call.personal,
       });
       const zone = await lockedZone(tx, who.workspaceId);
       const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "triggerId" | "personId" | "period" | "periodStart" | "periodEnd">) =>
@@ -129,25 +135,38 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
             set: { settledMicros: sql`${spending.settledMicros} + ${cost}` },
           });
       // In the fixed order: the workspace's row, then the agent's, the trigger's, or the Stem's, each day before its month.
+      // A call on a person's own subscription moves none of them.
       const month = await periodOf(tx, "month", zone, call.at);
-      await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
+      if (!call.personal) await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
       // A Stem whose person is gone counts toward the workspace only, never as an agent of its own.
-      const subject = stem ? (personId ? { scope: "stem" as const, personId } : null) : agentId ? { scope: "agent" as const, agentId } : null;
+      const subject = call.personal
+        ? null
+        : stem
+          ? personId
+            ? { scope: "stem" as const, personId }
+            : null
+          : agentId
+            ? { scope: "agent" as const, agentId }
+            : null;
       for (const period of subject ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ ...subject!, period, periodStart: p.start, periodEnd: p.end });
       }
       // A Stem's triggers take no budget of their own.
-      for (const period of !stem && who.triggerId ? BUDGET_PERIODS : []) {
+      for (const period of !call.personal && !stem && who.triggerId ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ scope: "trigger", triggerId: who.triggerId, period, periodStart: p.start, periodEnd: p.end });
       }
       if (call.reservation?.length) await tx.delete(spendingReservations).where(inArray(spendingReservations.id, call.reservation));
       const priced = price.free ? "free" : price.notSet ? "notSet" : "priced";
-      span.setAttributes({ "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated });
-      counts
-        .counter("dispand.spending.calls", { description: "Model calls recorded in the spending ledger" })
-        .add(1, { "dispand.harness.kind": call.harness.kind, "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated });
+      const login = call.personal ? "personal" : call.planLogin ? "plan" : "key";
+      span.setAttributes({ "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated, "dispand.spending.login": login });
+      counts.counter("dispand.spending.calls", { description: "Model calls recorded in the spending ledger" }).add(1, {
+        "dispand.harness.kind": call.harness.kind,
+        "dispand.spending.price": priced,
+        "dispand.spending.estimated": !!call.estimated,
+        "dispand.spending.login": login,
+      });
       counts
         .counter("dispand.spending.cost", { unit: "{micro-dollar}", description: "What recorded model calls cost, in millionths of a dollar" })
         .add(cost, { "dispand.harness.kind": call.harness.kind });

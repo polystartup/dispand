@@ -60,6 +60,13 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     1,
     "inherits",
   ],
+  [
+    "engine/engine.ts",
+    "Engine.sendHold",
+    'this.keep(this.adapter.holdSession(sessionId, runnerId, reason).then(() => undefined).catch((err: unknown) => logError("session hold failed", err, { ref: sessionId })));',
+    1,
+    "inherits",
+  ],
   // The first branch: a step handed a slot.
   [
     "engine/engine.ts",

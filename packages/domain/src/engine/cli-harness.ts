@@ -6,6 +6,7 @@ import {
   type Answer,
   type Grant,
   type HarnessEvent,
+  type HoldReason,
   type ServerToRunner,
   type SessionFile,
   type SessionStart,
@@ -210,6 +211,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
 
   stop(sessionId: string, runnerId: string): Promise<boolean> {
     return this.deliver(runnerId, { type: "session.stop", sessionId });
+  }
+
+  holdSession(sessionId: string, runnerId: string, reason: HoldReason): Promise<boolean> {
+    return this.deliver(runnerId, { type: "session.interrupt", sessionId, hold: reason });
   }
 
   async interrupt(sessionId: string, turnId: string): Promise<InterruptOutcome> {

@@ -133,6 +133,28 @@ const WRITES: [string, string, string, number, string][] = [
     1,
     "a steer Codex may not have taken goes again",
   ],
+  // A session held at a limit, at its held turn-end and at its end: what it may not have read goes again in its resume's prompt, its claim gone.
+  [
+    ENGINE,
+    "Engine.heldInputsBack",
+    "if (sent.length) await tx.update(messages).set({ deliveredAt: null, delivering: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));",
+    1,
+    "the chat's messages its cut turn didn't answer",
+  ],
+  [
+    ENGINE,
+    "Engine.heldInputsBack",
+    "await tx.update(messages).set({ deliveredAt: null, delivering: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));",
+    1,
+    "Codex's input, a message",
+  ],
+  [
+    ENGINE,
+    "Engine.heldInputsBack",
+    "await tx.update(questions).set({ deliveredAt: null, delivering: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));",
+    1,
+    "Codex's input, an answer",
+  ],
   // Provider activity proves the admitted Codex input (claimed when it was sent) arrived.
   [
     ENGINE,
