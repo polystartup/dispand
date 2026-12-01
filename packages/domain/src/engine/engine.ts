@@ -3419,7 +3419,7 @@ export class Engine {
       // Room for nothing more, by what was settled: what every release asks too (`budgetHolds`, need 1), so a step
       // released is one this wouldn't hold again. A cloud call's reservation doesn't hold it: it reserves nothing itself.
       const held = await callHeld(tx, step.id, 1);
-      if (held) await this.holdCli(tx, step, held.hold, out);
+      if (held) await this.holdCli(tx, step, held, out);
       return held?.hold ?? null;
     });
     this.publish(out);
@@ -3432,8 +3432,8 @@ export class Engine {
    * (`sendHold`), ends once its cut turn has (`heldTurnEnded`), and its transcript resumes in a new
    * turn when the limit lets it: the step waits to resume after that session (`retired`, `resume`).
    */
-  private async holdCli(tx: Tx, step: StepRow, decided: Hold, out: Out[]) {
-    await this.hold(tx, step.id, { kind: "resume" }, out, decided, 1);
+  private async holdCli(tx: Tx, step: StepRow, { hold, by }: { hold: Hold; by?: Applying }, out: Out[]) {
+    await this.hold(tx, step.id, { kind: "resume" }, out, hold, { need: 1, ...(by ? { by } : {}) });
     await tx
       .update(stepRuns)
       .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
@@ -3455,7 +3455,7 @@ export class Engine {
       if (await budgetHolds(tx, row.id)) return false;
       const [cleared] = await tx
         .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
+        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'` })
         .where(eq(stepRuns.id, row.id))
         .returning();
       if (cleared) out.push({ type: "step", step: stepView(cleared) });
