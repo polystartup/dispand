@@ -75,17 +75,21 @@ export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: s
   const budgetCents = parseCents(budget);
   const savedHere = useSavedPrice(harnessId, model);
   const saved = repointed ? undefined : savedHere;
-  const [typed, setPrice] = useState<PriceChoice | null>(null);
-  const price = typed ?? choiceOf(saved, i18n.language);
+  // A choice the manager made, for the provider, address and model it was made for: another target starts from its own price.
+  const target = [kind, baseUrl.trim(), model].join("\n");
+  const [typed, setTyped] = useState<{ target: string; choice: PriceChoice } | null>(null);
+  const chosen = typed?.target === target ? typed.choice : null;
+  const setPrice = (choice: PriceChoice) => setTyped({ target, choice });
+  const price = chosen ?? choiceOf(saved, i18n.language);
   const priced = kind === "openai-compatible" && manages ? priceInput(price) : null;
   const queryClient = useQueryClient();
   // Made by this form before a later step of its save failed: saved again, it is updated, never made twice.
   const [madeId, setMadeId] = useState<string>();
   const [writing, setWriting] = useState(false);
   const writeBudget = () => (askBudget && budgetCents !== null ? api.spending.setBudget({ scope: "workspace", cents: budgetCents }) : undefined);
-  // The model's price, once its harness is saved; the list's again only where one was set.
+  // The model's price once its harness is saved, only as the manager chose it here: a save never replays a price it read.
   const writePrice = (savedId: string, savedModel: string) =>
-    kind === "openai-compatible" && manages && priced !== undefined && (priced !== null || saved?.set)
+    kind === "openai-compatible" && manages && chosen && priced !== undefined
       ? api.spending.setPrice({ harnessId: savedId, model: savedModel, price: priced })
       : undefined;
   return {

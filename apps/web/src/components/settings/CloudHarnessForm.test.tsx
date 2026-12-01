@@ -283,3 +283,31 @@ test("CloudHarnessForm › a harness made before its budget was refused is updat
   expect(fake.harnesses.create).toHaveBeenCalledTimes(1);
   expect(fake.harnesses.update).toHaveBeenCalledWith(expect.objectContaining({ id: "harness_6" }), expect.anything());
 });
+
+test("CloudHarnessForm › a price chosen for one address isn’t shown or sent for another", async () => {
+  const harness = cloudHarness({ id: "harness_7", kind: "openai-compatible", model: "qwen", baseUrl: "http://localhost:8080/v1", apiKeySet: false });
+  fake.spending.prices.mockResolvedValue([
+    {
+      id: "harness_7",
+      name: "Local",
+      kind: "openai-compatible",
+      models: [{ model: "qwen", rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, set: true, free: true, notSet: false }],
+    },
+  ]);
+  fake.spending.workspace.mockResolvedValue(limits(true));
+  fake.harnesses.update.mockResolvedValue(harness);
+  const { user, onSaved } = formAs("owner", harness);
+  await user.click(await screen.findByRole("radio", { name: "Its own prices" }));
+  await user.click(screen.getByRole("radio", { name: "This endpoint doesn’t charge" }));
+  const address = screen.getByLabelText("Base URL");
+  await user.clear(address);
+  await user.type(address, "https://gateway.example.com/v1");
+  expect(screen.getByRole("radio", { name: "List price", checked: true })).toBeTruthy();
+  // Back to the saved address, the choice made for it is there again, and is what saving sends.
+  await user.clear(address);
+  await user.type(address, "http://localhost:8080/v1");
+  expect(screen.getByRole("radio", { name: "This endpoint doesn’t charge", checked: true })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(fake.spending.setPrice).toHaveBeenCalledWith({ harnessId: "harness_7", model: "qwen", price: { free: true } });
+});
