@@ -154,7 +154,17 @@ import {
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
-import { byOf, type HeldBy, recordJobLimitReached, subjectKey, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
+import {
+  byOf,
+  type HeldBy,
+  recordJobLimitReached,
+  sameBy,
+  subjectKey,
+  recordPaused,
+  recordReached,
+  recordResumed,
+  type ResumedWhy,
+} from "../spending/audit.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
@@ -2317,7 +2327,7 @@ export class Engine {
           ...(exceeds(first, holds.hold === "budget" ? holds.need : 0) ? { never: true as const } : {}),
         }
       : undefined;
-    if (mark?.paused === holds.hold && JSON.stringify(mark.by ?? null) === JSON.stringify(by ?? null)) return;
+    if (mark?.paused === holds.hold && sameBy(mark.by, by)) return;
     const [step] = await this.db
       .update(stepRuns)
       .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
@@ -2327,7 +2337,15 @@ export class Engine {
     this.publish([
       { type: "step", step: stepView(step) },
       ...(holds.hold === "budget"
-        ? [{ type: "reached" as const, runId: step.runId, workspaceId, budgets: holds.by, ...(mark?.need !== undefined ? { need: mark.need } : {}) }]
+        ? [
+            {
+              type: "reached" as const,
+              runId: step.runId,
+              workspaceId,
+              budgets: holds.by.slice(0, 1),
+              ...(mark?.need !== undefined ? { need: mark.need } : {}),
+            },
+          ]
         : []),
     ]);
   }
@@ -2413,7 +2431,9 @@ export class Engine {
     // Told reached once this commits, in a transaction of its own: a spending row locked here would
     // come before the step and harness locks the caller may still take (`publish`).
     const workspaceId = (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id;
-    if (holders.length > 0) out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders, ...(needs !== undefined ? { need: needs } : {}) });
+    // The budget its mark names is told reached: the one its words and counts read.
+    if (holders.length > 0)
+      out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders.slice(0, 1), ...(needs !== undefined ? { need: needs } : {}) });
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */

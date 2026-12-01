@@ -56,7 +56,8 @@ export async function stepOf(db: Db | Tx, stepId: string) {
     agentName: agent?.name ?? null,
     stem: agent?.builtIn === "assistant",
     ownerId: agent?.ownerId ?? null,
-    chat: !!row.start?.interactive,
+    // A chat before its start (queued, or held at it) too: the node its Job's chat trigger names.
+    chat: !!row.start?.interactive || (row.run.def?.trigger.field.type === "chat" && row.run.def.trigger.field.id === row.nodeId),
     // The trigger its Job was made from, kept once the trigger is deleted.
     trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
   };

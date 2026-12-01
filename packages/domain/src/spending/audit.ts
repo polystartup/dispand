@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
+import type { PendingAction } from "../db/jsonb.ts";
 import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
 import { lockedZone } from "./periods.ts";
@@ -78,6 +79,10 @@ export function subjectKey(workspaceId: string, by: HeldBy): string {
     by.scope === "job" ? (by.agentId ?? null) : null,
   ]);
 }
+
+/** Two marks' `by`, field by field: JSONB keeps an object's keys in its own order, so their text differs. */
+export const sameBy = (a: PendingAction["by"], b: PendingAction["by"]) =>
+  (["scope", "id", "period", "name", "never"] as const).every((k) => (a?.[k] ?? null) === (b?.[k] ?? null));
 
 /** A budget's subject as a mark and an Audit row name it. */
 export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
