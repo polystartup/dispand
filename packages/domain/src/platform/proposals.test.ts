@@ -430,11 +430,13 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     tools_add_from_catalog: { catalogId: "firecrawl" },
     tools_delete: { id: "tool_x" },
     harnesses_set_limit: { id: s.agent.harnessId, maxWorking: 10 },
-    workspace_set_checkpoint: { checkpoint: 500 },
+    workspace_set_checkpoint: { checkpoint: 500, before: 100 },
     plugins_install: { marketplaceId: "mkt_x", entryName: "x", reviewed: "r".repeat(64) },
     marketplaces_add: { url: "acme/plugins" },
   };
-  for (const t of grants) expect(((await s.tool(t.name, inputs[t.name])) as { error: string }).error).toMatch(NEEDS);
+  // The checkpoint's is offered to a person's Stem alone (`checkpoint.test.ts`, which pins its own refusal without a proposal).
+  for (const t of grants)
+    expect(((await s.tool(t.name, inputs[t.name])) as { error: string }).error).toMatch(t.name === "workspace_set_checkpoint" ? /may not use/ : NEEDS);
 });
 
 test("request_approval with a proposal's id asks for that proposal: the owner's yes approves it, and the listed write then runs", async () => {
@@ -853,14 +855,9 @@ test("proposals › a Job's harness limit applies only while its approver still 
   expect(await limit()).toBe(2);
 });
 
-test("the workspace's checkpoint changes through an approved proposal only", async () => {
+test("any agent with configure reads the workspace's checkpoint; only a person's Stem changes it (checkpoint.test.ts)", async () => {
   const s = await setup();
   expect(await s.tool("workspace_checkpoint", {})).toMatchObject({ ok: true, output: { checkpoint: 100 } });
-  expect(((await s.tool("workspace_set_checkpoint", { checkpoint: 500 })) as { error: string }).error).toMatch(NEEDS);
-  const id = s.idOf(await s.propose([{ tool: "workspace_set_checkpoint", input: { checkpoint: 500 } }]));
-  await s.answer(await s.ask({ message: "May I?", proposal: id }), "allow");
-  expect(await s.tool("workspace_set_checkpoint", { checkpoint: 500 })).toMatchObject({ ok: true, output: { checkpoint: 500 } });
-  expect(await call(router.workspace.checkpoint, undefined, { context: s.context })).toEqual({ checkpoint: 500 });
 });
 
 /** A proposal of these items, approved by the owner: its id. */

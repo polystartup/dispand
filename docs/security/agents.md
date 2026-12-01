@@ -19,7 +19,14 @@
   it acts for (who started it by hand, or its Assistant's person) or the person who approved the
   proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
   Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
-  an approved proposal. The calls of the bundles ask the
+  an approved proposal. We decided one of them, the checkpoint, is changed by no agent but a
+  person's Stem: `workspace_set_checkpoint` is offered to the built-in Assistant alone (its
+  `assistant` right, read from its agent at each call), and the write itself
+  (`personOrTheirStem`, `rpc/context.ts`) admits a Job only as the Assistant of the person who
+  approved the item it makes, whoever else stands behind it, while that person manages the
+  workspace. The item names the checkpoint it changes from, checked against the checkpoint when it
+  is proposed and compared again in the write, so the person approves the before they read and an
+  item whose before has moved applies nothing. The calls of the bundles ask the
   owner no question: the bundles are the permission. `configure` changes fields, not the rows
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,

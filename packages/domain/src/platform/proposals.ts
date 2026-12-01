@@ -652,7 +652,8 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
 /** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
 export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) {
   const wanted = new Map<ProposalName["kind"], Set<string>>();
-  // An agent's change shown against what it is now: the fields the item gives, as they stand.
+  // An agent's change shown against what it is now: the fields the item gives, as they stand. A
+  // checkpoint's, against the before it was proposed from: the value its write compares.
   const updated = strings(items.filter((i) => i.tool === "agents_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const current = new Map(
     (updated.length
@@ -663,10 +664,10 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
       : []
     ).map((a) => [a.id, a]),
   );
-  const beforeOf = (item: ProposalItem) => {
+  const beforeOf = (item: ProposalItem): Record<string, unknown> | undefined => {
     const input = (item.input ?? {}) as Record<string, unknown>;
     const row = item.tool === "agents_update" && typeof input.id === "string" ? current.get(input.id) : undefined;
-    if (!row) return undefined;
+    if (!row) return item.tool === "workspace_set_checkpoint" && typeof input.before === "number" ? { checkpoint: input.before } : undefined;
     return Object.fromEntries(BEFORE_KEYS.filter((k) => k in input).map((k) => [k, row[k]]));
   };
   for (const item of items) {

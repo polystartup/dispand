@@ -25,7 +25,8 @@ These calls run only as an item of a proposal a person approved, in the same Job
 - `fields_retype` with `dryRun: false` (a value the new type can't hold is cleared, and that
   can't be undone). Call it with `dryRun: true` first, directly: it only counts the values kept
   and cleared, and you give those counts when you ask;
-- `harnesses_set_limit`, `workspace_set_checkpoint`;
+- `harnesses_set_limit`; `workspace_set_checkpoint`, with `before`, the checkpoint now
+  (`workspace_checkpoint`): it applies only while the checkpoint still is that;
 - `marketplaces_add`, `plugins_install` (below).
 
 The other writes of `configure` (`tables_create`, `tables_rename`, `tables_set_primitive`,

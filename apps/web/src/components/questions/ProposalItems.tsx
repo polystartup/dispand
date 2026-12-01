@@ -367,12 +367,21 @@ export function ProposalItems({ proposal }: { proposal: ProposalView }) {
             ) : (
               <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
                 {Object.entries((item.input ?? {}) as Record<string, unknown>)
-                  .filter(([name]) => !(item.tools && name === "toolPermissions") && !(item.tool === "fields_retype" && name === "dryRun"))
+                  .filter(
+                    ([name]) =>
+                      !(item.tools && name === "toolPermissions") &&
+                      !(item.tool === "fields_retype" && name === "dryRun") &&
+                      // Shown as the checkpoint's before.
+                      !(item.tool === "workspace_set_checkpoint" && name === "before"),
+                  )
                   .map(([name, value]) => (
                     <div key={name} className="contents">
                       <dt className="text-muted">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
                       <dd className="min-w-0">
-                        {(proposal.status === "draft" || proposal.status === "asked") && item.before && name in item.before ? (
+                        {/* A checkpoint's before is the one proposed, so it stays true once approved. */}
+                        {(proposal.status === "draft" || proposal.status === "asked" || item.tool === "workspace_set_checkpoint") &&
+                        item.before &&
+                        name in item.before ? (
                           <Change
                             name={name}
                             before={item.before[name]}

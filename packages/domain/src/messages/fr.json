@@ -3,6 +3,9 @@
     "invitationNotFound": "Invitation indisponible.",
     "membershipNotFound": "Espace de travail ou adhésion introuvable.",
     "managerOnly": "Seul un responsable de cet espace de travail peut faire cela.",
+    "stemOnly": "Seul le Stem d’une personne peut faire cela, comme cette personne l’a approuvé.",
+    "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
+    "checkpointMoved": "Le point de contrôle vaut maintenant {{checkpoint}}, pas la valeur que la proposition modifie : proposez à nouveau.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
     "otherOrganization": "Cette personne appartient aussi à une autre organisation."
   },

@@ -8,6 +8,7 @@ import { agents, fields, rows, runs, tables, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
+import { checkpointOf } from "../engine/roots.ts";
 import { ApplyInput, CREATES, ProposeInput, type ProposalName } from "./proposals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
@@ -131,6 +132,11 @@ async function ownTriggerOff(db: Db, job: JobIdentity, input: unknown): Promise<
   return row?.agentId === job.agentId;
 }
 const named = (key: string) => async (_db: Db, _workspaceId: string, input: unknown) => [str(input, key)];
+/** A checkpoint change is proposed from the checkpoint as it is: the person approves the before they read. */
+async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
+  const now = await checkpointOf(app.db, job.workspaceId);
+  return (input as { before?: unknown }).before === now ? undefined : `The checkpoint is ${now} now: give before: ${now}`;
+}
 
 /** The tables of these rows; `null` for each id that isn't a row of the workspace's. */
 async function tablesOfRows(db: Db, workspaceId: string, ids: string[]): Promise<(string | null)[]> {
@@ -430,8 +436,9 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "workspace.setCheckpoint",
     "configure",
-    `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true },
+    `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. Give before, the checkpoint now (workspace_checkpoint): the change applies only while it still is. ${NEEDS_PROPOSAL}`,
+    // We decided only a person's Stem proposes it, and the write checks so again (`personOrTheirStem`).
+    { tables: none, grant: true, available: (rights) => rights.assistant === true && rights.bundles.includes("configure"), shown: checkpointBefore },
   ),
   tool("agents.setToolPermission", "configure", `Sets one action of an agent's tool to run without asking, ask before use, or be off. ${NEEDS_PROPOSAL}`, {
     tables: none,
