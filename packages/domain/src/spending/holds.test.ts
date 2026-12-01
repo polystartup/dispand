@@ -84,7 +84,7 @@ test("a call made once the budget is reached is never sent: the step is held, no
   expect(await workspaceMonth(engine.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 300_000, limitMicros: 250_000 });
   expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("running");
   expect((await noteStep(engine, runId)).working).toBe(false);
-  expect((await engine.db.select({ reachedAt: spending.reachedAt }).from(spending))[0]!.reachedAt).toBeInstanceOf(Date);
+  expect((await engine.db.select({ reachedAt: spending.reachedAt }).from(spending).where(eq(spending.scope, "workspace")))[0]!.reachedAt).toBeInstanceOf(Date);
 
   await raise(engine, context.workspaceId, 1000);
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
