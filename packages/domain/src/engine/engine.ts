@@ -2863,6 +2863,8 @@ export class Engine {
           // A session held at a limit, still live: told again (it may have missed it), it ends held again once nothing
           // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`).
           if (endingHeld(step) && liveSessions.includes(sessionId)) {
+            // Narrowed first, as every live session is: it may still call tools while its cut turns drain.
+            await this.adapter.narrowPermissions?.(sessionId);
             this.sendHold(step.id, sessionId, runnerId, step.pendingAction?.paused === "jobLimit" ? "jobLimit" : "budget");
             continue;
           }

@@ -280,12 +280,15 @@ test("cli › a runner that reconnects with a held session still live is told ag
   const j = await job(w);
   await j.emit(usage(SONNET, ONE_DOLLAR));
   expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  const narrowed: string[] = [];
+  w.fake.narrowPermissions = async (sessionId) => (narrowed.push(sessionId), true);
   await w.engine.reconcile(w.runnerId, [j.sessionId]);
   expect(w.fake.holds).toEqual([
     [j.sessionId, "budget"],
     [j.sessionId, "budget"],
   ]);
-  // A subagent may still run: nothing is stopped before the runner says its held turn ended.
+  // Its tools narrowed as any live session's: a subagent may still run, and nothing is stopped before the runner says its held turn ended.
+  expect(narrowed).toEqual([j.sessionId]);
   expect(w.fake.stops).toEqual([]);
   await j.emit({ type: "turn-end", held: true });
   await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
