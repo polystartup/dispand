@@ -341,10 +341,11 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
     (await call(router.spending.pastJobLimit, { subject, cents }, { context })).jobs;
   expect(await past({ scope: "workspace" }, 2)).toBe(1);
   expect(await past({ scope: "workspace" }, 3)).toBe(0);
-  // The agent's limit is the workspace's until it sets one of its own.
-  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(0);
+  // An agent's first limit of its own would hold its Jobs too; once set, the workspace's no longer does.
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
   await call(router.spending.setJobLimit, { scope: "agent", agentId: agent!.id, cents: 1000 }, { context });
   expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
+  expect(await past({ scope: "agent", agentId: "agent_other" }, 0)).toBe(0);
   expect(await past({ scope: "workspace" }, 2)).toBe(0);
 
   // A chat and a person's Stem's work have no limit per Job: neither is counted.
@@ -370,6 +371,22 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
   }
   expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
   expect(await past({ scope: "workspace" }, 0)).toBe(0);
+
+  // A workflow run's step naming the agent counts on its own, for whoever may read the run: another
+  // person's workflow runs are theirs alone.
+  const mia = await personContext(context, "mia", "member");
+  const def = {
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: agent!.id, prompt: "" }],
+    edges: [{ from: "n_go", to: "n_note" }],
+  } as never;
+  await context.db
+    .insert(runs)
+    .values({ id: "run_mias", workspaceId: context.workspaceId, ownerId: "mia", source: "workflow", version: 1, def, status: "running" });
+  await context.db.insert(stepRuns).values({ id: "run_mias_step", runId: "run_mias", nodeId: "n_note", status: "running", harnessId: harness.id });
+  await recordCall(context.db, { stepRunId: "run_mias_step", at: new Date(), harness, model: "m", usage: { input: 50_000, output: 0 } });
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
+  expect((await call(router.spending.pastJobLimit, { subject: { scope: "agent", agentId: agent!.id }, cents: 2 }, { context: mia })).jobs).toBe(2);
 
   // Lowered to what it spent, the Job's next call is held at its limit per Job.
   expect(await callHeld(context.db, "step_1", 1)).toBeNull();

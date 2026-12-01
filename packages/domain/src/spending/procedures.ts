@@ -101,7 +101,8 @@ const setJobLimit = managerProcedure
 
 /**
  * How many running Jobs have spent `cents` or more under a limit per Job's subject: the ones that
- * lowering it to `cents` holds at their next model call, for the form to say before it saves.
+ * lowering it to `cents` holds at their next model call, for the form to say before it saves. Only
+ * among the runs the reader may read: another person's workflow runs and Assistant are theirs alone.
  */
 const pastJobLimit = memberProcedure
   .input(
@@ -110,7 +111,15 @@ const pastJobLimit = memberProcedure
       cents: Cents,
     }),
   )
-  .handler(async ({ input, context }) => ({ jobs: await jobsPast(context.db, context.access.workspaceId, input.subject, input.cents) }));
+  .handler(async ({ input, context }) => ({
+    jobs: await jobsPast(
+      context.db,
+      context.access.workspaceId,
+      input.subject,
+      input.cents,
+      readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+    ),
+  }));
 
 /** The time zone its days and months are counted in: a named zone, never an offset. */
 const setTimeZone = managerProcedure
