@@ -164,13 +164,17 @@ function LimitsForm({ spending, onOutcome }: { spending: WorkspaceSpending; onOu
   const save = useMutation({
     // Sent together, in one tick: each call names the workspace the tab is in as it is saved
     // (`lib/api.ts` reads it per call), never one the tab switched to while an earlier call ran.
-    mutationFn: () =>
-      Promise.all([
+    // Each settles before the form reads them again, a refused one too.
+    mutationFn: async () => {
+      const results = await Promise.allSettled([
         changed.budget && api.spending.setBudget({ scope: "workspace", cents: newBudget }),
         changed.jobLimit && api.spending.setJobLimit({ scope: "workspace", cents: cents.jobLimit! }),
         changed.stem && api.spending.setBudget({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
         changed.zone && api.spending.setTimeZone({ timeZone: zone.trim() }),
-      ]),
+      ]);
+      const refused = results.find((r) => r.status === "rejected");
+      if (refused) throw refused.reason;
+    },
     onMutate: () => onOutcome(null),
     onSuccess: () => onOutcome({ saved: true }),
     onError: (error) => onOutcome({ error: error.message }),

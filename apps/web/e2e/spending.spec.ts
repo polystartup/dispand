@@ -12,6 +12,7 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
   try {
     await page.goto("/settings/spending");
     await hydrated(page);
+    await expect(page.getByRole("heading", { name: "Spending", level: 1 })).toBeVisible();
     // Once its settings have loaded: the time zone is asked with them, until one is saved, the browser's filled in.
     const settings = page.getByRole("region", { name: "This workspace" });
     await expect(settings).toBeVisible();

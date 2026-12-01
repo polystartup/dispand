@@ -206,6 +206,9 @@ test("a save sends every change before the first answers, and a refusal stays sa
   // Both went before the budget's answer: they name the workspace the tab was in when saved.
   expect(fake.spending.setBudget).toHaveBeenCalledTimes(1);
   expect(fake.spending.setJobLimit).toHaveBeenCalledTimes(1);
+  // The refusal came first, but the form reads them again only once the budget is answered too.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(fake.spending.workspace).toHaveBeenCalledTimes(1);
   answer();
   await vi.waitFor(() => expect(fake.spending.workspace).toHaveBeenCalledTimes(2));
   expect((await screen.findByRole("alert")).textContent).toBe("Only a manager can change this.");
