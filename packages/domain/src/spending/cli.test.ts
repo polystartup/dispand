@@ -68,7 +68,9 @@ async function job(w: Awaited<ReturnType<typeof workspace>>, placement: "button"
 }
 
 const ledger = (context: Context) => context.db.select().from(spendingCalls);
-const settled = async (context: Context) => (await context.db.select({ micros: spending.settledMicros }).from(spending))[0]?.micros ?? 0;
+/** What the workspace's month settled (each call also counts toward its agent's and its trigger's rows). */
+const settled = async (context: Context) =>
+  (await context.db.select({ micros: spending.settledMicros }).from(spending).where(eq(spending.scope, "workspace")))[0]?.micros ?? 0;
 
 test("cli › a Claude Code session past its budget is held at the next report, ended once its cut turn has, and goes on in a new turn when the hold ends", async () => {
   const w = await workspace("claude-code", 100);
@@ -201,17 +203,15 @@ test("cli › a held session that ends without its held turn-end still gives bac
   await w.context.db
     .insert(chatQueue)
     .values({ id: "msg_steer", ownerId: w.context.ownerId, runId: j.runId, stepRunId: j.stepId, state: "steering", text: "Also add a title." });
-  await w.context.db
-    .insert(messages)
-    .values({
-      id: "msg_steer",
-      ownerId: w.context.ownerId,
-      runId: j.runId,
-      stepRunId: j.stepId,
-      role: "user",
-      text: "Also add a title.",
-      deliveredAt: new Date(),
-    });
+  await w.context.db.insert(messages).values({
+    id: "msg_steer",
+    ownerId: w.context.ownerId,
+    runId: j.runId,
+    stepRunId: j.stepId,
+    role: "user",
+    text: "Also add a title.",
+    deliveredAt: new Date(),
+  });
   await j.emit(usage(SONNET, ONE_DOLLAR));
   // Its CLI exits while held: no held turn-end, only its end once a release tells it to end.
   await j.emit({ type: "error", message: "exited" });
@@ -304,6 +304,8 @@ test("cli › a step on its person's own subscription costs $0, keeps its tokens
     { outputTokens: 1_000_000, costMicros: 0, personal: true, planLogin: true },
   ]);
   expect(await settled(w.context)).toBe(1_000_000);
+  // No budget row of its own moved, not even its trigger's: every row is the other Job's dollar.
+  expect((await w.context.db.select({ micros: spending.settledMicros }).from(spending)).every((r) => r.micros === 1_000_000)).toBe(true);
   expect(w.fake.holds).toEqual([[spent.sessionId, "budget"]]);
   expect((await j.step()).pendingAction).toBeNull();
 });
