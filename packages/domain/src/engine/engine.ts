@@ -152,9 +152,10 @@ import {
 } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
-import { budgetHolds, callHeld, type Hold, workspaceMonth } from "../spending/holds.ts";
-import { recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
+import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
+import { byOf, type HeldBy, recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
+import { agentNameOf, type Applying, stepOf } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -2185,7 +2186,7 @@ export class Engine {
       if (limited) {
         const [going] = await tx
           .update(stepRuns)
-          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
+          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'` })
           .where(eq(stepRuns.id, step.id))
           .returning();
         if (going) out.push({ type: "step", step: stepView(going) });
@@ -2208,7 +2209,7 @@ export class Engine {
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
-    if (!step) return { kind: "go", id: null };
+    if (!step) return { kind: "go", ids: [] };
     const first = await this.db.transaction((tx) => decide(tx, step.id, worst, connection));
     if (first.kind !== "held") return first;
     const out: Out[] = [];
@@ -2226,7 +2227,7 @@ export class Engine {
         return decided.kind === "held" ? { kind: "wait" } : decided;
       }
       await release(tx, current, out, this.refused);
-      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, held.need, call);
+      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, { need: held.need, ...(call ? { call } : {}), ...(held.by ? { by: held.by } : {}) });
       return { kind: "held", ...held };
     });
     this.publish(out);
@@ -2241,7 +2242,7 @@ export class Engine {
    */
   async releaseBudgets(workspaceId?: string, why: ResumedWhy = "reset"): Promise<number> {
     const held = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, workspaceId: runs.workspaceId })
+      .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, workspaceId: runs.workspaceId, mark: stepRuns.pendingAction })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .where(
@@ -2256,12 +2257,23 @@ export class Engine {
       );
     let resumed = 0;
     const advanced = new Set<string>();
-    // The runs that go on, by workspace: each workspace's budget tells it once.
-    const going = new Map<string, Set<string>>();
-    for (const { id, runId, sessionId, workspaceId: ws } of held) {
-      if (await budgetHolds(this.db, id)) continue;
+    // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
+    const going = new Map<string, { ws: string; by: HeldBy; runIds: Set<string> }>();
+    for (const { id, runId, sessionId, workspaceId: ws, mark } of held) {
+      const holds = await heldBy(this.db, id);
+      if (holds) {
+        await this.remark(id, ws, mark, holds);
+        continue;
+      }
       resumed++;
-      going.set(ws, (going.get(ws) ?? new Set()).add(runId));
+      // A Job's agent; a workflow run's step names none, as its run is its person's.
+      const job = mark?.paused === "jobLimit" ? await stepOf(this.db, id) : undefined;
+      const agentId = job?.source === "agent" ? job.agentId : null;
+      const by: HeldBy =
+        mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
+      const key = JSON.stringify([ws, by]);
+      if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
+      going.get(key)!.runIds.add(runId);
       await inRunScope(this.db, runId, async () => {
         if (sessionId) {
           const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, id));
@@ -2272,8 +2284,31 @@ export class Engine {
         }
       });
     }
-    for (const [ws, runIds] of going) await recordResumed(this.db, ws, runIds.size, why);
+    for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
     return resumed;
+  }
+
+  /**
+   * A step a limit still holds, but another than its mark names (its limit per Job raised while a
+   * budget has no room, or another budget now the first): the mark follows what holds it, and a
+   * budget newly holding it is told reached, so the counts and the words read what holds it now.
+   */
+  private async remark(stepId: string, workspaceId: string, mark: PendingAction | null, holds: Held) {
+    const first = holds.hold === "budget" ? holds.by[0]! : null;
+    const by = first ? { ...byOf(first), ...(await agentNameOf(this.db, first)) } : undefined;
+    if (mark?.paused === holds.hold && JSON.stringify(mark.by ?? null) === JSON.stringify(by ?? null)) return;
+    const [step] = await this.db
+      .update(stepRuns)
+      .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
+      .where(and(eq(stepRuns.id, stepId), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
+      .returning();
+    if (!step) return;
+    this.publish([
+      { type: "step", step: stepView(step) },
+      ...(holds.hold === "budget"
+        ? [{ type: "reached" as const, runId: step.runId, workspaceId, budgets: holds.by, ...(mark?.need !== undefined ? { need: mark.need } : {}) }]
+        : []),
+    ]);
   }
 
   /**
@@ -2298,10 +2333,18 @@ export class Engine {
    * The root's paused, or a budget holds the step: what the step would do now waits, holding no
    * slot (given back, or out of the queue), in `pending_action`, done once the root goes on
    * (`goOn`) or the budget lets it (`releaseBudgets`). A resume already waiting stays: it carries
-   * the rest. A limit that holds it marks why (`paused`), told once, as it newly holds it, and what
-   * its next call needs and sends (`need`, `call`, from `reserveCall`), kept while the same limit holds it.
+   * the rest. A limit that holds it marks why (`paused`), told once, as it newly holds it, what its
+   * next call needs and sends (`need`, `call`, from `reserveCall`) and whose budget holds it (`by`:
+   * the one the gate found, else the first `heldBy` finds), kept while the same limit holds it.
    */
-  private async hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], decided?: Hold | null, need?: number, call?: HeldCall) {
+  private async hold(
+    tx: Tx,
+    stepId: string,
+    action: PendingAction,
+    out: Out[],
+    decided?: Hold | null,
+    { need, call, by }: { need?: number; call?: HeldCall; by?: Applying } = {},
+  ) {
     const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
     if (!step || !OPEN_STEP.includes(step.status)) return;
     // A chat message arriving during a turn: the turn goes on with its slot, given back at its end
@@ -2311,6 +2354,17 @@ export class Engine {
     const same = budget && step.pendingAction?.paused === budget;
     const needs = need ?? (same ? step.pendingAction?.need : undefined);
     const sends = call ?? (same ? step.pendingAction?.call : undefined);
+    // Every budget holding it, when it is newly held at one: each is told reached.
+    const found = budget === "budget" && !same ? await heldBy(tx, stepId) : null;
+    const holders = by ? [by] : found?.hold === "budget" ? found.by : [];
+    const whose =
+      budget === "budget"
+        ? same
+          ? step.pendingAction?.by
+          : holders[0]
+            ? { ...byOf(holders[0]), ...(await agentNameOf(tx, holders[0])) }
+            : undefined
+        : undefined;
     // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
     if (!turning || budget) await release(tx, step, out, this.refused);
     const [held] = await tx
@@ -2318,7 +2372,9 @@ export class Engine {
       .set({
         pendingAction: {
           kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind,
-          ...(budget ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}), ...(sends ? { call: sends } : {}) } : {}),
+          ...(budget
+            ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}), ...(sends ? { call: sends } : {}), ...(whose ? { by: whose } : {}) }
+            : {}),
         },
       })
       .where(eq(stepRuns.id, stepId))
@@ -2332,9 +2388,11 @@ export class Engine {
       if (job) await recordJobLimitReached(tx, stepId, job, needs ?? 0);
       return;
     }
-    await recordPaused(tx, stepId, budget);
-    const { spendingId, limitMicros } = await workspaceMonth(tx, (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id);
-    if (spendingId && limitMicros !== null) await recordReached(tx, spendingId, limitMicros, needs);
+    await recordPaused(tx, stepId, budget, undefined, whose?.scope);
+    // Told reached once this commits, in a transaction of its own: a spending row locked here would
+    // come before the step and harness locks the caller may still take (`publish`).
+    const workspaceId = (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id;
+    if (holders.length > 0) out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders, ...(needs !== undefined ? { need: needs } : {}) });
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */
@@ -4722,7 +4780,15 @@ export class Engine {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
-      else this.events.publish(runOf(e), e);
+      else if (e.type === "reached") {
+        const { runId, workspaceId, budgets, need } = e;
+        const told = inRunScope(this.db, runId, () =>
+          this.db.transaction(async (tx) => {
+            for (const b of budgets) await recordReached(tx, workspaceId, b, need);
+          }),
+        );
+        this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
+      } else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.
     for (const e of out)

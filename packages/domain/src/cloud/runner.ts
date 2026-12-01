@@ -151,8 +151,8 @@ type Execution = {
   retries: number;
   contextCap?: number;
   shrunk?: boolean;
-  /** The worst case its model call under way reserved (`Engine.reserveCall`): settled when the call is recorded, else given back as it ends. */
-  reservation?: string | null;
+  /** The worst case its model call under way reserved on each budget's row (`Engine.reserveCall`): settled when the call is recorded, else given back as it ends. */
+  reservation?: string[] | null;
 };
 
 /** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
@@ -257,7 +257,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.files = deps.files;
     this.client = deps.client ?? ((h) => createModelClient(h));
     this.claimTurn = deps.claimTurn ?? (async () => true);
-    this.reserve = deps.reserve ?? (async () => ({ kind: "go", id: null }));
+    this.reserve = deps.reserve ?? (async () => ({ kind: "go", ids: [] }));
   }
 
   onEvent(h: Handler): void {
@@ -635,7 +635,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         // and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
         const reservation = execution.reservation;
         execution.reservation = null;
-        if (reservation) {
+        if (reservation?.length) {
           await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: row.id }));
           this.settled.abort();
           this.settled = new AbortController();
@@ -729,7 +729,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         await text.done();
         return gate.kind === "held" ? "held" : undefined;
       }
-      execution.reservation = gate.id;
+      execution.reservation = gate.ids;
       // Stopped while it reserved: nothing is sent, so nothing is counted; its reservation is given back as it ends.
       execution.controller.signal.throwIfAborted();
       sentTokens = fit.tokens;

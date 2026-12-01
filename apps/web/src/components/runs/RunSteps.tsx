@@ -123,6 +123,10 @@ function StepCard({
   const transcript = state.messages.filter((m) => m.stepRunId === step.id);
   // A consult shows once, in the page's Consults section.
   const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
+  // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
+  const pausedText = step.pausedBy
+    ? t(`pausedBy.${step.pausedBy.scope}_${step.pausedBy.period}`, { agent: step.pausedBy.name ?? agent ?? "" })
+    : step.paused && t(`paused.${step.paused}`);
   return (
     <section aria-label={name} className="rounded-2xl bg-surface px-5 py-4 shadow-card">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -140,12 +144,17 @@ function StepCard({
           )}
         </span>
       </header>
+      {step.paused && !step.credential && (
+        <p role="status" className="mt-1 text-[13px] text-fg">
+          {pausedText}
+        </p>
+      )}
       {step.credential && (
         <p className="mt-1 text-[13px] text-muted">
           {t(`credential.${step.credential}`)}
           {step.paused && (
             <span role="status" className="ml-2 text-fg">
-              {t(`paused.${step.paused}`)}
+              {pausedText}
             </span>
           )}
           {step.credential === "personal" && step.nativePlugins && (

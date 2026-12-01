@@ -13,8 +13,11 @@ const SAVED = new Date("2026-11-05T09:05:00Z");
 const PAST = new Date("2026-11-05T08:00:00Z");
 const MONTH = { start: new Date("2026-11-01T00:00:00Z"), end: new Date("2026-12-01T00:00:00Z") };
 
-/** A month around now, for what the engine checks on its own clock. */
-const thisMonth = () => ({ start: new Date(Date.now() - 3_600_000), end: new Date(Date.now() + 30 * 86_400_000) });
+/** This month in UTC (the budget time zone no person set), for what the engine checks on its own clock: its row is found by its start. */
+const thisMonth = () => {
+  const now = new Date();
+  return { start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)) };
+};
 
 /** A workspace whose $1 budget `month` spent, an agent on a CLI harness, and a scheduler on a clock (set to `month`'s start, or SAVED). */
 async function setup(month = MONTH) {

@@ -1,12 +1,13 @@
 import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 import { priceOf } from "./prices.ts";
-import { jobLimitOf, RESERVATION_TTL_MS, worstCase } from "./reservations.ts";
+import { jobSpent, RESERVATION_TTL_MS, worstCase } from "./reservations.ts";
+import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf } from "./scopes.ts";
 
 // Whether a budget holds work, read at use from the limits in force and the period's totals: nothing
 // stores "held" to keep in sync. A step marked `paused` is only told so; the sweep that releases it
@@ -38,7 +39,7 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
     );
   const limitMicros = budget ? (budget.cents + (row?.topUpCents ?? 0)) * MICROS_PER_CENT : null;
   const settledMicros = row?.settled ?? 0;
-  // The worst case of the smallest call it holds (`need`).
+  // The worst case of the smallest call it holds (`need`): of the steps the workspace's budget held.
   const [held] =
     limitMicros === null
       ? []
@@ -46,7 +47,14 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
           .select({ need: sql<string | null>`min((${stepRuns.pendingAction}->>'need')::bigint)` })
           .from(stepRuns)
           .innerJoin(runs, eq(runs.id, stepRuns.runId))
-          .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ["running", "waiting"]), sql`${stepRuns.pendingAction}->>'paused' = 'budget'`));
+          .where(
+            and(
+              eq(runs.workspaceId, workspaceId),
+              inArray(runs.status, ["running", "waiting"]),
+              sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
+              sql`coalesce(${stepRuns.pendingAction}->'by'->>'scope', 'workspace') = 'workspace'`,
+            ),
+          );
   const need = held?.need == null ? null : Number(held.need);
   // Spent: nothing left, which holds every new step at its start (`budgetHolds`) and a trigger's new Jobs (`triggerHold`).
   const spent = limitMicros !== null && settledMicros >= limitMicros;
@@ -64,62 +72,61 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
   };
 }
 
+/** What holds a step now: its limit per Job, or the budgets with no room for its next call (`by`, in lock order), until the latest of their ends. */
+export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date };
+
 /**
- * Whether a limit holds the step's model calls now: its workspace's month is spent, or, once a
- * limit held it, its own next call (`need`) still doesn't fit under its limit per Job or the
- * budget. Another step's call never holds it: a new one meets the gate with its own worst case
- * (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
+ * What holds the step's model calls now, read at use: once its limit per Job held it, that limit
+ * while its next call (`need`) still doesn't fit; else each budget in force on it (the workspace's,
+ * its agent's, its person's Stem's) whose period is spent or, once a budget held it, has no room
+ * for that call. Another step's call never holds it: a new one meets the gate with its own worst
+ * case (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
  * subscription costs nothing, so neither is held.
  */
-export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date()): Promise<Hold | null> {
-  const [step] = await db
-    .select({
-      workspaceId: runs.workspaceId,
-      harnessId: stepRuns.harnessId,
-      kind: harnesses.kind,
-      placement: stepRuns.placement,
-      pendingAction: stepRuns.pendingAction,
-    })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
-    .where(eq(stepRuns.id, stepId));
-  if (!step?.harnessId || step.placement?.kind === "personal") return null;
-  const paused = step.pendingAction?.paused;
-  const call = step.pendingAction?.call;
+export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Promise<Held | null> {
+  const s = await stepOf(db, stepId);
+  if (!s?.harnessId || s.placement?.kind === "personal") return null;
+  const paused = s.pendingAction?.paused;
+  const call = s.pendingAction?.call;
   // Its next call at the price in force now: a model priced or marked free meanwhile lets it go.
-  const cloud = step.kind && (CLOUD_KINDS as readonly string[]).includes(step.kind) ? (step.kind as CloudKind) : null;
+  const cloud = s.kind && (CLOUD_KINDS as readonly string[]).includes(s.kind) ? (s.kind as CloudKind) : null;
   const need =
     paused !== "budget" && paused !== "jobLimit"
       ? 0
       : call && cloud
-        ? worstCase(await priceOf(db, { id: step.harnessId, kind: cloud }, call.model), call.tokens, call.cap)
-        : (step.pendingAction?.need ?? 0);
-  if (paused === "jobLimit") {
-    const job = await jobLimitOf(db, stepId);
-    if (job && job.spentMicros + need > job.limitMicros) return "jobLimit";
+        ? worstCase(await priceOf(db, { id: s.harnessId, kind: cloud }, call.model), call.tokens, call.cap)
+        : (s.pendingAction?.need ?? 0);
+  const limits = await limitsFor(db, s);
+  if (paused === "jobLimit" && limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + need > limits.jobLimitCents * MICROS_PER_CENT)
+    return { hold: "jobLimit" };
+  const by: (Applying & { state: PeriodState })[] = [];
+  for (const b of limits.budgets) {
+    const state = await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now });
+    if (noRoom(state, need)) by.push({ ...b, state });
   }
-  const { limitMicros, settledMicros } = await workspaceMonth(db, step.workspaceId, now);
-  return limitMicros !== null && (settledMicros >= limitMicros || settledMicros + need > limitMicros) ? "budget" : null;
+  return by.length === 0 ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) };
+}
+
+/** Whether a limit holds the step's model calls now, and which kind (`heldBy`). */
+export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date()): Promise<Hold | null> {
+  return (await heldBy(db, stepId, now))?.hold ?? null;
 }
 
 /**
  * Whether a limit has no room for a call of `worst` after what was settled, read without locking
- * anything: its limit per Job, else its workspace's budget. The engine asks it, under the step's
- * lock, before it locks any spending row (`Engine.reserveCall`), so giving back the step's slot
- * never takes a harness lock after one.
+ * anything: its limit per Job, else the first budget in force on it (`by`). The engine asks it,
+ * under the step's lock, before it locks any spending row (`Engine.reserveCall`), so giving back the
+ * step's slot never takes a harness lock after one. It reads as the gate does (`decide`).
  */
-export async function callHeld(db: Db | Tx, stepId: string, worst: number, now = new Date()): Promise<{ hold: Hold; need: number } | null> {
-  const [step] = await db
-    .select({ workspaceId: runs.workspaceId, harnessId: stepRuns.harnessId, placement: stepRuns.placement })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(eq(stepRuns.id, stepId));
-  if (!step?.harnessId || step.placement?.kind === "personal") return null;
-  const job = await jobLimitOf(db, stepId);
-  if (job && job.spentMicros + worst > job.limitMicros) return { hold: "jobLimit", need: worst };
-  const { limitMicros, settledMicros } = await workspaceMonth(db, step.workspaceId, now);
-  return limitMicros !== null && (settledMicros >= limitMicros || settledMicros + worst > limitMicros) ? { hold: "budget", need: worst } : null;
+export async function callHeld(db: Db | Tx, stepId: string, worst: number, now = new Date()): Promise<{ hold: Hold; need: number; by?: Applying } | null> {
+  const s = await stepOf(db, stepId);
+  if (!s?.harnessId || s.placement?.kind === "personal") return null;
+  const limits = await limitsFor(db, s);
+  if (limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
+    return { hold: "jobLimit", need: worst };
+  for (const b of limits.budgets)
+    if (noRoom(await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now }), worst)) return { hold: "budget", need: worst, by: b };
+  return null;
 }
 
 /** The workspaces with a reservation older than any call, read under SYSTEM from ids and times only: where the tick releases them. */
@@ -150,12 +157,23 @@ export function heldScopes(db: Db): Promise<Scope[]> {
 }
 
 /**
- * Whether a budget holds an agent's new trigger work now (its Jobs would wait at their start), and
- * until when at most: its period's end. Its triggers make no Job meanwhile (`Scheduler.room`).
+ * Whether a budget holds an agent's new trigger work now (its Jobs would wait at their start: a
+ * spent workspace's, agent's or Stem's period), and until when at most: the latest of their ends.
+ * Its triggers make no Job meanwhile (`Scheduler.room`).
  */
 export async function triggerHold(db: Db | Tx, agentId: string, now = new Date()): Promise<{ until: Date } | null> {
-  const [agent] = await db.select({ workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId));
+  const [agent] = await db
+    .select({ workspaceId: agents.workspaceId, builtIn: agents.builtIn, ownerId: agents.ownerId })
+    .from(agents)
+    .where(eq(agents.id, agentId));
   if (!agent) return null;
-  const month = await workspaceMonth(db, agent.workspaceId, now);
-  return month.spent && month.periodEnd ? { until: month.periodEnd } : null;
+  // Its new Jobs' budgets: the workspace's, the agent's, or its person's Stem's.
+  const stem = agent.builtIn === "assistant";
+  const limits = await limitsFor(db, { workspaceId: agent.workspaceId, agentId, stem, ownerId: agent.ownerId, chat: false, placement: null });
+  let until: Date | null = null;
+  for (const b of limits.budgets) {
+    const state = await periodState(db, agent.workspaceId, b, { zone: limits.timeZone, now });
+    if (noRoom(state, 0) && (!until || state.end > until)) until = state.end;
+  }
+  return until ? { until } : null;
 }

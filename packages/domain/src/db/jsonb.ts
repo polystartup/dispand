@@ -17,13 +17,26 @@ export type Paused = z.infer<typeof Paused>;
  * wait for it (`deliver`), or its lost session's resume, which carries those too. Held at a limit:
  * `need`, the worst case of the call it would make, in millionths of a dollar, as it was told; and
  * `call`, what that call sends (its estimated input, its output cap, its model), priced again at each
- * check, so it goes on once it fits at the price then in force (`spending/holds.ts`).
+ * check, so it goes on once it fits at the price then in force (`spending/holds.ts`); `by`, whose
+ * budget holds it.
  */
 export const PendingAction = z.object({
   kind: z.enum(["start", "deliver", "resume"]),
   paused: Paused.optional(),
   need: z.number().int().nonnegative().optional(),
   call: z.object({ tokens: z.number().int().nonnegative(), cap: z.number().int().nonnegative(), model: z.string().max(256) }).optional(),
+  /**
+   * Held at a budget: whose (the workspace's, an agent's, a person's Stem's: `id`), its period and,
+   * for an agent's, the agent's name then, for the words that tell it and the counts of what it holds.
+   */
+  by: z
+    .object({
+      scope: z.enum(["workspace", "agent", "stem"]),
+      id: z.string().max(200).optional(),
+      period: z.enum(["day", "month"]),
+      name: z.string().max(200).optional(),
+    })
+    .optional(),
 });
 export type PendingAction = z.infer<typeof PendingAction>;
 

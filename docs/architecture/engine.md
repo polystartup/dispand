@@ -440,13 +440,23 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   context is asked once more without the cap, for that call only: what it may write is then less
   than the cap. A step on its person's own subscription costs nothing and is
   never held, nor is a step with no harness.
+- **Agent and Stem budgets:** an agent's budget (per day or month; none until a person sets one)
+  holds its Jobs, chats, the consults it answers and the workflow steps naming it; Stem's budget for
+  each person ($5 a day until a manager changes it) holds that person's Stem's work alone. Read with
+  the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
+  row, then the agent's, then the Stem's), each call reserves on every row in force and is held by the
+  first with no room; a held step goes on once none holds it, at the latest of their resets, and its
+  mark names whose budget held it (`by`), for its words and its counts (`waitingCounts`). A Stem's
+  agent takes no budget or limit per Job of its own: rows a person set on it are not read.
 - **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
-  the workspace's limit per Job ($5 until a person sets it); chats, a person's Stem's Jobs and steps on
-  a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
+  its agent's limit per Job, else the workspace's ($5 until a person sets it); chats, a person's Stem's
+  Jobs and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
   the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
 - **Holding and releasing:** `hold` marks a step a limit holds (`pending_action.paused`, `budget` or
   `jobLimit`, with its next call's worst case as `need`), told once (`job.paused`; for the budget, the
-  period's spending row's `reached_at`, claimed once, with `budget.reached`; for the limit per Job,
+  period's spending row's `reached_at`, claimed once, with `budget.reached`, each written once the
+  hold commits, in a transaction of its own, so no spending row is locked before the step and
+  harness locks its caller may still take; for the limit per Job,
   `budget.jobLimitReached`, which a workflow run's step writes no more than `job.paused`). A held step
   is compared with its own next call only, priced at each check from what it sends (`call`: its
   estimated input, output cap and model), so a model priced meanwhile lets it go: another step's call

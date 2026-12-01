@@ -3,6 +3,7 @@ import type { Paused } from "../runners/grants.ts";
 import { deletedAgent } from "../jobs/agent-name.ts";
 import { steering } from "./harness.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
+import type { Applying } from "../spending/scopes.ts";
 
 export type RunRow = typeof runs.$inferSelect;
 export type StepRow = typeof stepRuns.$inferSelect;
@@ -96,6 +97,9 @@ export function stepView(s: StepRow) {
   // `credential`: the kind of its placement only, never whose subscription.
   // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
+  // Held at an agent's or a person's Stem's budget: whose, by kind and period (an agent by its name then), for its words.
+  const mark = s.pendingAction?.by;
+  const by = paused === "budget" && mark && mark.scope !== "workspace" ? { scope: mark.scope, period: mark.period, name: mark.name } : undefined;
   return {
     id,
     runId,
@@ -118,6 +122,7 @@ export function stepView(s: StepRow) {
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
       : {}),
     ...(paused ? { paused } : {}),
+    ...(by ? { pausedBy: { scope: by.scope, period: by.period, ...(by.name ? { name: by.name } : {}) } } : {}),
     ...(s.cliSessionId ? { resumable: true as const } : {}),
     ...(s.start?.interactive && s.harness ? { steering: steering(s.harness) } : {}),
   };
@@ -193,7 +198,13 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
 
 /**
  * What a transaction leaves to do once it commits: its runs' events, the steps it handed a slot
- * to (`slots.ts`), the Jobs it made (a consult's: they start), and the sessions of the steps it
- * stopped (told to end).
+ * to (`slots.ts`), the Jobs it made (a consult's: they start), the sessions of the steps it
+ * stopped (told to end), and the budgets that newly held a step of `runId` (told reached, in a
+ * transaction of their own: `Engine.hold`).
  */
-export type Out = RowEvent | { type: "slot"; runId: string; stepId: string } | { type: "job"; runId: string } | { type: "end"; steps: StepRow[] };
+export type Out =
+  | RowEvent
+  | { type: "slot"; runId: string; stepId: string }
+  | { type: "job"; runId: string }
+  | { type: "end"; steps: StepRow[] }
+  | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number };

@@ -77,6 +77,7 @@ test("a call made once the budget is reached is never sent: the step is held, no
       paused: "budget",
       need: expect.any(Number) as number,
       call: { tokens: expect.any(Number) as number, cap: 16_000, model: "m" },
+      by: { scope: "workspace", period: "month" },
     }),
   );
   await engine.idle();
@@ -110,7 +111,9 @@ test("a removed budget releases at once, and a run started under a reached budge
   const first = await engine.startRun(workflow.id);
   await vi.waitFor(async () => expect((await noteStep(engine, first)).pendingAction?.paused).toBe("budget"));
   const second = await engine.startRun(workflow.id);
-  await vi.waitFor(async () => expect((await noteStep(engine, second)).pendingAction).toEqual({ kind: "start", paused: "budget" }));
+  await vi.waitFor(async () =>
+    expect((await noteStep(engine, second)).pendingAction).toEqual({ kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } }),
+  );
   expect((await noteStep(engine, second)).sessionId).toBeNull();
   expect(model.inputs).toHaveLength(1);
 
@@ -136,8 +139,9 @@ test("a Job held at a budget writes job.paused once, with its reason", async () 
     const steps = await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
     expect(steps.some((s) => s.pendingAction?.paused === "budget")).toBe(true);
   });
-  // Woken again while still held: it stays held, and is told once.
+  // Woken again while still held: it stays held, and is told once (the budget reached, once its hold commits).
   await engine.releaseBudgets();
+  await engine.idle();
   const paused = await engine.db
     .select({ details: audit.details })
     .from(audit)

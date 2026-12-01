@@ -1,16 +1,16 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, spending, spendingCalls, spendingReservations, stepRuns } from "../db/schema.ts";
+import { spendingCalls, spendingReservations } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import type { Hold } from "./holds.ts";
-import { limitsOf } from "./limits.ts";
-import { lockedZone, periodOf } from "./periods.ts";
+import { lockedZone } from "./periods.ts";
+import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
 import type { Price } from "./prices.ts";
 
 // Before each cloud model call, its worst case is checked against every limit that holds it and
-// reserved on the budget's spending row of the period it counts in; the call settles to its real
+// reserved on each budget's spending row of the period it counts in; the call settles to its real
 // cost when it is recorded (`ledger.ts`). Reservations are rows, summed at use under the spending
 // row's lock, so calls of several processes reserve in turn and can't pass a budget together.
 //
@@ -44,86 +44,76 @@ export function worstCase(price: Price, inputTokens: number, outputCap: number):
 /** What a held call sends, priced again at each check of its hold (`PendingAction.call`). */
 export type HeldCall = NonNullable<PendingAction["call"]>;
 
-/** What a call may do now: go, its worst case reserved (`id`, null with no budget to reserve on); wait for other calls to settle; or be held. */
-export type Gate = { kind: "go"; id: string | null } | { kind: "wait" } | { kind: "held"; hold: Hold; need: number };
-
 /**
- * The limit per Job that holds a step's calls, and what it spent, or null when none does: a chat,
- * a person's Stem's Job and a step on a person's own subscription have none. A Job's limit counts
- * all its calls; a workflow run's applies to each agent step on its own.
+ * What a call may do now: go, its worst case reserved on each budget's row (`ids`, none with no
+ * budget to reserve on); wait for other calls to settle; or be held, by its limit per Job or by a
+ * budget (`by`: the first, in lock order, with no room for it).
  */
-export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMicros: number; spentMicros: number } | null> {
-  const [s] = await db
-    .select({
-      runId: runs.id,
-      workspaceId: runs.workspaceId,
-      source: runs.source,
-      builtIn: agents.builtIn,
-      chat: sql<boolean>`coalesce((${stepRuns.start}->>'interactive')::boolean, false)`,
-      harnessId: stepRuns.harnessId,
-      placement: stepRuns.placement,
-    })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .leftJoin(agents, eq(agents.id, runs.agentId))
-    .where(eq(stepRuns.id, stepId));
-  if (!s?.harnessId || s.chat || s.builtIn === "assistant" || s.placement?.kind === "personal") return null;
-  const { jobLimitCents } = await limitsOf(db, s.workspaceId);
+export type Gate = { kind: "go"; ids: string[] } | { kind: "wait" } | { kind: "held"; hold: Hold; need: number; by?: Applying };
+
+/** What a step's Job spent: all its run's calls; a workflow run's agent step, its own (each has its own limit). */
+export async function jobSpent(db: Db | Tx, s: Pick<StepSubject, "runId" | "source">, stepId: string): Promise<number> {
   const [spent] = await db
     .select({ micros: sql<string>`coalesce(sum(${spendingCalls.costMicros}), 0)` })
     .from(spendingCalls)
     .where(and(eq(spendingCalls.runId, s.runId), s.source === "workflow" ? eq(spendingCalls.stepRunId, stepId) : undefined));
-  return { limitMicros: jobLimitCents * MICROS_PER_CENT, spentMicros: Number(spent?.micros ?? 0) };
+  return Number(spent?.micros ?? 0);
 }
 
 /**
- * Whether a call of `worst` may go now, in `tx`: held when the Job's limit, or the workspace's
- * budget after its settled spend alone, has no room for it; told to wait when only other calls'
- * reservations take the room; else its worst case is reserved, for `connection` (when given).
+ * The limit per Job that holds a step's calls, and what it spent, or null when none does: a chat,
+ * a person's Stem's work and a step on a person's own subscription have none. The agent's, else the
+ * workspace's (`limitsFor`); a workflow run's agent step takes the limit of the agent its node names.
+ */
+export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMicros: number; spentMicros: number } | null> {
+  const s = await stepOf(db, stepId);
+  if (!s?.harnessId) return null;
+  const { jobLimitCents } = await limitsFor(db, s);
+  return jobLimitCents === null ? null : { limitMicros: jobLimitCents * MICROS_PER_CENT, spentMicros: await jobSpent(db, s, stepId) };
+}
+
+/**
+ * Whether a call of `worst` may go now, in `tx`: held when its limit per Job, or a budget in force
+ * on it (the workspace's, its agent's, its person's Stem's) after its settled spend alone, has no
+ * room for it; told to wait when only other calls' reservations take the room; else its worst case
+ * is reserved on each budget's row, for `connection` (when given).
  */
 export async function decide(tx: Tx, stepId: string, worst: number, connection?: string, now = new Date()): Promise<Gate> {
-  const [s] = await tx
-    .select({ workspaceId: runs.workspaceId, harnessId: stepRuns.harnessId, placement: stepRuns.placement })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(eq(stepRuns.id, stepId));
+  const s = await stepOf(tx, stepId);
   // A step on its person's own subscription costs nothing and is never held.
-  if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", id: null };
-  const job = await jobLimitOf(tx, stepId);
-  if (job && job.spentMicros + worst > job.limitMicros) return { kind: "held", hold: "jobLimit", need: worst };
-  const { budget } = await limitsOf(tx, s.workspaceId);
-  if (!budget) return { kind: "go", id: null };
-  const month = await periodOf(tx, "month", await lockedZone(tx, s.workspaceId), now);
-  await tx
-    .insert(spending)
-    .values({ id: newId("spend"), workspaceId: s.workspaceId, scope: "workspace", periodStart: month.start, periodEnd: month.end })
-    .onConflictDoNothing();
-  const [row] = await tx
-    .select({ id: spending.id, settled: spending.settledMicros, topUpCents: spending.topUpCents })
-    .from(spending)
-    .where(
-      and(eq(spending.workspaceId, s.workspaceId), eq(spending.scope, "workspace"), sql`${spending.agentId} is null`, eq(spending.periodStart, month.start)),
-    )
-    .for("update");
-  const limitMicros = (budget.cents + row!.topUpCents) * MICROS_PER_CENT;
-  if (row!.settled >= limitMicros || row!.settled + worst > limitMicros) return { kind: "held", hold: "budget", need: worst };
-  const [reserved] = await tx
-    .select({ micros: sql<string>`coalesce(sum(${spendingReservations.micros}), 0)` })
+  if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: [] };
+  const limits = await limitsFor(tx, s);
+  if (limits.jobLimitCents !== null && (await jobSpent(tx, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
+    return { kind: "held", hold: "jobLimit", need: worst };
+  if (limits.budgets.length === 0) return { kind: "go", ids: [] };
+  const zone = await lockedZone(tx, s.workspaceId);
+  // Each row locked in turn: the first with no room holds the call, before the later ones are locked.
+  const rows: PeriodState[] = [];
+  for (const b of limits.budgets) {
+    const st = await periodState(tx, s.workspaceId, b, { zone, now, lock: true });
+    if (noRoom(st, worst)) return { kind: "held", hold: "budget", need: worst, by: b };
+    rows.push(st);
+  }
+  const ids = rows.map((r) => r.id!);
+  const reserved = await tx
+    .select({ id: spendingReservations.spendingId, micros: sql<string>`sum(${spendingReservations.micros})` })
     .from(spendingReservations)
-    .where(eq(spendingReservations.spendingId, row!.id));
-  if (row!.settled + Number(reserved?.micros ?? 0) + worst > limitMicros) {
+    .where(inArray(spendingReservations.spendingId, ids))
+    .groupBy(spendingReservations.spendingId);
+  const others = new Map(reserved.map((r) => [r.id, Number(r.micros)]));
+  if (rows.some((r) => r.settledMicros + (others.get(r.id!) ?? 0) + worst > r.limitMicros)) {
     counts.counter("dispand.spending.waits", { description: "Model calls that waited for other calls' reservations to settle" }).add(1);
     return { kind: "wait" };
   }
-  if (!connection) return { kind: "go", id: null };
-  const id = newId("resv");
-  await tx.insert(spendingReservations).values({ id, workspaceId: s.workspaceId, spendingId: row!.id, stepRunId: stepId, connection, micros: worst });
-  return { kind: "go", id };
+  if (!connection) return { kind: "go", ids: [] };
+  const made = ids.map((spendingId) => ({ id: newId("resv"), workspaceId: s.workspaceId, spendingId, stepRunId: stepId, connection, micros: worst }));
+  await tx.insert(spendingReservations).values(made);
+  return { kind: "go", ids: made.map((r) => r.id) };
 }
 
-/** Gives back a call's reservation: settled with it (`ledger.ts`), or ended with nothing to settle. Nothing when it is gone already. */
-export async function releaseReservation(db: Db | Tx, id: string): Promise<void> {
-  await db.delete(spendingReservations).where(eq(spendingReservations.id, id));
+/** Gives back a call's reservations: settled with it (`ledger.ts`), or ended with nothing to settle. Nothing when they are gone already. */
+export async function releaseReservation(db: Db | Tx, ids: string[]): Promise<void> {
+  if (ids.length > 0) await db.delete(spendingReservations).where(inArray(spendingReservations.id, ids));
 }
 
 /** The reservations of steps whose sessions this process takes over (`CloudRunner.recover`): no call of theirs is under way anywhere. */

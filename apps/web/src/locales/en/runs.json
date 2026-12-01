@@ -69,6 +69,12 @@
     "budget": "Paused: the workspace reached its monthly budget",
     "jobLimit": "Paused: it reached its limit per Job"
   },
+  "pausedBy": {
+    "agent_day": "Paused: {{agent}}'s daily budget is reached; it goes on at midnight",
+    "agent_month": "Paused: {{agent}}'s monthly budget is reached; it goes on next month",
+    "stem_day": "Paused: your Stem's daily budget is reached; it goes on at midnight",
+    "stem_month": "Paused: your Stem's monthly budget is reached; it goes on next month"
+  },
   "work": {
     "title": "Your work",
     "subtitle": "Everything you ran in this workspace: workflow runs, Jobs and chats, newest first.",

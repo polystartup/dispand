@@ -53,11 +53,12 @@ async function step(context: Context, agentId: string, harnessId: string, id: st
 }
 
 const gate = (context: Context, stepId: string, worst: number, connection: string) => context.db.transaction((tx) => decide(tx, stepId, worst, connection));
-const reserved = (g: Gate) => (g.kind === "go" ? g.id : null);
+const reserved = (g: Gate) => (g.kind === "go" ? g.ids : []);
 /** A call of `step` billed at `tokens` input tokens, settling `reservation`. */
-const bill = (context: Context, harness: { id: string; kind: "openai-compatible" }, stepRunId: string, tokens: number, reservation: string | null) =>
+const bill = (context: Context, harness: { id: string; kind: "openai-compatible" }, stepRunId: string, tokens: number, reservation: string[] | null) =>
   recordCall(context.db, { stepRunId, at: new Date(), harness, model: "m", usage: { input: tokens, output: 0 }, reservation });
-const settled = async (context: Context) => (await context.db.select({ micros: spending.settledMicros }).from(spending))[0]?.micros;
+const settled = async (context: Context) =>
+  (await context.db.select({ micros: spending.settledMicros }).from(spending).where(eq(spending.scope, "workspace")))[0]?.micros;
 
 test("reservations › two calls on two connections can't pass a budget together", async () => {
   const { context, harness, agent } = await workspace(1, 10);
@@ -75,13 +76,18 @@ test("reservations › a call that bills past its reservation passes the limit b
   const b = await step(context, agent.id, harness.id, "b");
   const first = reserved(await gate(context, a, 50_000, "cloud_1"));
   const second = reserved(await gate(context, b, 50_000, "cloud_1"));
-  expect([first, second].every(Boolean)).toBe(true);
+  expect([first.length, second.length]).toEqual([1, 1]);
   // The first bills $0.02 past what it reserved; the second what it reserved.
   await bill(context, harness, a, 70_000, first);
   await bill(context, harness, b, 50_000, second);
   expect(await settled(context)).toBe(120_000);
   expect(await context.db.select().from(spendingReservations)).toEqual([]);
-  expect(await gate(context, a, 1, "cloud_1")).toEqual({ kind: "held", hold: "budget", need: 1 });
+  expect(await gate(context, a, 1, "cloud_1")).toEqual({
+    kind: "held",
+    hold: "budget",
+    need: 1,
+    by: { scope: "workspace", budget: { cents: 10, period: "month" } },
+  });
 });
 
 test("reservations › a call blocked only by other calls' reservations runs once they settle, after a settle on another connection too", async () => {
@@ -117,7 +123,7 @@ test("reservations › a step held for its own next call holds only itself, afte
   const big = await step(context, agent.id, harness.id, "big");
   const small = await step(context, agent.id, harness.id, "small");
   // A call that could cost $0.20, more than the whole $0.10: held, and still held in a new month.
-  expect(await gate(context, big, 200_000, "cloud_1")).toEqual({ kind: "held", hold: "budget", need: 200_000 });
+  expect(await gate(context, big, 200_000, "cloud_1")).toMatchObject({ kind: "held", hold: "budget", need: 200_000, by: { scope: "workspace" } });
   await context.db
     .update(stepRuns)
     .set({ pendingAction: { kind: "deliver", paused: "budget", need: 200_000 } })
@@ -141,7 +147,7 @@ test("reservations › a dead call's reservation is released by the tick", async
     .set({ createdAt: new Date(Date.now() - RESERVATION_TTL_MS - 60_000) })
     .where(eq(spendingReservations.connection, "cloud_dead"));
   await new Scheduler(context.db, engine).tick();
-  expect(await context.db.select({ id: spendingReservations.id }).from(spendingReservations)).toEqual([{ id: fresh }]);
+  expect(await context.db.select({ id: spendingReservations.id }).from(spendingReservations)).toEqual(fresh.map((id) => ({ id })));
 });
 
 test("reservations › the gate locks its spending row after its run's and step's, and gives back the slot before it", { tags: ["pglite-only"] }, async () => {
@@ -157,6 +163,8 @@ test("reservations › the gate locks its spending row after its run's and step'
   for (const worst of [10_000, 200_000]) {
     statements.length = 0;
     await engine.reserveCall("cloud_session", worst, "cloud_1");
+    // A held call's budget is told reached once its transaction commits, in a transaction of its own.
+    await engine.idle();
     const locks = statements.flatMap((q) => {
       const table =
         /^(?:update|insert into|delete from) "(\w+)"/.exec(q)?.[1] ?? /^select .* from "(\w+)".* for (?:update|share|no key update|key share)/s.exec(q)?.[1];
