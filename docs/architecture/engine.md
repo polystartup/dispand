@@ -454,7 +454,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
 - **Holding and releasing:** `hold` marks a step a limit holds (`pending_action.paused`, `budget` or
   `jobLimit`, with its next call's worst case as `need`), told once (`job.paused`; for the budget, the
-  period's spending row's `reached_at`, claimed once, with `budget.reached`; for the limit per Job,
+  period's spending row's `reached_at`, claimed once, with `budget.reached`, each written once the
+  hold commits, in a transaction of its own, so no spending row is locked before the step and
+  harness locks its caller may still take; for the limit per Job,
   `budget.jobLimitReached`, which a workflow run's step writes no more than `job.paused`). A held step
   is compared with its own next call only, priced at each check from what it sends (`call`: its
   estimated input, output cap and model), so a model priced meanwhile lets it go: another step's call

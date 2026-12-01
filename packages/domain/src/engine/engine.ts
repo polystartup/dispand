@@ -2358,8 +2358,10 @@ export class Engine {
       return;
     }
     await recordPaused(tx, stepId, budget, undefined, whose?.scope);
+    // Told reached once this commits, in a transaction of its own: a spending row locked here would
+    // come before the step and harness locks the caller may still take (`publish`).
     const workspaceId = (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id;
-    for (const b of holders) await recordReached(tx, workspaceId, b, needs);
+    if (holders.length > 0) out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders, ...(needs !== undefined ? { need: needs } : {}) });
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */
@@ -4747,7 +4749,15 @@ export class Engine {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
-      else this.events.publish(runOf(e), e);
+      else if (e.type === "reached") {
+        const { runId, workspaceId, budgets, need } = e;
+        const told = inRunScope(this.db, runId, () =>
+          this.db.transaction(async (tx) => {
+            for (const b of budgets) await recordReached(tx, workspaceId, b, need);
+          }),
+        );
+        this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
+      } else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.
     for (const e of out)

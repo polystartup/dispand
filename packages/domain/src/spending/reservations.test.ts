@@ -163,6 +163,8 @@ test("reservations › the gate locks its spending row after its run's and step'
   for (const worst of [10_000, 200_000]) {
     statements.length = 0;
     await engine.reserveCall("cloud_session", worst, "cloud_1");
+    // A held call's budget is told reached once its transaction commits, in a transaction of its own.
+    await engine.idle();
     const locks = statements.flatMap((q) => {
       const table =
         /^(?:update|insert into|delete from) "(\w+)"/.exec(q)?.[1] ?? /^select .* from "(\w+)".* for (?:update|share|no key update|key share)/s.exec(q)?.[1];

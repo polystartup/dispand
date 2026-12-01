@@ -206,6 +206,8 @@ test("scopes › a Stem's pause writes no person, Job or amount in the workspace
   // $0.10 spent of Stem's $0.05 a day: its next call is held, by Stem's budget.
   await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day" }));
   expect(model.inputs).toHaveLength(1);
+  // The budget is told reached once the hold commits.
+  await engine.idle();
   const rows = await engine.db
     .select({ action: audit.action, ownerId: audit.ownerId, actor: audit.actor, jobId: audit.jobId, details: audit.details })
     .from(audit)

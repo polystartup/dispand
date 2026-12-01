@@ -139,8 +139,9 @@ test("a Job held at a budget writes job.paused once, with its reason", async () 
     const steps = await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
     expect(steps.some((s) => s.pendingAction?.paused === "budget")).toBe(true);
   });
-  // Woken again while still held: it stays held, and is told once.
+  // Woken again while still held: it stays held, and is told once (the budget reached, once its hold commits).
   await engine.releaseBudgets();
+  await engine.idle();
   const paused = await engine.db
     .select({ details: audit.details })
     .from(audit)

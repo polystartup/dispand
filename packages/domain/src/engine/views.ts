@@ -3,6 +3,7 @@ import type { Paused } from "../runners/grants.ts";
 import { deletedAgent } from "../jobs/agent-name.ts";
 import { steering } from "./harness.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
+import type { Applying } from "../spending/scopes.ts";
 
 export type RunRow = typeof runs.$inferSelect;
 export type StepRow = typeof stepRuns.$inferSelect;
@@ -197,7 +198,13 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
 
 /**
  * What a transaction leaves to do once it commits: its runs' events, the steps it handed a slot
- * to (`slots.ts`), the Jobs it made (a consult's: they start), and the sessions of the steps it
- * stopped (told to end).
+ * to (`slots.ts`), the Jobs it made (a consult's: they start), the sessions of the steps it
+ * stopped (told to end), and the budgets that newly held a step of `runId` (told reached, in a
+ * transaction of their own: `Engine.hold`).
  */
-export type Out = RowEvent | { type: "slot"; runId: string; stepId: string } | { type: "job"; runId: string } | { type: "end"; steps: StepRow[] };
+export type Out =
+  | RowEvent
+  | { type: "slot"; runId: string; stepId: string }
+  | { type: "job"; runId: string }
+  | { type: "end"; steps: StepRow[] }
+  | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number };
