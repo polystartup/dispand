@@ -73,7 +73,7 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
 }
 
 /** What holds a step now: its limit per Job, or the budgets with no room for its next call (`by`, in lock order), until the latest of their ends. */
-export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date };
+export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date; need: number };
 
 /**
  * What holds the step's model calls now, read at use: once its limit per Job held it, that limit
@@ -104,7 +104,7 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Pro
     const state = await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now });
     if (noRoom(state, need)) by.push({ ...b, state });
   }
-  return by.length === 0 ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) };
+  return by.length === 0 ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))), need };
 }
 
 /** Whether a limit holds the step's model calls now, and which kind (`heldBy`). */

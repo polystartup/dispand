@@ -17,7 +17,7 @@ const MICROS_PER_CENT = 10_000;
 export type Subject =
   | { scope: "workspace" }
   | { scope: "agent"; agentId: string }
-  | { scope: "trigger"; triggerId: string; name: string | null }
+  | { scope: "trigger"; triggerId: string; name: string | null; endsAt?: Date | null }
   | { scope: "stem"; personId: string };
 /** A budget in force on a subject. */
 export type Applying = Subject & { budget: Budget };
@@ -81,7 +81,7 @@ export async function limitsFor(
   const budgets: Applying[] = [];
   if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
-  if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget });
+  if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget, endsAt: trig.endsAt });
   if (s.stem && s.ownerId) budgets.push({ scope: "stem", personId: s.ownerId, budget: limits.stem });
   const jobLimitCents =
     s.chat || s.stem || s.placement?.kind === "personal" ? null : (s.jobLimitCents ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
@@ -145,8 +145,11 @@ export async function periodState(
 /** Whether a period has no room for a call of `need`: spent, or that call could pass it. */
 export const noRoom = (st: PeriodState, need: number) => st.settledMicros >= st.limitMicros || st.settledMicros + need > st.limitMicros;
 
-/** Whether a call of `need` can never fit budget `b`, even right after its reset (a top-up lasts its period): only a raise lets it go. */
-export const exceeds = (b: Applying, need: number) => need > b.budget.cents * MICROS_PER_CENT;
+/**
+ * Whether a call of `need` can never fit budget `b`, even right after its reset (a top-up lasts its
+ * period): only a raise lets it go. Never a deleted trigger's, which stops holding when its period ends.
+ */
+export const exceeds = (b: Applying, need: number) => !(b.scope === "trigger" && b.endsAt) && need > b.budget.cents * MICROS_PER_CENT;
 
 /** An agent's or a trigger's budget's, by its name then, for the words that tell its hold; nothing for another subject. */
 export async function agentNameOf(db: Db | Tx, b: Applying): Promise<{ name?: string }> {

@@ -9,6 +9,7 @@ import { ownerContext } from "../runners/test-support.ts";
 import { subjectKey } from "./audit.ts";
 import { budgetHolds, heldBy } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
+import { exceeds } from "./scopes.ts";
 import { jobLimitOf } from "./reservations.ts";
 import { waitingCounts } from "./waits.ts";
 
@@ -198,4 +199,12 @@ test("trigger budgets › its Jobs going on are told once, whatever name each ke
   const by = (name: string) => ({ scope: "trigger" as const, id: "trg_1", period: "day" as const, name });
   expect(subjectKey("ws_1", by("Mail"))).toBe(subjectKey("ws_1", by("Inbox")));
   expect(subjectKey("ws_1", by("Mail"))).not.toBe(subjectKey("ws_1", { ...by("Mail"), id: "trg_2" }));
+});
+
+test("trigger budgets › a call more than a trigger's whole budget waits for a raise, unless the trigger is deleted: its budget ends with its period", () => {
+  const budget = { cents: 1, period: "day" as const };
+  const live = { scope: "trigger" as const, triggerId: "trg_1", name: "Mail", budget };
+  expect(exceeds(live, 20_000)).toBe(true);
+  expect(exceeds(live, 5_000)).toBe(false);
+  expect(exceeds({ ...live, endsAt: new Date() }, 20_000)).toBe(false);
 });

@@ -2311,7 +2311,11 @@ export class Engine {
   private async remark(stepId: string, workspaceId: string, mark: PendingAction | null, holds: Held) {
     const first = holds.hold === "budget" ? holds.by[0]! : null;
     const by = first
-      ? { ...byOf(first), ...(await agentNameOf(this.db, first)), ...(exceeds(first, mark?.need ?? 0) ? { never: true as const } : {}) }
+      ? {
+          ...byOf(first),
+          ...(await agentNameOf(this.db, first)),
+          ...(exceeds(first, holds.hold === "budget" ? holds.need : 0) ? { never: true as const } : {}),
+        }
       : undefined;
     if (mark?.paused === holds.hold && JSON.stringify(mark.by ?? null) === JSON.stringify(by ?? null)) return;
     const [step] = await this.db

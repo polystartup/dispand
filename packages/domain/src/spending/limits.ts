@@ -73,9 +73,9 @@ export async function agentLimitsOf(db: Db | Tx, workspaceId: string, agentId: s
  * A trigger's own limits, as an agent's: its budget, a deleted trigger's while its period lasts
  * (`ends_at`, set by `keepTriggerLimits`), and its limit per Job (null: the agent's, else the workspace's).
  */
-export async function triggerLimitsOf(db: Db | Tx, workspaceId: string, triggerId: string, now: Date): Promise<AgentLimits> {
+export async function triggerLimitsOf(db: Db | Tx, workspaceId: string, triggerId: string, now: Date): Promise<AgentLimits & { endsAt: Date | null }> {
   const set = await db
-    .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents })
+    .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents, endsAt: spendingLimits.endsAt })
     .from(spendingLimits)
     .where(
       and(
@@ -90,5 +90,7 @@ export async function triggerLimitsOf(db: Db | Tx, workspaceId: string, triggerI
   return {
     budget: budget?.cents != null && budget.period ? { cents: budget.cents, period: budget.period } : null,
     jobLimitCents: jobLimit?.cents ?? null,
+    // A deleted trigger's budget: it holds until then, no longer.
+    endsAt: budget?.endsAt ?? null,
   };
 }
