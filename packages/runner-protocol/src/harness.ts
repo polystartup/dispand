@@ -141,8 +141,9 @@ export const HarnessEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tool"), name: id(), status: z.enum(["started", "done"]) }),
   z.object({ type: z.literal("question"), questionId: id(), payload: QuestionPayload }),
   z.object({ type: z.literal("turn-start"), turnId: id().min(1), interruptible: z.boolean() }),
-  // `held`: the session took a hold (protocol 42). The turn it cut is over, or none ran, and no call is in flight: it starts
-  // no other turn, interactive or not, and a `session.stop` ends it with `session-ended` alone, losing no call's usage.
+  // `held`: the session took a hold (protocol 42). The turn it cut is over, or none ran: no call of its turns is in flight,
+  // and it starts no other turn, interactive or not. Background work its CLI runs on its own is asked to stop, not waited
+  // for: what it used comes with a later report. A `session.stop` then ends it with `session-ended` alone.
   z.object({ type: z.literal("turn-end"), turnId: id().min(1).optional(), held: z.literal(true).optional() }),
   // The tokens the session's CLI calls used since its last report, per model (protocol 42), before the turn's end they
   // belong to. `estimated`: a call the CLI never reported (cut by an interrupt), sized by the runner.

@@ -79,8 +79,10 @@
   report is ever dropped. The server holds a session with an untargeted `session.interrupt`
   carrying `hold` (`budget` or `jobLimit`): the session cuts its running turn, starts no other,
   and says so with a `turn-end` marked `held`, at once when no turn ran. Once that comes no call
-  is in flight: a `session.stop` then ends the session with `session-ended` alone, no `error`,
-  as nothing failed, and its transcript can be resumed. 42 is the first protocol whose runners
+  of the session's turns is in flight. Background work the CLI runs on its own (Claude Code's
+  background agents) is asked to stop, not waited for: what it used comes with a later report,
+  or the resumed session's. A `session.stop` then ends the session with `session-ended` alone, no
+  `error`, as nothing failed, and its transcript can be resumed. 42 is the first protocol whose runners
   report usage: the hub turns older ones away.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
