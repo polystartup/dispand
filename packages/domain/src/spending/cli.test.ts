@@ -1,0 +1,238 @@
+import type { HarnessEvent } from "@dispand/runner-protocol";
+import { call } from "@orpc/server";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { messages, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { costOf, listPrice } from "./prices.ts";
+import { decide } from "./reservations.ts";
+
+type Context = Awaited<ReturnType<typeof ownerContext>>;
+type Counts = { input?: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number; output?: number };
+
+/** A usage report of one model's counts since the session's last report. */
+const usage = (model: string, counts: Counts, extra: { login?: "key" | "plan"; estimated?: true } = {}): HarnessEvent => ({
+  type: "usage",
+  login: extra.login ?? "key",
+  ...(extra.estimated ? { estimated: true } : {}),
+  models: [{ model, input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0, ...counts }],
+});
+
+const SONNET = "claude-sonnet-5-5";
+/** Claude Sonnet 5.5's list price is $10 a million output tokens: these cost $1 (below the $5 limit per Job), and $10. */
+const ONE_DOLLAR = { output: 100_000 };
+const TEN_DOLLARS = { output: 1_000_000 };
+
+/** A workspace with a runner's CLI harness and an agent on it, and a monthly budget of `cents` when given. */
+async function workspace(kind: "claude-code" | "codex", cents?: number, context?: Context) {
+  context ??= await ownerContext();
+  const { runnerId } = await runnerWithClis(context, `Runner ${kind}`);
+  const harness = await call(router.harnesses.create, { name: kind, runnerId, kind, permissionMode: "default" }, { context });
+  if (cents !== undefined)
+    await context.db
+      .insert(spendingLimits)
+      .values({ id: `lim_${kind}`, workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: cents });
+  const agent = await call(router.agents.create, { name: `Writer ${kind}`, harnessId: harness.id, systemPrompt: "" }, { context });
+  const fake = new FakeAdapter(["holdSession"]);
+  const engine = new Engine(context.db, fake, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+  return { context, runnerId, harnessId: harness.id, agentId: agent.id, fake, engine };
+}
+
+/** A Job of the workspace's agent (a chat with `placement: "chat"`), started on its runner, with its session reported. */
+async function job(w: Awaited<ReturnType<typeof workspace>>, placement: "button" | "chat" = "button") {
+  const { context, engine, runnerId } = w;
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: w.agentId, name: `Go ${Math.random()}`, instructions: "Work.", config: { kind: "manual", placement } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  const step = async () =>
+    (
+      await context.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
+    )[0]!;
+  await vi.waitFor(async () => expect((await step()).startDeliveredAt).toBeTruthy());
+  const { id: stepId, sessionId } = await step();
+  let seq = 0;
+  const emit = (event: HarnessEvent, at = ++seq) => engine.onHarnessEvent(sessionId!, event, { runnerId, seq: at });
+  await emit({ type: "cli-session", cliSessionId: `cli_${stepId}` });
+  await emit({ type: "turn-start", turnId: "first", interruptible: false });
+  return { runId, stepId, sessionId: sessionId!, step, emit, last: () => seq };
+}
+
+const ledger = (context: Context) => context.db.select().from(spendingCalls);
+const settled = async (context: Context) => (await context.db.select({ micros: spending.settledMicros }).from(spending))[0]?.micros ?? 0;
+
+test("cli › a Claude Code session past its budget is held at the next report, ended once its cut turn has, and goes on in a new turn when the hold ends", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, { input: 100_000 }));
+  expect(w.fake.holds).toEqual([]);
+  // $1.20 settled of $1: held at this report, told once, its session not stopped yet: its cut turn is under way.
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(await settled(w.context)).toBe(1_200_000);
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  expect(await j.step()).toMatchObject({
+    status: "running",
+    working: false,
+    pendingAction: { kind: "resume", paused: "budget" },
+    resumeAfterSession: { sessionId: j.sessionId, ended: false },
+  });
+  expect(w.fake.stops).toEqual([]);
+  // The cut call comes with the turn's end: recorded, and the hold told again.
+  await j.emit(usage(SONNET, { output: 172 }));
+  expect(w.fake.holds).toHaveLength(2);
+  expect(await ledger(w.context)).toHaveLength(3);
+  // The held turn's end fails nothing: its session is ended then, and a later held end (a turn the CLI started by itself) ends it again.
+  await j.emit({ type: "turn-end", turnId: "first", held: true });
+  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
+  await j.emit({ type: "turn-end", held: true });
+  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId, j.sessionId]));
+  await j.emit({ type: "session-ended" });
+  expect(await j.step()).toMatchObject({ status: "running", resumeAfterSession: { sessionId: j.sessionId, ended: true }, pendingAction: { paused: "budget" } });
+  expect(w.fake.starts).toHaveLength(1);
+  // Raised: its transcript resumes in a new turn.
+  await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+  expect(w.fake.starts[1]!.start).toMatchObject({ sessionId: j.sessionId, resumeCliSessionId: `cli_${j.stepId}` });
+  await vi.waitFor(async () => expect(await j.step()).toMatchObject({ pendingAction: null, resumeAfterSession: null }));
+  expect((await w.context.db.select().from(runs).where(eq(runs.id, j.runId)))[0]).toMatchObject({ status: "running", error: null });
+});
+
+test("cli › a held session's end that a runner reports as an error fails nothing", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  await j.emit({ type: "error", message: "interrupted" });
+  expect(await j.step()).toMatchObject({ status: "running", error: null });
+});
+
+test("cli › a Codex usage update counts once, even replayed", async () => {
+  const w = await workspace("codex", 10_000);
+  const j = await job(w);
+  const update = usage("gpt-6.2-sol", { input: 1000, cacheRead: 20_000, output: 50 });
+  await j.emit(update);
+  // The runner resends what wasn't acked: the same event, under the same seq.
+  await j.emit(update, j.last());
+  expect(await ledger(w.context)).toMatchObject([{ model: "gpt-6.2-sol", inputTokens: 1000, cacheReadTokens: 20_000, outputTokens: 50 }]);
+  expect(await settled(w.context)).toBe(
+    costOf(listPrice("openai", "gpt-6.2-sol"), { input: 1000, cacheRead: 20_000, cacheWrite: 0, cacheWrite1h: 0, output: 50 }),
+  );
+});
+
+test("cli › two CLI sessions and one cloud call on one budget never spend the same leftover", async () => {
+  const w = await workspace("claude-code", 100);
+  const a = await job(w);
+  const b = await job(w);
+  // $0.50 of $1 settled by a CLI session.
+  await a.emit(usage(SONNET, { output: 50_000 }));
+  // A cloud call of the workspace reserves $0.45 of what is left.
+  await w.context.db
+    .insert(runs)
+    .values({
+      id: "run_cloud",
+      workspaceId: w.context.workspaceId,
+      ownerId: w.context.ownerId,
+      source: "agent",
+      version: 1,
+      agentId: w.agentId,
+      status: "running",
+    });
+  await w.context.db.insert(stepRuns).values({ id: "step_cloud", runId: "run_cloud", nodeId: "cloud", status: "running", harnessId: w.harnessId });
+  const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", 450_000, "cloud_1"));
+  expect(gate.kind).toBe("go");
+  // $0.10 more leaves $0.40 settled-wise, but the cloud call keeps its room: the second session is held.
+  await b.emit(usage(SONNET, { output: 10_000 }));
+  expect(w.fake.holds).toEqual([[b.sessionId, "budget"]]);
+  // And the first one's next turn is cut as it starts.
+  await a.emit({ type: "turn-end", turnId: "first" });
+  await a.emit({ type: "turn-start", turnId: "second", interruptible: false });
+  expect(w.fake.holds).toEqual([
+    [b.sessionId, "budget"],
+    [a.sessionId, "budget"],
+  ]);
+});
+
+test("cli › a report delayed past midnight counts in the period it arrives in", async () => {
+  const w = await workspace("claude-code", 10_000);
+  const j = await job(w);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T00:00:05Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  // A call made on 31 December, reported once the year has turned: it counts in January (the budget's zone is UTC).
+  await j.emit(usage(SONNET, { output: 1000 }));
+  const [row] = await w.context.db.select({ start: spending.periodStart }).from(spending);
+  expect(row?.start.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+  expect((await ledger(w.context))[0]?.at.toISOString()).toBe("2027-01-01T00:00:05.000Z");
+});
+
+test("cli › a step on its person's own subscription costs $0, keeps its tokens and holds no budget", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await w.context.db
+    .update(stepRuns)
+    .set({ placement: { kind: "personal", enrollmentId: "enr_1", actorId: w.context.ownerId } })
+    .where(eq(stepRuns.id, j.stepId));
+  await j.emit(usage(SONNET, TEN_DOLLARS, { login: "plan" }));
+  expect(await ledger(w.context)).toMatchObject([{ outputTokens: 1_000_000, costMicros: 0, personal: true, planLogin: true }]);
+  expect(await settled(w.context)).toBe(0);
+  expect(w.fake.holds).toEqual([]);
+  expect((await j.step()).pendingAction).toBeNull();
+});
+
+test("cli › a plan login's calls count at list prices, labelled as subscription use", async () => {
+  const w = await workspace("claude-code", 10_000);
+  const j = await job(w);
+  await j.emit(usage(SONNET, { input: 2, cacheRead: 20_000, cacheWrite: 7000, cacheWrite1h: 7000, output: 146 }, { login: "plan" }));
+  const cost = costOf(listPrice("anthropic", SONNET), { input: 2, cacheRead: 20_000, cacheWrite: 7000, cacheWrite1h: 7000, output: 146 });
+  expect(await ledger(w.context)).toMatchObject([{ planLogin: true, estimated: false, priceNotSet: false, costMicros: cost, cacheWrite1hTokens: 7000 }]);
+  expect(await settled(w.context)).toBe(cost);
+});
+
+test("cli › an unpriced CLI model counts at its provider's dearest rates, flagged; an estimated report keeps its flag", async () => {
+  const w = await workspace("claude-code", 10_000);
+  const j = await job(w);
+  await j.emit(usage("claude-unlisted-1", { input: 1000, output: 100 }));
+  await j.emit(usage(SONNET, { input: 500, output: 10 }, { estimated: true }));
+  const dearest = listPrice("anthropic", "claude-unlisted-1");
+  expect(dearest.notSet).toBe(true);
+  expect(await ledger(w.context)).toMatchObject([
+    { model: "claude-unlisted-1", priceNotSet: true, costMicros: costOf(dearest, { input: 1000, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 100 }) },
+    { model: SONNET, estimated: true, priceNotSet: false },
+  ]);
+});
+
+test("cli › a Codex input the held session never ran goes again in the resume's prompt", async () => {
+  const w = await workspace("codex", 100);
+  const j = await job(w, "chat");
+  const [input] = await w.context.db
+    .insert(messages)
+    .values({
+      id: "msg_waiting",
+      ownerId: w.context.ownerId,
+      runId: j.runId,
+      stepRunId: j.stepId,
+      role: "user",
+      text: "And then the summary.",
+      deliveredAt: new Date(),
+    })
+    .returning();
+  await w.context.db.update(stepRuns).set({ codexInputId: input!.id }).where(eq(stepRuns.id, j.stepId));
+  await j.emit(usage("gpt-6.2-sol", { output: 200_000 }));
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  await j.emit({ type: "turn-end", turnId: "first", held: true });
+  expect((await w.context.db.select().from(messages).where(eq(messages.id, "msg_waiting")))[0]?.deliveredAt).toBeNull();
+  await j.emit({ type: "session-ended" });
+  await w.context.db.update(spendingLimits).set({ amountCents: 10_000 }).where(eq(spendingLimits.id, "lim_codex"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+  expect(w.fake.starts[1]!.start.prompt).toContain("And then the summary.");
+});

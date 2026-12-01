@@ -154,6 +154,7 @@ import {
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
+import { cliHeld, type CliStep, countHold, recordReport, reportCost } from "../spending/cli.ts";
 import {
   byOf,
   type HeldBy,
@@ -2555,6 +2556,11 @@ export class Engine {
     }
     // Only database work is awaited: the start itself goes out without waiting.
     if (result.next === "resume" && !this.starts.has(sessionId)) await this.resume(result.step);
+    if (result.next === "hold") await this.sendHold(result.step.id, sessionId, from.runnerId);
+    if (result.next === "stop") {
+      spanEvent("engine.cli", { "dispand.cli.action": "stop", "dispand.step.id": result.step.id });
+      this.stopSession(sessionId, from.runnerId);
+    }
   }
 
   private async retryAdvance(sessionId: string, runnerId: string) {
@@ -3375,7 +3381,94 @@ export class Engine {
    * on); "resume": the runner lost its session; "wake": a native chat turn released its slot.
    */
   /** `own`: the event is Dispand's own (the cloud runner's), so its error message may be a stored one; a runner's words are stored as they came. */
-  private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | null> {
+  /**
+   * A CLI session's usage report (protocol 42): checked against the limits that hold its step, then
+   * recorded in the ledger as it arrives (`spending/cli.ts`). Past one, the step is held and its
+   * session told (`holdCli`); while held, each report tells it again, as a runner may have missed it.
+   */
+  private async meterUsage(tx: Tx, step: StepRow, report: Extract<HarnessEvent, { type: "usage" }>, out: Out[]): Promise<"hold" | null> {
+    const cli = cliStep(step);
+    if (!cli) return null;
+    const now = new Date();
+    const held = heldAtLimit(step);
+    // Checked before it is recorded, so the hold gives its slot back before any spending row is locked.
+    const decided = cli.personal || held ? null : await cliHeld(tx, step.id, await reportCost(tx, cli, report), now);
+    if (decided) await this.holdCli(tx, step, decided, out);
+    await recordReport(tx, cli, report, now);
+    return decided || held ? "hold" : null;
+  }
+
+  /** A CLI turn starts: held already, or with no room left after what cloud calls reserved, it is cut at once. */
+  private async checkTurn(tx: Tx, step: StepRow, out: Out[]): Promise<"hold" | null> {
+    const cli = cliStep(step);
+    if (!cli || cli.personal) return null;
+    if (heldAtLimit(step)) return "hold";
+    const decided = await cliHeld(tx, step.id, 0);
+    if (!decided) return null;
+    await this.holdCli(tx, step, decided, out);
+    return "hold";
+  }
+
+  /**
+   * Holds a CLI session's step at a limit, as `reserveCall` holds a cloud one's: its slot given back,
+   * its pause told once, marked as having no room left (`need`). Its session, told to hold
+   * (`sendHold`), ends once its cut turn has (`heldTurnEnded`), and its transcript resumes in a new
+   * turn when the limit lets it: the step waits to resume after that session (`retired`, `resume`).
+   */
+  private async holdCli(tx: Tx, step: StepRow, decided: Hold, out: Out[]) {
+    await this.hold(tx, step.id, { kind: "resume" }, out, decided, 1);
+    await tx
+      .update(stepRuns)
+      .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
+      .where(and(eq(stepRuns.id, step.id), isNull(stepRuns.resumeAfterSession)));
+  }
+
+  /**
+   * A CLI session's turn ended held (protocol 42): no call of its turns is in flight and it starts no
+   * other turn. Its session is ended (`stopSession`, which a held runner takes quietly) and resumes
+   * its transcript in a new turn once the limit lets it. A Codex input it never ran (one waits at
+   * most) goes again in the resume's prompt; one it ran is in its thread too, which the agent sees
+   * twice. A later held end (a turn its CLI started by itself, cut as it started) ends it again.
+   */
+  private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
+    await this.turn(tx, step, "idle", out);
+    await tx
+      .update(chatQueue)
+      .set({ ackedAt: new Date() })
+      .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
+    if (step.harness?.kind === "codex" && step.codexInputId) {
+      await tx
+        .update(messages)
+        .set({ deliveredAt: null })
+        .where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));
+      await tx
+        .update(questions)
+        .set({ deliveredAt: null })
+        .where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));
+    }
+    await tx
+      .update(stepRuns)
+      .set({ codexInputId: null, turnId: null, ...(step.resumeAfterSession ? {} : { resumeAfterSession: { sessionId: step.sessionId!, ended: false } }) })
+      .where(eq(stepRuns.id, step.id));
+    return "stop";
+  }
+
+  /** Tells a CLI session its step is held at a limit (`holdCli`), without waiting for it. */
+  private async sendHold(stepId: string, sessionId: string, runnerId: string) {
+    const [step] = await this.db.select({ pendingAction: stepRuns.pendingAction }).from(stepRuns).where(eq(stepRuns.id, stepId));
+    const reason = step?.pendingAction?.paused;
+    if ((reason !== "budget" && reason !== "jobLimit") || !this.adapter.holdSession) return;
+    countHold(reason);
+    spanEvent("engine.cli", { "dispand.cli.action": "hold", "dispand.step.id": stepId, "dispand.pause.reason": reason });
+    this.keep(
+      this.adapter
+        .holdSession(sessionId, runnerId, reason)
+        .then(() => undefined)
+        .catch((err: unknown) => logError("session hold failed", err, { ref: sessionId })),
+    );
+  }
+
+  private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "hold" | "stop" | null> {
     // A closed step keeps its transcript and questions as they were.
     if (!OPEN_STEP.includes(step.status)) return null;
     switch (event.type) {
@@ -3439,7 +3532,7 @@ export class Engine {
           await this.syncWaiting(tx, step.id, step.runId, out);
         }
         await this.turn(tx, step, "running", out, event);
-        return null;
+        return this.checkTurn(tx, step, out);
       case "steer-result": {
         // It joined the turn: acknowledged (that turn's end may have come first). Went as the next
         // message instead: in flight until the end of the turn it starts (the harness reports no end
@@ -3547,6 +3640,7 @@ export class Engine {
         return null;
       }
       case "turn-end": {
+        if (event.held) return this.heldTurnEnded(tx, step, out);
         if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
         await this.turn(tx, step, "idle", out);
         // A personal turn is one action: its grant ends with it, and the next message starts again with its own.
@@ -3578,8 +3672,7 @@ export class Engine {
         return null;
       }
       case "usage":
-        // A CLI session's token counts: parsed, and not metered yet.
-        return null;
+        return this.meterUsage(tx, step, event, out);
       case "outputs-accepted":
         // Outside a chat, without expected outputs, the `result` that follows completes the step with
         // the agent's last message: a runner's `submit_outputs` called with nothing to hand back changes nothing.
@@ -3609,6 +3702,8 @@ export class Engine {
         // worker reports fails nothing and resumes nothing; the step waits for its recovery. A replacement holds a
         // grant of its own, and its errors count.
         if (step.placement?.kind === "personal" && (step.pendingAction as { paused?: unknown } | null)?.paused && !(await stepGrant(tx, step.id))) return null;
+        // A session held at a limit and being ended (`holdCli`): its end fails nothing, it resumes once the limit lets it.
+        if (!event.kind && endingHeld(step)) return null;
         // A start resent to a session the runner still has: it is live, nothing failed.
         if (event.kind === "already-running") {
           await tx.update(stepRuns).set({ startDeliveredAt: new Date() }).where(eq(stepRuns.id, step.id));
@@ -4859,3 +4954,15 @@ export class Engine {
     this.keep(told);
   }
 }
+
+/** A runner's CLI session's step, as its usage is metered; null for a cloud one (`CloudRunner` meters its own calls). */
+function cliStep(step: StepRow): CliStep | null {
+  if (!step.harness || isCloud(step.harness) || !step.harnessId) return null;
+  return { id: step.id, harnessId: step.harnessId, kind: step.harness.kind, personal: step.placement?.kind === "personal" };
+}
+
+/** Whether a limit holds the step (`spending/holds.ts`): a budget, or its limit per Job. */
+const heldAtLimit = (step: StepRow) => step.pendingAction?.paused === "budget" || step.pendingAction?.paused === "jobLimit";
+
+/** A CLI session held at a limit, whose step waits for it to end to resume its transcript (`holdCli`). */
+const endingHeld = (step: StepRow) => heldAtLimit(step) && step.resumeAfterSession?.sessionId === step.sessionId && !step.resumeAfterSession.ended;

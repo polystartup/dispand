@@ -494,6 +494,25 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   still makes its Job, held at its start, and so does a consult, whose asker waits.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, waiting items and changes), naming none.
+- **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
+  so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
+  Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for
+  Claude Code, OpenAI's for Codex, a model they don't list at its provider's dearest rates, flagged)
+  and recorded in the ledger in the period it arrives in, by the server's clock
+  (`spending/cli.ts`): a plan login's as subscription use, an estimate (a cut Codex response) flagged,
+  a step on its person's own subscription at $0, moving no budget and never held. Before it is
+  recorded, it is checked: once it leaves no room under the limit per Job, or under the budget
+  after what cloud calls reserved, the step is held (`holdCli`: `paused` with `need` 1, nothing left)
+  and its session told (`session.interrupt` with `hold`); a turn that starts with no room left is held
+  as it starts. While held, each report or turn start tells it again (a runner may have missed it).
+  The session cuts its turn and says so with a `held` turn-end: it is stopped then, never mid-call
+  (a held runner ends it quietly), and its transcript resumes in a new turn once the limit lets it
+  (`resumeAfterSession`: `retired`, then `resume`, which asks the limits again). A held session's
+  error fails nothing. A Codex input it never ran goes again in the resume's prompt; one it ran is in
+  its thread as well, so the agent may see it twice. A turn its CLI started by itself after the hold
+  (a background agent ending) is cut as it starts and ends held again. A CLI killed without a clean
+  exit restores older totals when it resumes, so its first calls then go uncounted (the runner
+  subtracts what it reported). Telemetry: `dispand.spending.cli_holds`, `engine.cli` span events.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a
   step run with `working` set (`engine/slots.ts`). `Engine.openSession` takes one before it

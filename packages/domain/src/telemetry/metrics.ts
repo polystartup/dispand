@@ -123,8 +123,8 @@ export const METRICS = {
   "dispand.model.trimmed_calls": ["dispand.harness.kind"],
   // A model call made again with less history after the provider found it too long (`contextTooLong`).
   "dispand.model.context_retries": ["dispand.harness.kind"],
-  // A model call recorded in the spending ledger (`spending/ledger.ts`): how it was priced (`priced`, `free`, `notSet`) and whether its counts were estimated from its size.
-  "dispand.spending.calls": ["dispand.harness.kind", "dispand.spending.price", "dispand.spending.estimated"],
+  // A model call recorded in the spending ledger (`spending/ledger.ts`): how it was priced (`priced`, `free`, `notSet`), whether its counts were estimated from its size, and its login (`key`, `plan`, `personal`).
+  "dispand.spending.calls": ["dispand.harness.kind", "dispand.spending.price", "dispand.spending.estimated", "dispand.spending.login"],
   // What those calls cost, in millionths of a dollar.
   "dispand.spending.cost": ["dispand.harness.kind"],
   // Ledger rows and past periods' spending rows the Audit's sweep deleted (`audit/sweep.ts`).
@@ -136,6 +136,8 @@ export const METRICS = {
   // Model calls that waited for other calls' reservations to settle, and reservations released after their process died (`spending/reservations.ts`).
   "dispand.spending.waits": [],
   "dispand.spending.stale_reservations": [],
+  // A hold the server sent a CLI session at a limit (`spending/cli.ts`), by the limit's reason (`budget`, `jobLimit`).
+  "dispand.spending.cli_holds": ["dispand.pause.reason"],
   // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
