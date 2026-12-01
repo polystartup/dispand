@@ -374,4 +374,30 @@ test("scopes › a step that ends while held keeps no hold mark: the release swe
   expect(ended.pendingAction?.paused).toBeUndefined();
   expect(ended.pendingAction?.by).toBeUndefined();
   expect(await heldScopes(engine.db)).toEqual([]);
+  // A mark an ended step kept anyway (one ended before this, or never ended in a failed run) puts no workspace in the sweep.
+  await engine.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "deliver", paused: "budget" } })
+    .where(eq(stepRuns.id, ended.id));
+  expect(await heldScopes(engine.db)).toEqual([]);
+});
+
+test("scopes › a step a budget held is not let go while its Job is past a limit per Job lowered meanwhile", async () => {
+  const { context, harness, a } = await workspace();
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  const job = await step(context, harness.id, "job", { agentId: a });
+  // $2 spent, then held at the workspace's $0.01 budget.
+  await bill(context, harness, job, 2_000_000);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1 }, { context: { ...context, engine } });
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget", need: 1_000, by: { scope: "workspace", period: "month" } } })
+    .where(eq(stepRuns.id, job));
+  // The limit per Job lowered below what its Job spent, then the budget raised: still held, now at its limit per Job.
+  await context.db.insert(spendingLimits).values({ id: "lim_job", workspaceId: context.workspaceId, kind: "jobLimit", scope: "workspace", amountCents: 100 });
+  await call(router.spending.setBudget, { scope: "workspace", cents: 100_000 }, { context: { ...context, engine } });
+  await engine.idle();
+  expect(await budgetHolds(context.db, job)).toBe("jobLimit");
+  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, job)))[0]!.pendingAction).toMatchObject({ paused: "jobLimit" });
 });

@@ -2,6 +2,8 @@ import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
+import { activeRun } from "../engine/discovery.ts";
+import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
@@ -76,9 +78,9 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
 export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date; need: number };
 
 /**
- * What holds the step's model calls now, read at use: once its limit per Job held it, that limit
- * while its next call (`need`) still doesn't fit; else each budget in force on it (the workspace's,
- * its agent's, its person's Stem's) whose period is spent or, once a budget held it, has no room
+ * What holds the step's model calls now, read at use: once a limit held it, its limit per Job while
+ * its next call (`need`) doesn't fit under it; else each budget in force on it (the workspace's,
+ * its agent's, its trigger's, its person's Stem's) whose period is spent or, once a budget held it, has no room
  * for that call. Another step's call never holds it: a new one meets the gate with its own worst
  * case (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
  * subscription costs nothing, so neither is held.
@@ -97,8 +99,10 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Pro
         ? worstCase(await priceOf(db, { id: s.harnessId, kind: cloud }, call.model), call.tokens, call.cap)
         : (s.pendingAction?.need ?? 0);
   const limits = await limitsFor(db, s, now);
-  if (paused === "jobLimit" && limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + need > limits.jobLimitCents * MICROS_PER_CENT)
-    return { hold: "jobLimit" };
+  // Held by a limit, whichever: its limit per Job is read too, so a step a budget held is not let go
+  // while its Job is past a limit lowered meanwhile (its next call would only be held again).
+  const held = paused === "budget" || paused === "jobLimit";
+  if (held && limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + need > limits.jobLimitCents * MICROS_PER_CENT) return { hold: "jobLimit" };
   const by: (Applying & { state: PeriodState })[] = [];
   for (const b of limits.budgets) {
     const state = await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now });
@@ -152,7 +156,8 @@ export function heldScopes(db: Db): Promise<Scope[]> {
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
-      .where(sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`),
+      // As the sweep reads them: open steps of runs still going, whatever mark an ended one kept.
+      .where(and(activeRun, inArray(stepRuns.status, OPEN_STEP), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`)),
   );
 }
 
