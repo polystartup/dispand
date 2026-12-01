@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, runs, spending, spendingLimits, spendingReservations, stepRuns } from "../db/schema.ts";
+import { agents, audit, harnesses, modelPrices, runs, spending, spendingLimits, spendingReservations, stepRuns } from "../db/schema.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
@@ -9,6 +9,7 @@ import type { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, recordingDb } from "../runners/test-support.ts";
+import { budgetHolds, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, type Gate, jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
 
@@ -100,12 +101,32 @@ test("reservations › a call blocked only by other calls' reservations runs onc
   expect(model.inputs).toHaveLength(0);
   const [waiting] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
   expect(waiting!.pendingAction?.paused).toBeUndefined();
+  // Repointed meanwhile: the call that waited goes to where the harness now points.
+  await context.db.update(harnesses).set({ baseUrl: "https://moved.test/v1" }).where(eq(harnesses.id, harness.id));
   // Settled there, which wakes nothing here: the waiting call asks again on its timer.
   await bill(context, harness, "step_other", 1_000, other);
   await vi.waitFor(async () => expect((await context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"), {
     timeout: 5_000,
   });
   expect(await context.db.select().from(spendingReservations)).toEqual([]);
+  expect(model.harnesses.map((h) => h.baseUrl)).toEqual(["https://moved.test/v1"]);
+});
+
+test("reservations › a step held for its own next call holds only itself, after a reset too", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const big = await step(context, agent.id, harness.id, "big");
+  const small = await step(context, agent.id, harness.id, "small");
+  // A call that could cost $0.20, more than the whole $0.10: held, and still held in a new month.
+  expect(await gate(context, big, 200_000, "cloud_1")).toEqual({ kind: "held", hold: "budget", need: 200_000 });
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "deliver", paused: "budget", need: 200_000 } })
+    .where(eq(stepRuns.id, big));
+  expect(await budgetHolds(context.db, big)).toBe("budget");
+  expect(await budgetHolds(context.db, small)).toBeNull();
+  expect((await gate(context, small, 10_000, "cloud_1")).kind).toBe("go");
+  // Told as reached: what it settled leaves no room for the call it holds.
+  expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, need: 200_000 });
 });
 
 test("reservations › a dead call's reservation is released by the tick", async () => {

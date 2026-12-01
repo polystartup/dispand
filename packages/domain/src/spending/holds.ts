@@ -56,9 +56,11 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
 }
 
 /**
- * Whether a limit holds the step's model calls now: its workspace's month is spent, or, once its
- * limit per Job held it, its next call (`need`) still doesn't fit under it. A step with no harness
- * makes none, and one on its person's own subscription costs nothing, so neither is held.
+ * Whether a limit holds the step's model calls now: its workspace's month is spent, or, once a
+ * limit held it, its own next call (`need`) still doesn't fit under its limit per Job or the
+ * budget. Another step's call never holds it: a new one meets the gate with its own worst case
+ * (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
+ * subscription costs nothing, so neither is held.
  */
 export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date()): Promise<Hold | null> {
   const [step] = await db
@@ -67,11 +69,14 @@ export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date())
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(eq(stepRuns.id, stepId));
   if (!step?.harnessId || step.placement?.kind === "personal") return null;
-  if (step.pendingAction?.paused === "jobLimit") {
+  const paused = step.pendingAction?.paused;
+  const need = paused === "budget" || paused === "jobLimit" ? (step.pendingAction?.need ?? 0) : 0;
+  if (paused === "jobLimit") {
     const job = await jobLimitOf(db, stepId);
-    if (job && job.spentMicros + (step.pendingAction.need ?? 0) > job.limitMicros) return "jobLimit";
+    if (job && job.spentMicros + need > job.limitMicros) return "jobLimit";
   }
-  return (await workspaceMonth(db, step.workspaceId, now)).reached ? "budget" : null;
+  const { limitMicros, settledMicros } = await workspaceMonth(db, step.workspaceId, now);
+  return limitMicros !== null && (settledMicros >= limitMicros || settledMicros + need > limitMicros) ? "budget" : null;
 }
 
 /**

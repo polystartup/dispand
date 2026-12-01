@@ -51,7 +51,8 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
           },
           { signal },
         );
-      // A default cap the server refuses (one past the model's own most): asked again without it, and from then on; a harness's own stays.
+      // A default cap past the model's own most: asked again without it, and from then on, the model's
+      // own most keeping the answer within what was reserved; a harness's own stays.
       const withCap = cap !== undefined && !(refusesCap.has(server) && !h.maxTokens);
       const stream = await create(withCap).catch((err: unknown) => {
         if (!withCap || h.maxTokens || !(err instanceof OpenAI.APIError) || !capRefused(err)) throw err;

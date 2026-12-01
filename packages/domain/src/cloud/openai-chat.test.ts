@@ -82,6 +82,33 @@ describe("openai-compatible chat client", () => {
     expect(sent.map((b) => b.max_tokens)).toEqual([16000]);
   });
 
+  it("sends the cap as max_completion_tokens to a server that asks for it, keeping its bound", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sent.push(body);
+      if ("max_tokens" in body)
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+              type: "invalid_request_error",
+            },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        );
+      return new Response(fixture("chat-end.sse"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof globalThis.fetch;
+    const newer = { ...harness, baseUrl: "http://newer.local:8000/v1" };
+    await createModelClient(newer, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    await createModelClient(newer, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((b) => [b.max_tokens, b.max_completion_tokens])).toEqual([
+      [4000, undefined],
+      [undefined, 4000],
+      [undefined, 4000],
+    ]);
+  });
+
   it("replays interrupted text before the next user message without inventing tool calls", async () => {
     const { fetch, sent } = fakeFetch("chat-end.sse");
     const items: ChatItem[] = [user, { role: "assistant", text: "Partial answer", toolCalls: [] }, { role: "user", text: "Continue differently" }];

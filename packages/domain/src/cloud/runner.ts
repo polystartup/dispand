@@ -716,20 +716,16 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const price = await priceOf(this.db, { id: row.harnessId, kind: harness.kind }, harness.model);
       // An endpoint that doesn't charge is sent no cap but the harness's own.
       if (price.free) harness = { ...harness, free: true };
-      const worst = worstCase(price, fit.tokens, outputCap(harness));
-      for (;;) {
-        const gate = await this.reserve(id, worst);
-        if (gate.kind === "held") {
-          await text.done();
-          return "held";
-        }
-        if (gate.kind === "go") {
-          execution.reservation = gate.id;
-          break;
-        }
-        await sleep(ROOM_RETRY_MS, undefined, { signal: AbortSignal.any([execution.controller.signal, this.settled.signal]) }).catch(() => {});
-        execution.controller.signal.throwIfAborted();
+      const gate = await this.reserve(id, worstCase(price, fit.tokens, outputCap(harness)));
+      if (gate.kind !== "go") {
+        // Waiting for room, as at a retry, then made again from the session's loop: the harness,
+        // its key and its price are read again, so a harness a manager changed meanwhile is used.
+        if (gate.kind === "wait")
+          await sleep(ROOM_RETRY_MS, undefined, { signal: AbortSignal.any([execution.controller.signal, this.settled.signal]) }).catch(() => {});
+        await text.done();
+        return gate.kind === "held" ? "held" : undefined;
       }
+      execution.reservation = gate.id;
       sentTokens = fit.tokens;
       at = new Date();
       turn = await modelCall(harness.kind, id, fit.omitted, () =>
