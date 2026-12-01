@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTools, cloudSessions, questions, runs, stepRuns, tools, type AnsweredBy } from "../db/schema.ts";
+import type { QuestionRow } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
@@ -208,7 +209,7 @@ export async function offerForQuestion(
 }
 
 /** Whether an undelivered positive answer still authorizes caching its permission. */
-export async function toolAnswerPermission(db: Db, q: typeof questions.$inferSelect): Promise<"deny" | "once" | "remember"> {
+export async function toolAnswerPermission(db: Db, q: QuestionRow): Promise<"deny" | "once" | "remember"> {
   if (!q.remember || !q.sessionId) return "deny";
   const { subject } = q.remember;
   if (subject.kind === "cli") return nativeAnswerPermission(db, q, subject);
@@ -271,7 +272,7 @@ async function writeNative(tx: Tx, q: typeof questions.$inferSelect, run: typeof
   return true;
 }
 
-async function nativeAnswerPermission(db: Db, q: typeof questions.$inferSelect, subject: CliSubject): Promise<"deny" | "once" | "remember"> {
+async function nativeAnswerPermission(db: Db, q: QuestionRow, subject: CliSubject): Promise<"deny" | "once" | "remember"> {
   if (!q.sessionId) return "deny";
   const current = await nativeSubject(db, q.sessionId, q.payload);
   if (!current || !same(current, subject)) return "deny";

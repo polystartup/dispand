@@ -1,0 +1,428 @@
+import { call } from "@orpc/server";
+import { and, eq, gt, lte } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agents, audit, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
+import { createEngine } from "../engine/cli-harness.ts";
+import type { Engine } from "../engine/engine.ts";
+import type { ToolCaller } from "../cloud/runner.ts";
+import { fakeModel, say, type Script } from "../cloud/test-model.ts";
+import { router } from "../rpc/router.ts";
+import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
+import { workspaceMonth } from "./holds.ts";
+import { recordCall } from "./ledger.ts";
+import { periodOf } from "./periods.ts";
+import { setTimeZone } from "./settings.ts";
+import { listPrice, priceOf } from "./prices.ts";
+
+type Owner = Awaited<ReturnType<typeof ownerContext>>;
+
+/** A cloud harness of the owner's workspace on an endpoint of its own, whose model `m` costs $1 per million tokens of every kind. */
+async function endpoint(context: Owner) {
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  const $1 = 1_000_000;
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: { input: $1, output: $1, cacheRead: $1, cacheWrite: $1 } }, { context });
+  return { id: harness.id, kind: "openai-compatible" as const };
+}
+
+const tools: ToolCaller = {
+  specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+  call: async () => ({ text: "ok", isError: false }),
+};
+
+/** A model call that costs $0.10 on `endpoint`, and asks for one more tool call. */
+const paid: Script = () => ({ toolCalls: [{ id: `c_${Math.random()}`, name: "Tool", args: {} }], usage: { input: 100_000, output: 0 } });
+
+/** A workflow with one agent step, and an engine on `model`, whose requests carry it. */
+async function engineOn(model: ReturnType<typeof fakeModel>) {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  const def: WorkflowDef = {
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: agent.id, prompt: "Write a note." }],
+    edges: [{ from: "n_go", to: "n_note" }],
+  };
+  await call(router.workflows.update, { id: workflow.id, name: "Ship", def }, { context: owner });
+  const engine = createEngine(owner.db, owner.hub, owner.secrets, owner.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  return { context: { ...owner, engine }, engine, workflow };
+}
+
+const note = async (engine: Engine, runId: string) =>
+  (
+    await engine.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, "n_note")))
+  )[0]!;
+const statusOf = async (engine: Engine, runId: string) => (await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status;
+
+/** One write of each kind a manager makes here, for the role checks. */
+const writes = (harnessId: string) =>
+  [
+    [router.spending.setBudget, { scope: "workspace", cents: 18_000 }],
+    [router.spending.setBudget, { scope: "stem", period: "month", cents: 2000 }],
+    [router.spending.setJobLimit, { scope: "workspace", cents: 1000 }],
+    [router.spending.setTimeZone, { timeZone: "Europe/Paris" }],
+    [router.spending.setPrice, { harnessId, model: "m", price: { free: true } }],
+  ] as const;
+
+test("a member reads the workspace's limits, its month and its prices; only a manager or the owner changes them", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  const member = await personContext(owner, "mia", "member");
+  expect(await call(router.spending.workspace, undefined, { context: member })).toMatchObject({
+    budget: { cents: 5000, period: "month" },
+    budgetSet: false,
+    jobLimitCents: 500,
+    stem: { cents: 500, period: "day" },
+    timeZone: "UTC",
+    timeZoneSet: false,
+    month: { spentMicros: 0, estimatedMicros: 0, subscriptionMicros: 0, limitMicros: 50_000_000, leftMicros: 50_000_000, reached: false, since: null },
+  });
+  expect((await call(router.spending.prices, undefined, { context: member }))[0]!.models).toEqual([
+    { model: "m", rates: { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }, set: true, free: false, notSet: false },
+  ]);
+  for (const [procedure, input] of writes(harness.id))
+    await expect(call(procedure as never, input, { context: member })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "workspace.managerOnly" } });
+
+  const manager = await personContext(owner, "max", "manager");
+  for (const [procedure, input] of writes(harness.id)) await call(procedure as never, input, { context: manager });
+  expect(await call(router.spending.workspace, undefined, { context: member })).toMatchObject({
+    budget: { cents: 18_000, period: "month" },
+    budgetSet: true,
+    jobLimitCents: 1000,
+    stem: { cents: 2000, period: "month" },
+    timeZone: "Europe/Paris",
+    timeZoneSet: true,
+  });
+  expect((await owner.db.select({ setBy: spendingLimits.setBy }).from(spendingLimits)).map((l) => l.setBy)).toEqual(["max", "max", "max"]);
+  // The owner may too, and a removal is kept as "none".
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: owner });
+  expect(await call(router.spending.workspace, undefined, { context: member })).toMatchObject({
+    budget: null,
+    budgetSet: true,
+    month: { limitMicros: null, leftMicros: null },
+  });
+});
+
+test("a Job, even one whose person manages the workspace, changes none of them", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  const job = { ...owner, job: await jobIdentity(owner) };
+  // It reads them, as its person may.
+  await call(router.spending.workspace, undefined, { context: job });
+  for (const [procedure, input] of writes(harness.id))
+    await expect(call(procedure as never, input, { context: job })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "auth.personOnly" } });
+  expect(await owner.db.select().from(spendingLimits)).toEqual([]);
+});
+
+/** A recorded call of the owner's workspace costing `micros`, at `at`, through a runner's plan login or not. */
+const ledgerRow = (context: Owner, id: string, at: Date, micros: number, planLogin: boolean) => ({
+  id,
+  workspaceId: context.workspaceId,
+  at,
+  runId: "run_gone",
+  stepRunId: "step_gone",
+  model: "m",
+  inputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  cacheWrite1hTokens: 0,
+  outputTokens: 0,
+  costMicros: micros,
+  planLogin,
+});
+
+test("the month's figure splits estimated spend from subscription use, and the parts add up to the sum", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  const month = await periodOf(context.db, "month", "UTC", now);
+  const lastMonth = new Date(month.start.getTime() - 1000);
+  await context.db.insert(spending).values({
+    id: "spend_month",
+    workspaceId: context.workspaceId,
+    scope: "workspace",
+    periodStart: month.start,
+    periodEnd: month.end,
+    settledMicros: 152_660_000,
+  });
+  await context.db
+    .insert(spendingCalls)
+    .values([
+      ledgerRow(context, "call_key", now, 139_660_000, false),
+      ledgerRow(context, "call_plan", now, 13_000_000, true),
+      ledgerRow(context, "call_old_plan", lastMonth, 9_000_000, true),
+    ]);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 18_000 }, { context });
+  const figure = (await call(router.spending.workspace, undefined, { context })).month;
+  expect(figure).toMatchObject({
+    start: month.start,
+    end: month.end,
+    spentMicros: 152_660_000,
+    estimatedMicros: 139_660_000,
+    subscriptionMicros: 13_000_000,
+    limitMicros: 180_000_000,
+    leftMicros: 27_340_000,
+    reached: false,
+  });
+  expect(figure.estimatedMicros + figure.subscriptionMicros).toBe(figure.spentMicros);
+});
+
+test("the first month says since when it counts: an upgraded workspace's start, else its first call", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  const month = await periodOf(context.db, "month", "UTC", now);
+  const since = async () => (await call(router.spending.workspace, undefined, { context })).month.since;
+  // Made after budgets came, and no call yet.
+  expect(await since()).toBeNull();
+  await context.db.insert(spendingCalls).values(ledgerRow(context, "call_first", now, 1, false));
+  expect(await since()).toEqual(now);
+  // Upgraded this month: counted from then.
+  await context.db.update(workspaces).set({ budgetsSince: month.start }).where(eq(workspaces.id, context.workspaceId));
+  expect(await since()).toEqual(month.start);
+  // Upgraded before this month: not its first month.
+  await context.db
+    .update(workspaces)
+    .set({ budgetsSince: new Date(month.start.getTime() - 1000) })
+    .where(eq(workspaces.id, context.workspaceId));
+  expect(await since()).toBeNull();
+});
+
+test("lowering the budget below the spend pauses the next work at once, and opens no item", async () => {
+  const model = fakeModel(paid, paid, say("Done."), say("Second."));
+  const { context, engine, workflow } = await engineOn(model);
+  const first = await engine.startRun(workflow.id);
+  await vi.waitFor(async () => expect(await statusOf(engine, first)).toBe("succeeded"));
+  // $0.20 spent; $0.10 is below it.
+  await call(router.spending.setBudget, { scope: "workspace", cents: 10 }, { context });
+  const second = await engine.startRun(workflow.id);
+  await vi.waitFor(async () => expect((await note(engine, second)).pendingAction).toEqual({ kind: "start", paused: "budget" }));
+  expect(model.inputs).toHaveLength(3);
+  expect(await context.db.select().from(questions)).toEqual([]);
+});
+
+test("raising the budget lets the work it held go on at once", async () => {
+  const model = fakeModel(paid, say("Done."));
+  const { context, engine, workflow } = await engineOn(model);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 5 }, { context });
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(async () => expect((await note(engine, runId)).pendingAction?.paused).toBe("budget"));
+  await engine.idle();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  // No tick: the write itself releases it.
+  await vi.waitFor(async () => expect(await statusOf(engine, runId)).toBe("succeeded"));
+  expect(model.inputs).toHaveLength(2);
+});
+
+test("Stem's budget changes, per day or per month, but is never removed", async () => {
+  const context = await ownerContext();
+  await expect(call(router.spending.setBudget, { scope: "stem", period: "day", cents: null } as never, { context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+  await expect(call(router.spending.setBudget, { scope: "stem", cents: 100 } as never, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await call(router.spending.setBudget, { scope: "stem", period: "month", cents: 3000 }, { context });
+  expect((await call(router.spending.workspace, undefined, { context })).stem).toEqual({ cents: 3000, period: "month" });
+});
+
+/** A running Job's step `step_1`, of an agent on `endpoint`, whose calls `recordCall` records. */
+async function step(context: Owner) {
+  const harness = await endpoint(context);
+  const agent = await call(router.agents.create, { name: "Mail triage", harnessId: harness.id, systemPrompt: "" }, { context });
+  await context.db
+    .insert(runs)
+    .values({ id: "run_1", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, agentId: agent.id, status: "running" });
+  await context.db.insert(stepRuns).values({ id: "step_1", runId: "run_1", nodeId: "job", status: "running" });
+  return harness;
+}
+
+/** The workspace's spending rows whose period holds `now`. */
+const covering = (context: Owner, now: Date) =>
+  context.db
+    .select({ settled: spending.settledMicros, end: spending.periodEnd })
+    .from(spending)
+    .where(and(eq(spending.workspaceId, context.workspaceId), eq(spending.scope, "workspace"), lte(spending.periodStart, now), gt(spending.periodEnd, now)));
+
+test("a time-zone change moves the reset and keeps this period's spend, in one row that stays held", async () => {
+  const context = await ownerContext();
+  const harness = await step(context);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 0 }, { context });
+  await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
+  expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 1000 });
+
+  for (const refused of ["Mars/Olympus_Mons", "+01:00", ""])
+    await expect(call(router.spending.setTimeZone, { timeZone: refused }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await call(router.spending.setTimeZone, { timeZone: "Pacific/Kiritimati" }, { context });
+  const now = new Date();
+  const month = await periodOf(context.db, "month", "Pacific/Kiritimati", now);
+  expect((await call(router.spending.workspace, undefined, { context })).month).toMatchObject({ start: month.start, end: month.end, spentMicros: 1000 });
+
+  // The next call counts in that same row.
+  await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 2000, output: 0 } });
+  expect(await covering(context, now)).toEqual([{ settled: 3000, end: month.end }]);
+  expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 3000 });
+});
+
+test("a call recorded while the time zone changes waits for the change, and counts in the moved row", async () => {
+  const context = await ownerContext();
+  const harness = await step(context);
+  await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
+  let commit!: () => void;
+  const changing = context.db.transaction(async (tx) => {
+    await setTimeZone(tx, { workspaceId: context.workspaceId, by: context.ownerId }, "Pacific/Kiritimati", new Date());
+    await new Promise<void>((resolve) => (commit = resolve));
+  });
+  await vi.waitFor(() => expect(commit).toBeDefined());
+  // Recorded on another connection, while the change hasn't committed: it reads the zone after it.
+  const recording = recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 2000, output: 0 } });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  commit();
+  await Promise.all([changing, recording]);
+  const now = new Date();
+  expect(await covering(context, now)).toEqual([{ settled: 3000, end: (await periodOf(context.db, "month", "Pacific/Kiritimati", now)).end }]);
+});
+
+test("a manager sets a model's prices, or says an endpoint doesn't charge, for new calls only; Reset brings the list price back", async () => {
+  const context = await ownerContext();
+  const local = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "http://localhost:8080/v1", model: "qwen-local", systemPrompt: "" } as never,
+    { context },
+  );
+  const anthropic = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Anthropic", kind: "anthropic", model: "claude-sonnet-5-5", apiKey: "sk-test", systemPrompt: "" } as never,
+    { context },
+  );
+  // A model an agent picks on the harness is listed with it.
+  await call(router.agents.create, { name: "Writer", harnessId: local.id, model: "qwen-big", systemPrompt: "" }, { context });
+  const listed = async () => Object.fromEntries((await call(router.spending.prices, undefined, { context })).map((h) => [h.id, h.models]));
+  expect((await listed())[local.id]).toEqual([
+    { model: "qwen-big", rates: listPrice("openai-compatible", "qwen-big").rates, set: false, free: false, notSet: true },
+    { model: "qwen-local", rates: listPrice("openai-compatible", "qwen-local").rates, set: false, free: false, notSet: true },
+  ]);
+
+  await call(router.spending.setPrice, { harnessId: local.id, model: "qwen-local", price: { free: true } }, { context });
+  expect(await priceOf(context.db, { id: local.id, kind: "openai-compatible" }, "qwen-local")).toMatchObject({ free: true });
+  expect((await listed())[local.id]![1]).toMatchObject({ model: "qwen-local", set: true, free: true, notSet: false });
+  // Only an endpoint of one's own can be said not to charge.
+  await expect(
+    call(router.spending.setPrice, { harnessId: anthropic.id, model: "claude-sonnet-5-5", price: { free: true } }, { context }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "harness.cloud.free" } });
+
+  const sonnet = { id: anthropic.id, kind: "anthropic" as const };
+  const rates = { input: 3e6, output: 15e6, cacheRead: 3e5, cacheWrite: 3.75e6 };
+  await call(router.spending.setPrice, { harnessId: anthropic.id, model: "claude-sonnet-5-5", price: rates }, { context });
+  expect(await priceOf(context.db, sonnet, "claude-sonnet-5-5")).toEqual({ rates });
+  await call(router.spending.setPrice, { harnessId: anthropic.id, model: "claude-sonnet-5-5", price: null }, { context });
+  expect(await priceOf(context.db, sonnet, "claude-sonnet-5-5")).toEqual(listPrice("anthropic", "claude-sonnet-5-5"));
+  // Prices are a cloud harness's: no other harness is found.
+  await expect(call(router.spending.setPrice, { harnessId: "harness_none", model: "m", price: null }, { context })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+
+  // Pointed at another endpoint, the harness counts at the list's prices again: "doesn't charge" was said of the old one.
+  await call(
+    router.harnesses.update,
+    {
+      id: local.id,
+      type: "cloud",
+      name: "Local",
+      kind: "openai-compatible",
+      baseUrl: "https://gateway.test/v1",
+      model: "qwen-local",
+      systemPrompt: "",
+    } as never,
+    { context },
+  );
+  expect(await priceOf(context.db, { id: local.id, kind: "openai-compatible" }, "qwen-local")).toMatchObject({ notSet: true });
+});
+
+test("another person's Stem's model isn't listed with the prices", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  await personContext(owner, "mia", "member");
+  await owner.db.insert(agents).values({
+    id: "agent_mia_stem",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    name: "Stem",
+    harnessId: harness.id,
+    systemPrompt: "",
+    builtIn: "assistant",
+    model: "mias-pick",
+  });
+  expect((await call(router.spending.prices, undefined, { context: owner }))[0]!.models.map((m) => m.model)).toEqual(["m"]);
+});
+
+test("a price change applies to the calls recorded after it", async () => {
+  const context = await ownerContext();
+  const harness = await step(context);
+  await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: { input: 5e6, output: 5e6, cacheRead: 5e6, cacheWrite: 5e6 } }, { context });
+  await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
+  expect((await context.db.select({ cost: spendingCalls.costMicros }).from(spendingCalls).orderBy(spendingCalls.costMicros)).map((c) => c.cost)).toEqual([
+    1000, 5000,
+  ]);
+});
+
+test("budget.set records each change with its values before and after, by the person who made it", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 18_000 }, { context: owner });
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: owner });
+  await call(router.spending.setBudget, { scope: "stem", period: "month", cents: 2000 }, { context: owner });
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context: owner });
+  await call(router.spending.setTimeZone, { timeZone: "Europe/Paris" }, { context: owner });
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: { free: true } }, { context: owner });
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: null }, { context: owner });
+  const rows = await owner.db
+    .select({ actor: audit.actor, ownerId: audit.ownerId, resource: audit.resourceType, details: audit.details })
+    .from(audit)
+    .where(eq(audit.action, "budget.set"))
+    .orderBy(audit.id);
+  expect(rows.every((r) => r.ownerId === owner.ownerId && r.resource === "budget")).toBe(true);
+  expect(rows.map((r) => r.actor)).toContainEqual({ type: "user", userId: owner.ownerId });
+  const $1 = 1_000_000;
+  const rates = (n: number, suffix = "") => ({
+    [`inputPrice${suffix}`]: n,
+    [`outputPrice${suffix}`]: n,
+    [`cacheReadPrice${suffix}`]: n,
+    [`cacheWritePrice${suffix}`]: n,
+  });
+  expect(rows.map((r) => r.details)).toEqual([
+    // The endpoint's price set by `endpoint`, over the list's.
+    { setting: "price", harnessId: harness.id, model: "m", ...rates($1) },
+    { setting: "budget", scope: "workspace", period: "month", before: 5000, after: 18_000 },
+    // A removal keeps no "after".
+    { setting: "budget", scope: "workspace", period: "month", before: 18_000 },
+    { setting: "budget", scope: "stem", period: "month", before: 500, after: 2000 },
+    { setting: "job-limit", scope: "workspace", before: 500, after: 1000 },
+    { setting: "time-zone", timeZone: "Europe/Paris", timeZoneBefore: "UTC" },
+    // "Doesn't charge" is $0 at every rate; back to the list price keeps no rates after.
+    { setting: "price", harnessId: harness.id, model: "m", ...rates(0), ...rates($1, "Before") },
+    { setting: "price", harnessId: harness.id, model: "m", ...rates(0, "Before") },
+  ]);
+});
+
+test("work a removed budget held goes on, its budget.resumed saying why", async () => {
+  const model = fakeModel(paid, say("Done."));
+  const { context, engine, workflow } = await engineOn(model);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 5 }, { context });
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(async () => expect((await note(engine, runId)).pendingAction?.paused).toBe("budget"));
+  await engine.idle();
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context });
+  await vi.waitFor(async () => expect(await statusOf(engine, runId)).toBe("succeeded"));
+  await vi.waitFor(async () =>
+    expect((await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.resumed"))).map((r) => r.details.why)).toEqual([
+      "removal",
+    ]),
+  );
+});

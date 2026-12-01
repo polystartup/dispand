@@ -32,6 +32,7 @@ import { plugins } from "../plugins/procedures.ts";
 import { tools } from "../tools/procedures.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { skills } from "../skills/procedures.ts";
+import { spending } from "../spending/procedures.ts";
 import { runs, workflows } from "../workflows/procedures.ts";
 import { base, signedInProcedure } from "./context.ts";
 import { message } from "../messages/index.ts";
@@ -162,6 +163,7 @@ export const router = {
   audit,
   memories,
   artifacts,
+  spending,
 };
 
 export type Router = typeof router;

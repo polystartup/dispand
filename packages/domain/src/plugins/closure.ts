@@ -65,6 +65,8 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "runs.agent_id": "history",
   "runs.trigger_id": "history",
   "skill_file_upstream.package_id": "part",
+  // An agent's own budget and limit per Job.
+  "spending_limits.agent_id": "part",
   "skill_files.package_id": "part",
   "skills.package_id": "part",
   // A table's parent is one of its own reference fields: `fields.references_table_id` covers it.

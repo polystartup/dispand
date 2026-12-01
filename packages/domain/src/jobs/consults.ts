@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, questions, runs } from "../db/schema.ts";
 import { jobAgentName } from "./agent-name.ts";
+import { isRunBound } from "../engine/views.ts";
 
 // How a consult shows on the Jobs' pages and in the Jobs list: the Job that asks
 // waits on a `consult` question row, and the Job that answers it carries that row in its cause.
@@ -111,7 +112,7 @@ export async function consultMarks(db: Db, rows: Pick<RunRow, "id" | "workspaceI
   const workspaceId = rows[0]?.workspaceId;
   if (!workspaceId) return new Map<string, { waitingOn: string | null; consultedBy: string | null }>();
   const waiting = await db
-    .select({ runId: questions.runId, payload: questions.payload })
+    .select({ runId: questions.runId, kind: questions.kind, payload: questions.payload })
     .from(questions)
     .where(and(inArray(questions.runId, ids), eq(questions.kind, "consult"), eq(questions.status, "pending")))
     .orderBy(questions.createdAt, questions.id);
@@ -123,7 +124,7 @@ export async function consultMarks(db: Db, rows: Pick<RunRow, "id" | "workspaceI
         .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, askers)))
     : [];
   const waitingOn = new Map<string, string>();
-  for (const q of waiting) if (q.payload.kind === "consult" && !waitingOn.has(q.runId)) waitingOn.set(q.runId, q.payload.agentId);
+  for (const q of waiting.filter(isRunBound)) if (q.payload.kind === "consult" && !waitingOn.has(q.runId)) waitingOn.set(q.runId, q.payload.agentId);
   const askerAgent = new Map(askerRuns.map((r) => [r.id, r.agentId]));
   const askerKept = new Map(askerRuns.map((r) => [r.id, r.agentName]));
   const names = await namesOf(db, workspaceId, [...waitingOn.values(), ...[...askerAgent.values()].filter((id): id is string => !!id)]);

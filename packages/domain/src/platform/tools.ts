@@ -939,4 +939,12 @@ export const NOT_TOOLS: string[] = [
   "memories.accept",
   "memories.revert",
   "memories.restore",
+  // Spending: only a person who manages the workspace changes what agents may spend, never a Job;
+  // agents read it through a tool of their own.
+  "spending.workspace",
+  "spending.prices",
+  "spending.setBudget",
+  "spending.setJobLimit",
+  "spending.setTimeZone",
+  "spending.setPrice",
 ];

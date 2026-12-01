@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
-import { messageView, questionView } from "../engine/views.ts";
+import { isRunBound, messageView, questionView } from "../engine/views.ts";
 import { inPlacedScope, memberProcedure, signedInProcedure } from "../rpc/context.ts";
 import { placeOfRun } from "../workspace/authorize.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -164,7 +164,7 @@ const get = signedInProcedure
         totalMessages: total?.n ?? 0,
         // Each with its step, as `runs.get` reads it: an answer's consent says whether its Job ended.
         questions: await Promise.all(
-          asked.map((q) =>
+          asked.filter(isRunBound).map((q) =>
             runQuestion(
               context.db,
               context.ownerId,

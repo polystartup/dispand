@@ -1,0 +1,77 @@
+import { expect, test } from "vitest";
+import { call } from "@orpc/server";
+import { modelPrices } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext } from "../runners/test-support.ts";
+import { countsOf } from "./ledger.ts";
+import { costOf, listPrice, priceOf } from "./prices.ts";
+
+test("Anthropic's cache reads and writes are priced once, not inside input", () => {
+  // As the client reports it: 1,000 input tokens of which 600 read from the cache and 300 written, 100 of those for an hour.
+  const c = countsOf({ input: 1000, output: 50, cacheRead: 600, cacheWrite: 300, cacheWrite1h: 100 });
+  expect(c).toEqual({ input: 100, output: 50, cacheRead: 600, cacheWrite: 300, cacheWrite1h: 100 });
+  // Opus 5.5: $4 in, $20 out, $0.20 cache read, $5 cache write, an hour's write at 1.6 times that.
+  // In millionths of a dollar: 100 × 4 + 50 × 20 + 600 × 0.2 + 200 × 5 + 100 × 8.
+  expect(costOf(listPrice("anthropic", "claude-opus-5-5"), c)).toBe(3320);
+});
+
+test("OpenAI's cached input is priced as a cache read", () => {
+  const c = countsOf({ input: 1000, output: 100, cacheRead: 800 });
+  // GPT-5.4: $2.50 in, $0.25 cached, $15 out.
+  // 200 × 2.5 + 800 × 0.25 + 100 × 15.
+  expect(costOf(listPrice("openai", "gpt-5.4"), c)).toBe(2200);
+});
+
+test("a long prompt is priced at the model's long-context rates", () => {
+  const short = countsOf({ input: 100_000, output: 0 });
+  const long = countsOf({ input: 100_001, output: 0 });
+  expect(costOf(listPrice("anthropic", "claude-haiku-5-5"), short)).toBe(10_000);
+  // Above 100,000 tokens, $0.50 instead of $0.10, rounded up to a millionth.
+  expect(costOf(listPrice("anthropic", "claude-haiku-5-5"), long)).toBe(50_001);
+});
+
+test("model ids match their own version, dated or behind a gateway", () => {
+  const input = (kind: "anthropic" | "openai", model: string) => listPrice(kind, model).rates.input / 1_000_000;
+  expect(input("anthropic", "claude-opus-4-1-20250805")).toBe(15);
+  expect(input("anthropic", "claude-opus-4-5-20251101")).toBe(5);
+  expect(input("anthropic", "claude-haiku-4-5-20251001")).toBe(1);
+  expect(input("anthropic", "anthropic/claude-sonnet-5-5")).toBe(2);
+  expect(input("anthropic", "claude-fable-5")).toBe(10);
+  expect(input("anthropic", "claude-fable-5-2")).toBe(8);
+  expect(input("openai", "gpt-5-mini")).toBe(0.25);
+  expect(input("openai", "gpt-5.1")).toBe(1.25);
+  expect(input("openai", "gpt-5")).toBe(1.25);
+  expect(input("openai", "gpt-4o-mini-2024-07-18")).toBe(0.15);
+  expect(input("openai", "o3-pro")).toBe(20);
+});
+
+test("an unpriced id counts at its provider's dearest rates, or the list's on an OpenAI-compatible harness, flagged", () => {
+  expect(listPrice("anthropic", "claude-custom")).toEqual({ notSet: true, rates: { input: 15e6, output: 75e6, cacheRead: 1.5e6, cacheWrite: 18.75e6 } });
+  expect(listPrice("openai", "my-tuned-model")).toEqual({ notSet: true, rates: { input: 30e6, output: 180e6, cacheRead: 30e6, cacheWrite: 30e6 } });
+  expect(listPrice("openai-compatible", "llama-4")).toEqual({ notSet: true, rates: { input: 30e6, output: 180e6, cacheRead: 30e6, cacheWrite: 30e6 } });
+  expect(listPrice("anthropic", "claude-opus-5-5").notSet).toBeUndefined();
+});
+
+test("a manager's price replaces the list's, and an endpoint that doesn't charge prices at $0", async () => {
+  const context = await ownerContext();
+  const local = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "llama-4", systemPrompt: "" } as never,
+    { context },
+  );
+  const harness = { id: local.id, kind: "openai-compatible" as const };
+  const c = countsOf({ input: 1000, output: 1000 });
+  expect(await priceOf(context.db, harness, "llama-4")).toMatchObject({ notSet: true });
+
+  await context.db.insert(modelPrices).values({ harnessId: local.id, model: "llama-4", free: true });
+  const free = await priceOf(context.db, harness, "llama-4");
+  expect(free).toMatchObject({ free: true });
+  expect(costOf(free, c)).toBe(0);
+
+  // A paid price has its four rates.
+  await expect(context.db.insert(modelPrices).values({ harnessId: local.id, model: "llama-4-half", inputMicros: 1e6 })).rejects.toThrow();
+  await context.db
+    .insert(modelPrices)
+    .values({ harnessId: local.id, model: "llama-4-big", inputMicros: 1e6, outputMicros: 2e6, cacheReadMicros: 1e5, cacheWriteMicros: 1e6 });
+  expect(costOf(await priceOf(context.db, harness, "llama-4-big"), c)).toBe(1000 + 2000);
+});

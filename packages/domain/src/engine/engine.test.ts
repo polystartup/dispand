@@ -49,7 +49,7 @@ import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from ".
 import { FakeAdapter as Fake } from "./test-support.ts";
 import { stored, storedText } from "../messages/index.ts";
 import type { RecordToolResult } from "../messages/record-result.ts";
-import { messageView, runView } from "./views.ts";
+import { messageView, runBound, runView } from "./views.ts";
 
 /** Steers and interrupts, as a CLI harness does. */
 class FakeAdapter extends Fake {
@@ -3500,7 +3500,7 @@ test("an answer's delivery decided on a row read before a resume carried it send
   expect(adapter.starts.at(-1)!.start.prompt).toContain("The owner allowed Bash.");
   const answers = adapter.answers.length;
   // A path that read the answer before the resume was written delivers it now.
-  internals.deliverAnswer(read!);
+  internals.deliverAnswer(runBound(read!));
   await engine.idle();
   expect(adapter.answers).toHaveLength(answers);
 });

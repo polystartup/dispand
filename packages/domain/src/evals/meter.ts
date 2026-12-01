@@ -1,21 +1,18 @@
 import { createAnthropicClient } from "../cloud/anthropic.ts";
 import type { ClientHarness, ModelClient, ToolCall, TurnInput } from "../cloud/model-client.ts";
+import { listPrice, type Rates } from "../spending/prices.ts";
 
 // The behaviour evals' model client: the product's own Anthropic client, with the key from the
 // environment only, behind a hard budget, and a record of what each case's model was given and did.
 
-/** US dollars per million tokens, as the provider lists them. */
-const PRICES: Record<string, { input: number; output: number }> = {
-  "claude-opus-5-5": { input: 4, output: 20 },
-  "claude-sonnet-5-5": { input: 2, output: 10 },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
-};
-
 /**
- * Input is priced as a cache write (1.25 times): the client counts cache reads and writes as input,
- * and asks for caching, so every cost here is an upper bound.
+ * The model's list price (`spending/prices.ts`). Input is priced as a cache write: the client counts
+ * cache reads and writes as input, and asks for caching, so every cost here is an upper bound.
  */
-const INPUT_RATE = 1.25;
+const priceOf = (model: string): Rates | undefined => {
+  const price = listPrice("anthropic", model);
+  return price.notSet ? undefined : price.rates;
+};
 
 export type Settings = {
   model: string;
@@ -36,7 +33,7 @@ const number = (value: string | undefined, fallback: number) => (value === undef
 export function settings(env: NodeJS.ProcessEnv = process.env): Settings | { problem: string } {
   // A small model by default: what a run costs most. The evidence a decision needs comes from the model its harnesses use.
   const model = env.DISPAND_EVAL_MODEL || "claude-haiku-5-5";
-  if (!PRICES[model]) return { problem: `No price for ${model}: use one of ${Object.keys(PRICES).join(", ")}.` };
+  if (!priceOf(model)) return { problem: `No price for ${model}: use a Claude model the price list has.` };
   if (!env.ANTHROPIC_API_KEY) return { problem: "ANTHROPIC_API_KEY is not set." };
   const s = {
     model,
@@ -103,14 +100,15 @@ export class Meter {
   fatal: string | null = null;
   /** Set once a call is refused for the budget: every later case is too. */
   spent = false;
-  private readonly price: { input: number; output: number };
+  private readonly price: Rates;
 
   constructor(readonly s: Settings) {
-    this.price = PRICES[s.model]!;
+    this.price = priceOf(s.model)!;
   }
 
+  /** In US dollars: rates are in millionths of a dollar per million tokens. */
   cost(input = this.input, output = this.output): number {
-    return (input * this.price.input * INPUT_RATE + output * this.price.output) / 1e6;
+    return (input * this.price.cacheWrite + output * this.price.output) / 1e12;
   }
 
   /** Starts recording a new case. */

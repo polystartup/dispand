@@ -617,7 +617,8 @@
       "needsBaseUrl": "An OpenAI-compatible provider needs a base URL.",
       "needsKey": "An API key is required.",
       "keyHttps": "A key is only sent to an https:// base URL.",
-      "temperature": "Temperature is only for OpenAI-compatible providers."
+      "temperature": "Temperature is only for OpenAI-compatible providers.",
+      "free": "Only an OpenAI-compatible provider can be marked as not charging."
     },
     "models": {
       "unreachable": "Couldn't reach {{host}}.",

@@ -198,7 +198,7 @@ test("a checkpoint answered after retention emptied its run keeps the decision, 
   await s.personWrites();
   const made = await relay(s, 10);
   const [asked] = await s.approvals();
-  await s.context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, asked!.runId));
+  await s.context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, asked!.runId!));
   await s.engine.answer(asked!.id, { kind: "permission", decision: "deny", message: "Stop: the salary table is wrong" }, by(s));
   const [answered] = await s.context.db.select().from(questions).where(eq(questions.id, asked!.id));
   expect(answered).toMatchObject({ status: "answered", answer: { kind: "permission", decision: "deny" } });
