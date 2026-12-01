@@ -226,7 +226,9 @@ test("a workspace no person set holds $50 a month", async () => {
     limitMicros: 50_000_000,
     settledMicros: 0,
     reached: false,
+    spent: false,
     need: null,
+    periodEnd: null,
   });
 });
 

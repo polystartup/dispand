@@ -900,5 +900,8 @@
       "serversNotObject": "Son mcpServers n’est pas un objet : aucun serveur MCP n’est lu",
       "field": "Il a un champ que mcp.json n’accepte pas : aucun serveur MCP n’est lu"
     }
+  },
+  "spending": {
+    "waitingForBudget": "En attente : l’espace de travail a atteint son budget mensuel"
   }
 }

@@ -34,6 +34,7 @@
     "stemValue_month": "{{amount}} par mois",
     "timeZone": "Fuseau horaire des budgets",
     "timeZoneHint": "Jours et mois repartent à zéro à minuit dans ce fuseau. Le changer déplace la prochaine remise à zéro ; les dépenses de ce mois restent.",
+    "checkpointValue": "Demander tous les {{jobs}} Jobs",
     "invalidAmount": "Un montant en dollars, jusqu’à {{max}}",
     "unknownZone": "Fuseau horaire inconnu.",
     "lowered": "Cet espace de travail a dépensé {{spent}} ce mois-ci. À {{limit}}, son travail est en pause jusqu’au {{date}}.",

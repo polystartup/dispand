@@ -900,5 +900,8 @@
       "serversNotObject": "Its mcpServers isn't an object: no MCP server is read",
       "field": "It has a field mcp.json doesn't take: no MCP server is read"
     }
+  },
+  "spending": {
+    "waitingForBudget": "Waiting: the workspace reached its monthly budget"
   }
 }

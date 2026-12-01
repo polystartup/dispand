@@ -1,5 +1,5 @@
 import { knownTimezone } from "@dispand/domain/workflows/schedule";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -36,11 +36,18 @@ function ZoneInput({
   );
 }
 
-/** Reads `spending.workspace` again once a write is done. */
+/** Reads the workspace's spending and its checkpoint again once a write is done. */
 function useSaved() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: orpc.spending.key() }),
+      queryClient.invalidateQueries({ queryKey: orpc.workspace.checkpoint.key() }),
+    ]);
 }
+
+/** A checkpoint: a whole number of Jobs, from 1 to 100,000. */
+const CHECKPOINT_MAX = 100_000;
 
 /** Asks a manager once for the budget time zone, with the browser's filled in, until one is saved. */
 export function TimeZoneAsk() {
@@ -80,10 +87,12 @@ export function TimeZoneAsk() {
 
 /** The workspace's own limits: a form for its managers, text for its members. */
 export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpending; manages: boolean }) {
-  const { t } = useTranslation("spending");
+  const { t } = useTranslation(["spending", "harnesses"]);
   const format = useFormat();
   // Here, not in the form, which starts again from what was saved, a part of it too.
   const [outcome, setOutcome] = useState<Outcome>(null);
+  // The checkpoint, moved here from Harnesses with its words: how many Jobs of one cause go before the Inbox asks.
+  const checkpoint = useQuery(orpc.workspace.checkpoint.queryOptions()).data?.checkpoint;
   return (
     <section aria-labelledby="spending-workspace" className="rounded-2xl bg-surface px-5 py-4 shadow-card">
       <h2 id="spending-workspace" className="mb-3 text-[17px] font-medium tracking-tight">
@@ -93,8 +102,9 @@ export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpendi
         <>
           {/* Saved values in its key: once saved, or changed elsewhere, the form starts again from them. */}
           <LimitsForm
-            key={JSON.stringify([spending.budget, spending.jobLimitCents, spending.stem, spending.timeZone])}
+            key={JSON.stringify([spending.budget, spending.jobLimitCents, spending.stem, spending.timeZone, checkpoint])}
             spending={spending}
+            checkpoint={checkpoint}
             onOutcome={setOutcome}
           />
           <p role="status" className="mt-2 text-[13px] text-muted">
@@ -115,6 +125,9 @@ export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpendi
                 [t("workspace.jobLimit"), format.money.limit(spending.jobLimitCents)],
                 [t("workspace.stem"), t(`workspace.stemValue_${spending.stem.period}`, { amount: format.money.limit(spending.stem.cents) })],
                 [t("workspace.timeZone"), spending.timeZone],
+                ...(checkpoint === undefined
+                  ? []
+                  : [[t("harnesses:checkpoint.title"), t("workspace.checkpointValue", { jobs: format.number(checkpoint) })] as const]),
               ] as const
             ).map(([label, value]) => (
               <div key={label}>
@@ -133,9 +146,17 @@ export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpendi
 /** How the last save ended: saved, or refused with why (some of it may be saved). */
 type Outcome = { saved: true; error?: undefined } | { saved?: undefined; error: string } | null;
 
-/** `onOutcome(null)` as a save starts, then how it ended. */
-function LimitsForm({ spending, onOutcome }: { spending: WorkspaceSpending; onOutcome: (outcome: Outcome) => void }) {
-  const { t, i18n } = useTranslation("spending");
+/** `onOutcome(null)` as a save starts, then how it ended. `checkpoint`: none until it is read. */
+function LimitsForm({
+  spending,
+  checkpoint,
+  onOutcome,
+}: {
+  spending: WorkspaceSpending;
+  checkpoint: number | undefined;
+  onOutcome: (outcome: Outcome) => void;
+}) {
+  const { t, i18n } = useTranslation(["spending", "harnesses"]);
   const format = useFormat();
   const resetDate = useResetDate();
   const text = (cents: number) => amountText(cents, i18n.language);
@@ -145,17 +166,21 @@ function LimitsForm({ spending, onOutcome }: { spending: WorkspaceSpending; onOu
   const [stemPeriod, setStemPeriod] = useState<Period>(spending.stem.period);
   const [stem, setStem] = useState(text(spending.stem.cents));
   const [zone, setZone] = useState(spending.timeZone);
+  const [jobs, setJobs] = useState(String(checkpoint ?? ""));
 
   const cents = { budget: parseCents(budget), jobLimit: parseCents(jobLimit), stem: parseCents(stem) };
   const invalid = t("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) });
   const zoneKnown = knownTimezone(zone.trim());
-  const valid = (!budgetOn || cents.budget !== null) && cents.jobLimit !== null && cents.stem !== null && zoneKnown;
+  const n = Number(jobs);
+  const checkpointValid = checkpoint === undefined || (jobs.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= CHECKPOINT_MAX);
+  const valid = (!budgetOn || cents.budget !== null) && cents.jobLimit !== null && cents.stem !== null && zoneKnown && checkpointValid;
   const newBudget = budgetOn ? cents.budget : null;
   const changed = {
     budget: newBudget !== (spending.budget?.cents ?? null) || (spending.budget === null) !== !budgetOn,
     jobLimit: cents.jobLimit !== spending.jobLimitCents,
     stem: cents.stem !== spending.stem.cents || stemPeriod !== spending.stem.period,
     zone: zone.trim() !== spending.timeZone,
+    checkpoint: checkpoint !== undefined && n !== checkpoint,
   };
   // Lowered to what was spent this month or below: said before it is saved, as its work pauses at once (reached is spent ≥ limit).
   const lowered = newBudget !== null && newBudget * 10_000 <= spending.month.spentMicros && newBudget < (spending.budget?.cents ?? Infinity);
@@ -171,6 +196,7 @@ function LimitsForm({ spending, onOutcome }: { spending: WorkspaceSpending; onOu
         changed.jobLimit && api.spending.setJobLimit({ scope: "workspace", cents: cents.jobLimit! }),
         changed.stem && api.spending.setBudget({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
         changed.zone && api.spending.setTimeZone({ timeZone: zone.trim() }),
+        changed.checkpoint && api.workspace.setCheckpoint({ checkpoint: n }),
       ]);
       const refused = results.find((r) => r.status === "rejected");
       if (refused) throw refused.reason;
@@ -243,6 +269,28 @@ function LimitsForm({ spending, onOutcome }: { spending: WorkspaceSpending; onOu
       >
         <ZoneInput id="spending-zone" value={zone} onChange={setZone} />
       </FormField>
+      {checkpoint !== undefined && (
+        <FormField
+          label={t("harnesses:checkpoint.title")}
+          htmlFor="spending-checkpoint"
+          hint={t("harnesses:checkpoint.text")}
+          error={checkpointValid ? undefined : t("harnesses:checkpoint.range", { min: format.number(1), max: format.number(CHECKPOINT_MAX) })}
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] text-muted">{t("harnesses:checkpoint.before")}</span>
+            <Input
+              id="spending-checkpoint"
+              type="number"
+              min={1}
+              max={CHECKPOINT_MAX}
+              value={jobs}
+              onChange={(e) => setJobs(e.target.value)}
+              className="w-28"
+            />
+            <span className="text-[13px] text-muted">{t("harnesses:checkpoint.after")}</span>
+          </div>
+        </FormField>
+      )}
       <Button type="submit" disabled={!valid || !Object.values(changed).some(Boolean) || save.isPending}>
         {t("workspace.save")}
       </Button>

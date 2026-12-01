@@ -150,10 +150,10 @@
   never waiting for a poll's walk (poll triggers, below). Each tick is one transaction: it claims up to 20 due enabled rows
   `FOR UPDATE SKIP LOCKED`, takes the latest fire in `(last_checked_at, now]` (missed fires
   coalesce into one), and records it in `schedule_fires`, unique on `(workflow_id,
-  scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of the workflow is
+scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of the workflow is
   going, `refused` with `validateWorkflow`'s issue, otherwise `started`, with the run and its
   steps created in the same transaction (`Engine.createRun`, with `runs.trigger` `{ type:
-  "schedule", scheduledFor }`). Each fire has its own savepoint: one that fails leaves its
+"schedule", scheduledFor }`). Each fire has its own savepoint: one that fails leaves its
   schedule due, and the next tick tries the same time again; otherwise `next_fire_at` moves past
   now. A row keeps the `next_fire_at` it was stored with: one stored by cron-parser, before
   croner read schedules, waits for that time, which differs from croner's only on a DST change
@@ -262,7 +262,7 @@
   (`PrimitiveTriggerPanel`) picks a primitive table (`tables.list` gives `primitive`), the
   changes, for a changed row any field or some, the hour's cap, and lists the latest events
   with what each did. A `poll` trigger (`{ toolId, action, arguments, itemsPath, idPath,
-  interval }`, interval in seconds, 60 to a day, default 300; migration 0045) makes a tool's
+interval }`, interval in seconds, 60 to a day, default 300; migration 0045) makes a tool's
   list or search action an event source. Creating or changing one, while it is on, checks
   `pollProblem` (`tools/pollable.ts`): the tool is the owner's, its agent has it, the action is
   `isPollable`. Its `next_fire_at` is when it is due (now when it is made, changed or turned on
@@ -306,7 +306,7 @@
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end
   (`continueRun`, retried every tick until it succeeds), and `Scheduler.stop` waits for the walks
   under way and for their Jobs to go on. A second transaction per page, the trigger locked `FOR NO KEY
-  UPDATE`, records nothing when the trigger was turned off or changed meanwhile, else inserts
+UPDATE`, records nothing when the trigger was turned off or changed meanwhile, else inserts
   each item into `poll_items` once (unique on `(trigger_id, item_id)`, with its content as JSON,
   its `first_seen` the claim's time, or its walk's start): the baseline poll as `baseline`, starting nothing, later
   ones as `deferred` (`refused` past 256 KiB), then, `pollProblem` checked again, starts a Job
@@ -376,8 +376,7 @@
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
   (`lockRoot`, before the trigger's and the agent's share locks), counts the Job in `jobs`, and
-  when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default
-  100) pauses the root and asks one Approval: a `permission` question with no session, its
+  when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default 100) pauses the root and asks one Approval: a `permission` question with no session, its
   `root_id` set and `toolName` `checkpoint` (its input: what the root is, the Jobs made, the
   agents involved and since when), on the Job that reached it, or, for a chat message, in the chat.
   A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvent`); a person's
@@ -409,8 +408,8 @@
   `CloudRunner.recover` runs no turn of a paused root: reported not live, it is held to resume.
   The Inbox and the chat show it as a checkpoint (`QuestionForm`'s `Checkpoint`, told apart by the
   question's `rootId`, never by its tool name): the root, its Jobs, the agents and since when, with
-  "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on the
-  Harnesses page (`CheckpointSetting`: `workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
+  "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on
+  Settings › Spending, in This workspace (`workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
   100,000) and by an agent through an approved proposal (`workspace_set_checkpoint`, a grant;
   `workspace_checkpoint` reads it); each root's next Job is counted against it as it is then.
   Migration 0044 gives every existing Job the root its chain counted it against. Telemetry:
@@ -457,6 +456,14 @@
   mid-way goes on in the same turn. A provider's own limit (a 429) stays a failure. Telemetry:
   `dispand.spending.pauses`, `dispand.spending.reached`, `dispand.spending.resumed`,
   `dispand.spending.waits`, `dispand.spending.stale_reservations`.
+  A spent month holds an agent's triggers' new Jobs too (`triggerHold`), as it holds their start: a poll's
+  items and a table trigger's changes wait as past the rate cap (`Scheduler.room` gives none), each
+  saying so (`spending.waitingForBudget` in its message, cleared once the budget lets it go), and a
+  schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
+  `budgetChanged` brings the workspace's schedules back at once. A button's or a person's start
+  still makes its Job, held at its start, and so does a consult, whose asker waits.
+  `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
+  runs, waiting items and changes), naming none.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a
   step run with `working` set (`engine/slots.ts`). `Engine.openSession` takes one before it
