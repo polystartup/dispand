@@ -215,21 +215,16 @@ test("80% opens one notice a month, with no push, and writes budget.warned; an a
   expect(send).not.toHaveBeenCalled();
 });
 
-test("a month past 80% opens no notice while a step is held at its budget, whose reach tells it; spent with nothing held, it is warned", async () => {
+test("a month that passes 80% and its whole budget in one call, a step held at it, still opens its one 80% notice", async () => {
   const context = await ownerContext();
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
   const { spend } = await spender(context);
-  // A step held at the workspace's budget, its next call needing more than is left.
   await context.db
     .update(stepRuns)
     .set({ pendingAction: { kind: "start", paused: "budget", need: 2_000_000, by: { scope: "workspace", period: "month" } } as never })
     .where(eq(stepRuns.id, "step_1"));
-  await spend(8.5);
-  expect(await notices(context)).toEqual([]);
-
-  // Nothing held any more, the month spent past its budget: nobody else would tell it.
-  await context.db.update(stepRuns).set({ pendingAction: null }).where(eq(stepRuns.id, "step_1"));
-  await spend(2);
+  await spend(10.5);
+  await spend(1);
   expect((await notices(context)).map((n) => n.notice.notice)).toEqual(["warned"]);
 });
 
