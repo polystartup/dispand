@@ -31,6 +31,7 @@ import { Route as AppPPageIdRouteImport } from './routes/_app.p.$pageId'
 import { Route as AppSettingsMemoryRouteImport } from './routes/_app.settings.memory'
 import { Route as AppSettingsPeopleRouteImport } from './routes/_app.settings.people'
 import { Route as AppSettingsSkillsRouteImport } from './routes/_app.settings.skills'
+import { Route as AppSettingsSpendingRouteImport } from './routes/_app.settings.spending'
 import { Route as AppSettingsSystemRouteImport } from './routes/_app.settings.system'
 import { Route as AppSettingsToolsRouteImport } from './routes/_app.settings.tools'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
@@ -163,6 +164,11 @@ const AppSettingsPeopleRoute = AppSettingsPeopleRouteImport.update({
 const AppSettingsSkillsRoute = AppSettingsSkillsRouteImport.update({
   id: '/settings/skills',
   path: '/settings/skills',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsSpendingRoute = AppSettingsSpendingRouteImport.update({
+  id: '/settings/spending',
+  path: '/settings/spending',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsSystemRoute = AppSettingsSystemRouteImport.update({
@@ -316,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/settings/memory': typeof AppSettingsMemoryRoute
   '/settings/people': typeof AppSettingsPeopleRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
+  '/settings/spending': typeof AppSettingsSpendingRoute
   '/settings/system': typeof AppSettingsSystemRoute
   '/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -363,6 +370,7 @@ export interface FileRoutesByTo {
   '/settings/memory': typeof AppSettingsMemoryRoute
   '/settings/people': typeof AppSettingsPeopleRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
+  '/settings/spending': typeof AppSettingsSpendingRoute
   '/settings/system': typeof AppSettingsSystemRoute
   '/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -412,6 +420,7 @@ export interface FileRoutesById {
   '/_app/settings/memory': typeof AppSettingsMemoryRoute
   '/_app/settings/people': typeof AppSettingsPeopleRoute
   '/_app/settings/skills': typeof AppSettingsSkillsRoute
+  '/_app/settings/spending': typeof AppSettingsSpendingRoute
   '/_app/settings/system': typeof AppSettingsSystemRoute
   '/_app/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -461,6 +470,7 @@ export interface FileRouteTypes {
     | '/settings/memory'
     | '/settings/people'
     | '/settings/skills'
+    | '/settings/spending'
     | '/settings/system'
     | '/settings/tools'
     | '/api/auth/$'
@@ -508,6 +518,7 @@ export interface FileRouteTypes {
     | '/settings/memory'
     | '/settings/people'
     | '/settings/skills'
+    | '/settings/spending'
     | '/settings/system'
     | '/settings/tools'
     | '/api/auth/$'
@@ -556,6 +567,7 @@ export interface FileRouteTypes {
     | '/_app/settings/memory'
     | '/_app/settings/people'
     | '/_app/settings/skills'
+    | '/_app/settings/spending'
     | '/_app/settings/system'
     | '/_app/settings/tools'
     | '/api/auth/$'
@@ -760,6 +772,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsSkillsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/spending': {
+      id: '/_app/settings/spending'
+      path: '/settings/spending'
+      fullPath: '/settings/spending'
+      preLoaderRoute: typeof AppSettingsSpendingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/system': {
       id: '/_app/settings/system'
       path: '/settings/system'
@@ -943,6 +962,7 @@ interface AppRouteChildren {
   AppSettingsMemoryRoute: typeof AppSettingsMemoryRoute
   AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute
   AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute
+  AppSettingsSpendingRoute: typeof AppSettingsSpendingRoute
   AppSettingsSystemRoute: typeof AppSettingsSystemRoute
   AppSettingsToolsRoute: typeof AppSettingsToolsRoute
   AppSettingsAgentsIdRoute: typeof AppSettingsAgentsIdRoute
@@ -973,6 +993,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsMemoryRoute: AppSettingsMemoryRoute,
   AppSettingsPeopleRoute: AppSettingsPeopleRoute,
   AppSettingsSkillsRoute: AppSettingsSkillsRoute,
+  AppSettingsSpendingRoute: AppSettingsSpendingRoute,
   AppSettingsSystemRoute: AppSettingsSystemRoute,
   AppSettingsToolsRoute: AppSettingsToolsRoute,
   AppSettingsAgentsIdRoute: AppSettingsAgentsIdRoute,

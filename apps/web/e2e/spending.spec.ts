@@ -1,0 +1,59 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { rpc } from "./fixtures.ts";
+import { hydrated } from "./hydrated.ts";
+
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+// The main project shares the owner its setup created, whom the page is signed in as, and the
+// workspace's limits with every other spec: what this one changes, it puts back.
+test("a manager lowers the workspace's budget, and a member reads it as text", async ({ page, browser, baseURL }) => {
+  const before = await rpc<{ budget: { cents: number } | null }>(page, "spending/workspace");
+  try {
+    await page.goto("/settings/spending");
+    await hydrated(page);
+    await expect(page.getByRole("heading", { name: "Spending", level: 1 })).toBeVisible();
+    // Asked once for the time zone, with the browser's filled in.
+    const ask = page.getByRole("region", { name: "Which time zone do budgets count in?" });
+    if (await ask.isVisible()) {
+      await ask.getByRole("button", { name: "Save" }).click();
+      await expect(ask).toBeHidden();
+    }
+    const budget = page.getByRole("textbox", { name: "Monthly budget for this workspace" });
+    await budget.fill("20");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect(page.getByText(/ left · resets on /)).toContainText(/^\$\d+\.\d\d left/);
+    expect((await rpc<{ budget: { cents: number } }>(page, "spending/workspace")).budget.cents).toBe(2000);
+
+    // A member: the same values, as text, and the page passes axe.
+    const [scope] = await rpc<{ workspaceId: string; organizationId: string }[]>(page, "workspace/managed");
+    const email = `spending-${Date.now()}@example.com`;
+    const password = "a-member-password";
+    const { token } = await rpc<{ token: string }>(page, "workspace/invite", { ...scope, email, role: "member" });
+    const joined = await page.request.post("/api/rpc/workspace/registerInvitation", {
+      headers: { "x-csrf-token": "orpc" },
+      data: { json: { token, email, name: "Sam", password } },
+    });
+    expect(joined.ok(), `registerInvitation: ${joined.status()}`).toBe(true);
+    const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    try {
+      const member = await ctx.newPage();
+      await member.goto("/login");
+      await hydrated(member);
+      await member.getByLabel("Email").fill(email);
+      await member.getByLabel("Password").fill(password);
+      await member.getByRole("button", { name: "Sign in" }).click();
+      await expect(member).not.toHaveURL(/\/login/);
+      await member.goto("/settings/spending");
+      await hydrated(member);
+      await expect(member.getByText("Managers change these.")).toBeVisible();
+      await expect(member.getByRole("textbox")).toHaveCount(0);
+      expect((await new AxeBuilder({ page: member }).withTags(WCAG).analyze()).violations).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  } finally {
+    await rpc(page, "spending/setBudget", { scope: "workspace", cents: before.budget?.cents ?? null });
+  }
+});

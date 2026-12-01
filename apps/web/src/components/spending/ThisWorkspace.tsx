@@ -1,0 +1,269 @@
+import { knownTimezone } from "@dispand/domain/workflows/schedule";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { api, orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
+import { FormField } from "../settings/parts.tsx";
+import { amountText, MAX_CENTS, MoneyInput, parseCents } from "./MoneyInput.tsx";
+import { useResetDate, type WorkspaceSpending } from "./ThisMonth.tsx";
+
+type Period = "day" | "month";
+
+let zones: string[] | undefined;
+/** The time zones this browser knows, for the zone fields' suggestions. */
+const timeZones = () => (zones ??= Intl.supportedValuesOf("timeZone"));
+
+/** Two or three choices as one row of buttons, one of them pressed. */
+function Choice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="mb-2 grid w-fit grid-flow-col gap-1 rounded-xl bg-active p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "min-h-11 rounded-lg px-3 py-1.5 text-[13px] font-medium transition",
+            value === o.value ? "bg-surface shadow-card" : "text-muted hover:text-fg",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A time zone field, suggesting the browser's zones. */
+function ZoneInput({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  const list = useId();
+  return (
+    <>
+      <Input id={id} value={value} maxLength={64} list={list} autoComplete="off" onChange={(e) => onChange(e.target.value)} className="max-w-xs" />
+      <datalist id={list}>
+        {timeZones().map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+/** Reads `spending.workspace` again once a write is done. */
+function useSaved() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
+}
+
+/** Asks a manager once for the budget time zone, with the browser's filled in, until one is saved. */
+export function TimeZoneAsk() {
+  const { t } = useTranslation("spending");
+  const [zone, setZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const saved = useSaved();
+  const save = useMutation({ mutationFn: () => api.spending.setTimeZone({ timeZone: zone.trim() }), onSuccess: saved });
+  const known = knownTimezone(zone.trim());
+  return (
+    <section aria-labelledby="spending-zone-ask" className="rounded-2xl bg-surface px-5 py-4 shadow-card">
+      <h2 id="spending-zone-ask" className="text-[17px] font-medium tracking-tight">
+        {t("zone.title")}
+      </h2>
+      <p className="mb-3 text-[13px] text-muted">{t("zone.text")}</p>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (known) save.mutate();
+        }}
+      >
+        <FormField label={t("workspace.timeZone")} htmlFor="spending-zone-asked" error={known ? undefined : t("workspace.unknownZone")}>
+          <ZoneInput id="spending-zone-asked" value={zone} onChange={setZone} />
+        </FormField>
+        <Button type="submit" disabled={!known || save.isPending}>
+          {t("zone.save")}
+        </Button>
+        {save.error && (
+          <p role="alert" className="w-full text-[13px] text-danger">
+            {save.error.message}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+
+/** The workspace's own limits: a form for its managers, text for its members. */
+export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpending; manages: boolean }) {
+  const { t } = useTranslation("spending");
+  const format = useFormat();
+  // Here, not in the form, which starts again once saved.
+  const [saved, setSaved] = useState(false);
+  return (
+    <section aria-labelledby="spending-workspace" className="rounded-2xl bg-surface px-5 py-4 shadow-card">
+      <h2 id="spending-workspace" className="mb-3 text-[17px] font-medium tracking-tight">
+        {t("workspace.title")}
+      </h2>
+      {manages ? (
+        <>
+          {/* Saved values in its key: once saved, or changed elsewhere, the form starts again from them. */}
+          <LimitsForm
+            key={JSON.stringify([spending.budget, spending.jobLimitCents, spending.stem, spending.timeZone])}
+            spending={spending}
+            onSaved={setSaved}
+          />
+          <p role="status" className="mt-2 text-[13px] text-muted">
+            {saved ? t("workspace.saved") : ""}
+          </p>
+        </>
+      ) : (
+        <>
+          <dl className="space-y-3 text-[14px]">
+            {(
+              [
+                [t("workspace.budget"), spending.budget ? format.money.limit(spending.budget.cents) : t("workspace.none")],
+                [t("workspace.jobLimit"), format.money.limit(spending.jobLimitCents)],
+                [t("workspace.stem"), t(`workspace.stemValue_${spending.stem.period}`, { amount: format.money.limit(spending.stem.cents) })],
+                [t("workspace.timeZone"), spending.timeZone],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-[13px] font-medium text-muted">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 text-[13px] text-muted">{t("workspace.managersChange")}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** `onSaved(false)` as a save starts, `onSaved(true)` once it is done. */
+function LimitsForm({ spending, onSaved }: { spending: WorkspaceSpending; onSaved: (saved: boolean) => void }) {
+  const { t, i18n } = useTranslation("spending");
+  const format = useFormat();
+  const resetDate = useResetDate();
+  const text = (cents: number) => amountText(cents, i18n.language);
+  const [budgetOn, setBudgetOn] = useState(spending.budget !== null);
+  const [budget, setBudget] = useState(text(spending.budget?.cents ?? 5000));
+  const [jobLimit, setJobLimit] = useState(text(spending.jobLimitCents));
+  const [stemPeriod, setStemPeriod] = useState<Period>(spending.stem.period);
+  const [stem, setStem] = useState(text(spending.stem.cents));
+  const [zone, setZone] = useState(spending.timeZone);
+
+  const cents = { budget: parseCents(budget), jobLimit: parseCents(jobLimit), stem: parseCents(stem) };
+  const invalid = t("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) });
+  const zoneKnown = knownTimezone(zone.trim());
+  const valid = (!budgetOn || cents.budget !== null) && cents.jobLimit !== null && cents.stem !== null && zoneKnown;
+  const newBudget = budgetOn ? cents.budget : null;
+  const changed = {
+    budget: newBudget !== (spending.budget?.cents ?? null) || (spending.budget === null) !== !budgetOn,
+    jobLimit: cents.jobLimit !== spending.jobLimitCents,
+    stem: cents.stem !== spending.stem.cents || stemPeriod !== spending.stem.period,
+    zone: zone.trim() !== spending.timeZone,
+  };
+  // Lowered below this month's spend: said before it is saved, as its work pauses at once.
+  const lowered = newBudget !== null && newBudget * 10_000 < spending.month.spentMicros && newBudget < (spending.budget?.cents ?? Infinity);
+
+  const saved = useSaved();
+  const save = useMutation({
+    mutationFn: async () => {
+      if (changed.budget) await api.spending.setBudget({ scope: "workspace", cents: newBudget });
+      if (changed.jobLimit) await api.spending.setJobLimit({ scope: "workspace", cents: cents.jobLimit! });
+      if (changed.stem) await api.spending.setBudget({ scope: "stem", period: stemPeriod, cents: cents.stem! });
+      if (changed.zone) await api.spending.setTimeZone({ timeZone: zone.trim() });
+    },
+    onMutate: () => onSaved(false),
+    onSuccess: () => onSaved(true),
+    onSettled: saved,
+  });
+
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) save.mutate();
+      }}
+    >
+      <FormField
+        label={t("workspace.budget")}
+        htmlFor="spending-budget"
+        hint={t("workspace.budgetHint")}
+        error={budgetOn && cents.budget === null ? invalid : undefined}
+      >
+        <Choice
+          label={t("workspace.budget")}
+          value={budgetOn ? "month" : "none"}
+          options={[
+            { value: "month", label: t("workspace.perMonth") },
+            { value: "none", label: t("workspace.none") },
+          ]}
+          onChange={(v) => setBudgetOn(v === "month")}
+        />
+        <MoneyInput id="spending-budget" value={budget} onChange={setBudget} disabled={!budgetOn} />
+      </FormField>
+      {lowered && (
+        <p role="status" className="text-[13px] text-danger">
+          {t("workspace.lowered", {
+            spent: format.money.spend(spending.month.spentMicros),
+            limit: format.money.limit(newBudget),
+            date: resetDate(spending.month.end, spending.timeZone),
+          })}
+        </p>
+      )}
+      <FormField
+        label={t("workspace.jobLimit")}
+        htmlFor="spending-job-limit"
+        hint={t("workspace.jobLimitHint")}
+        error={cents.jobLimit === null ? invalid : undefined}
+      >
+        <MoneyInput id="spending-job-limit" value={jobLimit} onChange={setJobLimit} />
+      </FormField>
+      <FormField label={t("workspace.stem")} htmlFor="spending-stem" hint={t("workspace.stemHint")} error={cents.stem === null ? invalid : undefined}>
+        <Choice
+          label={t("workspace.stem")}
+          value={stemPeriod}
+          options={[
+            { value: "day", label: t("workspace.perDay") },
+            { value: "month", label: t("workspace.perMonth") },
+          ]}
+          onChange={setStemPeriod}
+        />
+        <MoneyInput id="spending-stem" value={stem} onChange={setStem} />
+      </FormField>
+      <FormField
+        label={t("workspace.timeZone")}
+        htmlFor="spending-zone"
+        hint={t("workspace.timeZoneHint")}
+        error={zoneKnown ? undefined : t("workspace.unknownZone")}
+      >
+        <ZoneInput id="spending-zone" value={zone} onChange={setZone} />
+      </FormField>
+      <Button type="submit" disabled={!valid || !Object.values(changed).some(Boolean) || save.isPending}>
+        {t("workspace.save")}
+      </Button>
+      {save.error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {save.error.message}
+        </p>
+      )}
+    </form>
+  );
+}
