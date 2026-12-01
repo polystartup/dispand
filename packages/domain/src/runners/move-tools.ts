@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -18,7 +18,7 @@ import {
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
-import { ACTIVE_STEP } from "../engine/step-lifecycle.ts";
+import { ACTIVE_STEP, startUnseen } from "../engine/step-lifecycle.ts";
 import { runnerServers, sessionTooling } from "../engine/tooling.ts";
 import { askAgain, refreshRunnerActions } from "../tools/store.ts";
 import { visible } from "../triggers/procedures.ts";
@@ -53,7 +53,16 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
       .select({ sessionId: stepRuns.sessionId })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(eq(stepRuns.runnerId, source.id), inArray(stepRuns.status, ACTIVE_STEP), inArray(runs.status, ACTIVE_RUN), isNotNull(stepRuns.sessionId)));
+      // One whose start never reached the source holds nothing there: it follows its harness (`Engine.followMoved`).
+      .where(
+        and(
+          eq(stepRuns.runnerId, source.id),
+          inArray(stepRuns.status, ACTIVE_STEP),
+          inArray(runs.status, ACTIVE_RUN),
+          isNotNull(stepRuns.sessionId),
+          not(startUnseen),
+        ),
+      );
     for (const { sessionId } of sessions) for (const t of runnerServers(await sessionTooling(context.db, sessionId!), source.id)) live.add(t.id);
   }
   const moved: { id: string; name: string; polls: string[]; otherPolls: boolean; abandoned: boolean }[] = [];

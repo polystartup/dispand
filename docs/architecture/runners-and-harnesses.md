@@ -54,13 +54,19 @@
   harness names then (`openSession`), not one a former session left on the row, which may be
   revoked; a chat's next session follows it too. Live sessions,
   and steps that resume one, stay where they ran until they end. The source's runner tools follow
-  (`runners/move-tools.ts`), each in a transaction of its own that locks the tool row, then its poll
-  triggers (an agent save shares the tool row; a poll's record locks its trigger), once every agent
+  (`runners/move-tools.ts`), each in a transaction of its own that locks its poll triggers first
+  (no key update), then the tool row: the order of a poll that starts a Job (its trigger, then its
+  agent) and of an agent save (its agent, then the tool). A tool moves once every agent
   that has it runs on the target and nothing on the source still uses it: a live session that has
   it (as `narrowSessions` reads a session's tooling), a question about it still owed, an open Job a
   poll on it started, a poll on it with deferred items or a walk under way. The target must report
-  each tool's server (refused before anything moves otherwise). A moved tool is re-pointed: its
-  actions are discovered again on the target, its Run grants reset (Off choices stay), a
+  each tool's server (refused before anything moves otherwise). Then a session the source never
+  got the start of (no start written, no event of it: a runner that died) starts on its harness's
+  runner instead, keeping its slot (`Engine.followMoved`, under the session's start claim), with the
+  tools that moved. A revoked source has no harness left: moving it again moves the runner tools it
+  was revoked with, whose sessions the revoke ended. A moved tool is re-pointed: its
+  actions are discovered again on the target (or, offline, once it connects: the runner tools never
+  listed on a runner are listed when its `hello` is caught up), its Run grants reset (Off choices stay), a
   `tool.moved` Audit row is written, and its polls start over with a baseline: no cursor,
   watermark or item of the source's server crosses, and a page the source still answers is skipped
   (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).

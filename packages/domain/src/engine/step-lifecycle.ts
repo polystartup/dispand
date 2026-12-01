@@ -187,6 +187,26 @@ export async function followHarness(
   return row;
 }
 
+/** A session whose runner never got its start: none was written, and no event of it came (`reconcile` takes one that came as written). */
+export const startUnseen = and(isNull(stepRuns.startDeliveredAt), isNull(stepRuns.cliSessionId), isNull(stepRuns.lastActivityAt))!;
+
+/**
+ * A session its runner never got the start of (`startUnseen`), whose harness has moved since
+ * (`movedRunner`): it is opened again on `runnerId`, pending with nothing of that session, and keeps
+ * its slot (or what it waits for one to do), so it starts there as soon as it is opened (`take`).
+ */
+export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out: Out[]): Promise<StepRow> {
+  expectRunLocked(tx, step.runId);
+  const [row] = await tx
+    .update(stepRuns)
+    .set({ ...freshSession(runnerId), working: step.working, pendingAction: step.pendingAction })
+    .where(eq(stepRuns.id, step.id))
+    .returning();
+  out.push({ type: "step", step: stepView(row!) });
+  spanEvent("engine.follow", { "dispand.job.id": step.runId, "dispand.step.id": step.id, "dispand.runner.id": runnerId });
+  return row!;
+}
+
 /** The harness said the step's transcript can't resume: its next session starts fresh (`reopen`). */
 export async function transcriptGone(tx: Tx, step: StepRow) {
   await tx.update(stepRuns).set({ cliSessionId: null }).where(eq(stepRuns.id, step.id));

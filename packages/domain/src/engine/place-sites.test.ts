@@ -84,7 +84,7 @@ const ASKED: Record<string, string[]> = {
   flush: ["Engine.answer"],
   answer: ["Engine.redeliverAnswer", "Engine.sendClaimed"],
   message: ["Engine.sendClaimed"],
-  reconcile: ["Engine.reconcile"],
+  reconcile: ["Engine.followMoved", "Engine.reconcile"],
   tool: ["Engine.startTool"],
   failTool: ["Engine.failInterruptedTools"],
 };

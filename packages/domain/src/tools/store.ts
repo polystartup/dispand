@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
@@ -11,6 +12,8 @@ import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
+import type { Engine } from "../engine/engine.ts";
+import { emitLog } from "../telemetry/index.ts";
 import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
@@ -261,6 +264,24 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
   const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
   if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return current;
+}
+
+/**
+ * The runner tools never listed on `runnerId` (moved to it, or pointed at it, while it was away):
+ * listed now that it has connected. Under strict permissions a new listing can end grants, so
+ * running sessions lose them too, as `tools.refresh` does.
+ */
+export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, engine: Pick<Engine, "narrowWorkspaceSessions">, runnerId: string) {
+  const rows = await db
+    .select()
+    .from(toolsTable)
+    .where(and(eq(toolsTable.kind, "runner"), eq(toolsTable.runnerId, runnerId), isNull(toolsTable.refreshedAt)));
+  if (!rows.length) return;
+  for (const row of rows) await refreshRunnerActions(db, hub, row);
+  // A runner is one workspace's.
+  const { workspaceId } = rows[0]!;
+  if (await strictPermissionsOf(db, workspaceId)) await engine.narrowWorkspaceSessions(workspaceId, db);
+  emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": rows.length });
 }
 
 /** Lists the tool's actions again, however it is reached. */
