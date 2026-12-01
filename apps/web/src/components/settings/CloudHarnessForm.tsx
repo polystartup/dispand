@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { cloudErrors, cloudInput, NO_EFFORT } from "./cloud-harness-input.ts";
+import { BudgetAsk, HarnessPrice, useSpendingAsks } from "./HarnessPrice.tsx";
 import type { Harness } from "./HarnessSheet.tsx";
 import { FormField } from "./parts.tsx";
 
@@ -48,7 +49,8 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
   const create = useMutation(orpc.harnesses.create.mutationOptions());
   const update = useMutation(orpc.harnesses.update.mutationOptions());
   const del = useMutation(orpc.harnesses.delete.mutationOptions());
-  const busy = create.isPending || update.isPending || del.isPending;
+  const asks = useSpendingAsks(harness?.id, kind, model.trim());
+  const busy = create.isPending || update.isPending || del.isPending || asks.writing;
 
   const keySet = harness?.apiKeySet === true && !clearKey;
   // A saved harness lists with its stored key until the form changes where it points or the key.
@@ -82,10 +84,9 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
   async function save() {
     setError(null);
     setAttempted(true);
-    if (Object.keys(cloudErrors(input, harness, t, i18n)).length) return;
+    if (Object.keys(cloudErrors(input, harness, t, i18n)).length || !asks.valid) return;
     try {
-      const saved = harness ? await update.mutateAsync({ ...input, id: harness.id }) : await create.mutateAsync(input);
-      onSaved(saved, !harness);
+      onSaved(await asks.save({ create: () => create.mutateAsync(input), update: (id) => update.mutateAsync({ ...input, id }) }, input.model), !harness);
     } catch (e) {
       setError(refusal(e, t("sheet.saveFailed"), ["BAD_REQUEST"]));
     }
@@ -198,6 +199,8 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
         )}
       </FormField>
 
+      {kind === "openai-compatible" && model.trim() && <HarnessPrice model={model.trim()} asks={asks} attempted={attempted} />}
+
       <FormField label={t("cloud.systemPrompt")} htmlFor="harness-system-prompt" hint={t("cloud.systemPromptHint")} error={errors.systemPrompt}>
         <Textarea id="harness-system-prompt" value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} rows={3} />
       </FormField>
@@ -225,6 +228,8 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
           </Select>
         </FormField>
       )}
+
+      <BudgetAsk asks={asks} attempted={attempted} />
 
       {error && (
         <p role="alert" className="text-[13px] text-danger">

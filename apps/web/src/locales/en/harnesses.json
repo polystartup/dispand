@@ -118,6 +118,23 @@
     "low": "Low",
     "medium": "Medium",
     "high": "High",
+    "prices": "Prices of {{model}}, per million tokens",
+    "priceList": "List price",
+    "priceRates": "Its own prices",
+    "priceFree": "This endpoint doesn’t charge",
+    "priceListHint": "Counted at the list price, or at the dearest list price for a model the list doesn’t have.",
+    "priceNotSet": "Price not set: estimated at {{input}} / {{output}}",
+    "priceValues": "{{input}} input, {{output}} output, {{cacheRead}} cache read, {{cacheWrite}} cache write",
+    "rate": {
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write"
+    },
+    "invalidPrice": "Enter each price in dollars, with up to six decimals.",
+    "budget": "Monthly budget for this workspace",
+    "budgetHint": "Set to {{amount}} until you change it. When it is reached, this workspace’s work pauses until the month resets; none is lost.",
+    "invalidBudget": "An amount in dollars, up to {{max}}",
     "invalid": {
       "name": "Enter a name of at most 100 characters.",
       "baseUrl": "Enter an http:// or https:// address.",

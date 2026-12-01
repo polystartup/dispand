@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
+import "../../test/jsdom-shims.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn() }));
 const { fake } = await import("../../test/fake-api.ts");
-const { runnerRow } = await import("../../test/fixtures.ts");
+const { cloudHarness, runnerRow } = await import("../../test/fixtures.ts");
+const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { HarnessSheet } = await import("./HarnessSheet.tsx");
 
 afterEach(() => {
@@ -33,4 +37,45 @@ test("HarnessSheet › the bypass hint follows the runner's kind: its container'
     if (kind === "unknown") expect(hint).toContain("in a container, in /var/lib/dispand-runner/.config/dispand-runner/config.json");
     cleanup();
   }
+});
+
+test("HarnessSheet › an existing OpenAI-compatible harness can be marked as not charging", async () => {
+  const local = cloudHarness({
+    id: "harness_local",
+    name: "Local",
+    kind: "openai-compatible",
+    model: "qwen",
+    baseUrl: "http://localhost:8080/v1",
+    apiKeySet: false,
+  });
+  fake.spending.prices.mockResolvedValue([
+    {
+      id: "harness_local",
+      name: "Local",
+      kind: "openai-compatible",
+      models: [
+        {
+          model: "qwen",
+          rates: { input: 60_000_000, output: 270_000_000, cacheRead: 6_000_000, cacheWrite: 60_000_000 },
+          set: false,
+          free: false,
+          notSet: true,
+        },
+      ],
+    },
+  ]);
+  fake.harnesses.update.mockResolvedValue(local);
+  const onSaved = vi.fn();
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "manager" }]} w="w">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <HarnessSheet harness={local} runners={[]} onClose={() => {}} onSaved={onSaved} />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("radio", { name: "This endpoint doesn’t charge" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(local, false));
+  expect(fake.spending.setPrice).toHaveBeenCalledWith({ harnessId: "harness_local", model: "qwen", price: { free: true } });
 });

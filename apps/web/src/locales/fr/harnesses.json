@@ -118,6 +118,23 @@
     "low": "Faible",
     "medium": "Moyen",
     "high": "Élevé",
+    "prices": "Prix de {{model}}, par million de jetons",
+    "priceList": "Prix public",
+    "priceRates": "Ses propres prix",
+    "priceFree": "Ce point d’accès ne facture rien",
+    "priceListHint": "Compté au prix public, ou au prix public le plus cher pour un modèle que la liste n’a pas.",
+    "priceNotSet": "Prix non fixé : estimé à {{input}} / {{output}}",
+    "priceValues": "{{input}} en entrée, {{output}} en sortie, {{cacheRead}} en lecture de cache, {{cacheWrite}} en écriture de cache",
+    "rate": {
+      "input": "Entrée",
+      "output": "Sortie",
+      "cacheRead": "Lecture de cache",
+      "cacheWrite": "Écriture de cache"
+    },
+    "invalidPrice": "Saisissez chaque prix en dollars, avec au plus six décimales.",
+    "budget": "Budget mensuel de cet espace de travail",
+    "budgetHint": "Fixé à {{amount}} tant que vous ne le changez pas. Une fois atteint, le travail de cet espace de travail est en pause jusqu’à la remise à zéro du mois ; rien n’est perdu.",
+    "invalidBudget": "Un montant en dollars, jusqu’à {{max}}",
     "invalid": {
       "name": "Saisissez un nom de 100 caractères au plus.",
       "baseUrl": "Saisissez une adresse http:// ou https://.",
