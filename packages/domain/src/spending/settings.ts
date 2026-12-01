@@ -1,4 +1,6 @@
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
@@ -75,8 +77,44 @@ export type Change =
 /** A model's price as a manager set it: its rates, `free`, or null for the list price. */
 export type ModelPrice = Rates | { free: true } | null;
 
-/** Tells a change: logged and counted by its kind. */
-function changed(change: Change): Change {
+/** A price's four rates as `budget.set` keeps them, `suffix` naming the before's: none for the list price. */
+const rateDetails = (price: ModelPrice, suffix: "" | "Before") => {
+  if (!price) return {};
+  const r = "free" in price ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } : price;
+  return {
+    [`inputPrice${suffix}`]: r.input,
+    [`outputPrice${suffix}`]: r.output,
+    [`cacheReadPrice${suffix}`]: r.cacheRead,
+    [`cacheWritePrice${suffix}`]: r.cacheWrite,
+  };
+};
+
+/** What `budget.set` records of a change: its values before and after, none left out for "none". */
+function detailsOf(change: Change): AuditDetails {
+  switch (change.setting) {
+    case "budget":
+      return { setting: "budget", scope: "workspace", period: "month", before: change.before?.cents, after: change.after?.cents };
+    case "stemBudget":
+      return { setting: "budget", scope: "stem", period: change.after.period, before: change.before.cents, after: change.after.cents };
+    case "jobLimit":
+      return { setting: "job-limit", scope: "workspace", before: change.before, after: change.after };
+    case "timeZone":
+      return { setting: "time-zone", timeZone: change.after, timeZoneBefore: change.before };
+    case "price":
+      return { setting: "price", harnessId: change.harnessId, model: change.model, ...rateDetails(change.after, ""), ...rateDetails(change.before, "Before") };
+  }
+}
+
+/** Records a change in its transaction: `budget.set` by the person who made it, and its count and log by kind. */
+async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
+  await recordAudit(tx, {
+    workspaceId: at.workspaceId,
+    ownerId: at.by,
+    actor: { type: "user", userId: at.by },
+    action: "budget.set",
+    resource: { type: "budget" },
+    details: detailsOf(change),
+  });
   counts.counter("dispand.spending.set", { description: "Spending settings people changed" }).add(1, { "dispand.spending.setting": change.setting });
   emitLog("spending", "info", "spending setting changed", { "dispand.spending.setting": change.setting });
   return change;
@@ -100,21 +138,21 @@ async function putLimit(tx: Tx, at: Setter, { kind, scope, period, cents }: Limi
 export async function setWorkspaceBudget(tx: Tx, at: Setter, cents: number | null): Promise<Change> {
   const before = (await limitsOf(tx, at.workspaceId)).budget;
   await putLimit(tx, at, { kind: "budget", scope: "workspace", period: "month", cents });
-  return changed({ setting: "budget", before, after: cents === null ? null : { cents, period: "month" } });
+  return changed(tx, at, { setting: "budget", before, after: cents === null ? null : { cents, period: "month" } });
 }
 
 /** Stem's budget, for each person's Stem on its own: always set, so never none. */
 export async function setStemBudget(tx: Tx, at: Setter, budget: Budget): Promise<Change> {
   const before = (await limitsOf(tx, at.workspaceId)).stem;
   await putLimit(tx, at, { kind: "budget", scope: "stem", period: budget.period, cents: budget.cents });
-  return changed({ setting: "stemBudget", before, after: budget });
+  return changed(tx, at, { setting: "stemBudget", before, after: budget });
 }
 
 /** The limit per Job of the workspace's Jobs whose agent and trigger set none. */
 export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Change> {
   const before = (await limitsOf(tx, at.workspaceId)).jobLimitCents;
   await putLimit(tx, at, { kind: "jobLimit", scope: "workspace", period: null, cents });
-  return changed({ setting: "jobLimit", before, after: cents });
+  return changed(tx, at, { setting: "jobLimit", before, after: cents });
 }
 
 /**
@@ -124,7 +162,8 @@ export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Ch
 export async function budgetZone(db: Db, zone: string, now: Date): Promise<string | null> {
   if (!knownTimezone(zone)) return null;
   const named = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
-  if (!/^[A-Za-z]/.test(named)) return null;
+  // A place's zone ("Europe/Paris") or UTC, as the Audit keeps it: no offset, no abbreviation ("CET").
+  if (named !== "UTC" && !/^[A-Za-z][^/]*\//.test(named)) return null;
   // Every period is cut in the database, which must know it too.
   return periodOf(db, "month", named, now).then(
     () => named,
@@ -157,7 +196,7 @@ export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): 
         gt(spending.periodEnd, now),
       ),
     );
-  return changed({ setting: "timeZone", before, after: zone });
+  return changed(tx, at, { setting: "timeZone", before, after: zone });
 }
 
 /** A cloud harness of the workspace, or none. */
@@ -199,7 +238,7 @@ export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: str
       .values({ harnessId, model, ...rates, setBy: at.by })
       .onConflictDoUpdate({ target: [modelPrices.harnessId, modelPrices.model], set: { ...rates, setBy: at.by } });
   }
-  return changed({ setting: "price", harnessId, model, before, after: price });
+  return changed(tx, at, { setting: "price", harnessId, model, before, after: price });
 }
 
 /**
