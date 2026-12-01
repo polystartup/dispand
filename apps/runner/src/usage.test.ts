@@ -294,11 +294,11 @@ test("the store keeps each CLI session's totals in a file of its own, and nothin
   const dir = join(mkdtempSync(join(tmpdir(), "usage-")), "usage");
   const store = usageStore(dir);
   const totals = { "claude-sonnet-5-5": { input: 1, cacheRead: 2, cacheWrite5m: 3, cacheWrite1h: 4, output: 5 } };
-  store.save("5e65e003-9f74-4ba8-a8e3-2e2916492c7e", totals);
+  store.save("0b6e3c2a-1d4f-4e8a-9c7b-5a2f8e1d3c90", totals);
   store.save("../escape", totals);
-  expect(store.load("5e65e003-9f74-4ba8-a8e3-2e2916492c7e")).toEqual(totals);
+  expect(store.load("0b6e3c2a-1d4f-4e8a-9c7b-5a2f8e1d3c90")).toEqual(totals);
   expect(store.load("../escape")).toEqual({});
   expect(store.load("never-saved")).toEqual({});
-  expect(readdirSync(dir)).toEqual(["5e65e003-9f74-4ba8-a8e3-2e2916492c7e.json"]);
+  expect(readdirSync(dir)).toEqual(["0b6e3c2a-1d4f-4e8a-9c7b-5a2f8e1d3c90.json"]);
   expect(statSync(join(dir, readdirSync(dir)[0]!)).mode & 0o777).toBe(0o600);
 });
