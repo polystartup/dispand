@@ -152,10 +152,10 @@ import {
 } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
-import { budgetHolds, callHeld, type Hold, heldBy } from "../spending/holds.ts";
+import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
 import { byOf, type HeldBy, recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
-import { agentNameOf, type Applying } from "../spending/scopes.ts";
+import { agentNameOf, type Applying, stepOf } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -2260,9 +2260,15 @@ export class Engine {
     // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
     const going = new Map<string, { ws: string; by: HeldBy; runIds: Set<string> }>();
     for (const { id, runId, sessionId, workspaceId: ws, mark } of held) {
-      if (await budgetHolds(this.db, id)) continue;
+      const holds = await heldBy(this.db, id);
+      if (holds) {
+        await this.remark(id, ws, mark, holds);
+        continue;
+      }
       resumed++;
-      const by: HeldBy = mark?.paused === "jobLimit" ? { scope: "job" } : (mark?.by ?? { scope: "workspace", period: "month" });
+      const agentId = mark?.paused === "jobLimit" ? (await stepOf(this.db, id))?.agentId : null;
+      const by: HeldBy =
+        mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
       const key = JSON.stringify([ws, by]);
       if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
       going.get(key)!.runIds.add(runId);
@@ -2278,6 +2284,29 @@ export class Engine {
     }
     for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
     return resumed;
+  }
+
+  /**
+   * A step a limit still holds, but another than its mark names (its limit per Job raised while a
+   * budget has no room, or another budget now the first): the mark follows what holds it, and a
+   * budget newly holding it is told reached, so the counts and the words read what holds it now.
+   */
+  private async remark(stepId: string, workspaceId: string, mark: PendingAction | null, holds: Held) {
+    const first = holds.hold === "budget" ? holds.by[0]! : null;
+    const by = first ? { ...byOf(first), ...(await agentNameOf(this.db, first)) } : undefined;
+    if (mark?.paused === holds.hold && JSON.stringify(mark.by ?? null) === JSON.stringify(by ?? null)) return;
+    const [step] = await this.db
+      .update(stepRuns)
+      .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
+      .where(and(eq(stepRuns.id, stepId), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
+      .returning();
+    if (!step) return;
+    this.publish([
+      { type: "step", step: stepView(step) },
+      ...(holds.hold === "budget"
+        ? [{ type: "reached" as const, runId: step.runId, workspaceId, budgets: holds.by, ...(mark?.need !== undefined ? { need: mark.need } : {}) }]
+        : []),
+    ]);
   }
 
   /**

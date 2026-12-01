@@ -26,7 +26,7 @@ export type ResumedWhy = "reset" | "raise" | "removal" | "top-up";
 export type JobSpend = { limitMicros: number; spentMicros: number };
 
 /** Whose budget a row is about, as the step's mark keeps it (`PendingAction.by`); `job` for a limit per Job. */
-export type HeldBy = { scope: "workspace" | "agent" | "stem"; id?: string; period: BudgetPeriod } | { scope: "job" };
+export type HeldBy = { scope: "workspace" | "agent" | "stem"; id?: string; period: BudgetPeriod } | { scope: "job"; agentId?: string };
 
 /**
  * A step newly held by a budget (`scope`: whose, the workspace's by default), or by its limit per
@@ -168,7 +168,8 @@ export async function recordResumed(db: Db, workspaceId: string, by: HeldBy, job
     workspaceId,
     ownerId: null,
     actor: by.scope === "stem" ? { type: "stem" } : { type: "scheduler" },
-    agentId: by.scope === "agent" ? (by.id ?? null) : null,
+    // An agent's budget, or the limit per Job of the agent whose Jobs go on.
+    agentId: by.scope === "agent" ? (by.id ?? null) : by.scope === "job" ? (by.agentId ?? null) : null,
     action: "budget.resumed",
     resource: { type: "budget" },
     details: { scope: by.scope, ...("period" in by ? { period: by.period } : {}), why, jobs },

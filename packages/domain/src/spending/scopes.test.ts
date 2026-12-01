@@ -7,6 +7,7 @@ import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
+import { recordResumed } from "./audit.ts";
 import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, jobLimitOf } from "./reservations.ts";
@@ -221,4 +222,38 @@ test("scopes › a Stem's pause writes no person, Job or amount in the workspace
   await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 10_000 }, { context: withEngine });
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
   expect(model.inputs).toHaveLength(2);
+});
+
+test("scopes › a step paused at its limit per Job, then held by a budget once that limit is raised, is marked with the budget", async () => {
+  const { context, harness, a } = await workspace();
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  const job = await step(context, harness.id, "job", { agentId: a });
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "jobLimit", need: 1_000 } })
+    .where(eq(stepRuns.id, job));
+  // $6 spent: past its $5 limit per Job, and past the workspace's $0.01.
+  await bill(context, harness, job, 6_000_000);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1 }, { context: { ...context, engine } });
+  await context.db
+    .insert(spendingLimits)
+    .values({ id: "lim_job", workspaceId: context.workspaceId, kind: "jobLimit", scope: "workspace", amountCents: 100_000 });
+  expect(await engine.releaseBudgets(context.workspaceId)).toBe(0);
+  await engine.idle();
+  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, job)))[0]!.pendingAction).toEqual({
+    kind: "start",
+    paused: "budget",
+    need: 1_000,
+    by: { scope: "workspace", period: "month" },
+  });
+  expect(await waitingCounts(context.db, context.workspaceId, { scope: "workspace", period: "month" })).toMatchObject({ jobs: 1 });
+});
+
+test("audit › work a limit per Job held, going on, names the agent whose limit it was", async () => {
+  const { context, a } = await workspace();
+  await recordResumed(context.db, context.workspaceId, { scope: "job", agentId: a }, 2, "raise");
+  expect(await context.db.select({ agentId: audit.actorAgentId, details: audit.details }).from(audit).where(eq(audit.action, "budget.resumed"))).toEqual([
+    { agentId: a, details: { scope: "job", why: "raise", jobs: 2 } },
+  ]);
 });
