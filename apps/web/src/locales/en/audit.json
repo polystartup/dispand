@@ -1,6 +1,6 @@
 {
   "title": "Audit",
-  "subtitle": "What your agents did, when, and how it ended. Ids, names and counts only: never what they read or wrote.",
+  "subtitle": "What your agents did, when, and how it ended. Ids, names, counts and amounts only: never what they read or wrote.",
   "failed": "Could not load Audit.",
   "emptyTitle": "Nothing recorded yet",
   "emptyText": "What your agents do shows up here.",
@@ -14,7 +14,8 @@
     "unattended": "An agent, unattended",
     "deletedAgent": "A deleted agent",
     "anAgent": "An agent",
-    "itsJob": "its Job"
+    "itsJob": "its Job",
+    "stem": "A Stem"
   },
   "trace": {
     "label": "Trace",
@@ -26,6 +27,9 @@
       "queued": "Job queued for its harness",
       "grantIssued": "Job granted its subscriber's subscription",
       "paused": "Job paused: its subscription can't be used",
+      "paused_budget": "Job paused at a budget",
+      "paused_jobLimit": "Job paused at its limit per Job",
+      "paused_stem": "A Stem's Job paused at its budget",
       "started": "Job started",
       "turn": "Job turn activity changed",
       "turnInterrupt": "Stop requested for a Job response",
@@ -99,6 +103,20 @@
     },
     "profile": {
       "updated": "Profile updated"
+    },
+    "budget": {
+      "set": "Spending setting changed",
+      "warned": "Workspace budget 80% spent",
+      "reached": "Budget reached",
+      "reached_stem": "A Stem reached its budget",
+      "answered": "Budget item answered",
+      "answered_stem": "A Stem's budget item answered",
+      "stopped": "Paused work stopped or dropped",
+      "stopped_stem": "A Stem's paused work stopped",
+      "resumed": "Paused work went on",
+      "resumed_stem": "A Stem's paused work went on",
+      "jobLimitReached": "Job reached its limit per Job",
+      "jobLimitAnswered": "Limit per Job answered"
     }
   },
   "resource": {
@@ -120,7 +138,8 @@
     "memory": "Memory",
     "artifact": "Artifact",
     "workspace": "Workspace",
-    "user": "Person"
+    "user": "Person",
+    "budget": "Budget"
   },
   "detail": {
     "agentId": "Agent id",
@@ -172,7 +191,30 @@
     "to": "Asked",
     "hop": "Hop",
     "from": "From",
-    "hops": "People asked"
+    "hops": "People asked",
+    "limit": "Limit",
+    "spent": "Spent",
+    "subscriptionUse": "Of which subscription use",
+    "before": "Before",
+    "after": "After",
+    "topUp": "Top-up",
+    "reserve": "Next call up to",
+    "inputPrice": "Input price",
+    "outputPrice": "Output price",
+    "cacheReadPrice": "Cache read price",
+    "cacheWritePrice": "Cache write price",
+    "inputPriceBefore": "Input price before",
+    "outputPriceBefore": "Output price before",
+    "cacheReadPriceBefore": "Cache read price before",
+    "cacheWritePriceBefore": "Cache write price before",
+    "model": "Model",
+    "setting": "Setting",
+    "period": "Period",
+    "timeZone": "Time zone",
+    "timeZoneBefore": "Time zone before",
+    "why": "Went on after",
+    "answer": "Answer",
+    "via": "Through"
   },
   "filters": {
     "label": "Filter Audit",
@@ -204,7 +246,8 @@
     "memory": "Memory writes",
     "plugin": "Plugin changes",
     "workspace": "Workspace access",
-    "profile": "Profile"
+    "profile": "Profile",
+    "budget": "Budgets"
   },
   "openInAudit": "Open in Audit"
 }

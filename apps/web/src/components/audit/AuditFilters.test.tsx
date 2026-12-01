@@ -83,6 +83,18 @@ test("the page's URL parameters keep valid filters and drop bad ones, impossible
     actorType: "user",
     resourceType: "table",
   });
-  for (const actorType of ["job", "agent", "scheduler"]) expect(parse({ actorType })).toEqual({ actorType });
+  for (const actorType of ["job", "agent", "scheduler", "stem"]) expect(parse({ actorType })).toEqual({ actorType });
   expect(parse({ action: "nope", result: "bad", actorType: "x", resourceType: "y", from: "2026-02-30", to: "yesterday", jobId: "x".repeat(201) })).toEqual({});
+});
+
+test("the Budgets family filters on budget rows, and a Stem's rows by their actor", async () => {
+  const user = userEvent.setup();
+  fake.agents.list.mockResolvedValue([]);
+  const onChange = mount({});
+  await user.selectOptions(screen.getByLabelText("What"), "Budgets");
+  expect(onChange).toHaveBeenLastCalledWith({ action: "budget" });
+  await user.selectOptions(screen.getByLabelText("On what"), "Budget");
+  expect(onChange).toHaveBeenLastCalledWith({ resourceType: "budget" });
+  await user.selectOptions(screen.getByLabelText("Who"), "A Stem");
+  expect(onChange).toHaveBeenLastCalledWith({ actorType: "stem" });
 });
