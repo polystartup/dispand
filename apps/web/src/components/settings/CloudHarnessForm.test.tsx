@@ -241,3 +241,45 @@ test("CloudHarnessForm › an existing endpoint keeps its prices, sent in millio
     price: { input: 500_000, output: 1_250_000, cacheRead: 50_000, cacheWrite: 625_000 },
   });
 });
+
+test("CloudHarnessForm › pointed at another address, an endpoint starts again from the list price", async () => {
+  const harness = cloudHarness({ id: "harness_5", kind: "openai-compatible", model: "qwen", baseUrl: "http://localhost:8080/v1", apiKeySet: false });
+  fake.spending.prices.mockResolvedValue([
+    {
+      id: "harness_5",
+      name: "Local",
+      kind: "openai-compatible",
+      models: [{ model: "qwen", rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, set: true, free: true, notSet: false }],
+    },
+  ]);
+  fake.spending.workspace.mockResolvedValue(limits(true));
+  fake.harnesses.update.mockResolvedValue({ ...harness, baseUrl: "https://gateway.example.com/v1" });
+  const { user, onSaved } = formAs("owner", harness);
+  expect(await screen.findByRole("radio", { name: "This endpoint doesn’t charge", checked: true })).toBeTruthy();
+  const address = screen.getByLabelText("Base URL");
+  await user.clear(address);
+  await user.type(address, "https://gateway.example.com/v1");
+  expect(screen.getByRole("radio", { name: "List price", checked: true })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(fake.spending.setPrice).not.toHaveBeenCalled();
+});
+
+test("CloudHarnessForm › a harness made before its budget was refused is updated on the next save, never made twice", async () => {
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  const saved = cloudHarness({ id: "harness_6" });
+  fake.harnesses.create.mockResolvedValue(saved);
+  fake.harnesses.update.mockResolvedValue(saved);
+  fake.spending.setBudget.mockRejectedValueOnce(new Error("Couldn't set the budget."));
+  const { user, onSaved } = formAs("owner");
+  await screen.findByRole("textbox", { name: "Monthly budget for this workspace" });
+  await user.type(screen.getByLabelText("Name"), "Claude API");
+  await user.type(screen.getByLabelText("API key"), "sk-secret");
+  await user.click(screen.getByRole("button", { name: "Create harness" }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(onSaved).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Create harness" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
+  expect(fake.harnesses.create).toHaveBeenCalledTimes(1);
+  expect(fake.harnesses.update).toHaveBeenCalledWith(expect.objectContaining({ id: "harness_6" }), expect.anything());
+});

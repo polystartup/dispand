@@ -49,8 +49,8 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
   const create = useMutation(orpc.harnesses.create.mutationOptions());
   const update = useMutation(orpc.harnesses.update.mutationOptions());
   const del = useMutation(orpc.harnesses.delete.mutationOptions());
-  const asks = useSpendingAsks(harness?.id, kind, model.trim());
-  const busy = create.isPending || update.isPending || del.isPending || asks.writing;
+  const asks = useSpendingAsks(harness, kind, baseUrl, model.trim());
+  const busy = create.isPending || update.isPending || del.isPending || asks.busy;
 
   const keySet = harness?.apiKeySet === true && !clearKey;
   // A saved harness lists with its stored key until the form changes where it points or the key.

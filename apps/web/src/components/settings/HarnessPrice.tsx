@@ -22,10 +22,11 @@ export function useSavedPrice(harnessId: string | undefined, model: string): Sav
   return prices.data?.find((h) => h.id === harnessId)?.models.find((m) => m.model === model);
 }
 
-/** A typed rate in millionths of a dollar per million tokens: dollars with up to six decimals after a "." or a ","; null otherwise. */
+/** A typed rate in millionths of a dollar per million tokens: dollars with up to six decimals after a "." or a ",", up to a million dollars as the server takes; null otherwise. */
 export function parseMicros(text: string): number | null {
-  const parts = /^\s*(\d{1,6})(?:[.,](\d{1,6}))?\s*$/.exec(text);
-  return parts ? Number(parts[1]) * 1_000_000 + Number((parts[2] ?? "").padEnd(6, "0")) : null;
+  const parts = /^\s*(\d{1,7})(?:[.,](\d{1,6}))?\s*$/.exec(text);
+  const micros = parts ? Number(parts[1]) * 1_000_000 + Number((parts[2] ?? "").padEnd(6, "0")) : null;
+  return micros !== null && micros <= 1_000_000_000_000 ? micros : null;
 }
 
 /** The form's choice for a saved price, its rates written in `language`. */
@@ -59,9 +60,12 @@ const DEFAULT_BUDGET_CENTS = 5000;
 /**
  * What a cloud harness's form asks about spending, of whoever manages the workspace: its monthly
  * budget while no person has set or removed it (saving the form sets it), and an OpenAI-compatible
- * endpoint's prices for its model.
+ * endpoint's prices for its model. A harness pointed at another provider or address starts from the
+ * list price: what was said of the old endpoint isn't said of the new one (the server drops it).
  */
-export function useSpendingAsks(harnessId: string | undefined, kind: string, model: string) {
+export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: string } | undefined, kind: string, baseUrl: string, model: string) {
+  const harnessId = harness?.id;
+  const repointed = !!harness && (kind !== harness.kind || baseUrl.trim() !== (harness.baseUrl ?? ""));
   const { i18n } = useTranslation();
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
@@ -69,7 +73,8 @@ export function useSpendingAsks(harnessId: string | undefined, kind: string, mod
   const askBudget = manages && spending.data?.budgetSet === false;
   const [budget, setBudget] = useState(() => amountText(DEFAULT_BUDGET_CENTS, i18n.language));
   const budgetCents = parseCents(budget);
-  const saved = useSavedPrice(harnessId, model);
+  const savedHere = useSavedPrice(harnessId, model);
+  const saved = repointed ? undefined : savedHere;
   const [typed, setPrice] = useState<PriceChoice | null>(null);
   const price = typed ?? choiceOf(saved, i18n.language);
   const priced = kind === "openai-compatible" && manages ? priceInput(price) : null;
@@ -94,7 +99,8 @@ export function useSpendingAsks(harnessId: string | undefined, kind: string, mod
     setPrice,
     priced,
     valid: !(askBudget && budgetCents === null) && priced !== undefined,
-    writing,
+    // Writing, or still reading whether the budget is to be asked for.
+    busy: writing || (manages && spending.isPending),
     /**
      * Saves the harness (`create`, or `update` once it exists) with the budget, in one tick so both
      * name the workspace the tab is in as it is saved, then its model's price, which needs its id.
@@ -103,8 +109,12 @@ export function useSpendingAsks(harnessId: string | undefined, kind: string, mod
       const id = harnessId ?? madeId;
       setWriting(true);
       try {
-        const [result] = await Promise.all([id ? write.update(id) : write.create(), writeBudget()]);
+        const [harnessWrite, budgetWrite] = await Promise.allSettled([id ? write.update(id) : write.create(), writeBudget()]);
+        if (harnessWrite.status === "rejected") throw harnessWrite.reason;
+        const result = harnessWrite.value;
+        // Made, whatever else failed: saved again, it is updated.
         if (!id) setMadeId(result.id);
+        if (budgetWrite.status === "rejected") throw budgetWrite.reason;
         await writePrice(id ?? result.id, savedModel);
         void queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
         return result;
