@@ -67,10 +67,16 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     'if (e.type === "slot") this.keep(inRunScope(this.db, e.runId, () => this.handOver(e.stepId)).catch((err: unknown) => logError("slot hand-over failed", err, { ref: e.stepId }))); ' +
       'else if (e.type === "job") { const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId))); ' +
       'this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId }))); } ' +
-      'else if (e.type === "end") this.endSessions(e.steps); else this.events.publish(runOf(e), e);',
+      'else if (e.type === "end") this.endSessions(e.steps); ' +
+      'else if (e.type === "reached") { const { runId, workspaceId, budgets, need } = e; ' +
+      "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need); })); " +
+      'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId }))); } ' +
+      "else this.events.publish(runOf(e), e);",
     1,
     "re-scoped",
   ],
+  // A budget newly holding a step told reached once its hold commits, in the held run's scope.
+  ["engine/engine.ts", "Engine.publish", 'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));', 1, "re-scoped"],
   // A hand-over retried once the start claim it met settles (`handOverLater`).
   [
     "engine/engine.ts",
