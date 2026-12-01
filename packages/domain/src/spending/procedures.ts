@@ -6,12 +6,15 @@ import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { readableRun } from "../workspace/access.ts";
+import { jobsPast } from "./past.ts";
 import { jobCost, monthReads } from "./reads.ts";
 import {
   budgetZone,
   type Change,
   cloudHarness,
   harnessPrices,
+  setAgentBudget,
+  setAgentJobLimit,
   setJobLimit as writeJobLimit,
   setPrice as writePrice,
   setStemBudget,
@@ -38,7 +41,8 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
-    return context.engine.budgetChanged(tx, at.workspaceId, change.setting === "budget" && change.after === null ? "removal" : "raise");
+    const removed = (change.setting === "budget" || change.setting === "agentBudget") && change.after === null;
+    return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
   });
   await release();
 }
@@ -59,26 +63,63 @@ const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async
 /** Its cloud harnesses' models with their prices. */
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
 
-/** The workspace's monthly budget (null: none), or Stem's budget for each person, per day or per month, which is never none. */
+/**
+ * The workspace's monthly budget (null: none); Stem's budget for each person, per day or per month,
+ * which is never none; or an agent's budget, per day or per month (null: none).
+ */
 const setBudget = managerProcedure
   .use(notJob)
   .input(
     z.discriminatedUnion("scope", [
       z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
       z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
+      z.object({ scope: z.literal("agent"), agentId: z.string(), budget: z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable() }),
     ]),
   )
   .handler(({ input, context }) =>
     changing(context, (tx, at) =>
-      input.scope === "workspace" ? setWorkspaceBudget(tx, at, input.cents) : setStemBudget(tx, at, { cents: input.cents, period: input.period }),
+      input.scope === "workspace"
+        ? setWorkspaceBudget(tx, at, input.cents)
+        : input.scope === "stem"
+          ? setStemBudget(tx, at, { cents: input.cents, period: input.period })
+          : setAgentBudget(tx, at, input.agentId, input.budget),
     ),
   );
 
-/** The workspace's limit per Job, for the Jobs whose agent and trigger set none. */
+/** The workspace's limit per Job, for the Jobs whose agent and trigger set none; or an agent's own (null: the workspace's). */
 const setJobLimit = managerProcedure
   .use(notJob)
-  .input(z.object({ scope: z.literal("workspace"), cents: Cents }))
-  .handler(({ input, context }) => changing(context, (tx, at) => writeJobLimit(tx, at, input.cents)));
+  .input(
+    z.discriminatedUnion("scope", [
+      z.object({ scope: z.literal("workspace"), cents: Cents }),
+      z.object({ scope: z.literal("agent"), agentId: z.string(), cents: Cents.nullable() }),
+    ]),
+  )
+  .handler(({ input, context }) =>
+    changing(context, (tx, at) => (input.scope === "workspace" ? writeJobLimit(tx, at, input.cents) : setAgentJobLimit(tx, at, input.agentId, input.cents))),
+  );
+
+/**
+ * How many running Jobs have spent `cents` or more under a limit per Job's subject: the ones that
+ * lowering it to `cents` holds at their next model call, for the form to say before it saves. Only
+ * among the runs the reader may read: another person's workflow runs and Assistant are theirs alone.
+ */
+const pastJobLimit = memberProcedure
+  .input(
+    z.object({
+      subject: z.discriminatedUnion("scope", [z.object({ scope: z.literal("workspace") }), z.object({ scope: z.literal("agent"), agentId: z.string() })]),
+      cents: Cents,
+    }),
+  )
+  .handler(async ({ input, context }) => ({
+    jobs: await jobsPast(
+      context.db,
+      context.access.workspaceId,
+      input.subject,
+      input.cents,
+      readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+    ),
+  }));
 
 /** The time zone its days and months are counted in: a named zone, never an offset. */
 const setTimeZone = managerProcedure
@@ -111,4 +152,4 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
-export const spending = { workspace, month, job, prices, setBudget, setJobLimit, setTimeZone, setPrice };
+export const spending = { workspace, month, job, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice };

@@ -902,6 +902,7 @@
     }
   },
   "spending": {
+    "stemAgent": "Stem n’a ni budget ni limite par Job à lui : changez plutôt le budget de Stem par personne.",
     "waitingForBudget": "En attente : l’espace de travail a atteint son budget mensuel"
   }
 }
