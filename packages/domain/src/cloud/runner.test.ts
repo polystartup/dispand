@@ -49,14 +49,14 @@ function fakeTools(hold = false) {
 
 const lastTool = (items: ChatItem[]) => items.findLast((i) => i.role === "tool") as Extract<ChatItem, { role: "tool" }>;
 
-async function cloudChat(model: ReturnType<typeof fakeModel>, tools = fakeTools().tools) {
+async function cloudChat(model: ReturnType<typeof fakeModel>, tools = fakeTools().tools, reserve?: ConstructorParameters<typeof CloudRunner>[2]["reserve"]) {
   const empty = (agentId: string): WorkflowDef => {
     const def = chat(agentId);
     return { ...def, trigger: { ...def.trigger, field: { ...def.trigger.field, prompt: "" } } as WorkflowDef["trigger"] };
   };
   const { context, workflow } = await setup(empty, { client: model.client });
   // One runner drives the session, as in the app: the engine's own.
-  const runner = new CloudRunner(context.db, context.secrets, { client: model.client, tools });
+  const runner = new CloudRunner(context.db, context.secrets, { client: model.client, tools, ...(reserve ? { reserve } : {}) });
   const engine = new Engine(context.db, new RoutingAdapter(context.db, new CliHarnessAdapter(context.db, context.hub, context.secrets), runner), runner);
   onTestFinished(() => engine.stop());
   runner.onEvent((sessionId, event, seq) => engine.onCloudEvent(sessionId, event, seq));
@@ -1181,6 +1181,27 @@ test("a call a stop cuts before any usage or text is still counted, estimated fr
   const [row] = await context.db.select().from(spendingCalls);
   expect(row).toMatchObject({ estimated: true, outputTokens: 0 });
   expect(row!.inputTokens).toBeGreaterThan(0);
+});
+
+test("a call stopped while it reserves is neither sent nor counted", async () => {
+  let release!: () => void;
+  const reserving = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let asked = 0;
+  const model = fakeModel(say("Late."));
+  const { runner, sessionId, session, context } = await cloudChat(model, fakeTools().tools, async () => {
+    asked++;
+    await reserving;
+    return { kind: "go", id: null };
+  });
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(asked).toBe(1));
+  expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
+  release();
+  await runner.close();
+  expect(model.inputs).toHaveLength(0);
+  expect(await context.db.select().from(spendingCalls)).toEqual([]);
 });
 
 test("a call whose provider reports no usage is estimated from its size and flagged", async () => {

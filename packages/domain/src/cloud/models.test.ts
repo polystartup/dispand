@@ -82,4 +82,10 @@ test("a refused cap is told from other refusals by the provider's words", () => 
   expect(capRefused({ status: 400, message: "Invalid 'max_output_tokens': integer above maximum value." })).toBe(true);
   expect(capRefused({ status: 400, message: "Unrecognized request argument supplied: stream_options" })).toBe(false);
   expect(capRefused({ status: 429, message: "max_tokens per minute exceeded" })).toBe(false);
+  // A prompt too long names a maximum too, but no cap: the runner shrinks the prompt instead.
+  expect(capRefused({ status: 400, message: "This model's maximum context length is 128000 tokens. However, your messages resulted in 130123 tokens." })).toBe(
+    false,
+  );
+  expect(capRefused({ status: 400, message: "The input token count exceeds the maximum number of tokens allowed." })).toBe(false);
+  expect(capRefused({ status: 400, code: "context_length_exceeded", message: "max_tokens and the input exceed the model's maximum." })).toBe(false);
 });

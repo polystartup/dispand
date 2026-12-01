@@ -729,6 +729,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         return gate.kind === "held" ? "held" : undefined;
       }
       execution.reservation = gate.id;
+      // Stopped while it reserved: nothing is sent, so nothing is counted; its reservation is given back as it ends.
+      execution.controller.signal.throwIfAborted();
       sentTokens = fit.tokens;
       at = new Date();
       turn = await modelCall(harness.kind, id, fit.omitted, () =>
