@@ -43,12 +43,14 @@ const KEPT_MODELS = 50;
 
 /**
  * A Claude Code model's id, as both its frames and its totals name it: its totals keep a requested
- * context suffix (`claude-sonnet-4-6[1m]`) its frames never have.
+ * context suffix (`claude-sonnet-4-6[1m]`) its frames never have, and its frames name the dated
+ * id (`claude-haiku-4-5-20251001`) of an alias its totals keep (`claude-haiku-4-5`).
  */
 const keyOf = (name: string) =>
   name
     .slice(0, 2 * MAX_USAGE_MODEL)
     .replace(/\[[^[\]]*\]$/, "")
+    .replace(/-\d{8}$/, "")
     .slice(0, MAX_USAGE_MODEL);
 
 /** Claude Code marks frames it made itself, which no call used, with this model. */

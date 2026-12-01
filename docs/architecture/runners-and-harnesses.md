@@ -182,8 +182,10 @@
     (input, cache reads and writes, of them the 1-hour ones) and its `message_delta` (output).
     Subagents' and the CLI's own calls (a session's title) send no frame: at each result, what
     its cumulative `modelUsage` holds beyond what was reported goes out per model, which also
-    brings a cut call's output. Both name a model by the same id, a model alias resolved (checked
-    on Claude Code 2.1.332 with `sonnet`, `opus`, `haiku` and `sonnet[1m]`). That sum starts from a resumed transcript's saved totals, so
+    brings a cut call's output. Both name a model by the same id once a context suffix (`[1m]`, in
+    the totals) and a date (`-20251001`, in the frames of a model asked by its undated id, such as
+    `claude-haiku-4-5`) are taken off; a short alias (`sonnet`, `opus`, `haiku`) is resolved alike
+    in both (checked on Claude Code 2.1.332). That sum starts from a resumed transcript's saved totals, so
     what each CLI session reported is kept in the runner's state (`usage/<CLI session>.json`,
     never the run folder, which its agent can write) and a resume starts from it. They are saved
     as each report goes into the backlog: a report the backlog loses (a full one, or a crash before

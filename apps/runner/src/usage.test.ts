@@ -216,6 +216,19 @@ test("claude › a model whose totals keep a context suffix its frames don't is 
   expect(reports[0]!.models[0]!.model).toBe("claude-sonnet-4-6");
 });
 
+test("claude › a model whose frames name its dated id and whose totals name its alias is counted once", () => {
+  const reports: Usage[] = [];
+  const meter = claudeUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  meter.started("msg_1", "claude-haiku-4-5-20251001", { input_tokens: 10 });
+  meter.ended(5);
+  meter.result({ "claude-haiku-4-5": { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } });
+  expect(reports).toHaveLength(1);
+  expect(summed(reports)).toEqual({ "claude-haiku-4-5": { input: 10, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 5 } });
+});
+
 test("claude › a model's totals under both its names are summed before what was reported is taken out", () => {
   const reports: Usage[] = [];
   const meter = claudeUsage(
