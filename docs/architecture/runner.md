@@ -69,6 +69,19 @@
   runner's and the CLI's config out of every root and working directory. `install.sh` writes the unit
   where the user manager looks (its `XDG_CONFIG_HOME`, else `~/.config`) and passes the
   runner's config dir with `--config`.
+- **Usage reports and holds (protocol 42):** a session reports the tokens its CLI's calls used
+  in `usage` events, before the end of the turn they belong to: per model, the counts since its
+  last report (uncached input, cache reads, cache writes and of them those kept an hour, output
+  with reasoning), how the CLI reached the model (`key`: an API key or a cloud's credentials;
+  `plan`: a subscription) and `estimated` for a call the CLI never reported. Counts and kinds
+  only: the one string is a model id, which no word fits (`USAGE_MODEL`); `protocolEvents`
+  rewrites any other character, bounds each count and splits a report past 20 models, so no
+  report is ever dropped. The server holds a session with an untargeted `session.interrupt`
+  carrying `hold` (`budget` or `jobLimit`): the session cuts its running turn, starts no other,
+  and says so with a `turn-end` marked `held`, at once when no turn ran. Once that comes no call
+  is in flight: a `session.stop` then ends the session with `session-ended` alone, no `error`,
+  as nothing failed, and its transcript can be resumed. 42 is the first protocol whose runners
+  report usage: the hub turns older ones away.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

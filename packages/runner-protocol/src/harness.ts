@@ -102,6 +102,37 @@ export const SESSION_ALREADY_RUNNING = { type: "error", kind: "already-running",
  */
 export const GRANT_ENDED = "this action's personal grant ended";
 
+/** The most tokens one count of a usage report holds. */
+export const MAX_USAGE_TOKENS = 1_000_000_000_000;
+/** A model id as a CLI names it: letters, digits and `._:/@+[]-`, so never words. */
+export const USAGE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/;
+export const MAX_USAGE_MODEL = 100;
+const Tokens = z.int().min(0).max(MAX_USAGE_TOKENS);
+
+/** One model's tokens since the session's last report: counts only. */
+export const ModelUsage = z
+  .object({
+    model: string(MAX_USAGE_MODEL).regex(USAGE_MODEL),
+    /** Input read neither from nor into the cache. */
+    input: Tokens,
+    cacheRead: Tokens,
+    cacheWrite: Tokens,
+    /** Of `cacheWrite`, the writes kept for an hour (the others for 5 minutes). */
+    cacheWrite1h: Tokens,
+    /** Reasoning included. */
+    output: Tokens,
+  })
+  .refine((u) => u.cacheWrite1h <= u.cacheWrite, "1-hour cache writes are some of the cache writes");
+export type ModelUsage = z.infer<typeof ModelUsage>;
+
+/** How the CLI reached its models: an API key or a cloud's credentials (`key`), or a subscription's plan (`plan`). */
+export const UsageLogin = z.enum(["key", "plan"]);
+export type UsageLogin = z.infer<typeof UsageLogin>;
+
+/** Why the server holds a session (`session.interrupt`'s `hold`): a budget reached, or its Job's limit. */
+export const HoldReason = z.enum(["budget", "jobLimit"]);
+export type HoldReason = z.infer<typeof HoldReason>;
+
 /** What a harness session reports while it runs. */
 export const HarnessEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cli-session"), cliSessionId: id() }),
@@ -110,7 +141,12 @@ export const HarnessEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tool"), name: id(), status: z.enum(["started", "done"]) }),
   z.object({ type: z.literal("question"), questionId: id(), payload: QuestionPayload }),
   z.object({ type: z.literal("turn-start"), turnId: id().min(1), interruptible: z.boolean() }),
-  z.object({ type: z.literal("turn-end"), turnId: id().min(1).optional() }),
+  // `held`: the session took a hold (protocol 42). The turn it cut is over, or none ran, and no call is in flight: it starts
+  // no other turn, interactive or not, and a `session.stop` ends it with `session-ended` alone, losing no call's usage.
+  z.object({ type: z.literal("turn-end"), turnId: id().min(1).optional(), held: z.literal(true).optional() }),
+  // The tokens the session's CLI calls used since its last report, per model (protocol 42), before the turn's end they
+  // belong to. `estimated`: a call the CLI never reported (cut by an interrupt), sized by the runner.
+  z.object({ type: z.literal("usage"), login: UsageLogin, estimated: z.literal(true).optional(), models: z.array(ModelUsage).min(1).max(20) }),
   // A steered message joined turn `turnId` (`steered`), or went as an ordinary message (`queued`).
   z.object({ type: z.literal("steer-result"), requestId: id().min(1), turnId: id().min(1), outcome: z.enum(["steered", "queued"]) }),
   z.object({ type: z.literal("interrupt-result"), requestId: id().min(1), turnId: id().min(1), outcome: z.enum(["requested", "stale", "failed"]) }),

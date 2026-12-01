@@ -18,10 +18,16 @@ export {
   FailureKind,
   GRANT_ENDED,
   HarnessEvent,
+  HoldReason,
+  MAX_USAGE_MODEL,
+  MAX_USAGE_TOKENS,
+  ModelUsage,
   OutputField,
   QuestionPayload,
   SESSION_ALREADY_RUNNING,
   SESSION_NOT_RUNNING,
+  USAGE_MODEL,
+  UsageLogin,
 } from "./harness.ts";
 export {
   HarnessModels,

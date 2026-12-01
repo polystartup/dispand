@@ -1,5 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
-import { type HarnessEvent, ID, MAX_CLI_RULE_LENGTH, PERMISSION_INPUT, type QuestionPayload, SHORT, TEXT } from "@dispand/runner-protocol";
+import {
+  type HarnessEvent,
+  ID,
+  MAX_CLI_RULE_LENGTH,
+  MAX_USAGE_MODEL,
+  MAX_USAGE_TOKENS,
+  type ModelUsage,
+  PERMISSION_INPUT,
+  type QuestionPayload,
+  SHORT,
+  TEXT,
+} from "@dispand/runner-protocol";
 
 /** The hub refuses frames over 1 MiB: an event leaves room for its envelope (seq, session id). */
 export const FRAME_BUDGET = 1024 * 1024 - 4096;
@@ -65,6 +76,26 @@ function payload(p: QuestionPayload, maxBytes: number): QuestionPayload {
   };
 }
 
+/** A count the protocol takes: a whole number of tokens within its bound (anything else counts as none). */
+const tokens = (n: number) => (Number.isFinite(n) ? Math.min(MAX_USAGE_TOKENS, Math.max(0, Math.round(n))) : 0);
+
+/** One model's usage as the protocol takes it: its id made of the allowed characters, its counts bounded, the 1-hour writes among the writes. */
+function modelUsage(u: ModelUsage): ModelUsage {
+  const id = u.model.replace(/[^A-Za-z0-9._:/@+[\]-]/g, "_");
+  const cacheWrite1h = tokens(u.cacheWrite1h);
+  return {
+    model: (/^[A-Za-z0-9]/.test(id) ? id : `model${id}`).slice(0, MAX_USAGE_MODEL),
+    input: tokens(u.input),
+    cacheRead: tokens(u.cacheRead),
+    cacheWrite: Math.max(tokens(u.cacheWrite), cacheWrite1h),
+    cacheWrite1h,
+    output: tokens(u.output),
+  };
+}
+
+/** A usage report carries this many models at most: more go out in several reports. */
+const USAGE_MODELS = 20;
+
 function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
   switch (e.type) {
     case "cli-session":
@@ -80,7 +111,9 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
     case "turn-start":
       return { type: e.type, turnId: protocolString(e.turnId, ID), interruptible: e.interruptible };
     case "turn-end":
-      return { type: e.type, ...(e.turnId === undefined ? {} : { turnId: protocolString(e.turnId, ID) }) };
+      return { type: e.type, ...(e.turnId === undefined ? {} : { turnId: protocolString(e.turnId, ID) }), ...(e.held ? { held: true } : {}) };
+    case "usage":
+      return { type: e.type, login: e.login, ...(e.estimated ? { estimated: true } : {}), models: e.models.map(modelUsage) };
     case "steer-result":
       return { type: e.type, turnId: protocolString(e.turnId, ID), requestId: protocolString(e.requestId, ID), outcome: e.outcome };
     case "interrupt-result":
@@ -120,6 +153,13 @@ export function protocolEvents(event: HarnessEvent): HarnessEvent[] {
       i = end;
     }
     return pieces;
+  }
+  // A report of nothing is no report.
+  if (event.type === "usage" && event.models.length === 0) return [];
+  if (event.type === "usage" && event.models.length > USAGE_MODELS) {
+    const reports: HarnessEvent[] = [];
+    for (let i = 0; i < event.models.length; i += USAGE_MODELS) reports.push(clean({ ...event, models: event.models.slice(i, i + USAGE_MODELS) }, Infinity));
+    return reports;
   }
   // The owner approves exactly what a permission question shows: one too large to show whole is
   // never sent cut (`claude.ts` denies such requests before asking; this is the last guard).

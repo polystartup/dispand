@@ -3259,6 +3259,9 @@ export class Engine {
         if (last?.role !== "user" || !(await rootGoing(tx, step.runId, this.refused))) await release(tx, step, out, this.refused);
         return null;
       }
+      case "usage":
+        // A CLI session's token counts: parsed, and not metered yet.
+        return null;
       case "outputs-accepted":
         // Outside a chat, without expected outputs, the `result` that follows completes the step with
         // the agent's last message: a runner's `submit_outputs` called with nothing to hand back changes nothing.
