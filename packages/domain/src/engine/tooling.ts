@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
 import { heldUnasked, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import {
   agentNativePlugins,
   agents,
@@ -20,7 +20,7 @@ import {
   workspaces,
   type AgentSnapshot,
 } from "../db/schema.ts";
-import { nodesOf } from "../workflows/model.ts";
+import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
 // What a session's agent gives it: its skill packages and its tools. For a Job, what its
 // snapshot holds and the agent still has, plus installed packages the person explicitly
@@ -262,6 +262,29 @@ export function runnerServers(tooling: Pick<Tooling, "runnerTools">, runnerId: s
 const NONE: Tooling = { skills: [], runnerTools: [], httpTools: [], nativePlugins: [] };
 
 /**
+ * The agent a run's step `nodeId` works as: the Job's, else the one the workflow run's node names
+ * (from the version the run started on); none for a node with no agent, or a Job of a deleted one.
+ */
+export async function stepAgentId(
+  db: Db | Tx,
+  run: { source: string; agentId: string | null; def: WorkflowDef | null; workflowId: string | null; version: number },
+  nodeId: string,
+): Promise<string | undefined> {
+  if (run.agentId || run.source === "agent") return run.agentId ?? undefined;
+  const def =
+    run.def ??
+    (run.workflowId
+      ? (
+          await db
+            .select({ def: workflowVersions.def })
+            .from(workflowVersions)
+            .where(and(eq(workflowVersions.workflowId, run.workflowId), eq(workflowVersions.version, run.version)))
+        )[0]?.def
+      : undefined);
+  return def ? nodesOf(def).find((n) => n.id === nodeId)?.agentId || undefined : undefined;
+}
+
+/**
  * What the session `sessionId` gets from its agent: the Job's agent, or the agent of the
  * workflow run's node (from the version the run started on). Nothing for a session nobody
  * started.
@@ -276,20 +299,7 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
   const { run, nodeId } = found;
   // A Job of a deleted agent has none of it.
   if (run.source === "agent" && !run.agentId) return NONE;
-  let agentId = run.agentId ?? undefined;
-  if (!agentId) {
-    const def =
-      run.def ??
-      (run.workflowId
-        ? (
-            await db
-              .select({ def: workflowVersions.def })
-              .from(workflowVersions)
-              .where(and(eq(workflowVersions.workflowId, run.workflowId), eq(workflowVersions.version, run.version)))
-          )[0]?.def
-        : undefined);
-    agentId = def ? nodesOf(def).find((n) => n.id === nodeId)?.agentId || undefined : undefined;
-  }
+  const agentId = await stepAgentId(db, run, nodeId);
   if (!agentId) return NONE;
   const tooling = await toolingOf(db, run, agentId);
   if (run.source !== "agent") return tooling;

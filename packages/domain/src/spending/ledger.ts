@@ -1,9 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agents, runs, spending, spendingCalls, spendingReservations, stepRuns, triggers } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs, spending, spendingCalls, spendingReservations, stepRuns, triggers } from "../db/schema.ts";
 import type { Usage } from "../cloud/model-client.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
+import { stepAgentId } from "../engine/tooling.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { lockedZone, periodOf } from "./periods.ts";
@@ -52,7 +53,9 @@ export type Call = {
 
 /**
  * Records a cloud model call: its row, priced now at the harness's price for its model, and the
- * workspace's total for the month it started in. A later price change leaves it as it is.
+ * totals of the periods it started in: the workspace's month, and its agent's day and month, or its
+ * person's Stem's (both kept whether or not a budget is set, so one set later counts the whole
+ * period). Its agent is the step's: a workflow run's node names it. A later price change leaves it.
  */
 export async function recordCall(db: Db, call: Call): Promise<void> {
   if (!countable(call.usage)) return;
@@ -60,22 +63,26 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
     db.transaction(async (tx) => {
       const [who] = await tx
         .select({
+          run: { source: runs.source, agentId: runs.agentId, def: runs.def, workflowId: runs.workflowId, version: runs.version },
+          nodeId: stepRuns.nodeId,
           workspaceId: runs.workspaceId,
           runId: runs.id,
-          agentId: runs.agentId,
-          agentName: sql<string | null>`coalesce(${agents.name}, ${runs.agentName})`,
-          builtIn: agents.builtIn,
-          ownerId: agents.ownerId,
+          runAgentName: runs.agentName,
           triggerId: runs.triggerId,
           triggerName: triggers.name,
         })
         .from(stepRuns)
         .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .leftJoin(agents, eq(agents.id, runs.agentId))
         .leftJoin(triggers, eq(triggers.id, runs.triggerId))
         .where(eq(stepRuns.id, call.stepRunId));
       // Its step was deleted meanwhile (its run, by retention): nothing left to count it toward.
       if (!who) return;
+      const agentId = (await stepAgentId(tx, who.run, who.nodeId)) ?? null;
+      const [agent] = agentId
+        ? await tx.select({ name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, agentId))
+        : [];
+      const stem = agent?.builtIn === "assistant";
+      const personId = stem ? agent.ownerId : null;
       const price = await priceOf(tx, call.harness, call.model);
       const c = countsOf(call.usage);
       const cost = costOf(price, c);
@@ -87,11 +94,12 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         stepRunId: call.stepRunId,
         harnessId: call.harness.id,
         model: call.model,
-        agentId: who.agentId,
-        agentName: who.agentName,
+        agentId,
+        agentName: agent?.name ?? (agentId === who.run.agentId ? who.runAgentName : null),
         triggerId: who.triggerId,
         triggerName: who.triggerName,
-        personId: who.builtIn === "assistant" ? who.ownerId : null,
+        personId,
+        stem,
         inputTokens: c.input,
         cacheReadTokens: c.cacheRead,
         cacheWriteTokens: c.cacheWrite,
@@ -101,14 +109,33 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         priceNotSet: !!price.notSet,
         estimated: !!call.estimated,
       });
-      const month = await periodOf(tx, "month", await lockedZone(tx, who.workspaceId), call.at);
-      await tx
-        .insert(spending)
-        .values({ id: newId("spend"), workspaceId: who.workspaceId, scope: "workspace", periodStart: month.start, periodEnd: month.end, settledMicros: cost })
-        .onConflictDoUpdate({
-          target: [spending.workspaceId, spending.scope, spending.agentId, spending.triggerId, spending.personId, spending.runId, spending.periodStart],
-          set: { settledMicros: sql`${spending.settledMicros} + ${cost}` },
-        });
+      const zone = await lockedZone(tx, who.workspaceId);
+      const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "personId" | "period" | "periodStart" | "periodEnd">) =>
+        tx
+          .insert(spending)
+          .values({ id: newId("spend"), workspaceId: who.workspaceId, settledMicros: cost, ...row })
+          .onConflictDoUpdate({
+            target: [
+              spending.workspaceId,
+              spending.scope,
+              spending.agentId,
+              spending.triggerId,
+              spending.personId,
+              spending.runId,
+              spending.period,
+              spending.periodStart,
+            ],
+            set: { settledMicros: sql`${spending.settledMicros} + ${cost}` },
+          });
+      // In the fixed order: the workspace's row, then the agent's or the Stem's, its day before its month.
+      const month = await periodOf(tx, "month", zone, call.at);
+      await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
+      // A Stem whose person is gone counts toward the workspace only, never as an agent of its own.
+      const subject = stem ? (personId ? { scope: "stem" as const, personId } : null) : agentId ? { scope: "agent" as const, agentId } : null;
+      for (const period of subject ? BUDGET_PERIODS : []) {
+        const p = await periodOf(tx, period, zone, call.at);
+        await add({ ...subject!, period, periodStart: p.start, periodEnd: p.end });
+      }
       if (call.reservation) await tx.delete(spendingReservations).where(eq(spendingReservations.id, call.reservation));
       const priced = price.free ? "free" : price.notSet ? "notSet" : "priced";
       span.setAttributes({ "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated });

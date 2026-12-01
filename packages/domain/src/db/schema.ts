@@ -613,6 +613,9 @@ export const spending = pgTable(
     personId: text("person_id").references(() => user.id, { onDelete: "cascade" }),
     // A limit per Job's source when it is a run: a workflow run, or the Job.
     runId: text("run_id"),
+    // An agent's or a person's Stem's: which of its periods, a day or a month, as both are kept. None for
+    // the workspace's month and a limit per Job's source.
+    period: text("period", { enum: BUDGET_PERIODS }),
     periodStart: timestamp("period_start", { withTimezone: true }),
     periodEnd: timestamp("period_end", { withTimezone: true }),
     settledMicros: bigint("settled_micros", { mode: "number" }).notNull().default(0),
@@ -622,9 +625,10 @@ export const spending = pgTable(
     muted: boolean("muted").notNull().default(false),
   },
   (t) => [
-    unique("spending_period_key").on(t.workspaceId, t.scope, t.agentId, t.triggerId, t.personId, t.runId, t.periodStart).nullsNotDistinct(),
+    unique("spending_period_key").on(t.workspaceId, t.scope, t.agentId, t.triggerId, t.personId, t.runId, t.period, t.periodStart).nullsNotDistinct(),
     index("spending_period_end_idx").on(t.periodEnd),
     oneOf(t.scope, SPENDING_SCOPES),
+    oneOf(t.period, BUDGET_PERIODS),
   ],
 );
 
@@ -675,8 +679,9 @@ export const spendingCalls = pgTable(
     agentName: text("agent_name"),
     triggerId: text("trigger_id"),
     triggerName: text("trigger_name"),
-    // When the agent is a person's Stem: that person.
+    // When the agent is a person's Stem: that person, and `stem`, which stays once the person is deleted.
     personId: text("person_id").references(() => user.id, { onDelete: "set null" }),
+    stem: boolean("stem").notNull().default(false),
     inputTokens: bigint("input_tokens", { mode: "number" }).notNull(),
     cacheReadTokens: bigint("cache_read_tokens", { mode: "number" }).notNull(),
     cacheWriteTokens: bigint("cache_write_tokens", { mode: "number" }).notNull(),

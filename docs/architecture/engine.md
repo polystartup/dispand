@@ -419,7 +419,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
 - **Budgets:** a workspace's monthly budget (`spending/limits.ts`, $50 until a person sets or
   removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
   read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
-  The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
+  Each call also moves its agent's day and month rows (`spending.period`), or, for a person's Stem,
+  that person's, kept whether or not a budget is set; its ledger row names the step's agent (a
+  workflow run's node names it) and keeps `stem` once the person is gone. The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
   hand-over, a wake, a chat message and a delivery. Before each model call, a cloud session reserves
   the call's worst case (`Engine.reserveCall`, `spending/reservations.ts`): its estimated input with a
   quarter more at the dearest of the input and cache rates, plus its output cap (`outputCap`: the

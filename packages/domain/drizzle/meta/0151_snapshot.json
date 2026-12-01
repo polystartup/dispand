@@ -1,6 +1,6 @@
 {
-  "id": "9c988eaa-9a00-46f9-b964-83ba0f6e15f0",
-  "prevId": "026c14d7-4797-4271-a75f-b746d7785bf3",
+  "id": "bbb6ea40-6e1c-4b23-8606-f356b83edb55",
+  "prevId": "8b97a860-3b5d-40b1-a2a5-87f202d32e54",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6946,6 +6946,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "period": {
+          "name": "period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "period_start": {
           "name": "period_start",
           "type": "timestamp with time zone",
@@ -6960,13 +6966,6 @@
         },
         "settled_micros": {
           "name": "settled_micros",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "reserved_micros": {
-          "name": "reserved_micros",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,
@@ -7069,6 +7068,7 @@
             "trigger_id",
             "person_id",
             "run_id",
+            "period",
             "period_start"
           ]
         }
@@ -7078,6 +7078,10 @@
         "spending_scope_check": {
           "name": "spending_scope_check",
           "value": "\"spending\".\"scope\" in ('workspace', 'agent', 'trigger', 'stem', 'jobLimit')"
+        },
+        "spending_period_check": {
+          "name": "spending_period_check",
+          "value": "\"spending\".\"period\" in ('day', 'month')"
         }
       },
       "isRLSEnabled": false
@@ -7157,6 +7161,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "stem": {
+          "name": "stem",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "input_tokens": {
           "name": "input_tokens",
@@ -7429,6 +7440,120 @@
           "value": "\"spending_limits\".\"period\" in ('day', 'month')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.spending_reservations": {
+      "name": "spending_reservations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spending_id": {
+          "name": "spending_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step_run_id": {
+          "name": "step_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection": {
+          "name": "connection",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "micros": {
+          "name": "micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "spending_reservations_spending_idx": {
+          "name": "spending_reservations_spending_idx",
+          "columns": [
+            {
+              "expression": "spending_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "spending_reservations_step_idx": {
+          "name": "spending_reservations_step_idx",
+          "columns": [
+            {
+              "expression": "step_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "spending_reservations_workspace_id_workspaces_id_fk": {
+          "name": "spending_reservations_workspace_id_workspaces_id_fk",
+          "tableFrom": "spending_reservations",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_reservations_spending_id_spending_id_fk": {
+          "name": "spending_reservations_spending_id_spending_id_fk",
+          "tableFrom": "spending_reservations",
+          "tableTo": "spending",
+          "columnsFrom": [
+            "spending_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.step_runs": {
