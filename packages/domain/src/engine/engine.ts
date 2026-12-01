@@ -2183,19 +2183,9 @@ export class Engine {
 
   /** A held step takes a slot for what it waits to do, and does it once it holds one (`handOver`). */
   private async wake(step: StepRow) {
-    if (step.resumeAfterSession && (step.resumeAfterSession.ended || !step.pendingAction?.paused)) return this.resume(step);
-    // A CLI session held at a limit, still draining (`holdCli`): its held turn-end stops it, and its resume asks the limits again.
-    // Let go, it is held no more, so a release finds it once.
-    if (step.resumeAfterSession) {
-      if (await budgetHolds(this.db, step.id)) return;
-      const [going] = await this.db
-        .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
-        .where(eq(stepRuns.id, step.id))
-        .returning();
-      if (going) this.publish([{ type: "step", step: stepView(going) }]);
-      return;
-    }
+    // A CLI session held at a limit, not ended yet (`holdCli`): it stays as it is while a limit holds it; let go, it is told to end.
+    if (endingHeld(step) && heldAtLimit(step) && !(await this.letGoCli(step))) return;
+    if (step.resumeAfterSession) return this.resume(step);
     if (this.gate && !(await this.admits("wake", step))) return;
     const undelivered = async () => (await this.undeliveredAnswers(step.sessionId!)).length > 0 || (await undeliveredMessages(this.db, step.id)).length > 0;
     const action: PendingAction | null = !step.startDeliveredAt
@@ -2873,11 +2863,13 @@ export class Engine {
           let step = claim.step;
           if (!liveSessions.includes(sessionId) && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
           // A session held at a limit, still live: told again (it may have missed it), it ends held again once nothing
-          // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`).
+          // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`). Let go meanwhile
+          // (`letGoCli`), it is told to end, as the release did.
           if (endingHeld(step) && liveSessions.includes(sessionId)) {
             // Narrowed first, as every live session is: it may still call tools while its cut turns drain.
             await this.adapter.narrowPermissions?.(sessionId);
-            this.sendHold(step.id, sessionId, runnerId, step.pendingAction?.paused === "jobLimit" ? "jobLimit" : "budget");
+            if (heldAtLimit(step)) this.sendHold(step.id, sessionId, runnerId, step.pendingAction!.paused as Hold);
+            else this.stopSession(sessionId, runnerId);
             continue;
           }
           if (step.resumeAfterSession) {
@@ -3446,6 +3438,31 @@ export class Engine {
       .update(stepRuns)
       .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
       .where(and(eq(stepRuns.id, step.id), isNull(stepRuns.resumeAfterSession)));
+  }
+
+  /**
+   * Lets a CLI step held at a limit go before its session ended, unless a limit holds it now: its mark
+   * goes, so a release finds it once, and the caller tells its session to end (`resume`), which a held
+   * runner does quietly and one whose CLI is gone answers with its end. Asked under its run's lock, as
+   * `enforceCli` holds it: a report that holds it again meanwhile is seen. False while it stays held.
+   */
+  private async letGoCli(step: StepRow): Promise<boolean> {
+    const out: Out[] = [];
+    const going = await this.db.transaction(async (tx) => {
+      await lockRun(tx, step.runId);
+      const [row] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
+      if (!row || !endingHeld(row) || !heldAtLimit(row)) return true;
+      if (await budgetHolds(tx, row.id)) return false;
+      const [cleared] = await tx
+        .update(stepRuns)
+        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
+        .where(eq(stepRuns.id, row.id))
+        .returning();
+      if (cleared) out.push({ type: "step", step: stepView(cleared) });
+      return true;
+    });
+    this.publish(out);
+    return going;
   }
 
   /**

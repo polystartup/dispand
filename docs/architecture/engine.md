@@ -512,8 +512,11 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   again (a runner may have missed it). The session cuts its turns and says so with a `held` turn-end
   once nothing of it runs (a subagent's last calls reported): it is stopped then, never mid-call (a
   held runner ends it quietly), and its transcript resumes in a new turn once the limit lets it
-  (`resumeAfterSession`: `retired`, then `resume`, which asks the limits again; a release before that
-  end only clears its mark, `wake`, so the next tick doesn't release it again). A held session's
+  (`resumeAfterSession`: `retired`, then `resume`, which asks the limits again). A release before that
+  end (`wake`) clears its mark once, under its run's lock, unless a limit holds it again, and tells
+  the session to end: a held runner ends it quietly, and one whose CLI already exited answers with its
+  end. A Codex subagent still draining then ends with it, and its last calls go uncounted. A
+  reconnect tells a released session to end, a held one to hold. A held session's
   error fails nothing. A chat message or Codex input it may not have read goes again in the resume's
   prompt; one it ran is in its transcript as well, so the agent may see it twice. A turn its CLI
   started by itself after the hold (a background agent ending) is cut as it starts and ends held

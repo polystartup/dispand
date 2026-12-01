@@ -170,7 +170,7 @@ test("cli › a cloud call's reservation holds no CLI session, what was settled 
   expect(w.fake.starts).toHaveLength(2);
 });
 
-test("cli › a release before a held session's end lets its step go once, and leaves the stop to that end", async () => {
+test("cli › a release before a held session's end lets its step go once, and tells the session to end once", async () => {
   const w = await workspace("claude-code", 100);
   const j = await job(w);
   await j.emit(usage(SONNET, ONE_DOLLAR));
@@ -179,18 +179,42 @@ test("cli › a release before a held session's end lets its step go once, and l
   await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
   await w.engine.releaseBudgets();
-  const resumed = await w.context.db.select().from(audit).where(eq(audit.action, "budget.resumed"));
-  expect(resumed).toHaveLength(1);
-  expect(w.fake.stops).toEqual([]);
+  expect(await w.context.db.select().from(audit).where(eq(audit.action, "budget.resumed"))).toHaveLength(1);
+  expect(w.fake.stops).toEqual([j.sessionId]);
   const step = await j.step();
   expect(step).toMatchObject({ pendingAction: { kind: "resume" }, resumeAfterSession: { sessionId: j.sessionId, ended: false } });
   expect(step.pendingAction).not.toHaveProperty("paused");
-  // Its held end stops it; ended, it resumes in a new turn.
-  await j.emit({ type: "turn-end", turnId: "first", held: true });
-  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
+  // A runner reconnecting with it still live is told to end it again, not to hold it.
+  await w.engine.reconcile(w.runnerId, [j.sessionId]);
+  expect(w.fake.stops).toEqual([j.sessionId, j.sessionId]);
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  // Ended (quietly, as a held runner ends one), it resumes in a new turn.
   await j.emit({ type: "session-ended" });
   await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
   expect(w.fake.starts[1]!.start).toMatchObject({ sessionId: j.sessionId, resumeCliSessionId: `cli_${j.stepId}` });
+});
+
+test("cli › a held session whose CLI died before its held end resumes once a release tells it to end", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  // The CLI exits by itself while held: its error fails nothing, and no end follows until the session is told to end.
+  await j.emit({ type: "error", message: "exited" });
+  await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  expect(w.fake.stops).toEqual([j.sessionId]);
+  // The runner, no longer running it, answers the stop with its end.
+  await j.emit({ type: "session-ended" });
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+});
+
+test("cli › a release while a limit still holds a held step leaves it held and its session running", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  await w.engine.releaseBudgets();
+  expect(w.fake.stops).toEqual([]);
+  expect(await j.step()).toMatchObject({ pendingAction: { paused: "budget" }, resumeAfterSession: { ended: false } });
 });
 
 test("cli › a CLI session past its limit per Job is held there", async () => {
