@@ -571,12 +571,15 @@ export const spendingLimits = pgTable(
     kind: text("kind", { enum: LIMIT_KINDS }).notNull(),
     scope: text("scope", { enum: BUDGET_SCOPES }).notNull(),
     agentId: text("agent_id").references(() => agents.id, { onDelete: "cascade" }),
-    // No key to triggers: a deleted trigger's budget still holds its Jobs until its reset.
+    // No key to triggers: a deleted trigger's budget still holds its Jobs until its reset (`ends_at`).
     triggerId: text("trigger_id"),
     // A budget's; a limit per Job has none.
     period: text("period", { enum: BUDGET_PERIODS }),
     amountCents: bigint("amount_cents", { mode: "number" }),
     setBy: text("set_by").references(() => user.id, { onDelete: "set null" }),
+    // A deleted trigger's budget: the trigger's name, and the end of the period it was deleted in, when it stops holding.
+    name: text("name"),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
   },
   (t) => [
     unique("spending_limits_subject_key").on(t.workspaceId, t.kind, t.scope, t.agentId, t.triggerId).nullsNotDistinct(),
@@ -746,6 +749,12 @@ export const runs = pgTable(
     agentId: text("agent_id").references(() => agents.id, { onDelete: "set null" }),
     agentName: text("agent_name"),
     triggerId: text("trigger_id").references((): AnyPgColumn => triggers.id, { onDelete: "set null" }),
+    // The trigger the Job was made from, as it was named then, kept once the trigger is deleted (no key):
+    // its calls still count toward that trigger's budget. And its limit per Job, written when the trigger
+    // is deleted; none: read at use.
+    jobTriggerId: text("job_trigger_id"),
+    jobTriggerName: text("job_trigger_name"),
+    jobLimitCents: bigint("job_limit_cents", { mode: "number" }),
     def: jsonb("def").$type<WorkflowDef>(),
     snapshot: jsonb("snapshot").$type<AgentSnapshot>(),
     remembered: jsonb("remembered").$type<RememberedPermissions>().notNull().default({ allow: [], deny: [] }),

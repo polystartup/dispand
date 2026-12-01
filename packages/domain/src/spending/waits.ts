@@ -55,8 +55,14 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclu
     .where(
       and(
         eq(agents.workspaceId, workspaceId),
-        // Only the triggers of the agent, or of the person's Stem, whose budget it is.
-        by?.scope === "agent" ? eq(agents.id, by.id!) : by?.scope === "stem" ? and(eq(agents.builtIn, "assistant"), eq(agents.ownerId, by.id!)) : undefined,
+        // Only the triggers of the agent, the trigger, or the person's Stem's, whose budget it is.
+        by?.scope === "agent"
+          ? eq(agents.id, by.id!)
+          : by?.scope === "trigger"
+            ? eq(triggers.id, by.id!)
+            : by?.scope === "stem"
+              ? and(eq(agents.builtIn, "assistant"), eq(agents.ownerId, by.id!))
+              : undefined,
       ),
     );
   const waiting = (table: typeof pollItems | typeof eventFires) =>

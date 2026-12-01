@@ -73,7 +73,9 @@
     "agent_day": "En pause : le budget quotidien de {{agent}} est atteint ; il reprend à minuit",
     "agent_month": "En pause : le budget mensuel de {{agent}} est atteint ; il reprend le mois prochain",
     "stem_day": "En pause : le budget quotidien de votre Stem est atteint ; il reprend à minuit",
-    "stem_month": "En pause : le budget mensuel de votre Stem est atteint ; il reprend le mois prochain"
+    "stem_month": "En pause : le budget mensuel de votre Stem est atteint ; il reprend le mois prochain",
+    "trigger_day": "En pause : le budget quotidien de son déclencheur {{trigger}} est atteint ; il reprend à minuit",
+    "trigger_month": "En pause : le budget mensuel de son déclencheur {{trigger}} est atteint ; il reprend le mois prochain"
   },
   "work": {
     "title": "Votre travail",

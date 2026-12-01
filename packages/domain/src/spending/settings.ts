@@ -256,6 +256,11 @@ export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): 
           gt(spending.periodEnd, now),
         ),
       );
+    // A deleted trigger's budget ends with its period, moved the same way.
+    await tx
+      .update(spendingLimits)
+      .set({ endsAt: p.end })
+      .where(and(eq(spendingLimits.workspaceId, at.workspaceId), eq(spendingLimits.period, period), gt(spendingLimits.endsAt, now)));
   }
   return changed(tx, at, { setting: "timeZone", before, after: zone });
 }

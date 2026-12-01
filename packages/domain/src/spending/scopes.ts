@@ -3,18 +3,22 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
-import { agentLimitsOf, type Budget, limitsOf } from "./limits.ts";
+import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 
 // Which budgets hold a step's calls, and their rows in the current period, read at use: the one
 // reading the gate (`reservations.ts`), the holds (`holds.ts`) and the counts share, so they never
-// disagree. In lock order: the workspace's row, then its agent's, then its person's Stem's.
+// disagree. In lock order: the workspace's row, then its agent's, its trigger's, its person's Stem's.
 
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
 
-/** Whose budget: the workspace's, an agent's, or a person's Stem's. */
-export type Subject = { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "stem"; personId: string };
+/** Whose budget: the workspace's, an agent's, a trigger's (as its Jobs keep it: its name then), or a person's Stem's. */
+export type Subject =
+  | { scope: "workspace" }
+  | { scope: "agent"; agentId: string }
+  | { scope: "trigger"; triggerId: string; name: string | null }
+  | { scope: "stem"; personId: string };
 /** A budget in force on a subject. */
 export type Applying = Subject & { budget: Budget };
 
@@ -29,6 +33,9 @@ export async function stepOf(db: Db | Tx, stepId: string) {
       runId: runs.id,
       nodeId: stepRuns.nodeId,
       run: { source: runs.source, agentId: runs.agentId, def: runs.def, workflowId: runs.workflowId, version: runs.version },
+      jobTriggerId: runs.jobTriggerId,
+      jobTriggerName: runs.jobTriggerName,
+      jobLimitCents: runs.jobLimitCents,
       harnessId: stepRuns.harnessId,
       kind: harnesses.kind,
       placement: stepRuns.placement,
@@ -50,24 +57,34 @@ export async function stepOf(db: Db | Tx, stepId: string) {
     stem: agent?.builtIn === "assistant",
     ownerId: agent?.ownerId ?? null,
     chat: !!row.start?.interactive,
+    // The trigger its Job was made from, kept once the trigger is deleted.
+    trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
   };
 }
 export type StepSubject = NonNullable<Awaited<ReturnType<typeof stepOf>>>;
 
 /**
  * The limits on a step's work: the budgets in force on it, in lock order (the workspace's, its
- * agent's, its person's Stem's), and its limit per Job (the agent's, else the workspace's; null for
- * a chat, a person's Stem's work and a step on a person's own subscription). A Stem's agent takes no
- * budget or limit per Job of its own: only Stem's budget for each person holds it.
+ * agent's, its trigger's, its person's Stem's), and its limit per Job (its Job's own, kept from a
+ * deleted trigger; else the trigger's, the agent's, the workspace's; null for a chat, a person's
+ * Stem's work and a step on a person's own subscription). A Stem's agent and triggers take no budget
+ * or limit per Job of their own: only Stem's budget for each person holds its work.
  */
-export async function limitsFor(db: Db | Tx, s: Pick<StepSubject, "workspaceId" | "agentId" | "stem" | "ownerId" | "chat" | "placement">) {
+export async function limitsFor(
+  db: Db | Tx,
+  s: Pick<StepSubject, "workspaceId" | "agentId" | "stem" | "ownerId" | "chat" | "placement" | "trigger"> & { jobLimitCents?: number | null },
+  now = new Date(),
+) {
   const limits = await limitsOf(db, s.workspaceId);
   const own = s.agentId && !s.stem ? await agentLimitsOf(db, s.workspaceId, s.agentId) : null;
+  const trig = s.trigger && !s.stem ? await triggerLimitsOf(db, s.workspaceId, s.trigger.id, now) : null;
   const budgets: Applying[] = [];
   if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
+  if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget });
   if (s.stem && s.ownerId) budgets.push({ scope: "stem", personId: s.ownerId, budget: limits.stem });
-  const jobLimitCents = s.chat || s.stem || s.placement?.kind === "personal" ? null : (own?.jobLimitCents ?? limits.jobLimitCents);
+  const jobLimitCents =
+    s.chat || s.stem || s.placement?.kind === "personal" ? null : (s.jobLimitCents ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
   return { timeZone: limits.timeZone, budgets, jobLimitCents };
 }
 
@@ -79,6 +96,7 @@ export function rowOf(b: Applying) {
   return {
     scope: b.scope,
     agentId: b.scope === "agent" ? b.agentId : null,
+    triggerId: b.scope === "trigger" ? b.triggerId : null,
     personId: b.scope === "stem" ? b.personId : null,
     period: b.scope === "workspace" ? null : b.budget.period,
   };
@@ -109,6 +127,7 @@ export async function periodState(
         eq(spending.workspaceId, workspaceId),
         eq(spending.scope, key.scope),
         key.agentId ? eq(spending.agentId, key.agentId) : isNull(spending.agentId),
+        key.triggerId ? eq(spending.triggerId, key.triggerId) : isNull(spending.triggerId),
         key.personId ? eq(spending.personId, key.personId) : isNull(spending.personId),
         key.period ? eq(spending.period, key.period) : isNull(spending.period),
         eq(spending.periodStart, p.start),
@@ -126,8 +145,9 @@ export async function periodState(
 /** Whether a period has no room for a call of `need`: spent, or that call could pass it. */
 export const noRoom = (st: PeriodState, need: number) => st.settledMicros >= st.limitMicros || st.settledMicros + need > st.limitMicros;
 
-/** An agent's budget's agent, by its name then, for the words that tell its hold; nothing for another subject. */
+/** An agent's or a trigger's budget's, by its name then, for the words that tell its hold; nothing for another subject. */
 export async function agentNameOf(db: Db | Tx, b: Applying): Promise<{ name?: string }> {
+  if (b.scope === "trigger") return b.name ? { name: b.name } : {};
   if (b.scope !== "agent") return {};
   const [agent] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, b.agentId));
   return agent ? { name: agent.name } : {};

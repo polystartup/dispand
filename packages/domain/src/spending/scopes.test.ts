@@ -91,8 +91,8 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
   });
   expect(await callHeld(context.db, flow, 1)).toMatchObject({ hold: "budget", by: { scope: "agent", agentId: a } });
   // Its triggers make no Job meanwhile, until its day ends; the other agent's do.
-  expect((await triggerHold(context.db, a))?.until).toBeInstanceOf(Date);
-  expect(await triggerHold(context.db, b)).toBeNull();
+  expect((await triggerHold(context.db, { id: "trg_a", name: "Watch", agentId: a }))?.until).toBeInstanceOf(Date);
+  expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", agentId: b })).toBeNull();
 });
 
 test("scopes › each person's Stem has its own day, and nobody else's Stem is held by it", async () => {

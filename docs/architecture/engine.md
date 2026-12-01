@@ -446,14 +446,22 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   holds its Jobs, chats, the consults it answers and the workflow steps naming it; Stem's budget for
   each person ($5 a day until a manager changes it) holds that person's Stem's work alone. Read with
   the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
-  row, then the agent's, then the Stem's), each call reserves on every row in force and is held by the
-  first with no room; a held step goes on once none holds it, at the latest of their resets, and its
-  mark names whose budget held it (`by`), for its words and its counts (`waitingCounts`). A person
-  who manages the workspace sets an agent's budget and its limit per Job (`spending.setBudget` and
-  `spending.setJobLimit` with `scope: agent`; none, or inherited, deletes its row). A Stem's agent
-  takes no budget or limit per Job of its own: the write refuses it, and rows set on it are not read.
+  row, then the agent's, the trigger's, the Stem's), each call reserves on every row in force and is
+  held by the first with no room; a held step goes on once none holds it, at the latest of their
+  resets, and its mark names whose budget held it (`by`), for its words and its counts
+  (`waitingCounts`). A person who manages the workspace sets an agent's budget and its limit per Job
+  (`spending.setBudget` and `spending.setJobLimit` with `scope: agent`; none, or inherited, deletes its
+  row). A Stem's agent and triggers take no budget or limit per Job of their own: the write refuses
+  the agent's, and rows set on them are not read.
+- **Trigger budgets:** a trigger's budget holds the Jobs made from it, which keep the trigger they
+  were made from and its name then (`runs.job_trigger_id`, `job_trigger_name`, no key), so a deleted
+  trigger's Jobs still count toward it in the ledger. Deleting a trigger keeps its budget holding them
+  until the end of the period it was deleted in (`spending/kept.ts`: its row keeps the trigger's name
+  and `ends_at`, which a time-zone change moves), and writes its limit per Job onto its running Jobs
+  (`runs.job_limit_cents`). Deleting an agent stops its Jobs and drops its and its triggers' budgets;
+  its spend stays.
 - **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
-  its agent's limit per Job, else the workspace's ($5 until a person sets it); chats, a person's Stem's
+  its own (kept from a deleted trigger), else its trigger's, its agent's, the workspace's ($5 until a person sets it); chats, a person's Stem's
   Jobs and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
   the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
   Lowered, it holds a running Job at its next call; `spending.pastJobLimit` (`jobsPast`) tells the

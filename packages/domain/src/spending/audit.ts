@@ -26,7 +26,7 @@ export type ResumedWhy = "reset" | "raise" | "removal" | "top-up";
 export type JobSpend = { limitMicros: number; spentMicros: number };
 
 /** Whose budget a row is about, as the step's mark keeps it (`PendingAction.by`); `job` for a limit per Job. */
-export type HeldBy = { scope: "workspace" | "agent" | "stem"; id?: string; period: BudgetPeriod } | { scope: "job"; agentId?: string };
+export type HeldBy = { scope: "workspace" | "agent" | "trigger" | "stem"; id?: string; period: BudgetPeriod } | { scope: "job"; agentId?: string };
 
 /**
  * A step newly held by a budget (`scope`: whose, the workspace's by default), or by its limit per
@@ -72,7 +72,7 @@ export function heldByMark(by: Exclude<HeldBy, { scope: "job" }>) {
 export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
   b.scope === "workspace"
     ? { scope: "workspace", period: b.budget.period }
-    : { scope: b.scope, id: b.scope === "agent" ? b.agentId : b.personId, period: b.budget.period };
+    : { scope: b.scope, id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : b.personId, period: b.budget.period };
 
 /**
  * Budget `b` of the workspace reached in its current period: claimed once on its spending row
@@ -98,7 +98,13 @@ export async function recordReached(tx: Tx, workspaceId: string, b: Applying, ne
         eq(spendingCalls.planLogin, true),
         gte(spendingCalls.at, claimed.start!),
         lt(spendingCalls.at, claimed.end!),
-        b.scope === "agent" ? eq(spendingCalls.agentId, b.agentId) : b.scope === "stem" ? eq(spendingCalls.personId, b.personId) : undefined,
+        b.scope === "agent"
+          ? eq(spendingCalls.agentId, b.agentId)
+          : b.scope === "trigger"
+            ? eq(spendingCalls.triggerId, b.triggerId)
+            : b.scope === "stem"
+              ? eq(spendingCalls.personId, b.personId)
+              : undefined,
       ),
     );
   const by = byOf(b);
@@ -118,6 +124,8 @@ export async function recordReached(tx: Tx, workspaceId: string, b: Applying, ne
       resource: { type: "budget" },
       details: {
         scope: b.scope,
+        // A trigger's budget names the trigger, as its Jobs keep it (deleted, maybe).
+        ...(b.scope === "trigger" ? { triggerId: b.triggerId, ...(b.name ? { triggerName: b.name } : {}) } : {}),
         period: b.budget.period,
         limit: toCents(state.limitMicros),
         spent: toCents(claimed.settled),
@@ -172,7 +180,7 @@ export async function recordResumed(db: Db, workspaceId: string, by: HeldBy, job
     agentId: by.scope === "agent" ? (by.id ?? null) : by.scope === "job" ? (by.agentId ?? null) : null,
     action: "budget.resumed",
     resource: { type: "budget" },
-    details: { scope: by.scope, ...("period" in by ? { period: by.period } : {}), why, jobs },
+    details: { scope: by.scope, ...(by.scope === "trigger" && by.id ? { triggerId: by.id } : {}), ...("period" in by ? { period: by.period } : {}), why, jobs },
   });
   counts.counter("dispand.spending.resumed", { description: "Steps a budget released" }).add(jobs, { "dispand.spending.why": why });
   emitLog("spending", "info", "budget released work", { "dispand.spending.why": why, "dispand.spending.resumed": jobs });

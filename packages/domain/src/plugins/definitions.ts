@@ -30,7 +30,7 @@ const Names = z.array(Name).max(MAX_NAMES);
 /** A field as `fields.create` takes it, with the name of the table it references in place of its id. */
 const FieldDefinition = FieldInput.omit({ tableId: true, referencesTableId: true }).extend({ references: Name.optional() }).strict();
 
-const PrimitiveDefinition = z
+export const PrimitiveDefinition = z
   .object({
     name: Name,
     primitive: z.boolean(),
@@ -45,7 +45,7 @@ const RETIRED_BUNDLE = "inbox";
 const retiredTable = (table: string) => table.toLowerCase() === INTERACTION;
 
 /** An agent definition's frontmatter: the body of its file is the system prompt. */
-const AgentFrontmatter = AgentFields.pick({ name: true, bundles: true, selfLearning: true, consultMode: true, escalateMode: true, preferAgents: true })
+export const AgentFrontmatter = AgentFields.pick({ name: true, bundles: true, selfLearning: true, consultMode: true, escalateMode: true, preferAgents: true })
   .extend({
     /** The retired `inbox` bundle is read and ignored: marketplaces still publish it. */
     bundles: z.preprocess((b) => (Array.isArray(b) ? b.filter((x) => x !== RETIRED_BUNDLE) : b), AgentFields.shape.bundles),
@@ -90,7 +90,7 @@ const PollConfig = Poll.omit({ toolId: true })
   .strict()
   .refine((c) => (c.server === undefined) !== (c.catalog === undefined), { error: "triggers.invalid.pollSource" satisfies MessageKey, path: ["server"] });
 
-const TriggerDefinition = TriggerFields.omit({ config: true })
+export const TriggerDefinition = TriggerFields.omit({ config: true })
   .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]) })
   .strict();
 

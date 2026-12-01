@@ -125,7 +125,7 @@ function StepCard({
   const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
   // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
   const pausedText = step.pausedBy
-    ? t(`pausedBy.${step.pausedBy.scope}_${step.pausedBy.period}`, { agent: step.pausedBy.name ?? agent ?? "" })
+    ? t(`pausedBy.${step.pausedBy.scope}_${step.pausedBy.period}`, { agent: step.pausedBy.name ?? agent ?? "", trigger: step.pausedBy.name ?? "" })
     : step.paused && t(`paused.${step.paused}`);
   return (
     <section aria-label={name} className="rounded-2xl bg-surface px-5 py-4 shadow-card">

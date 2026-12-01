@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { spendingLimits, workspaces, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 
@@ -61,6 +61,30 @@ export async function agentLimitsOf(db: Db | Tx, workspaceId: string, agentId: s
     .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents })
     .from(spendingLimits)
     .where(and(eq(spendingLimits.workspaceId, workspaceId), eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, agentId)));
+  const budget = set.find((l) => l.kind === "budget");
+  const jobLimit = set.find((l) => l.kind === "jobLimit");
+  return {
+    budget: budget?.cents != null && budget.period ? { cents: budget.cents, period: budget.period } : null,
+    jobLimitCents: jobLimit?.cents ?? null,
+  };
+}
+
+/**
+ * A trigger's own limits, as an agent's: its budget, a deleted trigger's while its period lasts
+ * (`ends_at`, set by `keepTriggerLimits`), and its limit per Job (null: the agent's, else the workspace's).
+ */
+export async function triggerLimitsOf(db: Db | Tx, workspaceId: string, triggerId: string, now: Date): Promise<AgentLimits> {
+  const set = await db
+    .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents })
+    .from(spendingLimits)
+    .where(
+      and(
+        eq(spendingLimits.workspaceId, workspaceId),
+        eq(spendingLimits.scope, "trigger"),
+        eq(spendingLimits.triggerId, triggerId),
+        or(isNull(spendingLimits.endsAt), gt(spendingLimits.endsAt, now)),
+      ),
+    );
   const budget = set.find((l) => l.kind === "budget");
   const jobLimit = set.find((l) => l.kind === "jobLimit");
   return {

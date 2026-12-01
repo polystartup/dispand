@@ -41,6 +41,7 @@ import {
   questions,
   roots,
   runs,
+  spendingLimits,
   stepRuns,
   triggers,
   workflows,
@@ -624,6 +625,9 @@ export class Engine {
       version: 0,
       agentId,
       triggerId: triggerId ?? null,
+      // Kept once the trigger is deleted: its calls still count toward its budget.
+      jobTriggerId: trigger?.id ?? null,
+      jobTriggerName: trigger?.name ?? null,
       def,
       snapshot,
       cause,
@@ -1971,7 +1975,7 @@ export class Engine {
     if (agentIds.length === 0) return [];
     // First, as for any change of an agent's consults: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, workspaceId);
-    await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)).for("update");
+    const theirTriggers = await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)).for("update");
     const deleted = await tx
       .select({ id: agents.id, name: agents.name })
       .from(agents)
@@ -1991,7 +1995,18 @@ export class Engine {
     );
     for (const id of going) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     for (const a of deleted) await tx.update(runs).set({ agentName: a.name }).where(eq(runs.agentId, a.id));
-    // Their Jobs stay, their link cleared (`runs.agent_id` sets null).
+    // Their Jobs stay, their link cleared (`runs.agent_id` sets null). Their budgets go: theirs with
+    // them (a key), their triggers' here (no key: a deleted trigger's own outlives it), and their spend stays.
+    if (theirTriggers.length > 0)
+      await tx.delete(spendingLimits).where(
+        and(
+          eq(spendingLimits.scope, "trigger"),
+          inArray(
+            spendingLimits.triggerId,
+            theirTriggers.map((t) => t.id),
+          ),
+        ),
+      );
     await tx.delete(agents).where(inArray(agents.id, ids));
     out.push(...(await this.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
