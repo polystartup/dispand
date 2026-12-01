@@ -3415,10 +3415,12 @@ export class Engine {
       await lockRun(tx, row.runId);
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
       if (!step || !OPEN_STEP.includes(step.status) || step.sessionId !== sessionId) return null;
-      if (heldAtLimit(step)) return step.pendingAction!.paused as Hold;
       // Room for nothing more, by what was settled: what every release asks too (`budgetHolds`, need 1), so a step
       // released is one this wouldn't hold again. A cloud call's reservation doesn't hold it: it reserves nothing itself.
       const held = await callHeld(tx, step.id, 1);
+      // Held already for that reason, or for none now until a release lets it go: told again. Held for another (its
+      // Job's limit spent while held at a budget), it is marked so, or a release of the budget would let it go.
+      if (heldAtLimit(step) && (!held || held.hold === step.pendingAction!.paused)) return step.pendingAction!.paused as Hold;
       if (held) await this.holdCli(tx, step, held, out);
       return held?.hold ?? null;
     });
@@ -3475,11 +3477,12 @@ export class Engine {
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
     await this.turn(tx, step, "idle", out);
-    // What the chat sent it that its turn didn't answer goes again in the resume's prompt: the CLI may not have read it.
+    // What the chat sent it that its turn didn't answer goes again in the resume's prompt: the CLI may not have read it,
+    // a steer the hold cut on its way included (its result, if one still comes, then matches nothing).
     const sent = await tx
       .update(chatQueue)
-      .set({ ackedAt: new Date() })
-      .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))
+      .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(chatQueue.stepRunId, step.id), or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))))
       .returning({ id: chatQueue.id });
     // Its delivery claim goes too: a write still settling (`delivered`) can't mark it delivered again.
     if (sent.length)

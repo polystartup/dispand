@@ -217,6 +217,21 @@ test("cli › a release while a limit still holds a held step leaves it held and
   expect(await j.step()).toMatchObject({ pendingAction: { paused: "budget" }, resumeAfterSession: { ended: false } });
 });
 
+test("cli › a step held at the budget whose Job's limit is then spent stays held when the budget is raised", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  // The cut turn's calls report $5 more: its Job's $5 limit is spent too.
+  await j.emit(usage(SONNET, { output: 500_000 }));
+  expect(w.fake.holds.at(-1)).toEqual([j.sessionId, "jobLimit"]);
+  expect(await j.step()).toMatchObject({ pendingAction: { paused: "jobLimit" } });
+  await w.context.db.update(spendingLimits).set({ amountCents: 10_000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  expect(w.fake.stops).toEqual([]);
+  expect(await j.step()).toMatchObject({ pendingAction: { paused: "jobLimit" } });
+});
+
 test("cli › a CLI session past its limit per Job is held there", async () => {
   const w = await workspace("claude-code", 10_000);
   const j = await job(w);
@@ -376,28 +391,34 @@ test("cli › a runner that reconnects with a held session still live is told ag
   expect(await j.step()).toMatchObject({ resumeAfterSession: { sessionId: j.sessionId, ended: true } });
 });
 
-test("cli › a chat's message a held Claude Code session may not have read goes again in the resume's prompt", async () => {
-  const w = await workspace("claude-code", 100);
-  const j = await job(w, "chat");
-  await w.context.db
-    .insert(chatQueue)
-    .values({ id: "msg_queued", ownerId: w.context.ownerId, runId: j.runId, stepRunId: j.stepId, state: "dispatched", text: "Also add a title." });
-  await w.context.db.insert(messages).values({
-    id: "msg_queued",
-    ownerId: w.context.ownerId,
-    runId: j.runId,
-    stepRunId: j.stepId,
-    role: "user",
-    text: "Also add a title.",
-    deliveredAt: new Date(),
-  });
-  await j.emit(usage(SONNET, ONE_DOLLAR));
-  await j.emit({ type: "turn-end", turnId: "first", held: true });
-  expect((await w.context.db.select().from(messages).where(eq(messages.id, "msg_queued")))[0]?.deliveredAt).toBeNull();
-  expect((await w.context.db.select().from(chatQueue).where(eq(chatQueue.id, "msg_queued")))[0]?.ackedAt).toBeInstanceOf(Date);
-  await j.emit({ type: "session-ended" });
-  await w.context.db.update(spendingLimits).set({ amountCents: 10_000 }).where(eq(spendingLimits.id, "lim_claude-code"));
-  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
-  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
-  expect(w.fake.starts[1]!.start.prompt).toContain("Also add a title.");
-});
+test.each(["dispatched", "steering"] as const)(
+  "cli › a chat's message (%s) a held Claude Code session may not have read goes again in the resume's prompt",
+  async (state) => {
+    const w = await workspace("claude-code", 100);
+    const j = await job(w, "chat");
+    await w.context.db
+      .insert(chatQueue)
+      .values({ id: "msg_queued", ownerId: w.context.ownerId, runId: j.runId, stepRunId: j.stepId, state, text: "Also add a title." });
+    await w.context.db.insert(messages).values({
+      id: "msg_queued",
+      ownerId: w.context.ownerId,
+      runId: j.runId,
+      stepRunId: j.stepId,
+      role: "user",
+      text: "Also add a title.",
+      deliveredAt: new Date(),
+    });
+    await j.emit(usage(SONNET, ONE_DOLLAR));
+    await j.emit({ type: "turn-end", turnId: "first", held: true });
+    expect((await w.context.db.select().from(messages).where(eq(messages.id, "msg_queued")))[0]?.deliveredAt).toBeNull();
+    expect((await w.context.db.select().from(chatQueue).where(eq(chatQueue.id, "msg_queued")))[0]?.ackedAt).toBeInstanceOf(Date);
+    // A steer's result that comes after the held end, as the runner sends it, changes nothing.
+    if (state === "steering") await j.emit({ type: "steer-result", requestId: "msg_queued", turnId: "first", outcome: "queued" });
+    expect((await w.context.db.select().from(messages).where(eq(messages.id, "msg_queued")))[0]?.deliveredAt).toBeNull();
+    await j.emit({ type: "session-ended" });
+    await w.context.db.update(spendingLimits).set({ amountCents: 10_000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+    await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+    await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+    expect(w.fake.starts[1]!.start.prompt).toContain("Also add a title.");
+  },
+);

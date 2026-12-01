@@ -508,9 +508,10 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   released is one it wouldn't hold again; a cloud call's reservation holds no CLI session, which
   reserves nothing itself, so CLI sessions may spend the room the cloud calls in flight reserved, and
   the period end above its budget by up to what those calls cost once they settle), the step is held
-  (`holdCli`: `paused` with `need` 1) and its session told (`session.interrupt` with `hold`). While held, each report, turn start or reconnect tells it
-  again (a runner may have missed it). The session cuts its turns and says so with a `held` turn-end
-  once nothing of it runs (a subagent's last calls reported): it is stopped then, never mid-call (a
+  (`holdCli`: `paused` with `need` 1) and its session told (`session.interrupt` with `hold`). While
+  held, each report, turn start or reconnect tells it again (a runner may have missed it), and marks
+  it at its Job's limit once that is spent too, so a raised budget doesn't let it go. The session cuts
+  its turns and says so with a `held` turn-end once nothing of it runs (a subagent's last calls reported): it is stopped then, never mid-call (a
   held runner ends it quietly), and its transcript resumes in a new turn once the limit lets it
   (`resumeAfterSession`: `retired`, then `resume`, which asks the limits again). A release before that
   end (`wake`) clears its mark once, under its run's lock, unless a limit holds it again, and tells
