@@ -223,6 +223,27 @@ test("a step shows which credential it runs on, and why a personal action is pau
   expect(within(workspace!).queryByText(/Paused/)).toBeNull();
 });
 
+test("a step held at a budget says whose, and promises no reset when its call needs more than that whole budget", () => {
+  seconds = 0;
+  show([
+    row("s0", "n_brief", 0, { paused: "budget", status: "running", finishedAt: null }),
+    row("s1", "n_wrap", 0, { paused: "budget", pausedBy: { scope: "agent", period: "day", name: "Writer" }, status: "running", finishedAt: null }),
+  ]);
+  const [workspace, agent] = screen.getAllByRole("region", { name: /./ });
+  expect(within(workspace!).getByText("Paused: the workspace reached its monthly budget")).toBeTruthy();
+  expect(within(agent!).getByText("Paused: Writer's daily budget is reached; it goes on at midnight")).toBeTruthy();
+  cleanup();
+  show([
+    row("s0", "n_brief", 0, { paused: "budget", pausedBy: { scope: "stem", period: "day", never: true }, status: "running", finishedAt: null }),
+    row("s1", "n_wrap", 0, { paused: "budget", pausedBy: { scope: "workspace", period: "month", never: true }, status: "running", finishedAt: null }),
+  ]);
+  const [stem, whole] = screen.getAllByRole("region", { name: /./ });
+  expect(within(stem!).getByText("Paused: this call needs more than your Stem's whole daily budget; it goes on once that budget is raised")).toBeTruthy();
+  expect(
+    within(whole!).getByText("Paused: this call needs more than the workspace's whole monthly budget; it goes on once that budget is raised"),
+  ).toBeTruthy();
+});
+
 test("a personal step lists the native plugins its session got; a workspace step doesn't", () => {
   seconds = 0;
   show([

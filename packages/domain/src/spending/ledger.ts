@@ -1,6 +1,6 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agents, BUDGET_PERIODS, runs, spending, spendingCalls, spendingReservations, stepRuns, triggers } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs, spending, spendingCalls, spendingReservations, stepRuns } from "../db/schema.ts";
 import type { Usage } from "../cloud/model-client.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
@@ -53,9 +53,10 @@ export type Call = {
 
 /**
  * Records a cloud model call: its row, priced now at the harness's price for its model, and the
- * totals of the periods it started in: the workspace's month, and its agent's day and month, or its
- * person's Stem's (both kept whether or not a budget is set, so one set later counts the whole
- * period). Its agent is the step's: a workflow run's node names it. A later price change leaves it.
+ * totals of the periods it started in: the workspace's month, and its agent's and its Job's trigger's
+ * day and month, or its person's Stem's (all kept whether or not a budget is set, so one set later
+ * counts the whole period). Its agent is the step's: a workflow run's node names it. Its trigger is the
+ * one the Job keeps, a deleted one too. A later price change leaves it.
  */
 export async function recordCall(db: Db, call: Call): Promise<void> {
   if (!countable(call.usage)) return;
@@ -68,12 +69,12 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
           workspaceId: runs.workspaceId,
           runId: runs.id,
           runAgentName: runs.agentName,
-          triggerId: runs.triggerId,
-          triggerName: triggers.name,
+          // The trigger the Job was made from, as it was named then: kept once the trigger is deleted.
+          triggerId: runs.jobTriggerId,
+          triggerName: runs.jobTriggerName,
         })
         .from(stepRuns)
         .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .leftJoin(triggers, eq(triggers.id, runs.triggerId))
         .where(eq(stepRuns.id, call.stepRunId));
       // Its step was deleted meanwhile (its run, by retention): nothing left to count it toward.
       if (!who) return;
@@ -110,7 +111,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         estimated: !!call.estimated,
       });
       const zone = await lockedZone(tx, who.workspaceId);
-      const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "personId" | "period" | "periodStart" | "periodEnd">) =>
+      const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "triggerId" | "personId" | "period" | "periodStart" | "periodEnd">) =>
         tx
           .insert(spending)
           .values({ id: newId("spend"), workspaceId: who.workspaceId, settledMicros: cost, ...row })
@@ -127,7 +128,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
             ],
             set: { settledMicros: sql`${spending.settledMicros} + ${cost}` },
           });
-      // In the fixed order: the workspace's row, then the agent's or the Stem's, its day before its month.
+      // In the fixed order: the workspace's row, then the agent's, the trigger's, or the Stem's, each day before its month.
       const month = await periodOf(tx, "month", zone, call.at);
       await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
       // A Stem whose person is gone counts toward the workspace only, never as an agent of its own.
@@ -135,6 +136,11 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       for (const period of subject ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ ...subject!, period, periodStart: p.start, periodEnd: p.end });
+      }
+      // A Stem's triggers take no budget of their own.
+      for (const period of !stem && who.triggerId ? BUDGET_PERIODS : []) {
+        const p = await periodOf(tx, period, zone, call.at);
+        await add({ scope: "trigger", triggerId: who.triggerId, period, periodStart: p.start, periodEnd: p.end });
       }
       if (call.reservation?.length) await tx.delete(spendingReservations).where(inArray(spendingReservations.id, call.reservation));
       const priced = price.free ? "free" : price.notSet ? "notSet" : "priced";

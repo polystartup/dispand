@@ -82,7 +82,7 @@ export async function decide(tx: Tx, stepId: string, worst: number, connection?:
   const s = await stepOf(tx, stepId);
   // A step on its person's own subscription costs nothing and is never held.
   if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: [] };
-  const limits = await limitsFor(tx, s);
+  const limits = await limitsFor(tx, s, now);
   if (limits.jobLimitCents !== null && (await jobSpent(tx, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
     return { kind: "held", hold: "jobLimit", need: worst };
   if (limits.budgets.length === 0) return { kind: "go", ids: [] };

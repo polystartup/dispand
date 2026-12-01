@@ -41,6 +41,7 @@ import {
   questions,
   roots,
   runs,
+  spendingLimits,
   stepRuns,
   triggers,
   workflows,
@@ -153,9 +154,19 @@ import {
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
-import { byOf, type HeldBy, recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
+import {
+  byOf,
+  type HeldBy,
+  recordJobLimitReached,
+  sameBy,
+  subjectKey,
+  recordPaused,
+  recordReached,
+  recordResumed,
+  type ResumedWhy,
+} from "../spending/audit.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
-import { agentNameOf, type Applying, stepOf } from "../spending/scopes.ts";
+import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -624,6 +635,9 @@ export class Engine {
       version: 0,
       agentId,
       triggerId: triggerId ?? null,
+      // Kept once the trigger is deleted: its calls still count toward its budget.
+      jobTriggerId: trigger?.id ?? null,
+      jobTriggerName: trigger?.name ?? null,
       def,
       snapshot,
       cause,
@@ -1971,7 +1985,7 @@ export class Engine {
     if (agentIds.length === 0) return [];
     // First, as for any change of an agent's consults: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, workspaceId);
-    await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)).for("update");
+    const theirTriggers = await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)).for("update");
     const deleted = await tx
       .select({ id: agents.id, name: agents.name })
       .from(agents)
@@ -1991,7 +2005,18 @@ export class Engine {
     );
     for (const id of going) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     for (const a of deleted) await tx.update(runs).set({ agentName: a.name }).where(eq(runs.agentId, a.id));
-    // Their Jobs stay, their link cleared (`runs.agent_id` sets null).
+    // Their Jobs stay, their link cleared (`runs.agent_id` sets null). Their budgets go: theirs with
+    // them (a key), their triggers' here (no key: a deleted trigger's own outlives it), and their spend stays.
+    if (theirTriggers.length > 0)
+      await tx.delete(spendingLimits).where(
+        and(
+          eq(spendingLimits.scope, "trigger"),
+          inArray(
+            spendingLimits.triggerId,
+            theirTriggers.map((t) => t.id),
+          ),
+        ),
+      );
     await tx.delete(agents).where(inArray(agents.id, ids));
     out.push(...(await this.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
@@ -2262,7 +2287,7 @@ export class Engine {
     for (const { id, runId, sessionId, workspaceId: ws, mark } of held) {
       const holds = await heldBy(this.db, id);
       if (holds) {
-        await this.remark(id, ws, mark, holds);
+        await this.remark({ stepId: id, runId, workspaceId: ws }, mark, holds);
         continue;
       }
       resumed++;
@@ -2271,7 +2296,7 @@ export class Engine {
       const agentId = job?.source === "agent" ? job.agentId : null;
       const by: HeldBy =
         mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
-      const key = JSON.stringify([ws, by]);
+      const key = subjectKey(ws, by);
       if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
       going.get(key)!.runIds.add(runId);
       await inRunScope(this.db, runId, async () => {
@@ -2291,12 +2316,24 @@ export class Engine {
   /**
    * A step a limit still holds, but another than its mark names (its limit per Job raised while a
    * budget has no room, or another budget now the first): the mark follows what holds it, and a
-   * budget newly holding it is told reached, so the counts and the words read what holds it now.
+   * budget newly holding it is told reached, so the counts and the words read what holds it now; one
+   * still holding it in a period it was not yet told reached in (its reset came and went) is told then.
    */
-  private async remark(stepId: string, workspaceId: string, mark: PendingAction | null, holds: Held) {
+  private async remark({ stepId, runId, workspaceId }: { stepId: string; runId: string; workspaceId: string }, mark: PendingAction | null, holds: Held) {
     const first = holds.hold === "budget" ? holds.by[0]! : null;
-    const by = first ? { ...byOf(first), ...(await agentNameOf(this.db, first)) } : undefined;
-    if (mark?.paused === holds.hold && JSON.stringify(mark.by ?? null) === JSON.stringify(by ?? null)) return;
+    const by = first
+      ? {
+          ...byOf(first),
+          ...(await agentNameOf(this.db, first)),
+          ...(exceeds(first, holds.hold === "budget" ? holds.need : 0) ? { never: true as const } : {}),
+        }
+      : undefined;
+    if (mark?.paused === holds.hold && sameBy(mark.by, by)) {
+      // Its mark is right; a period that holds it but was never told reached (it began since) is told now.
+      if (holds.hold === "budget" && first && !holds.by[0]!.state.reachedAt)
+        this.publish([{ type: "reached", runId, workspaceId, budgets: [first], ...(mark.need !== undefined ? { need: mark.need } : {}) }]);
+      return;
+    }
     const [step] = await this.db
       .update(stepRuns)
       .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
@@ -2306,7 +2343,15 @@ export class Engine {
     this.publish([
       { type: "step", step: stepView(step) },
       ...(holds.hold === "budget"
-        ? [{ type: "reached" as const, runId: step.runId, workspaceId, budgets: holds.by, ...(mark?.need !== undefined ? { need: mark.need } : {}) }]
+        ? [
+            {
+              type: "reached" as const,
+              runId: step.runId,
+              workspaceId,
+              budgets: holds.by.slice(0, 1),
+              ...(mark?.need !== undefined ? { need: mark.need } : {}),
+            },
+          ]
         : []),
     ]);
   }
@@ -2362,7 +2407,7 @@ export class Engine {
         ? same
           ? step.pendingAction?.by
           : holders[0]
-            ? { ...byOf(holders[0]), ...(await agentNameOf(tx, holders[0])) }
+            ? { ...byOf(holders[0]), ...(await agentNameOf(tx, holders[0])), ...(exceeds(holders[0], needs ?? 0) ? { never: true as const } : {}) }
             : undefined
         : undefined;
     // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
@@ -2392,7 +2437,9 @@ export class Engine {
     // Told reached once this commits, in a transaction of its own: a spending row locked here would
     // come before the step and harness locks the caller may still take (`publish`).
     const workspaceId = (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id;
-    if (holders.length > 0) out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders, ...(needs !== undefined ? { need: needs } : {}) });
+    // The budget its mark names is told reached: the one its words and counts read.
+    if (holders.length > 0)
+      out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders.slice(0, 1), ...(needs !== undefined ? { need: needs } : {}) });
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */

@@ -20,6 +20,7 @@ import { type InitialContext, managerProcedure, memberProcedure, notJob } from "
 import { type Tx } from "../skills/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
 import { forgetConflicts } from "./resolve.ts";
+import { keepTriggerLimits } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { leaveDeletedTables } from "../platform/rights.ts";
 import { acted, Id, PluginRow, findPlugin } from "./common.ts";
@@ -153,7 +154,12 @@ export async function removeElements(
   for (const id of of("trigger", true))
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.id, id));
   const triggersGone = of("trigger", false);
-  if (triggersGone.length) await tx.delete(triggersTable).where(inArray(triggersTable.id, triggersGone));
+  if (triggersGone.length)
+    await keepTriggerLimits(
+      tx,
+      workspaceId,
+      await tx.delete(triggersTable).where(inArray(triggersTable.id, triggersGone)).returning({ id: triggersTable.id, name: triggersTable.name }),
+    );
   // What left is no longer the plugin's: its setup record forgets it, so a definition of that name can be set up again.
   const left = new Set(elements.map((e) => e.id));
   const [plugin] = await tx.select({ created: pluginsTable.created }).from(pluginsTable).where(eq(pluginsTable.id, row.id));

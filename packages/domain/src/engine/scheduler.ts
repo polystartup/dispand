@@ -464,7 +464,7 @@ export class Scheduler {
       for (const t of dueTriggers) {
         if (t.config.kind !== "schedule" || !t.lastCheckedAt) continue;
         // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
-        const held = await triggerHold(tx, t.agentId, now);
+        const held = await triggerHold(tx, t, now);
         if (held) {
           await tx.update(triggers).set({ nextFireAt: held.until }).where(eq(triggers.id, t.id));
           spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
@@ -1000,7 +1000,7 @@ export class Scheduler {
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
     // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and say why.
-    const held = !!(await triggerHold(tx, trigger.agentId, now));
+    const held = !!(await triggerHold(tx, trigger, now));
     await this.markWaiting(tx, trigger, held);
     if (held) return 0;
     const hourAgo = new Date(now.getTime() - HOUR_MS);

@@ -44,6 +44,9 @@ async function job(context: Awaited<ReturnType<typeof ownerContext>>, owner = co
     version: 1,
     agentId: agent.id,
     triggerId: "trg_mail",
+    // The trigger it was made from, as createJob keeps it.
+    jobTriggerId: "trg_mail",
+    jobTriggerName: "New mail",
     status: "running",
   });
   await context.db.insert(stepRuns).values({ id: "step_1", runId: "run_1", nodeId: "job", status: "running" });
@@ -161,10 +164,13 @@ test("a call moves its agent's day and month with the workspace's month; a Stem'
   expect(await rows(owner)).toEqual([
     { scope: "agent", agentId: agent.id, personId: null, period: "day", start: day, settled: 1000 },
     { scope: "agent", agentId: agent.id, personId: null, period: "month", start: month, settled: 1000 },
+    // And the trigger's its Job was made from.
+    { scope: "trigger", agentId: null, personId: null, period: "day", start: day, settled: 1000 },
+    { scope: "trigger", agentId: null, personId: null, period: "month", start: month, settled: 1000 },
     { scope: "workspace", agentId: null, personId: null, period: null, start: month, settled: 1000 },
   ]);
 
-  // Pat's Stem: Pat's day and month, no agent's.
+  // Pat's Stem: Pat's day and month, no agent's nor trigger's.
   await owner.db.delete(spending);
   await owner.db.update(agents).set({ builtIn: "assistant", ownerId: "pat" }).where(eq(agents.id, agent.id));
   await recordCall(owner.db, { stepRunId: "step_1", at, harness, model: "m", usage });
@@ -231,7 +237,7 @@ test("the Audit's sweep removes ledger rows and a closed past period's spending 
   await context.db.update(questions).set({ status: "answered", answeredAt: now }).where(eq(questions.id, "q_open"));
   await sweepAudit(context.db, now);
   expect((await totals(context)).map((t) => t.start)).toEqual([new Date("2026-12-01T00:00:00Z")]);
-  // The agent's past days and months go the same way.
+  // The agent's and the trigger's past days and months go the same way.
   expect(
     await context.db
       .select({ scope: spending.scope, period: spending.period, start: spending.periodStart })
@@ -240,6 +246,8 @@ test("the Audit's sweep removes ledger rows and a closed past period's spending 
   ).toEqual([
     { scope: "agent", period: "day", start: new Date("2026-12-10T00:00:00Z") },
     { scope: "agent", period: "month", start: new Date("2026-12-01T00:00:00Z") },
+    { scope: "trigger", period: "day", start: new Date("2026-12-10T00:00:00Z") },
+    { scope: "trigger", period: "month", start: new Date("2026-12-01T00:00:00Z") },
     { scope: "workspace", period: null, start: new Date("2026-12-01T00:00:00Z") },
   ]);
   expect(await context.db.select().from(questions).where(eq(questions.id, "q_open"))).toEqual([]);

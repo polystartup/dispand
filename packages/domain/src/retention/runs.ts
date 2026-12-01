@@ -29,6 +29,10 @@ export const RUN_ROWS = [
       "agentId",
       "agentName",
       "triggerId",
+      // The trigger it was made from and its limit per Job, kept once the trigger is deleted.
+      "jobTriggerId",
+      "jobTriggerName",
+      "jobLimitCents",
       // The definition and the agent as they were: configuration, the same for every run of it.
       "def",
       "snapshot",

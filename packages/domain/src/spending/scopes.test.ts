@@ -5,9 +5,10 @@ import { agents, audit, modelPrices, runs, spendingLimits, stepRuns } from "../d
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
-import { recordResumed } from "./audit.ts";
+import { recordResumed, sameBy } from "./audit.ts";
 import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, jobLimitOf } from "./reservations.ts";
@@ -91,8 +92,8 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
   });
   expect(await callHeld(context.db, flow, 1)).toMatchObject({ hold: "budget", by: { scope: "agent", agentId: a } });
   // Its triggers make no Job meanwhile, until its day ends; the other agent's do.
-  expect((await triggerHold(context.db, a))?.until).toBeInstanceOf(Date);
-  expect(await triggerHold(context.db, b)).toBeNull();
+  expect((await triggerHold(context.db, { id: "trg_a", name: "Watch", agentId: a }))?.until).toBeInstanceOf(Date);
+  expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", agentId: b })).toBeNull();
 });
 
 test("scopes › each person's Stem has its own day, and nobody else's Stem is held by it", async () => {
@@ -255,5 +256,97 @@ test("audit › work a limit per Job held, going on, names the agent whose limit
   await recordResumed(context.db, context.workspaceId, { scope: "job", agentId: a }, 2, "raise");
   expect(await context.db.select({ agentId: audit.actorAgentId, details: audit.details }).from(audit).where(eq(audit.action, "budget.resumed"))).toEqual([
     { agentId: a, details: { scope: "job", why: "raise", jobs: 2 } },
+  ]);
+});
+
+test("scopes › a call that needs more than Stem's whole daily budget is held and told it goes on once that budget is raised, not at a reset", async () => {
+  const { context, harness } = await workspace();
+  const stem = await stemOf(context, harness.id, context.ownerId);
+  // $0.01 a day: a call's worst case, its 16,000-token cap at $1 per million, is more than the whole day.
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context });
+  const model = fakeModel(say("Done."));
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  const withEngine = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: stem, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: withEngine },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
+  const held = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day", never: true }));
+  expect(model.inputs).toHaveLength(0);
+  expect(stepView(await held()).pausedBy).toEqual({ scope: "stem", period: "day", never: true });
+
+  // Raised so the call fits: it goes on.
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 10 }, { context: withEngine });
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+});
+
+test("scopes › a step held by two budgets is told reached by the one its mark names", async () => {
+  const { context, a } = await workspace();
+  await agentBudget(context, a, 1, "day");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1 }, { context });
+  const model = fakeModel(say("Done."));
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  const withEngine = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: a, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: withEngine },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
+  // Its call's worst case passes both $0.01: the workspace's holds it first, in lock order.
+  await vi.waitFor(async () =>
+    expect((await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!.pendingAction?.by?.scope).toBe("workspace"),
+  );
+  await engine.idle();
+  expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
+    "workspace",
+  ]);
+  // Swept again, its mark already says what holds it: nothing changes, nothing more is told.
+  await engine.releaseBudgets(context.workspaceId);
+  await engine.idle();
+  expect(await engine.db.select().from(audit).where(eq(audit.action, "budget.reached"))).toHaveLength(1);
+});
+
+test("scopes › a chat not started yet, queued or held at its start, has no limit per Job", async () => {
+  const { context, harness, a } = await workspace();
+  const chat = await step(context, harness.id, "n_chat", {
+    agentId: a,
+    def: {
+      trigger: { type: "manual", field: { id: "n_chat", key: "chat", type: "chat", label: "Chat", agentId: a, prompt: "" } },
+      steps: [],
+      edges: [],
+    } as never,
+  });
+  expect(await jobLimitOf(context.db, chat)).toBeNull();
+});
+
+test("audit › two marks naming one budget are the same, whatever order JSONB keeps their keys in", () => {
+  expect(sameBy({ scope: "agent", id: "a", period: "day", name: "Writer" }, { name: "Writer", id: "a", scope: "agent", period: "day" })).toBe(true);
+  expect(sameBy({ scope: "agent", id: "a", period: "day" }, { scope: "agent", id: "a", period: "day", never: true })).toBe(false);
+});
+
+test("scopes › a step still held when its budget's period begins again is told reached for the new period, once", async () => {
+  const { context, harness, a } = await workspace();
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1 }, { context: { ...context, engine } });
+  const job = await step(context, harness.id, "job", { agentId: a });
+  // Marked as what holds it, in a month whose row was never told reached (the month the hold began in is over).
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } } })
+    .where(eq(stepRuns.id, job));
+  await bill(context, harness, job, 20_000);
+  for (const sweep of [1, 2]) {
+    expect(await engine.releaseBudgets(context.workspaceId), String(sweep)).toBe(0);
+    await engine.idle();
+  }
+  expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
+    "workspace",
   ]);
 });

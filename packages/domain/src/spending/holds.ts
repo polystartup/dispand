@@ -73,7 +73,7 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
 }
 
 /** What holds a step now: its limit per Job, or the budgets with no room for its next call (`by`, in lock order), until the latest of their ends. */
-export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date };
+export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date; need: number };
 
 /**
  * What holds the step's model calls now, read at use: once its limit per Job held it, that limit
@@ -96,7 +96,7 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Pro
       : call && cloud
         ? worstCase(await priceOf(db, { id: s.harnessId, kind: cloud }, call.model), call.tokens, call.cap)
         : (s.pendingAction?.need ?? 0);
-  const limits = await limitsFor(db, s);
+  const limits = await limitsFor(db, s, now);
   if (paused === "jobLimit" && limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + need > limits.jobLimitCents * MICROS_PER_CENT)
     return { hold: "jobLimit" };
   const by: (Applying & { state: PeriodState })[] = [];
@@ -104,7 +104,7 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Pro
     const state = await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now });
     if (noRoom(state, need)) by.push({ ...b, state });
   }
-  return by.length === 0 ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) };
+  return by.length === 0 ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))), need };
 }
 
 /** Whether a limit holds the step's model calls now, and which kind (`heldBy`). */
@@ -121,7 +121,7 @@ export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date())
 export async function callHeld(db: Db | Tx, stepId: string, worst: number, now = new Date()): Promise<{ hold: Hold; need: number; by?: Applying } | null> {
   const s = await stepOf(db, stepId);
   if (!s?.harnessId || s.placement?.kind === "personal") return null;
-  const limits = await limitsFor(db, s);
+  const limits = await limitsFor(db, s, now);
   if (limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
     return { hold: "jobLimit", need: worst };
   for (const b of limits.budgets)
@@ -157,11 +157,12 @@ export function heldScopes(db: Db): Promise<Scope[]> {
 }
 
 /**
- * Whether a budget holds an agent's new trigger work now (its Jobs would wait at their start: a
- * spent workspace's, agent's or Stem's period), and until when at most: the latest of their ends.
- * Its triggers make no Job meanwhile (`Scheduler.room`).
+ * Whether a budget holds a trigger's new work now (its Jobs would wait at their start: a spent
+ * workspace's, agent's, trigger's or Stem's period), and until when at most: the latest of their
+ * ends. It makes no Job meanwhile (`Scheduler.room`).
  */
-export async function triggerHold(db: Db | Tx, agentId: string, now = new Date()): Promise<{ until: Date } | null> {
+export async function triggerHold(db: Db | Tx, trigger: { id: string; name: string; agentId: string }, now = new Date()): Promise<{ until: Date } | null> {
+  const { agentId } = trigger;
   const [agent] = await db
     .select({ workspaceId: agents.workspaceId, builtIn: agents.builtIn, ownerId: agents.ownerId })
     .from(agents)
@@ -169,7 +170,11 @@ export async function triggerHold(db: Db | Tx, agentId: string, now = new Date()
   if (!agent) return null;
   // Its new Jobs' budgets: the workspace's, the agent's, or its person's Stem's.
   const stem = agent.builtIn === "assistant";
-  const limits = await limitsFor(db, { workspaceId: agent.workspaceId, agentId, stem, ownerId: agent.ownerId, chat: false, placement: null });
+  const limits = await limitsFor(
+    db,
+    { workspaceId: agent.workspaceId, agentId, stem, ownerId: agent.ownerId, chat: false, placement: null, trigger: { id: trigger.id, name: trigger.name } },
+    now,
+  );
   let until: Date | null = null;
   for (const b of limits.budgets) {
     const state = await periodState(db, agent.workspaceId, b, { zone: limits.timeZone, now });

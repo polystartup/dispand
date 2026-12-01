@@ -1,6 +1,6 @@
 {
-  "id": "8b97a860-3b5d-40b1-a2a5-87f202d32e54",
-  "prevId": "9c988eaa-9a00-46f9-b964-83ba0f6e15f0",
+  "id": "f64457bb-3a3e-450a-8696-ffcf0f35d355",
+  "prevId": "bbb6ea40-6e1c-4b23-8606-f356b83edb55",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5907,6 +5907,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "job_trigger_id": {
+          "name": "job_trigger_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_trigger_name": {
+          "name": "job_trigger_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_limit_cents": {
+          "name": "job_limit_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "def": {
           "name": "def",
           "type": "jsonb",
@@ -6946,6 +6964,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "period": {
+          "name": "period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "period_start": {
           "name": "period_start",
           "type": "timestamp with time zone",
@@ -7062,6 +7086,7 @@
             "trigger_id",
             "person_id",
             "run_id",
+            "period",
             "period_start"
           ]
         }
@@ -7071,6 +7096,10 @@
         "spending_scope_check": {
           "name": "spending_scope_check",
           "value": "\"spending\".\"scope\" in ('workspace', 'agent', 'trigger', 'stem', 'jobLimit')"
+        },
+        "spending_period_check": {
+          "name": "spending_period_check",
+          "value": "\"spending\".\"period\" in ('day', 'month')"
         }
       },
       "isRLSEnabled": false
@@ -7150,6 +7179,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "stem": {
+          "name": "stem",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "input_tokens": {
           "name": "input_tokens",
@@ -7343,6 +7379,18 @@
         "set_by": {
           "name": "set_by",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

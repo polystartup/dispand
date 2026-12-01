@@ -1065,6 +1065,13 @@
       "when": 1796114121832,
       "tag": "0151_spending_period",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796124229631,
+      "tag": "0152_trigger_budgets",
+      "breakpoints": true
     }
   ]
 }
