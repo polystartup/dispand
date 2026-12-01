@@ -7,7 +7,7 @@ import type { Engine } from "../engine/engine.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { harnessIn, jobIdentity, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { callHeld, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
@@ -282,6 +282,21 @@ test("Stem's agent takes no budget or limit per Job of its own, and another pers
   expect(await owner.db.select().from(spendingLimits)).toEqual([]);
 });
 
+test("another workspace's agent isn't found, and nothing is written", async () => {
+  const owner = await ownerContext();
+  const { a, b } = await secondWorkspace(owner);
+  const { harnessId } = await harnessIn(owner.db, "ws_b", owner.ownerId);
+  const elsewhere = await call(router.agents.create, { name: "Elsewhere", harnessId, systemPrompt: "" }, { context: b });
+  await expect(
+    call(router.spending.setBudget, { scope: "agent", agentId: elsewhere.id, budget: { period: "day", cents: 100 } }, { context: a }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.notFound" } });
+  await expect(call(router.spending.setJobLimit, { scope: "agent", agentId: elsewhere.id, cents: 100 }, { context: a })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+    data: { key: "agent.notFound" },
+  });
+  expect(await owner.db.select().from(spendingLimits)).toEqual([]);
+});
+
 test("an agent's budget holds its work, and removing it lets that work go on at once", async () => {
   const model = fakeModel(paid, say("Done."));
   const { context, engine, workflow, agent } = await engineOn(model);
@@ -387,6 +402,18 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
   await recordCall(context.db, { stepRunId: "run_mias_step", at: new Date(), harness, model: "m", usage: { input: 50_000, output: 0 } });
   expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
   expect((await call(router.spending.pastJobLimit, { subject: { scope: "agent", agentId: agent!.id }, cents: 2 }, { context: mia })).jobs).toBe(2);
+
+  // A Job a budget holds counts: once the budget lets it go, its limit per Job holds it. One already held at its limit doesn't.
+  const mark = (pendingAction: unknown) =>
+    context.db
+      .update(stepRuns)
+      .set({ pendingAction: pendingAction as never })
+      .where(eq(stepRuns.id, "step_1"));
+  await mark({ kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } });
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
+  await mark({ kind: "start", paused: "jobLimit" });
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(0);
+  await mark(null);
 
   // Lowered to what it spent, the Job's next call is held at its limit per Job.
   expect(await callHeld(context.db, "step_1", 1)).toBeNull();
