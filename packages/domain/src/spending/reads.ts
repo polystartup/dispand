@@ -1,38 +1,33 @@
-import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
+import { jobLimitOf } from "./reservations.ts";
+import { agentBudgetRows, jobLimitRows, NONE, type Spend, spendColumns, spendOf, stemRow, total } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call, under the
 // visibility rule: a person's Stem is named to that person only, and the Stems' sum shows only
 // once it covers at least three people besides the reader, so no one's can be told apart.
 
-/** Spend in millionths of a dollar, by kind: on keys and endpoints (estimated), and through a runner's plan login (subscription use). */
-export type Spend = { estimatedMicros: number; subscriptionMicros: number };
+export type { Spend };
 
 /** Below this many other people, the Stems' sum would tell one apart. */
 const STEM_FOLD = 3;
 
-const spendColumns = {
-  estimated: sql<string>`coalesce(sum(${spendingCalls.costMicros}) filter (where not ${spendingCalls.planLogin}), 0)`,
-  subscription: sql<string>`coalesce(sum(${spendingCalls.costMicros}) filter (where ${spendingCalls.planLogin}), 0)`,
-};
-const spendOf = (r: { estimated: string | number; subscription: string | number }): Spend => ({
-  estimatedMicros: Number(r.estimated),
-  subscriptionMicros: Number(r.subscription),
-});
+/** Millionths of a dollar in a cent. */
+const MICROS_PER_CENT = 10_000;
+
 const add = (a: Spend, b: Spend): Spend => ({
   estimatedMicros: a.estimatedMicros + b.estimatedMicros,
   subscriptionMicros: a.subscriptionMicros + b.subscriptionMicros,
 });
-const NONE: Spend = { estimatedMicros: 0, subscriptionMicros: 0 };
 
 /**
  * This month of the workspace, for `readerId`: spend by agent (each with its triggers, and the rest
- * of its work), its Stems as one row, by harness and model, and the workspace's budget and limit per
- * Job rows. A person's own subscription costs nothing and isn't here.
+ * of its work), its Stems as one row, by harness and model, and every budget (the workspace's, each
+ * agent's, Stem's for each person) and limit per Job. A person's own subscription costs nothing and isn't here.
  */
 export async function monthReads(db: Db | Tx, workspaceId: string, readerId: string, now: Date) {
   const limits = await limitsOf(db, workspaceId);
@@ -54,7 +49,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readerId: str
       ...spendColumns,
     })
     .from(spendingCalls)
-    .where(and(inMonth, isNull(spendingCalls.personId)))
+    .where(and(inMonth, eq(spendingCalls.stem, false)))
     .groupBy(spendingCalls.agentId, spendingCalls.agentName, spendingCalls.triggerId, spendingCalls.triggerName);
   const agentIds = [...new Set(agentRows.map((r) => r.agentId).filter((id): id is string => !!id))];
   const triggerIds = [...new Set(agentRows.map((r) => r.triggerId).filter((id): id is string => !!id))];
@@ -105,11 +100,11 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readerId: str
     }
   }
 
-  // Each person's Stem: the reader's own, and the others' only folded, once there are enough of them.
+  // Each person's Stem (a deleted person's too): the reader's own, and the others' only folded, once there are enough of them.
   const stemRows = await db
     .select({ personId: spendingCalls.personId, ...spendColumns })
     .from(spendingCalls)
-    .where(and(inMonth, isNotNull(spendingCalls.personId)))
+    .where(and(inMonth, eq(spendingCalls.stem, true)))
     .groupBy(spendingCalls.personId);
   const others = stemRows.filter((r) => r.personId !== readerId);
   const own = stemRows.find((r) => r.personId === readerId);
@@ -131,7 +126,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readerId: str
     })
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
-    .where(and(inMonth, or(isNull(spendingCalls.personId), eq(spendingCalls.personId, readerId))))
+    .where(and(inMonth, or(eq(spendingCalls.stem, false), eq(spendingCalls.personId, readerId))))
     .groupBy(spendingCalls.harnessId, harnesses.name, spendingCalls.model, spendingCalls.planLogin);
   const byModel = modelRows
     .map((r) => ({
@@ -148,7 +143,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readerId: str
     }))
     .sort((a, b) => Number(b.notSet) - Number(a.notSet) || total(b.spend) - total(a.spend));
 
-  // The workspace's budget, and its limit per Job with the Jobs paused at it.
+  // The budgets, and the limits per Job with the Jobs paused at each.
   const { month } = await workspaceSpending(db, workspaceId, now);
   const [row] = await db
     .select({ reachedAt: spending.reachedAt })
@@ -162,11 +157,6 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readerId: str
         gt(spending.periodEnd, now),
       ),
     );
-  const [paused] = await db
-    .select({ n: count() })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(and(eq(runs.workspaceId, workspaceId), sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`));
 
   return {
     byAgent: [...byAgent.values()].sort((a, b) => total(b.spend) - total(a.spend)),
@@ -182,33 +172,41 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readerId: str
         period: "month" as const,
         spend: { estimatedMicros: month.estimatedMicros, subscriptionMicros: month.subscriptionMicros },
         limitMicros: month.limitMicros,
+        reached: month.reached,
         reachedAt: row?.reachedAt ?? null,
+        resetsAt: month.end,
       },
+      ...(await agentBudgetRows(db, workspaceId, limits.timeZone, now)),
+      await stemRow(db, workspaceId, limits, now),
     ],
-    jobLimits: [{ scope: "workspace" as const, cents: limits.jobLimitCents, paused: paused?.n ?? 0 }],
+    jobLimits: await jobLimitRows(db, workspaceId, limits),
   };
 }
 
-const total = (s: Spend) => s.estimatedMicros + s.subscriptionMicros;
-
 /**
- * What one Job spent, by kind, and the limit per Job it runs under: the workspace's, or none for a
- * person's Stem's Jobs. Only for a reader who may open the run (`readable`), so another person's
- * Stem's Job is never told.
+ * What one Job spent, by kind, and the limit per Job it runs under, as the gate reads it
+ * (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's work, a
+ * step on a person's own subscription or a workflow run, whose agent steps each have their own. Only
+ * for a reader who may open the run (`readable`), so another person's Stem's Job is never told.
  */
 export async function jobCost(db: Db | Tx, workspaceId: string, runId: string, readable: ReturnType<typeof and>) {
   const [run] = await db
-    .select({ builtIn: agents.builtIn })
+    .select({ source: runs.source })
     .from(runs)
-    .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), readable));
   if (!run) return null;
+  const [step] =
+    run.source === "agent"
+      ? await db
+          .select({ id: stepRuns.id })
+          .from(stepRuns)
+          .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)))
+          .limit(1)
+      : [];
+  const limit = step ? await jobLimitOf(db, step.id) : null;
   const [spent] = await db
     .select(spendColumns)
     .from(spendingCalls)
     .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)));
-  return {
-    spend: spent ? spendOf(spent) : NONE,
-    limitCents: run.builtIn === "assistant" ? null : (await limitsOf(db, workspaceId)).jobLimitCents,
-  };
+  return { spend: spent ? spendOf(spent) : NONE, limitCents: limit ? limit.limitMicros / MICROS_PER_CENT : null };
 }

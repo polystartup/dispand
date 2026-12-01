@@ -56,7 +56,10 @@
   Spending names a person's Stem's spend and models only to that person, and the Stems' sum only
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
-  Assistant keeps private (its chats, triggers and memory).
+  Assistant keeps private (its chats, triggers and memory). Among the limits on some work, another
+  person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
+  holds now, naming none: in a workspace of two, that count tells a member whether the other
+  person's Stem is held, which we accept for the same reason.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   A shared job link allows inspection of an agent job and the messages committed to its transcript,
