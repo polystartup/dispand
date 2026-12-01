@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../test/jsdom-shims.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -187,4 +188,34 @@ test("this month reads Estimated, Subscription use or the sum over its split, wi
 
   month({});
   expect(screen.getByText("Nothing spent yet this month.")).toBeTruthy();
+});
+
+test("a save sends every change before the first answers, and a refusal stays said once the rest is read again", async () => {
+  const user = userEvent.setup();
+  open(spendingOf(), "owner");
+  await user.clear(await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }));
+  await user.type(field("Monthly budget for this workspace"), "180");
+  await user.clear(field("Limit per Job"));
+  await user.type(field("Limit per Job"), "10");
+  let answer!: () => void;
+  fake.spending.setBudget.mockImplementation(() => new Promise<undefined>((resolve) => (answer = () => resolve(undefined))));
+  fake.spending.setJobLimit.mockRejectedValue(new Error("Only a manager can change this."));
+  // The budget is saved, the limit isn't: read again, the form starts from the saved budget.
+  fake.spending.workspace.mockResolvedValue(spendingOf({ budget: { cents: 18_000, period: "month" }, budgetSet: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  // Both went before the budget's answer: they name the workspace the tab was in when saved.
+  expect(fake.spending.setBudget).toHaveBeenCalledTimes(1);
+  expect(fake.spending.setJobLimit).toHaveBeenCalledTimes(1);
+  answer();
+  await vi.waitFor(() => expect(fake.spending.workspace).toHaveBeenCalledTimes(2));
+  expect((await screen.findByRole("alert")).textContent).toBe("Only a manager can change this.");
+  expect(screen.queryByText("Saved.")).toBeNull();
+});
+
+test("a budget lowered to exactly this month's spend warns too: its work pauses at once", async () => {
+  const user = userEvent.setup();
+  open(spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 }), "owner");
+  await user.clear(await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }));
+  await user.type(field("Monthly budget for this workspace"), "12");
+  expect(screen.getByText(/^This workspace has spent \$12\.00 this month\. At \$12,/)).toBeTruthy();
 });

@@ -12,17 +12,17 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
   try {
     await page.goto("/settings/spending");
     await hydrated(page);
-    await expect(page.getByRole("heading", { name: "Spending", level: 1 })).toBeVisible();
-    // Asked once for the time zone, with the browser's filled in.
+    // Once its settings have loaded: the time zone is asked with them, until one is saved, the browser's filled in.
+    const settings = page.getByRole("region", { name: "This workspace" });
+    await expect(settings).toBeVisible();
     const ask = page.getByRole("region", { name: "Which time zone do budgets count in?" });
     if (await ask.isVisible()) {
       await ask.getByRole("button", { name: "Save" }).click();
       await expect(ask).toBeHidden();
     }
-    const budget = page.getByRole("textbox", { name: "Monthly budget for this workspace" });
-    await budget.fill("20");
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await settings.getByRole("textbox", { name: "Monthly budget for this workspace" }).fill("20");
+    await settings.getByRole("button", { name: "Save" }).click();
+    await expect(settings.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await expect(page.getByText(/ left · resets on /)).toContainText(/^\$\d+\.\d\d left/);
     expect((await rpc<{ budget: { cents: number } }>(page, "spending/workspace")).budget.cents).toBe(2000);
 
