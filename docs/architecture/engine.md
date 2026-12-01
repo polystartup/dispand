@@ -446,12 +446,16 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
   row, then the agent's, then the Stem's), each call reserves on every row in force and is held by the
   first with no room; a held step goes on once none holds it, at the latest of their resets, and its
-  mark names whose budget held it (`by`), for its words and its counts (`waitingCounts`). A Stem's
-  agent takes no budget or limit per Job of its own: rows a person set on it are not read.
+  mark names whose budget held it (`by`), for its words and its counts (`waitingCounts`). A person
+  who manages the workspace sets an agent's budget and its limit per Job (`spending.setBudget` and
+  `spending.setJobLimit` with `scope: agent`; none, or inherited, deletes its row). A Stem's agent
+  takes no budget or limit per Job of its own: the write refuses it, and rows set on it are not read.
 - **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
   its agent's limit per Job, else the workspace's ($5 until a person sets it); chats, a person's Stem's
   Jobs and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
   the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
+  Lowered, it holds a running Job at its next call; `spending.pastJobLimit` (`jobsPast`) tells the
+  form beforehand how many running Jobs have already spent the new amount.
 - **Holding and releasing:** `hold` marks a step a limit holds (`pending_action.paused`, `budget` or
   `jobLimit`, with its next call's worst case as `need`), told once (`job.paused`; for the budget, the
   period's spending row's `reached_at`, claimed once, with `budget.reached`, each written once the

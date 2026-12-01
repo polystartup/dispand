@@ -136,7 +136,7 @@ export const METRICS = {
   // Model calls that waited for other calls' reservations to settle, and reservations released after their process died (`spending/reservations.ts`).
   "dispand.spending.waits": [],
   "dispand.spending.stale_reservations": [],
-  // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `timeZone` or `price`.
+  // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
