@@ -269,26 +269,28 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
 
 /**
  * The runner tools never listed on `runnerId` (moved to it, or pointed at it, while it was away):
- * listed now that it has connected. Under strict permissions a new listing can end grants, so
- * running sessions lose them too, as `tools.refresh` does.
+ * listed now that it has connected, each as `tools.refresh` lists one. Before each, a refused
+ * organization starts no tool work (its runner still connects: they are listed at its next
+ * connection, or by a refresh); after each, under strict permissions read then, running sessions
+ * lose the grants the listing ended. One that fails (deleted meanwhile) leaves the others to list.
  */
 export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, engine: Pick<Engine, "narrowWorkspaceSessions">, runnerId: string) {
   const rows = await db
     .select()
     .from(toolsTable)
     .where(and(eq(toolsTable.kind, "runner"), eq(toolsTable.runnerId, runnerId), isNull(toolsTable.refreshedAt)));
-  if (!rows.length) return;
-  // A runner is one workspace's. A refused organization's runner connects, but starts no tool work.
-  const { workspaceId } = rows[0]!;
-  if (await workspaceRefusal(db, workspaceId, "work")) return;
-  const strict = await strictPermissionsOf(db, workspaceId);
+  let listed = 0;
   for (const row of rows) {
-    // One deleted meanwhile (NOT_FOUND) leaves the others to list.
-    await refreshRunnerActions(db, hub, row).catch((err: unknown) => logError("runner tool not listed on connect", err, { runnerId, ref: row.id }));
-    // Each listing may end grants: running sessions lose them before the next one is asked.
-    if (strict) await engine.narrowWorkspaceSessions(workspaceId, db);
+    if (await workspaceRefusal(db, row.workspaceId, "work")) break;
+    try {
+      await refreshRunnerActions(db, hub, row);
+      listed++;
+      if (await strictPermissionsOf(db, row.workspaceId)) await engine.narrowWorkspaceSessions(row.workspaceId, db);
+    } catch (err) {
+      logError("runner tool not listed on connect", err, { runnerId, ref: row.id });
+    }
   }
-  emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": rows.length });
+  if (rows.length) emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": listed });
 }
 
 /** Lists the tool's actions again, however it is reached. */

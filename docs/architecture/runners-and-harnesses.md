@@ -70,8 +70,8 @@
   left: moving it again moves the runner tools it
   was revoked with, whose sessions the revoke ended. A moved tool is re-pointed: its
   actions are discovered again on the target (or, offline, once it connects: the runner tools never
-  listed on a runner are listed when its `hello` is caught up, unless its organization is refused,
-  narrowing a strict workspace's sessions after each), its Run grants reset (Off choices stay), a
+  listed on a runner are listed when its `hello` is caught up, each as `tools.refresh` lists one;
+  while its organization is refused, at its next connection or by a refresh), its Run grants reset (Off choices stay), a
   `tool.moved` Audit row is written, and its polls start over with a baseline: no cursor,
   watermark or item of the source's server crosses, and a page the source still answers is skipped
   (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).
