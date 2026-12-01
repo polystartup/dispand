@@ -39,7 +39,20 @@ const cases: Record<HarnessEvent["type"], unknown> = {
   tool: { type: "tool", name: bad(300), status: "started" },
   question: { type: "question", questionId: bad(300), payload: choice },
   "turn-start": { type: "turn-start", turnId: "turn_1", interruptible: true },
-  "turn-end": { type: "turn-end", turnId: "turn_1" },
+  "turn-end": { type: "turn-end", turnId: "turn_1", held: true },
+  usage: {
+    type: "usage",
+    login: "plan",
+    estimated: true,
+    models: Array.from({ length: 45 }, (_, i) => ({
+      model: i === 0 ? "" : i === 1 ? "<synthetic>" : `${bad(300)} words`,
+      input: -5,
+      cacheRead: Number.NaN,
+      cacheWrite: 3,
+      cacheWrite1h: 1e15,
+      output: 2.5,
+    })),
+  },
   "interrupt-result": { type: "interrupt-result", turnId: "turn_1", requestId: "req_1", outcome: "requested" },
   "steer-result": { type: "steer-result", turnId: bad(300), requestId: bad(300), outcome: "steered" },
   "session-ended": { type: "session-ended" },
@@ -105,6 +118,28 @@ test("a permission question is never sent with a cut input: one too large become
     });
     expect(out).toEqual([{ type: "error", message: expect.stringContaining("too large to show") }]);
   }
+});
+
+test("a usage report within bounds passes unchanged, and a held turn's end keeps its mark", () => {
+  const usage: HarnessEvent = {
+    type: "usage",
+    login: "key",
+    models: [{ model: "claude-sonnet-5-5[1m]", input: 2, cacheRead: 20_331, cacheWrite: 362, cacheWrite1h: 362, output: 173 }],
+  };
+  expect(protocolEvents(usage)).toEqual([usage]);
+  expect(protocolEvents({ type: "turn-end", held: true })).toEqual([{ type: "turn-end", held: true }]);
+});
+
+test("a usage report's counts are made whole, bounded and consistent, and no model is dropped", () => {
+  const model = { input: 1.6, cacheRead: -1, cacheWrite: 10, cacheWrite1h: 40, output: Number.POSITIVE_INFINITY };
+  const out = protocolEvents({ type: "usage", login: "plan", models: Array.from({ length: 41 }, (_, i) => ({ ...model, model: `m-${i}` })) });
+  expect(out).toHaveLength(3);
+  const models = out.flatMap((e) => (e.type === "usage" ? e.models : []));
+  expect(models.map((m) => m.model)).toEqual(Array.from({ length: 41 }, (_, i) => `m-${i}`));
+  expect(models[0]).toEqual({ model: "m-0", input: 2, cacheRead: 0, cacheWrite: 40, cacheWrite1h: 40, output: 0 });
+  const [named] = protocolEvents({ type: "usage", login: "key", models: [{ ...model, model: "<synthetic> model" }] });
+  expect(protocolEvents({ type: "usage", login: "key", models: [] })).toEqual([]);
+  expect(named?.type === "usage" && named.models[0]?.model).toBe("model_synthetic__model");
 });
 
 test("an error keeps its failure kind", () => {

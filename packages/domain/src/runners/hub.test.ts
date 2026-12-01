@@ -888,7 +888,7 @@ test("a hello without its replay watermark is refused by the protocol: the runne
   expect(context.hub.isOnline(runnerId)).toBe(false);
 });
 
-test("a runner older than the latest bump (35: one ask tool for agents and people) gets 426", async () => {
+test("a runner older than the latest bump (42: usage reports and a held turn) gets 426", async () => {
   const { token, url } = await pairedRunner();
   expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION - 1) })).toBe(426);
 });
