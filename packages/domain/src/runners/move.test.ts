@@ -224,6 +224,28 @@ test("runners.move › a start the dead source never got runs on the target, kee
   expect(await call(router.runners.work, { runnerId: s.source }, { context })).toEqual({ tools: [], work: [], otherWork: false });
 });
 
+test("runners.move › a start the source never got that waits in the harness's queue keeps its place there", async () => {
+  const s = await setup();
+  const runId = await pinnedJob(s);
+  // Its root went on while the harness was full: it waits in the queue to start (`wake`).
+  const queuedAt = new Date("2026-11-30T09:00:00.000Z");
+  await s.context.db
+    .update(stepRuns)
+    .set({ working: false, queuedAt, queueClass: "new", pendingAction: { kind: "start" } })
+    .where(eq(stepRuns.runId, runId));
+  await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(step).toMatchObject({
+    status: "pending",
+    runnerId: s.target,
+    sessionId: null,
+    working: false,
+    queuedAt,
+    queueClass: "new",
+    pendingAction: { kind: "start" },
+  });
+});
+
 test("runners.move › moves the runner tools a revoked source was revoked with", async () => {
   const s = await setup();
   const { trigger } = await withTool(s);

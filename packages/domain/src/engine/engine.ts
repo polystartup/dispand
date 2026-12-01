@@ -406,24 +406,25 @@ export class Engine {
 
   /**
    * The sessions on `runnerId` whose start it never got (`startUnseen`) and whose harness has moved
-   * since (`runners.move`): each starts on its harness's runner instead, keeping its slot
-   * (`followUnseen`), rather than wait for the runner it left. Decided under its start claim, on its
-   * row as it is then: a start that reached the runner meanwhile stays there.
+   * since (`runners.move`): each is opened again on its harness's runner, keeping its slot or its
+   * place in the queue (`followUnseen`), so it no longer holds anything of the runner it left. Decided
+   * under its start claim, on its row as it is then: a start that reached the runner meanwhile stays
+   * there. Returns their runs, which start there once the caller goes on with them (`continueRun`).
    */
-  async followMoved(runnerId: string): Promise<void> {
+  async followMoved(runnerId: string): Promise<string[]> {
     const listed = await this.db
       .select()
       .from(stepRuns)
       .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), startUnseen));
+    const followed: string[] = [];
     for (const step of listed)
       await inRunScope(this.db, step.runId, async () => {
         if (this.gate && !(await this.admits("reconcile", step))) return;
         const claim = await this.claimSettled(step);
         if (!claim) return;
         const out: Out[] = [];
-        let followed: StepRow | undefined;
         try {
-          followed = await this.db.transaction(async (tx) => {
+          const row = await this.db.transaction(async (tx) => {
             await lockRun(tx, step.runId);
             const [now] = await tx
               .select()
@@ -433,12 +434,13 @@ export class Engine {
             const to = now && (await movedRunner(tx, now));
             return to ? followUnseen(tx, now, to, out) : undefined;
           });
+          if (row) followed.push(row.runId);
         } finally {
           claim.end();
         }
         this.publish(out);
-        if (followed) await this.advance(step.runId);
       });
+    return followed;
   }
 
   /** Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id. */

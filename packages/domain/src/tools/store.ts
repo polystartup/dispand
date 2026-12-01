@@ -277,7 +277,9 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
     .from(toolsTable)
     .where(and(eq(toolsTable.kind, "runner"), eq(toolsTable.runnerId, runnerId), isNull(toolsTable.refreshedAt)));
   if (!rows.length) return;
-  for (const row of rows) await refreshRunnerActions(db, hub, row);
+  for (const row of rows)
+    // One deleted meanwhile (NOT_FOUND) leaves the others to list.
+    await refreshRunnerActions(db, hub, row).catch((err: unknown) => logError("runner tool not listed on connect", err, { runnerId, ref: row.id }));
   // A runner is one workspace's.
   const { workspaceId } = rows[0]!;
   if (await strictPermissionsOf(db, workspaceId)) await engine.narrowWorkspaceSessions(workspaceId, db);

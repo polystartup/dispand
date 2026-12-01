@@ -193,13 +193,15 @@ export const startUnseen = and(isNull(stepRuns.startDeliveredAt), isNull(stepRun
 /**
  * A session its runner never got the start of (`startUnseen`), whose harness has moved since
  * (`movedRunner`): it is opened again on `runnerId`, pending with nothing of that session, and keeps
- * its slot (or what it waits for one to do), so it starts there as soon as it is opened (`take`).
+ * its slot, its place in the queue and what it waits to do, so it starts there as soon as it is
+ * opened (`take`), or when it is handed a slot, as it would have where it was.
  */
 export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out: Out[]): Promise<StepRow> {
   expectRunLocked(tx, step.runId);
+  const { working, queuedAt, queueClass, pendingAction } = step;
   const [row] = await tx
     .update(stepRuns)
-    .set({ ...freshSession(runnerId), working: step.working, pendingAction: step.pendingAction })
+    .set({ ...freshSession(runnerId), working, queuedAt, queueClass, pendingAction })
     .where(eq(stepRuns.id, step.id))
     .returning();
   out.push({ type: "step", step: stepView(row!) });

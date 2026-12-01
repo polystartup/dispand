@@ -52,7 +52,10 @@
   enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. A step
   not started yet follows its harness: a fresh start's scope is checked against the runner its
   harness names then (`openSession`), not one a former session left on the row, which may be
-  revoked; a chat's next session follows it too. Live sessions,
+  revoked; a chat's next session follows it too. So does a session the source never got the start
+  of (no start written, no event of it: a runner that died), decided under its start claim
+  (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
+  in the queue, and starts there once the tools below have moved. Live sessions,
   and steps that resume one, stay where they ran until they end. The source's runner tools follow
   (`runners/move-tools.ts`), each in a transaction of its own that locks its poll triggers first
   (no key update), then the tool row: the order of a poll that starts a Job (its trigger, then its
@@ -60,10 +63,8 @@
   that has it runs on the target and nothing on the source still uses it: a live session that has
   it (as `narrowSessions` reads a session's tooling), a question about it still owed, an open Job a
   poll on it started, a poll on it with deferred items or a walk under way. The target must report
-  each tool's server (refused before anything moves otherwise). Then a session the source never
-  got the start of (no start written, no event of it: a runner that died) starts on its harness's
-  runner instead, keeping its slot (`Engine.followMoved`, under the session's start claim), with the
-  tools that moved. A revoked source has no harness left: moving it again moves the runner tools it
+  each tool's server (refused before anything moves otherwise). A revoked source has no harness
+  left: moving it again moves the runner tools it
   was revoked with, whose sessions the revoke ended. A moved tool is re-pointed: its
   actions are discovered again on the target (or, offline, once it connects: the runner tools never
   listed on a runner are listed when its `hello` is caught up), its Run grants reset (Off choices stay), a
