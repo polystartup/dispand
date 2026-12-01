@@ -5,6 +5,7 @@ import type { Launch } from "../sandbox/worker.ts";
 import type { SessionTools } from "../sandbox/tools.ts";
 // One Codex session: a `codex app-server` of its own, confined by Dispand's permission profile.
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 import { join } from "node:path";
 import {
   ASK,
@@ -46,6 +47,7 @@ import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
 import { failure } from "../failure.ts";
+import { codexUsage } from "../usage.ts";
 
 export type CodexSessionStart = Extract<SessionStart, { harness: "codex" }>;
 
@@ -123,6 +125,12 @@ export type CodexState = {
   turnAbort: AbortController;
   /** Set by `close()`: the app-server stops once the running turn is done. */
   closing: boolean;
+  /** Set by `hold()`: the running turn is cut, no other turn starts, and a stop ends the session quietly. */
+  held: boolean;
+  /** Subagents' running turns, by thread: one may outlive its parent's turn, so a hold cuts and waits for each. */
+  others: Map<string, string>;
+  /** Held, the session's cut turn, ended before its subagents' turns: their end is its held end. */
+  heldTurn: string | undefined;
   /** The text of the turn's last agent message: its result. */
   lastText: string;
 };
@@ -165,8 +173,10 @@ function codexInput(ctx: {
   stopCodex: AbortController;
   learnTurn: (id: string) => void;
   finish: (event: HarnessEvent) => void;
+  emit: (e: HarnessEvent) => void;
+  usage: ReturnType<typeof codexUsage>;
 }) {
-  const { start, cwd, deps, restricted, state, stopCodex, learnTurn, finish } = ctx;
+  const { start, cwd, deps, restricted, state, stopCodex, learnTurn, finish, emit, usage } = ctx;
   /** Counts `turn/start`s: a reply that comes back after its turn ended names no later turn. */
   let turnsStarted = 0;
   /**
@@ -188,7 +198,8 @@ function codexInput(ctx: {
 
   async function nextTurn() {
     if (state.finished || state.running || !state.rpc || !state.threadId) return;
-    const text = waiting.shift();
+    // Held: no other turn starts.
+    const text = state.held ? undefined : waiting.shift();
     if (text === undefined) {
       if (state.closing) stopCodex.abort();
       return;
@@ -197,12 +208,18 @@ function codexInput(ctx: {
     state.lastText = "";
     const started = ++turnsStarted;
     try {
+      const input = await inputOf(state.rpc, text);
+      // Held while its skills were listed: it never goes, and the hold is answered here.
+      if (state.held) {
+        state.running = false;
+        waiting.unshift(text);
+        // Stopped meanwhile: it ends now that nothing runs.
+        if (state.closing) stopCodex.abort();
+        return heldOnceIdle(state, emit);
+      }
+      usage.sent(text);
       // Restricted: no environment, so no native tool (apply_patch included) reaches a file or a command.
-      const { turn } = await state.rpc.request("turn/start", {
-        threadId: state.threadId,
-        input: await inputOf(state.rpc, text),
-        ...(restricted ? { environments: [] } : {}),
-      });
+      const { turn } = await state.rpc.request("turn/start", { threadId: state.threadId, input, ...(restricted ? { environments: [] } : {}) });
       if (state.running && started === turnsStarted) learnTurn(turn.id);
     } catch (err) {
       finish(failure("turn", err, start.sessionId));
@@ -476,8 +493,9 @@ function codexNotifications(ctx: {
   turnCompleted: (turn: Turn) => void;
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
+  usage: ReturnType<typeof codexUsage>;
 }) {
-  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts } = ctx;
+  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts, usage } = ctx;
   /** The agent message item whose text went out last. */
   let textItem: string | undefined;
   const inFlight = new Map<string, string>();
@@ -490,6 +508,8 @@ function codexNotifications(ctx: {
         if (n.method === "item/started") fileChanges.set(item.id, item.changes);
         else fileChanges.delete(item.id);
       }
+      // A subagent's thread, and the model its calls are reported under.
+      if (item.type === "subAgentActivity") usage.subagent(item.agentThreadId, item.model, item.kind === "started");
       // Subagents' own text and tools stay inside the tool that runs them.
       if (n.params.threadId !== state.threadId) return;
       input.steerJoined(item);
@@ -502,15 +522,31 @@ function codexNotifications(ctx: {
       } else if (inFlight.delete(item.id)) emit({ type: "tool", name, status: "done" });
     } else if (n.method === "item/fileChange/patchUpdated") {
       fileChanges.set(n.params.itemId, n.params.changes);
+    } else if (n.method === "item/reasoning/textDelta" || n.method === "item/reasoning/summaryTextDelta") {
+      usage.streamed(n.params.threadId, n.params.delta);
+    } else if (n.method === "thread/tokenUsage/updated") {
+      usage.updated(n.params.threadId, n.params.turnId, n.params.tokenUsage.total, n.params.tokenUsage.last);
     } else if (n.method === "item/agentMessage/delta") {
+      usage.streamed(n.params.threadId, n.params.delta);
       if (n.params.threadId !== state.threadId) return;
       // Each agent message is an item of its own: a message steered mid-turn comes between two of them.
       emit({ type: "text", delta: n.params.delta, ...(n.params.itemId !== textItem ? { newMessage: true as const } : {}) });
       textItem = n.params.itemId;
     } else if (n.method === "turn/started") {
-      if (n.params.threadId === state.threadId && state.running) learnTurn(n.params.turn.id);
+      const { threadId, turn } = n.params;
+      usage.started(threadId, turn.id);
+      if (threadId === state.threadId) {
+        if (state.running) learnTurn(turn.id);
+      } else {
+        state.others.set(threadId, turn.id);
+        // Held: a subagent's turn that starts now is cut as well.
+        if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
+      }
     } else if (n.method === "turn/completed") {
+      // Before the turn's end: a cut response is reported with the turn.
+      usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
+      else if (state.others.delete(n.params.threadId) && state.held) heldOnceIdle(state, emit);
     } else if (n.method === "serverRequest/resolved") {
       requestAborts.get(n.params.requestId)?.abort();
     }
@@ -620,7 +656,7 @@ async function openThread(
     emit: (e: HarnessEvent) => void;
     finish: (event: HarnessEvent) => void;
   },
-): Promise<{ opening: string } | void> {
+): Promise<{ opening: string; model: string; provider: string } | void> {
   const { start, cwd, deps, restricted, bypass, denied, asks, emit, finish } = ctx;
   // In the thread's own config, which nothing in the worker can rewrite: each native plugin's tools ask.
   const nativePrompts =
@@ -686,7 +722,7 @@ async function openThread(
       return finish({ type: "error", message: nativeNameRefused(clash.name) });
     }
   }
-  return { opening };
+  return { opening, model: opened.model, provider: opened.modelProvider };
 }
 
 /** A turn's end, from `turn/completed`: the steers it ended without queued, the outcome's turn end, and the next message's turn. */
@@ -708,10 +744,48 @@ export function turnCompleted(
     interrupted: wasInterrupted || turn.status === "interrupted",
     ...(turn.status === "failed" ? { error: turn.error?.message || "the turn failed" } : {}),
     text: state.lastText,
-    queued: input.waiting() > 0,
+    // Held: the messages that wait start no turn.
+    // Held: its end waits for its subagents' turns; else the messages waiting run next.
+    queued: state.held ? state.others.size > 0 : input.waiting() > 0,
+    ...(state.held ? { held: true } : {}),
   });
+  if (state.held) state.heldTurn = turn.id;
   state.turnId = undefined;
   void input.nextTurn();
+}
+
+/** Held, once no turn runs, the session's nor a subagent's: its held end, naming the session's cut turn if it ended first. */
+function heldOnceIdle(state: CodexState, emit: (e: HarnessEvent) => void) {
+  if (state.running || state.others.size > 0) return;
+  emit({ type: "turn-end", held: true, ...(state.heldTurn ? { turnId: state.heldTurn } : {}) });
+}
+
+/** How long a session's start waits for Codex's `account/read`. */
+const ACCOUNT_WAIT_MS = 10_000;
+
+/** Whether Codex is signed in with a ChatGPT account; one that doesn't answer in time counts as a key's. */
+async function chatGptLogin(codex: CodexRpc): Promise<boolean> {
+  const read = await Promise.race([codex.request("account/read", { refreshToken: false }), setTimeout(ACCOUNT_WAIT_MS, null, { ref: false })]).catch(
+    () => null,
+  );
+  return read?.account?.type === "chatgpt";
+}
+
+/** A hold: every running turn is cut, the session's and its subagents'; held at once when none runs. */
+async function holdSession(state: CodexState, emit: (e: HarnessEvent) => void) {
+  state.held = true;
+  for (const [threadId, turnId] of state.others) void state.rpc?.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+  if (state.running) await cutTurn(state);
+  else heldOnceIdle(state, emit);
+}
+
+/** Cuts the running turn (an interrupt asked before its id is known goes once it is, `learnTurn`). */
+async function cutTurn(state: CodexState) {
+  state.interrupted = true;
+  state.turnAbort.abort();
+  state.turnAbort = new AbortController();
+  if (state.rpc && state.threadId && state.turnId)
+    await state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: state.turnId }).catch(() => undefined);
 }
 
 /**
@@ -731,6 +805,9 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     interrupted: false,
     turnAbort: new AbortController(),
     closing: false,
+    held: false,
+    others: new Map(),
+    heldTurn: undefined,
     lastText: "",
   };
   const emit = (e: HarnessEvent) => {
@@ -742,7 +819,10 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   const asks = offersAsk(start);
   /** Stops the app-server, while it starts or after. */
   const stopCodex = new AbortController();
-  const input = codexInput({ start, cwd, deps, restricted, state, stopCodex, learnTurn, finish });
+  /** How Codex reaches its models: a plan login for a personal subscription's, or when its account is a ChatGPT one. */
+  let plan = !!deps.subscriptionRelay;
+  const usage = codexUsage(emit, () => (plan ? "plan" : "key"), start.resumeCliSessionId);
+  const input = codexInput({ start, cwd, deps, restricted, state, stopCodex, learnTurn, finish, emit, usage });
   /** The changes of each file change item, as last reported: what its approval is about. */
   const fileChanges = new Map<string, FileUpdateChange[]>();
   /** Questions about server requests, withdrawn when Codex resolves the request itself. */
@@ -783,6 +863,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   function learnTurn(id: string) {
     if (state.turnId) return;
     state.turnId = id;
+    usage.started(state.threadId!, id);
     emit({ type: "turn-start", turnId: id, interruptible: true });
     if (state.interrupted && state.rpc && state.threadId)
       void state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: id }).catch(() => undefined);
@@ -798,6 +879,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     turnCompleted: (turn) => turnCompleted(turn, { state, input, outcome }),
     fileChanges,
     requestAborts,
+    usage,
   });
 
   const done = (async () => {
@@ -806,23 +888,36 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       state.rpc = codex;
       codex.onNotification(notifications.receive);
       codex.onServerRequest(requests);
+      // Before any turn: its calls are reported with the right login.
+      plan ||= await chatGptLogin(codex);
       const thread = await openThread(codex, { start, cwd, deps, restricted, bypass, denied, asks, emit, finish });
       // It stopped the session before any turn.
       if (!thread) return;
       state.threadId = thread.opening;
+      // A ChatGPT account pays for OpenAI's own provider only: another provider (a key's) is billed per call.
+      if (thread.provider !== "openai") plan = !!deps.subscriptionRelay;
+      usage.opened(thread.opening, thread.model, !start.resumeCliSessionId);
+      if (!start.resumeCliSessionId) usage.sent(start.systemPrompt);
       // Until the owner's first message comes, the chat waits between turns, like after any turn.
       if (!start.prompt && start.interactive && input.waiting() === 0) emit({ type: "turn-end" });
       void input.nextTurn();
       await codex.exited;
       if (!state.finished && !state.closing) finish({ type: "error", message: "codex exited before the session finished" });
     } catch (err) {
-      finish(failure("codex", err, start.sessionId));
+      // Held, then ended while it started: its stop cut what was pending, which fails nothing.
+      if (!(state.held && state.closing)) finish(failure("codex", err, start.sessionId));
     } finally {
       stopCodex.abort();
       await state.rpc?.exited;
       questions.endAll();
     }
   })();
+
+  function close() {
+    state.closing = true;
+    input.drop();
+    if (!state.running) stopCodex.abort();
+  }
 
   return {
     commands: async () => {
@@ -852,18 +947,13 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       }
       // Idle: nothing to cut short, and no later turn may pass for an interrupted one.
       if (!state.running) return;
-      state.interrupted = true;
-      state.turnAbort.abort();
-      state.turnAbort = new AbortController();
-      if (state.rpc && state.threadId && state.turnId)
-        await state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: state.turnId }).catch(() => undefined);
+      await cutTurn(state);
     },
-    close() {
-      state.closing = true;
-      input.drop();
-      if (!state.running) stopCodex.abort();
-    },
+    hold: () => holdSession(state, emit),
+    close,
     toolsInFlight: notifications.toolsInFlight,
+    // Ended once its cut turn has, with no error, as nothing failed.
+    endHeld: () => state.held && (close(), true),
     stop: (message) => finish({ type: "error", message }),
     abort() {
       // Nothing more is emitted: what was already emitted is in the backlog.

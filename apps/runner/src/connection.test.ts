@@ -87,6 +87,39 @@ test("replays unacked events after reconnect", async () => {
   expect((sockets[2]!.received[1] as { seq: number }).seq).toBeGreaterThan(2);
 });
 
+test("backlog › each usage report survives a reconnect, under one seq: the hub applies it once", async () => {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((resolve) => wss.once("listening", resolve));
+  cleanup.push(() => new Promise((resolve) => wss.close(resolve)));
+  const sockets: RunnerToServer[][] = [];
+  wss.on("connection", (ws) => {
+    const received: RunnerToServer[] = [];
+    sockets.push(received);
+    ws.on("message", (data) => {
+      const msg = parseRunnerMessage(String(data));
+      received.push(msg);
+      if (msg.type !== "event") return;
+      // The first connection drops on the second report, unacked.
+      if (sockets.length === 1 && received.filter((m) => m.type === "event").length === 2) ws.terminate();
+      else ws.send(JSON.stringify({ type: "ack", seq: msg.seq }));
+    });
+  });
+  const conn = connect(`http://127.0.0.1:${(wss.address() as AddressInfo).port}`, await seqFile());
+  const report = (output: number): HarnessEvent => ({
+    type: "usage",
+    login: "plan",
+    models: [{ model: "claude-sonnet-5-5", input: 2, cacheRead: 20_331, cacheWrite: 0, cacheWrite1h: 0, output }],
+  });
+  conn.emit("ses_1", report(1));
+  conn.emit("ses_1", report(172));
+  await vi.waitFor(() => expect(conn.unackedCount).toBe(0));
+  const events = sockets.flat().filter((m) => m.type === "event");
+  // The second report went twice, under the same seq; the first once.
+  expect(events.map((m) => (m.event.type === "usage" ? m.event.models[0]!.output : 0))).toEqual([1, 172, 172]);
+  expect(new Set(events.map((m) => m.seq)).size).toBe(2);
+  expect(events[1]).toEqual(events[2]);
+});
+
 test("talks to the real hub: hello first, events acked, server messages delivered", async () => {
   const context = await ownerContext();
   const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });

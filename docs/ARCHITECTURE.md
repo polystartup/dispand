@@ -3,7 +3,7 @@
 How Dispand is built, in parts:
 
 - [Diagrams](architecture/diagrams.md): Context, Containers, States, A runner's connection.
-- [Packages, the API, runners and harnesses](architecture/runners-and-harnesses.md): Apps and packages, API, Runners, Native skill selection (protocol 16), Harnesses, Cloud sessions.
+- [Packages, the API, runners and harnesses](architecture/runners-and-harnesses.md): Apps and packages, API, Runners, Native skill selection (protocol 16), Each CLI's usage, and holds (protocol 42, `apps/runner/src/usage.ts`), Harnesses, Cloud sessions.
 - [Workflows, the engine and Jobs](architecture/engine.md): Workflows and the engine, Schedules, Jobs and triggers, Checkpoints, Harness slots, Why no durable-execution library.
 - [Telemetry and Audit](architecture/telemetry-and-audit.md): Telemetry, Audit.
 - [Retention](architecture/retention.md): Periods, Content and records, Runs, Row changes and polled items, Run records.

@@ -1388,3 +1388,234 @@ test("a session stopped for a notification it can't handle stops even when its e
   );
   await session.done;
 });
+
+const tokens = (input: number, cached: number, output: number) => ({
+  totalTokens: input + output,
+  inputTokens: input,
+  cachedInputTokens: cached,
+  cacheWriteInputTokens: 0,
+  outputTokens: output,
+  reasoningOutputTokens: 0,
+});
+const updated = (thread: string, total: ReturnType<typeof tokens>, last: ReturnType<typeof tokens>): Step => ({
+  notify: "thread/tokenUsage/updated",
+  params: { threadId: thread, turnId: "$TURN", tokenUsage: { total, last, modelContextWindow: null } },
+});
+const streamed = (text: string, thread = "$THREAD"): Step => ({
+  notify: "item/agentMessage/delta",
+  params: { threadId: thread, turnId: "$TURN", itemId: "m_1", delta: text },
+});
+const usageOf = (events: HarnessEvent[]) => events.filter((e): e is Extract<HarnessEvent, { type: "usage" }> => e.type === "usage");
+const CHATGPT = JSON.stringify({
+  account: { type: "chatgpt", email: null, planType: "pro", workspaceName: null },
+  requiresOpenaiAuth: true,
+  workspaceRouting: null,
+});
+
+test("codex › updates become per-thread deltas of total, a subagent thread's under its own model, reported before the turn's end", async () => {
+  const subagent: Step = {
+    notify: "item/started",
+    params: {
+      threadId: "$THREAD",
+      turnId: "$TURN",
+      item: {
+        type: "subAgentActivity",
+        id: "sa_1",
+        kind: "started",
+        agentThreadId: "thr_sub",
+        agentPath: "worker",
+        model: "gpt-6-mini",
+        reasoningEffort: null,
+      },
+    },
+  };
+  const s = await run({
+    turns: [
+      [
+        updated("$THREAD", tokens(20_443, 7040, 45), tokens(20_443, 7040, 45)),
+        subagent,
+        updated("thr_sub", tokens(21_890, 20_352, 27), tokens(21_890, 20_352, 27)),
+        updated("$THREAD", tokens(40_953, 27_264, 67), tokens(20_510, 20_224, 22)),
+        message("Done"),
+      ],
+    ],
+  });
+  await s.ended();
+  expect(usageOf(s.events).map((e) => [e.login, e.models])).toEqual([
+    ["key", [{ model: "gpt-5-codex", input: 13_403, cacheRead: 7040, cacheWrite: 0, cacheWrite1h: 0, output: 45 }]],
+    ["key", [{ model: "gpt-6-mini", input: 1538, cacheRead: 20_352, cacheWrite: 0, cacheWrite1h: 0, output: 27 }]],
+    ["key", [{ model: "gpt-5-codex", input: 286, cacheRead: 20_224, cacheWrite: 0, cacheWrite1h: 0, output: 22 }]],
+  ]);
+  expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findLastIndex((e) => e.type === "usage"));
+});
+
+test("codex › a ChatGPT login reports a plan login", async () => {
+  const s = await run({ turns: [[updated("$THREAD", tokens(100, 0, 5), tokens(100, 0, 5)), message("Done")]], env: { FAKE_CODEX_ACCOUNT: CHATGPT } });
+  await s.ended();
+  expect(usageOf(s.events).map((e) => e.login)).toEqual(["plan"]);
+});
+
+test("codex › a resume's replayed update counts nothing", async () => {
+  const replay = {
+    method: "thread/tokenUsage/updated",
+    params: {
+      threadId: "thr_old",
+      turnId: "turn_before",
+      tokenUsage: { total: tokens(82_159, 67_968, 77), last: tokens(20_612, 20_352, 5), modelContextWindow: null },
+    },
+  };
+  const s = await run({
+    start: { resumeCliSessionId: "thr_old" },
+    env: { FAKE_CODEX_RESUME_NOTIFY: JSON.stringify([replay]) },
+    turns: [[updated("$THREAD", tokens(103_443, 88_448, 82), tokens(21_284, 20_480, 5)), message("Done")]],
+  });
+  await s.ended();
+  expect(usageOf(s.events).map((e) => e.models)).toEqual([
+    [{ model: "gpt-5-codex", input: 804, cacheRead: 20_480, cacheWrite: 0, cacheWrite1h: 0, output: 5 }],
+  ]);
+});
+
+test("codex › a cut response is reported as an estimate, also on a thread cut before its first update", async () => {
+  const s = await run({
+    start: { interactive: true },
+    // A model no session on this runner used yet: its first cut is sized from what was sent.
+    env: { FAKE_CODEX_MODEL: "gpt-5-nano" },
+    turns: [
+      [streamed("x".repeat(300)), { waitInterrupt: true }],
+      [updated("$THREAD", tokens(12_500, 12_000, 128), tokens(12_500, 12_000, 128)), streamed("y".repeat(30)), { waitInterrupt: true }],
+    ],
+  });
+  await waitFor(() => expect(s.events.some((e) => e.type === "turn-start")).toBe(true));
+  await s.session.interrupt();
+  await waitFor(() => expect(s.events.filter((e) => e.type === "turn-end")).toHaveLength(1));
+  s.session.send("Again");
+  await waitFor(() => expect(usageOf(s.events)).toHaveLength(2));
+  await s.session.interrupt();
+  await waitFor(() => expect(usageOf(s.events)).toHaveLength(3));
+  // First cut: no update yet, its input sized from what was sent (instructions and message), its output from what streamed.
+  const sent = Buffer.byteLength(`${base.systemPrompt}${base.prompt}`);
+  expect(usageOf(s.events)).toEqual([
+    {
+      type: "usage",
+      login: "key",
+      estimated: true,
+      models: [{ model: "gpt-5-nano", input: Math.ceil(sent / 3), cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 100 }],
+    },
+    { type: "usage", login: "key", models: [{ model: "gpt-5-nano", input: 500, cacheRead: 12_000, cacheWrite: 0, cacheWrite1h: 0, output: 128 }] },
+    {
+      type: "usage",
+      login: "key",
+      estimated: true,
+      models: [{ model: "gpt-5-nano", input: 500, cacheRead: 12_000, cacheWrite: 0, cacheWrite1h: 0, output: 10 }],
+    },
+  ]);
+  s.session.stop("test finished");
+  await s.session.done;
+});
+
+test("codex › a hold cuts the turn: its estimate, then a held turn end, never an error; no other turn starts, and a stop ends it quietly", async () => {
+  const s = await run({ turns: [[streamed("x".repeat(30)), { waitInterrupt: true }]] });
+  await waitFor(() => expect(s.events.some((e) => e.type === "turn-start")).toBe(true));
+  await s.session.hold();
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end", turnId: "turn_0", held: true }));
+  expect(usageOf(s.events).map((e) => e.estimated)).toEqual([true]);
+  s.session.send("More");
+  expect(s.session.endHeld()).toBe(true);
+  await s.session.done;
+  expect(await s.sent("turn/start")).toHaveLength(1);
+  expect(s.events.filter((e) => e.type === "error" || e.type === "result")).toEqual([]);
+});
+
+test("codex › a hold between turns cuts nothing and says held at once", async () => {
+  const s = await run({ start: { interactive: true, prompt: "" } });
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end" }));
+  await s.session.hold();
+  expect(s.events.at(-1)).toEqual({ type: "turn-end", held: true });
+  s.session.send("Hello");
+  expect(s.session.endHeld()).toBe(true);
+  await s.session.done;
+  expect(await s.sent("turn/start")).toEqual([]);
+  expect(await s.sent("turn/interrupt")).toEqual([]);
+  expect(s.events.filter((e) => e.type === "error")).toEqual([]);
+});
+
+test("codex › held while its thread opens, it says held at once, and its stop fails nothing", async () => {
+  const s = await run({ env: { FAKE_CODEX_HANG_ON: "thread/start" } });
+  await waitFor(async () => expect(await s.sent("thread/start")).toHaveLength(1));
+  await s.session.hold();
+  expect(s.events.at(-1)).toEqual({ type: "turn-end", held: true });
+  expect(s.session.endHeld()).toBe(true);
+  await s.session.done;
+  expect(s.events.filter((e) => e.type === "error")).toEqual([]);
+});
+
+test("codex › a hold cuts its subagents' turns too, and says held only once every turn has ended", async () => {
+  const subStarted: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "turn_sub" } } };
+  const subEnded = {
+    method: "turn/completed",
+    params: { threadId: "thr_sub", turn: { id: "turn_sub", items: [], status: "interrupted", error: null } },
+  };
+  // The session's turn ended, its subagent's still runs.
+  const idle = await run({
+    start: { interactive: true },
+    turns: [[subStarted, streamed("Looking", "thr_sub"), message("Started a helper")]],
+    env: { FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([subEnded]) },
+  });
+  await waitFor(() => expect(idle.events.at(-1)).toEqual({ type: "turn-end", turnId: "turn_0" }));
+  await idle.session.hold();
+  await waitFor(() => expect(idle.events.at(-1)).toEqual({ type: "turn-end", held: true }));
+  expect(await idle.sent("turn/interrupt")).toMatchObject([{ params: { threadId: "thr_sub", turnId: "turn_sub" } }]);
+  expect(idle.events.filter((e) => e.type === "usage").map((e) => e.type === "usage" && e.estimated)).toEqual([true]);
+  idle.session.endHeld();
+  await idle.session.done;
+
+  // Both run: one held end, once both have ended, naming the session's turn.
+  // Its text shows once its subagent's turn, sent before, has been read.
+  const both = await run({
+    turns: [[subStarted, streamed("Working"), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([subEnded]) },
+  });
+  await waitFor(() => expect(both.events.some((e) => e.type === "text")).toBe(true));
+  await both.session.hold();
+  await waitFor(() => expect(both.events.at(-1)).toEqual({ type: "turn-end", turnId: "turn_0", held: true }));
+  expect(both.events.filter((e) => e.type === "turn-end")).toHaveLength(1);
+  expect(both.events.filter((e) => e.type === "error")).toEqual([]);
+  both.session.endHeld();
+  await both.session.done;
+});
+
+test("codex › a ChatGPT login on another provider than OpenAI's reports a key", async () => {
+  const s = await run({
+    turns: [[updated("$THREAD", tokens(100, 0, 5), tokens(100, 0, 5)), message("Done")]],
+    env: { FAKE_CODEX_ACCOUNT: CHATGPT, FAKE_CODEX_PROVIDER: "azure" },
+  });
+  await s.ended();
+  expect(usageOf(s.events).map((e) => e.login)).toEqual(["key"]);
+});
+
+test("codex › held while a message's skills are listed, the message never starts a turn; a subagent's turn starting after the hold is cut", async () => {
+  const s = await run({ start: { interactive: true, prompt: "" }, env: { FAKE_CODEX_SKILLS_DELAY: "300" } });
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end" }));
+  s.session.send("/review the diff");
+  await waitFor(async () => expect(await s.sent("skills/list")).toHaveLength(1));
+  await s.session.hold();
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end", held: true }));
+  expect(await s.sent("turn/start")).toEqual([]);
+  s.session.endHeld();
+  await s.session.done;
+
+  const late = await run({
+    turns: [[{ waitInterrupt: true }, { notify: "turn/started", params: { threadId: "thr_late", turn: { id: "turn_late" } } }]],
+    env: {
+      FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([
+        { method: "turn/completed", params: { threadId: "thr_late", turn: { id: "turn_late", items: [], status: "interrupted", error: null } } },
+      ]),
+    },
+  });
+  await waitFor(() => expect(late.events.some((e) => e.type === "turn-start")).toBe(true));
+  await late.session.hold();
+  await waitFor(async () => expect(await late.sent("turn/interrupt")).toMatchObject([{ params: { threadId: "thr_1" } }, { params: { threadId: "thr_late" } }]));
+  await waitFor(() => expect(late.events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end", held: true })));
+  late.session.endHeld();
+  await late.session.done;
+});
