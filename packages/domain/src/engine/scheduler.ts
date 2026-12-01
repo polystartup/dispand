@@ -27,7 +27,7 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
+import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
@@ -58,7 +58,8 @@ import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockRoot } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
-import { heldScopes } from "../spending/holds.ts";
+import { heldScopes, triggerHold } from "../spending/holds.ts";
+import { WAITING_FOR_BUDGET } from "../spending/waits.ts";
 
 /** The scopes, each workspace once. */
 const unique = (scopes: Scope[]) => [...new Map(scopes.map((s) => [s.workspaceId, s])).values()];
@@ -455,6 +456,13 @@ export class Scheduler {
         .for("update", { skipLocked: true });
       for (const t of dueTriggers) {
         if (t.config.kind !== "schedule" || !t.lastCheckedAt) continue;
+        // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
+        const held = await triggerHold(tx, t.agentId, now);
+        if (held) {
+          await tx.update(triggers).set({ nextFireAt: held.until }).where(eq(triggers.id, t.id));
+          spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
+          continue;
+        }
         const times = dueTimes(t.config.cron, t.config.timezone, t.lastCheckedAt, now);
         if (!times) {
           await tx
@@ -984,6 +992,10 @@ export class Scheduler {
 
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
+    // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and say why.
+    const held = !!(await triggerHold(tx, trigger.agentId, now));
+    await this.markWaiting(tx, trigger, held);
+    if (held) return 0;
     const hourAgo = new Date(now.getTime() - HOUR_MS);
     const [recent] =
       trigger.kind === "poll"
@@ -1003,6 +1015,18 @@ export class Scheduler {
       .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
       .limit(1);
     return active ? 0 : 1;
+  }
+
+  /**
+   * The trigger's waiting items (a poll's) or changes (any other's) say they wait for a budget while
+   * one holds it (`WAITING_FOR_BUDGET` in their message), and no longer once it lets them go.
+   */
+  private async markWaiting(tx: Tx, trigger: TriggerRow, held: boolean): Promise<void> {
+    const table = trigger.kind === "poll" ? pollItems : eventFires;
+    await tx
+      .update(table)
+      .set({ message: held ? WAITING_FOR_BUDGET : null })
+      .where(and(eq(table.triggerId, trigger.id), eq(table.status, "deferred"), held ? isNull(table.message) : eq(table.message, WAITING_FOR_BUDGET)));
   }
 
   /** One event's fire for one trigger, in its own span and savepoint; a failure leaves it deferred, for the next tick. */

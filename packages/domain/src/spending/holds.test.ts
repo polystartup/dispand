@@ -218,7 +218,13 @@ test("a step on its person's own subscription is never held, nor one with no har
 
 test("a workspace no person set holds $50 a month", async () => {
   const context = await ownerContext();
-  expect(await workspaceMonth(context.db, context.workspaceId)).toEqual({ spendingId: null, limitMicros: 50_000_000, settledMicros: 0, reached: false });
+  expect(await workspaceMonth(context.db, context.workspaceId)).toEqual({
+    spendingId: null,
+    limitMicros: 50_000_000,
+    settledMicros: 0,
+    reached: false,
+    periodEnd: null,
+  });
 });
 
 test("every pause reason reads in both languages", () => {
