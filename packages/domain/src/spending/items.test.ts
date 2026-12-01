@@ -1,0 +1,269 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { reviewSignals } from "../assistant/review.ts";
+import { sweepAudit } from "../audit/sweep.ts";
+import { audit, modelPrices, organizations, questions, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
+import { PushSender, type Send } from "../push/sender.ts";
+import { router } from "../rpc/router.ts";
+import { jobIdentity, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { budgetRecipient, openUpgradeNotices } from "./items.ts";
+import { recordCall } from "./ledger.ts";
+
+type Owner = Awaited<ReturnType<typeof ownerContext>>;
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Marks the workspace as one that existed when budgets came, `ago` before `now`. */
+const upgrade = (context: Owner, now: Date, ago = DAY, workspaceId = context.workspaceId) =>
+  context.db
+    .update(workspaces)
+    .set({ budgetsSince: new Date(now.getTime() - ago) })
+    .where(eq(workspaces.id, workspaceId));
+
+const notices = (context: Owner) => call(router.questions.notices, { status: "all" }, { context });
+
+/** A device of the owner's, subscribed now, and a sender whose pushes are recorded. */
+async function device(context: Owner) {
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/phone", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context },
+  );
+  const send = vi.fn<Send>(async () => {});
+  const sender = new PushSender(context.db, context.engine, context.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000 });
+  onTestFinished(() => sender.stop());
+  return { send, sender };
+}
+
+/** A running Job with one step on a cloud harness whose model `m` costs $1 per million tokens, and a call of `dollars` on it. */
+async function spender(context: Owner) {
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Mail triage", harnessId: harness.id, systemPrompt: "" }, { context });
+  await context.db
+    .insert(runs)
+    .values({ id: "run_1", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, agentId: agent.id, status: "running" });
+  await context.db.insert(stepRuns).values({ id: "step_1", runId: "run_1", nodeId: "job", status: "running" });
+  await context.db
+    .insert(modelPrices)
+    .values({ harnessId: harness.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
+  const spend = (dollars: number) =>
+    recordCall(context.db, {
+      stepRunId: "step_1",
+      at: new Date(),
+      harness: { id: harness.id, kind: "openai-compatible" },
+      model: "m",
+      usage: { input: dollars * 1_000_000, output: 0 },
+    });
+  return { agent, spend };
+}
+
+test("a notice has no run: it is listed, counted by the bell and outlives every Job", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  await upgrade(context, now);
+  await context.db
+    .insert(runs)
+    .values({ id: "run_1", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, status: "running" });
+  expect(await openUpgradeNotices(context.db, now)).toBe(1);
+
+  const [notice] = await notices(context);
+  expect(notice).toMatchObject({
+    kind: "notice",
+    status: "pending",
+    notice: { kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 },
+    answer: null,
+  });
+  expect(await call(router.questions.count, undefined, { context })).toEqual({ count: 1 });
+  // Never one of the run-bound items `list` reads.
+  expect(await call(router.questions.list, { status: "all" }, { context })).toEqual([]);
+
+  await context.db.delete(runs);
+  expect(await notices(context)).toEqual([notice]);
+  expect(await call(router.questions.count, undefined, { context })).toEqual({ count: 1 });
+});
+
+test("the upgrade notice opens once per upgraded workspace, with no push, also after a restart", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  const { send, sender } = await device(context);
+  await upgrade(context, now);
+
+  expect(await openUpgradeNotices(context.db, now)).toBe(1);
+  // A restart opens none again, acknowledged or not.
+  expect(await openUpgradeNotices(context.db, now)).toBe(0);
+  const [notice] = await notices(context);
+  await call(router.questions.acknowledge, { questionId: notice!.id }, { context });
+  expect(await openUpgradeNotices(context.db, now)).toBe(0);
+  expect(await context.db.select().from(questions)).toHaveLength(1);
+
+  await sender.flush();
+  expect(send).not.toHaveBeenCalled();
+  // Opened by the scheduler, kinds only.
+  expect(
+    await context.db
+      .select({ actor: audit.actor, details: audit.details })
+      .from(audit)
+      .where(and(eq(audit.action, "question.asked"), eq(audit.resourceId, notice!.id))),
+  ).toEqual([{ actor: { type: "scheduler" }, details: { questionKind: "notice", scope: "workspace" } }]);
+});
+
+test("it names the limits in force, and never opens for a budget a person set or removed, or a workspace made later", async () => {
+  const owner = await ownerContext();
+  const now = new Date();
+  // Made after budgets came: no budgets_since, so it is asked for its budget where it starts spending.
+  expect(await openUpgradeNotices(owner.db, now)).toBe(0);
+
+  const { a, b } = await secondWorkspace(owner);
+  await upgrade(owner, now, DAY, "ws_b");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 9000 }, { context: b });
+  expect(await openUpgradeNotices(owner.db, now)).toBe(0);
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: b });
+  expect(await openUpgradeNotices(owner.db, now)).toBe(0);
+
+  // Its limit per Job changed, its budget untouched: told, with the limit in force.
+  await upgrade(owner, now);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 800 }, { context: a });
+  expect(await openUpgradeNotices(owner.db, now)).toBe(1);
+  expect(await notices(a)).toEqual([expect.objectContaining({ notice: { kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 800 } })]);
+  expect(await notices(b)).toEqual([]);
+});
+
+test("another workspace's notice is never listed, counted, acknowledged or pushed there", async () => {
+  const owner = await ownerContext();
+  const now = new Date();
+  const { a, b } = await secondWorkspace(owner);
+  const { send, sender } = await device(a);
+  await upgrade(owner, now, DAY, "ws_b");
+  expect(await openUpgradeNotices(owner.db, now)).toBe(1);
+  const [notice] = await notices(b);
+
+  expect(await notices(a)).toEqual([]);
+  expect(await call(router.questions.count, undefined, { context: a })).toEqual({ count: 0 });
+  await expect(call(router.questions.acknowledge, { questionId: notice!.id }, { context: a })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await sender.flush();
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("an upgrade is told only within its organization's Audit retention, so a swept notice never opens again", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  await context.db.update(organizations).set({ auditRetentionDays: 1 });
+  await upgrade(context, now, 2 * DAY);
+  expect(await openUpgradeNotices(context.db, now)).toBe(0);
+
+  await upgrade(context, now, DAY / 2);
+  expect(await openUpgradeNotices(context.db, now)).toBe(1);
+  const [notice] = await notices(context);
+  await call(router.questions.acknowledge, { questionId: notice!.id }, { context });
+  // Its month over and a day past: the closed notice goes with its spending row.
+  const later = new Date(now.getTime() + 40 * DAY);
+  await sweepAudit(context.db, later);
+  expect(await context.db.select().from(questions)).toEqual([]);
+  expect(await openUpgradeNotices(context.db, later)).toBe(0);
+});
+
+test("both notices go to whoever last set the budget while they manage, else the organization's owner", async () => {
+  const owner = await ownerContext();
+  const now = new Date();
+  await upgrade(owner, now);
+  // Nobody set it: the upgrade notice goes to the owner.
+  await openUpgradeNotices(owner.db, now);
+  expect(await owner.db.select({ to: questions.addresseeId }).from(questions)).toEqual([{ to: owner.ownerId }]);
+
+  const pat = await personContext(owner, "pat", "manager");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context: pat });
+  const { spend } = await spender(owner);
+  await spend(9);
+  expect((await notices(pat)).map((n) => n.notice.notice)).toEqual(["warned"]);
+
+  // No longer a manager: the owner.
+  await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
+  expect(await owner.db.transaction((tx) => budgetRecipient(tx, owner.workspaceId))).toBe(owner.ownerId);
+});
+
+test("80% opens one notice a month, with no push, and writes budget.warned; an agent's budget opens none", async () => {
+  const context = await ownerContext();
+  const { send, sender } = await device(context);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { agent, spend } = await spender(context);
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "month", cents: 100 } }, { context });
+
+  // Past its agent's budget, but under 80% of the workspace's.
+  await spend(7);
+  expect(await notices(context)).toEqual([]);
+  await spend(1.5);
+  await spend(0.5);
+  const told = await notices(context);
+  expect(told).toEqual([
+    expect.objectContaining({
+      status: "pending",
+      notice: expect.objectContaining({ notice: "warned", limitCents: 1000, estimatedMicros: 8_500_000, subscriptionMicros: 0, timeZone: "UTC" }),
+    }),
+  ]);
+  const { start, end } = told[0]!.notice as { start: string; end: string };
+  expect(new Date(start).getUTCDate()).toBe(1);
+  expect(new Date(end).getTime()).toBeGreaterThan(Date.now());
+
+  expect(await context.db.select({ actor: audit.actor, details: audit.details }).from(audit).where(eq(audit.action, "budget.warned"))).toEqual([
+    { actor: { type: "scheduler" }, details: { scope: "workspace", period: "month", limit: 1000, spent: 850, subscriptionUse: 0 } },
+  ]);
+  await sender.flush();
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("a month that passes 80% and its whole budget in one call, a step held at it, still opens its one 80% notice", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget", need: 2_000_000, by: { scope: "workspace", period: "month" } } as never })
+    .where(eq(stepRuns.id, "step_1"));
+  await spend(10.5);
+  await spend(1);
+  expect((await notices(context)).map((n) => n.notice.notice)).toEqual(["warned"]);
+});
+
+test("acknowledging a notice records the person as its actor; a Job can't, and nobody acknowledges it twice", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  await upgrade(context, now);
+  await openUpgradeNotices(context.db, now);
+  const [notice] = await notices(context);
+
+  const job = { ...context, job: await jobIdentity(context) };
+  await expect(call(router.questions.acknowledge, { questionId: notice!.id }, { context: job })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Answered only by acknowledging: never as a run's question.
+  await expect(
+    call(router.questions.answer, { questionId: notice!.id, answer: { kind: "confirm-outputs", confirmed: true } }, { context }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  await call(router.questions.acknowledge, { questionId: notice!.id }, { context });
+  expect((await notices(context))[0]).toMatchObject({
+    status: "answered",
+    answer: { kind: "notice", action: "acknowledged" },
+    answeredBy: { type: "user", userId: context.ownerId },
+  });
+  expect(await call(router.questions.count, undefined, { context })).toEqual({ count: 0 });
+  expect(
+    await context.db
+      .select({ actor: audit.actor, details: audit.details })
+      .from(audit)
+      .where(and(eq(audit.action, "question.answered"), eq(audit.resourceId, notice!.id))),
+  ).toEqual([{ actor: { type: "user", userId: context.ownerId }, details: { questionKind: "notice", decision: "acknowledged", answeredBy: "person" } }]);
+  await expect(call(router.questions.acknowledge, { questionId: notice!.id }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+test("the weekly review doesn't count a notice among the Questions open more than three days", async () => {
+  const context = await ownerContext();
+  const now = new Date();
+  await upgrade(context, now, 10 * DAY);
+  await openUpgradeNotices(context.db, now);
+  await context.db.update(questions).set({ createdAt: new Date(now.getTime() - 5 * DAY) });
+  const signals = await reviewSignals(context.db, context.workspaceId, context.ownerId, now, "UTC");
+  expect(signals.filter((s) => s.kind === "question-open")).toEqual([]);
+});

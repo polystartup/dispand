@@ -1,5 +1,6 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
+import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { getTableName, sql } from "drizzle-orm";
@@ -1290,11 +1291,11 @@ export const questions = pgTable(
     placement: text("placement", { enum: QUESTION_PLACEMENTS }).notNull(),
     // An approval authorizes an action (a permission); a question asks for words or a choice.
     kind: text("kind", { enum: QUESTION_KINDS }).notNull().default("question"),
-    payload: jsonb("payload").$type<QuestionPayload>().notNull(),
+    payload: jsonb("payload").$type<QuestionPayload | NoticePayload>().notNull(),
     // Only the server offers what an owner may remember for a tool approval.
     remember: jsonb("remember").$type<RememberOffer>(),
     status: text("status", { enum: QUESTION_STATUSES }).notNull(),
-    answer: jsonb("answer").$type<Answer>(),
+    answer: jsonb("answer").$type<Answer | NoticeAnswer>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     answeredAt: timestamp("answered_at", { withTimezone: true }),
     // Who answered; null for answers given before this was recorded.

@@ -127,6 +127,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "plugins.uninstallPreview",
     "profile.get",
     "profile.update",
+    "questions.acknowledge",
     "runners.endSubscription",
     "runners.startEnrollment",
     "runs.acknowledge",

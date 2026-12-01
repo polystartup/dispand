@@ -1,3 +1,4 @@
+import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import type { chatQueue, messages, QuestionKind, questions, runs, stepRuns } from "../db/schema.ts";
 import type { Paused } from "../runners/grants.ts";
 import { deletedAgent } from "../jobs/agent-name.ts";
@@ -10,17 +11,19 @@ export type StepRow = typeof stepRuns.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 /** A question as stored: an Inbox item about spending has no run, and hangs on its spending row. */
 export type StoredQuestion = typeof questions.$inferSelect;
-type InRun = { runId: string; kind: Exclude<QuestionKind, "notice"> };
+/** A question asked in a run, of the columns `Q` has: its payload and answer are the runner protocol's, never a notice's. */
+type InRun<Q> = Q & { runId: string; kind: Exclude<QuestionKind, "notice"> } & (Q extends { payload: unknown } ? { payload: QuestionPayload } : unknown) &
+  (Q extends { answer: unknown } ? { answer: Answer | null } : unknown);
 /** A question asked in a run: what the engine, a Job's pages and the Inbox read. */
-export type QuestionRow = StoredQuestion & InRun;
+export type QuestionRow = InRun<StoredQuestion>;
 
 /** Whether `q` was asked in a run: for a list, which keeps only those. */
-export function isRunBound<Q extends Pick<StoredQuestion, "runId" | "kind">>(q: Q): q is Q & InRun {
+export function isRunBound<Q extends Pick<StoredQuestion, "runId" | "kind">>(q: Q): q is InRun<Q> {
   return q.runId !== null && q.kind !== "notice";
 }
 
 /** `q`, read where only a question asked in a run can be (by its run, its step or its session). */
-export function runBound<Q extends Pick<StoredQuestion, "id" | "runId" | "kind">>(q: Q): Q & InRun {
+export function runBound<Q extends Pick<StoredQuestion, "id" | "runId" | "kind">>(q: Q): InRun<Q> {
   if (!isRunBound(q)) throw new Error(`question ${q.id} has no run`);
   return q;
 }

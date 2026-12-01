@@ -3,23 +3,27 @@ import { Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-pr
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, questions as questionsTable, runs, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
+import { agents, questions as questionsTable, runs, spending, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
 import { answerText } from "../engine/answers.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { proposalView } from "../platform/proposals.ts";
+import { acknowledgeNotice, isNotice, noticeView } from "../spending/items.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
-import { inStreamScope, untilRefused, memberProcedure } from "../rpc/context.ts";
+import { inStreamScope, untilRefused, memberProcedure, notJob } from "../rpc/context.ts";
 import type { RunReader } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
-/** Questions of the workspace's runs. */
+/** Questions of the workspace's runs, and its items about spending, which hang on its spending rows instead (`spending/items.ts`). */
 const ofWorkspace = (db: Db, workspaceId: string) =>
-  inArray(questionsTable.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId)));
+  or(
+    inArray(questionsTable.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
+    inArray(questionsTable.spendingId, db.select({ id: spending.id }).from(spending).where(eq(spending.workspaceId, workspaceId))),
+  );
 
 /** A person's Inbox items in a workspace: every Question and Approval addressed to them, never a consult, which an agent's Job answers (`engine/consults.ts`). */
 const inbox = (db: Db, userId: string, workspaceId: string) =>
@@ -239,6 +243,27 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
   return out;
 });
 
+/**
+ * The caller's notices (`spending/items.ts`), which have no run for `list` to join: what waits,
+ * newest first, then, with `all`, the latest done, each with who closed it and when.
+ */
+const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all"]) })).handler(async ({ input, context }) => {
+  const of = (pending: boolean) =>
+    context.db
+      .select()
+      .from(questionsTable)
+      .where(
+        and(
+          inbox(context.db, context.actorId, context.access.workspaceId),
+          eq(questionsTable.kind, "notice"),
+          pending ? eq(questionsTable.status, "pending") : ne(questionsTable.status, "pending"),
+        ),
+      )
+      .orderBy(desc(sql`coalesce(${questionsTable.answeredAt}, ${questionsTable.createdAt})`), desc(questionsTable.id));
+  const rows = [...(await of(true)), ...(input.status === "all" ? await of(false).limit(MAX_DONE) : [])];
+  return rows.filter(isNotice).map(noticeView);
+});
+
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
 /** The pending count as it is, then again after every change while the client listens. */
@@ -288,7 +313,8 @@ const answer = memberProcedure.input(z.object({ questionId: z.string(), answer: 
     .select()
     .from(questionsTable)
     .where(and(eq(questionsTable.id, input.questionId), inbox(context.db, context.actorId, context.access.workspaceId)));
-  if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+  // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
+  if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
   const delivered = check(q.payload, input.answer);
   // An orphaned question's answer goes as a message (its words, with a prefix), and any question
   // can become orphaned before delivery: the message must fit the protocol too, or it would be lost.
@@ -317,4 +343,23 @@ const consent = memberProcedure.input(z.object({ questionId: z.string() })).hand
     throw new ORPCError("NOT_FOUND", message("questions.notFound"));
 });
 
-export const questions = { list, count: countPending, stream, answer, consent };
+/**
+ * The caller closes one of their notices as acknowledged, as its Audit actor: a person's own act,
+ * never a Job's. One no longer waiting for them is a CONFLICT, and anything else NOT_FOUND.
+ */
+const acknowledge = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    const [q] = await context.db
+      .select({ status: questionsTable.status })
+      .from(questionsTable)
+      .where(and(eq(questionsTable.id, input.questionId), eq(questionsTable.kind, "notice"), inbox(context.db, context.actorId, workspaceId)));
+    if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    if (!(await context.db.transaction((tx) => acknowledgeNotice(tx, workspaceId, input.questionId, context.actorId))))
+      throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    context.engine.questionChanged(workspaceId);
+  });
+
+export const questions = { list, notices, count: countPending, stream, answer, consent, acknowledge };

@@ -66,6 +66,8 @@ export function usePendingQuestionsStream() {
             await queryClient.cancelQueries({ queryKey: orpc.questions.count.queryKey() });
             queryClient.setQueryData(orpc.questions.count.queryKey(), { count });
             void queryClient.invalidateQueries({ queryKey: orpc.questions.list.key() });
+            // And their notices (`questions.notices`), which no browser notification tells: they send no push.
+            void queryClient.invalidateQueries({ queryKey: orpc.questions.notices.key() });
             // What needs the person counts their failures too (`runs.failures`).
             void queryClient.invalidateQueries({ queryKey: orpc.runs.failures.key() });
           }

@@ -1597,8 +1597,9 @@ export class Engine {
       .select({ payload: questions.payload, kind: questions.kind, ownerId: questions.ownerId, runId: questions.runId })
       .from(questions)
       .where(eq(questions.id, questionId));
-    // Nothing answers in a consulted agent's place: only its Job does (`answerConsult`).
-    if (asked?.kind === "consult") throw new EngineError("NOT_FOUND", message("questions.notFound"));
+    // Nothing answers in a consulted agent's place: only its Job does (`answerConsult`). A notice is
+    // no run's: it is acknowledged, never answered here (`spending/items.ts`).
+    if (asked?.kind === "consult" || (asked && !isRunBound(asked))) throw new EngineError("NOT_FOUND", message("questions.notFound"));
     // A plugin update's Approval is answered item by item (`plugins.resolveConflict`), never whole.
     if (asked?.payload.kind === "permission" && asked.payload.toolName === PLUGIN_UPDATE)
       throw new EngineError("INVALID", message("questions.answer.itemByItem"));

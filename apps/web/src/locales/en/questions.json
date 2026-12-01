@@ -484,5 +484,24 @@
     "hint_one": "It leaves the Inbox; the run stays failed.",
     "hint_other": "They leave the Inbox; the runs stay failed.",
     "loadFailed": "Could not load your failed runs."
+  },
+  "notice": {
+    "tag": "Notice",
+    "label": "Notice: {{title}}",
+    "acknowledge": "Acknowledge",
+    "acknowledgeFailed": "Couldn't acknowledge it. Try again.",
+    "acknowledgedByYou": "Acknowledged by you",
+    "acknowledged": "Acknowledged",
+    "changeBudget": "Change the budget",
+    "openSpending": "Open Spending",
+    "loadFailed": "Could not load your notices.",
+    "upgrade": {
+      "title": "This workspace now has a monthly budget of {{budget}}",
+      "text": "Its agents may now spend up to {{budget}} a month, and {{jobLimit}} for each Job. When a limit is reached, the work pauses; none is lost."
+    },
+    "warned": {
+      "title": "This workspace has used 80% of its {{month}} budget",
+      "text": "{{amount}} so far. At {{limit}}, all its metered work pauses until {{date}}."
+    }
   }
 }

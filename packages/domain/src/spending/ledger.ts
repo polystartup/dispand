@@ -5,8 +5,9 @@ import type { Usage } from "../cloud/model-client.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { stepAgentId } from "../engine/tooling.ts";
-import { errorKind } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { openWarnedFor } from "./items.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 import { type Counts, costOf, priceOf } from "./prices.ts";
 
@@ -172,4 +173,6 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         .add(cost, { "dispand.harness.kind": call.harness.kind });
     }),
   );
+  // Once the call is counted: a notice that fails to open leaves it counted, and opens on a later call.
+  await openWarnedFor(db, call.stepRunId).catch((err: unknown) => logError("spending.warn failed", err));
 }

@@ -15,6 +15,7 @@ import {
   localFiles,
   lockDatabase,
   logError,
+  openUpgradeNotices,
   ownAddresses,
   platformToolCaller,
   pollCaller,
@@ -188,6 +189,8 @@ async function startBackground(app: App): Promise<void> {
   await engine.settleIdleChats();
   // Before any runner can connect (the upgrade handler waits for this app); cloud sessions go on.
   await engine.recover();
+  // Each workspace that got its monthly budget with an upgrade is told so once, in its Inbox.
+  await openUpgradeNotices(db).catch((err: unknown) => logError("spending.upgradeNotices failed", err));
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.
   // Runs fired now start their sessions when their runner says hello (the engine's reconcile).
   app.scheduler.start();

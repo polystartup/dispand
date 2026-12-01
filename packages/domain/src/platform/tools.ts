@@ -893,6 +893,9 @@ export const NOT_TOOLS: string[] = [
   "jobs.start",
   "jobs.consults",
   "questions.list",
+  // A person's notices about the workspace's spending, and acknowledging one: a person's, never a Job's.
+  "questions.notices",
+  "questions.acknowledge",
   "questions.count",
   "questions.stream",
   "questions.answer",
