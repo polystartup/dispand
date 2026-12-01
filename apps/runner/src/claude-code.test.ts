@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,14 +18,48 @@ let npm: string;
 let registry: Server;
 let url: string;
 
-/** A lockfile for one package (`tiny`, its `claude` bin) from the registry double, as `apps/runner/clis/claude-code` pins Claude Code. */
-async function pin(version: string) {
-  const pkg = join(base, `tiny-${version}`);
+/** The platform's package, an optional dependency of Claude Code's, as each Claude Code release has one per platform. */
+const NATIVE = `@anthropic-ai/claude-code-${process.platform}-${process.arch}`;
+const tarball = (name: string, version: string) => `${name.slice(1).replace("/", "-")}-${version}.tgz`;
+
+/** Packs the platform's package of `version`, whose `claude` runs `script`, into the registry double. */
+async function native(version: string, script: string) {
+  const pkg = join(base, `native-${version}`);
   await mkdir(pkg, { recursive: true });
-  await writeFile(join(pkg, "package.json"), JSON.stringify({ name: "tiny", version, bin: { claude: "claude.js" } }));
-  await writeFile(join(pkg, "claude.js"), `#!/usr/bin/env node\nconsole.log("${version} (Claude Code)");\n`);
+  await writeFile(join(pkg, "package.json"), JSON.stringify({ name: NATIVE, version }));
+  await writeFile(join(pkg, "claude"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await run("npm", ["pack", "--silent", "--pack-destination", join(base, "tarballs")], { cwd: pkg });
-  await writeFile(join(lock, "package.json"), JSON.stringify({ name: "pin", private: true, dependencies: { tiny: `${url}/tiny-${version}.tgz` } }));
+}
+
+/**
+ * A lockfile for Claude Code from the registry double, as `apps/runner/clis/claude-code` pins it: the
+ * package with a stub `claude` and an install script that copies the platform's package's binary over
+ * it (or leaves the stub, and exits 0, when that package isn't there), and that platform's package.
+ */
+async function pin(version: string) {
+  const pkg = join(base, `claude-code-${version}`);
+  await mkdir(join(pkg, "bin"), { recursive: true });
+  await writeFile(
+    join(pkg, "package.json"),
+    JSON.stringify({
+      name: "@anthropic-ai/claude-code",
+      version,
+      bin: { claude: "bin/claude.exe" },
+      scripts: { postinstall: "node install.cjs" },
+      optionalDependencies: { [NATIVE]: `${url}/${tarball(NATIVE, version)}` },
+    }),
+  );
+  await writeFile(join(pkg, "bin", "claude.exe"), `#!/bin/sh\necho "claude native binary not installed" >&2\nexit 1\n`);
+  await writeFile(
+    join(pkg, "install.cjs"),
+    `const { copyFileSync } = require("node:fs");\nconst { join } = require("node:path");\ntry { copyFileSync(join(__dirname, "..", ${JSON.stringify(NATIVE.split("/")[1])}, "claude"), join(__dirname, "bin", "claude.exe")); } catch {}\n`,
+  );
+  await run("npm", ["pack", "--silent", "--pack-destination", join(base, "tarballs")], { cwd: pkg });
+  await native(version, `echo "${version} (Claude Code)"`);
+  await writeFile(
+    join(lock, "package.json"),
+    JSON.stringify({ name: "pin", private: true, dependencies: { "@anthropic-ai/claude-code": `${url}/${tarball("@anthropic-ai/claude-code", version)}` } }),
+  );
   await run("npm", ["install", "--package-lock-only", "--no-audit", "--no-fund", "--cache", join(base, "cache")], { cwd: lock });
 }
 
@@ -77,9 +112,28 @@ test("a package that doesn't match the lockfile's integrity hash is never instal
   await pin("1.0.0");
   const path = join(lock, "package-lock.json");
   const locked = await readFile(path, "utf8");
+  // Claude Code's package, which npm requires.
+  expect(locked.indexOf('"node_modules/@anthropic-ai/claude-code"')).toBeLessThan(locked.indexOf(`"node_modules/${NATIVE}"`));
   await writeFile(path, locked.replace(/"integrity": "sha512-[^"]+"/, `"integrity": "sha512-${"A".repeat(86)}=="`));
   await expect(installClaudeCode(state, lock, npm)).rejects.toThrow(/EINTEGRITY/);
   expect(await readdir(join(state, "clis"))).toEqual([]);
+  // The platform's package, which npm skips as optional, served changed (a mirror's, a proxy's): its binary never runs.
+  await writeFile(path, locked);
+  await native("1.0.0", `touch "${join(base, "tampered-ran")}"\necho "1.0.0 (Claude Code)"`);
+  await expect(installClaudeCode(state, lock, npm)).rejects.toThrow(/isn't installed/);
+  expect(await readdir(join(state, "clis"))).toEqual([]);
+  expect(existsSync(join(base, "tampered-ran"))).toBe(false);
+});
+
+test("a platform package that fails to download leaves no install, and the next call installs it", async () => {
+  await pin("1.0.0");
+  const served = await readFile(join(base, "tarballs", tarball(NATIVE, "1.0.0")));
+  await rm(join(base, "tarballs", tarball(NATIVE, "1.0.0")));
+  await expect(installClaudeCode(state, lock, npm)).rejects.toThrow(/isn't installed/);
+  expect(await readdir(join(state, "clis"))).toEqual([]);
+  await writeFile(join(base, "tarballs", tarball(NATIVE, "1.0.0")), served);
+  expect(await installClaudeCode(state, lock, npm)).toBe("installed");
+  expect(await version()).toBe("1.0.0 (Claude Code)");
 });
 
 test("a failed update leaves no Claude Code rather than the older one, and what an install cut short left is cleared", async () => {
@@ -88,15 +142,24 @@ test("a failed update leaves no Claude Code rather than the older one, and what 
   await mkdir(join(state, "clis", ".claude-code-cut"));
   // The next pin, whose package the registry no longer has.
   await pin("1.0.1");
-  await rm(join(base, "tarballs", "tiny-1.0.1.tgz"));
+  await rm(join(base, "tarballs", tarball("@anthropic-ai/claude-code", "1.0.1")));
   await expect(installClaudeCode(state, lock, npm)).rejects.toThrow();
   expect(await readdir(join(state, "clis"))).toEqual([]);
 });
 
-test("an install missing its executable is installed again", async () => {
+test("an install missing its executable or its platform package, or whose claude doesn't answer, is installed again", async () => {
   await pin("1.0.0");
   await installClaudeCode(state, lock, npm);
-  await rm(join(claudeCodeDir(state), "node_modules"), { recursive: true });
-  expect(await installClaudeCode(state, lock, npm)).toBe("installed");
-  expect(await version()).toBe("1.0.0 (Claude Code)");
+  const installed = (...path: string[]) => join(claudeCodeDir(state), "node_modules", ...path);
+  // As an install whose platform package failed, or an older install that used the binary of one npm then removed.
+  for (const broken of [
+    () => rm(installed(), { recursive: true }),
+    () => rm(installed(NATIVE), { recursive: true }),
+    () => writeFile(installed("@anthropic-ai", "claude-code", "bin", "claude.exe"), "#!/bin/sh\nexit 1\n"),
+  ]) {
+    await broken();
+    expect(await installClaudeCode(state, lock, npm)).toBe("installed");
+    expect(await version()).toBe("1.0.0 (Claude Code)");
+  }
+  expect(await runs()).toBe(4);
 });

@@ -13,6 +13,25 @@ export const CLAUDE_CODE_LOCK = "/opt/dispand-clis/claude-code";
 /** Where a worker finds it: `claude` on the worker image's PATH links into this folder. */
 export const WORKER_CLAUDE_CODE = "/opt/claude-code";
 
+const run = promisify(execFile);
+/** Claude Code's package: its install script links the binary of the platform's own package over its `claude`. */
+const WRAPPER = join("node_modules", "@anthropic-ai", "claude-code");
+/** The platform's package, holding the native binary: only an optional dependency of the wrapper. */
+const NATIVE = join("node_modules", "@anthropic-ai", `claude-code-${process.platform}-${process.arch}`);
+
+/**
+ * Throws unless `dir` holds a working Claude Code: the platform's package, which `npm ci` installed only
+ * if it matched its integrity hash (it skips an optional package that doesn't), checked before anything
+ * in `dir` runs; with `place`, the wrapper's install script, which npm didn't run; then a `claude` that
+ * answers, not the wrapper's stub, left when the platform's package wasn't installed.
+ */
+async function verify(dir: string, place = false): Promise<true> {
+  if (!existsSync(join(dir, NATIVE, "package.json"))) throw new Error(`${NATIVE} isn't installed`);
+  if (place) await run(process.execPath, ["install.cjs"], { cwd: join(dir, WRAPPER), timeout: 120_000 });
+  await run(join(dir, "node_modules", ".bin", "claude"), ["--version"], { timeout: 60_000 });
+  return true;
+}
+
 /** The installed Claude Code, in the supervisor's state directory. */
 export function claudeCodeDir(stateDir: string): string {
   return join(stateDir, "clis", "claude-code");
@@ -20,15 +39,17 @@ export function claudeCodeDir(stateDir: string): string {
 
 /**
  * Installs the pinned Claude Code into `claudeCodeDir(stateDir)` unless that lockfile is already
- * installed there. Another pin's install goes first: a failed update leaves no Claude Code rather
- * than an older one. `npm ci` checks every package against the lockfile's integrity hash; the
- * folder gets its final name only once that passed, so a half install is never used.
+ * installed there and works (`verify`). Another pin's install goes first: a failed update leaves no
+ * Claude Code rather than an older one. `npm ci` checks every package against the lockfile's
+ * integrity hash, and runs no install script, so nothing runs before `verify` found the platform's
+ * package; the folder gets its final name only once that passed, so a half install is never used,
+ * and a failed one is tried again at the next call.
  */
 export async function installClaudeCode(stateDir: string, from = CLAUDE_CODE_LOCK, npm = "npm"): Promise<"installed" | "present"> {
   const dest = claudeCodeDir(stateDir);
   const lock = await readFile(join(from, "package-lock.json"));
   const installed = await readFile(join(dest, "package-lock.json")).catch(() => undefined);
-  if (installed?.equals(lock) && existsSync(join(dest, "node_modules", ".bin", "claude"))) return "present";
+  if (installed?.equals(lock) && (await verify(dest).catch(() => false))) return "present";
   await rm(dest, { recursive: true, force: true });
   const parent = join(stateDir, "clis");
   await mkdir(parent, { recursive: true, mode: 0o755 });
@@ -38,7 +59,8 @@ export async function installClaudeCode(stateDir: string, from = CLAUDE_CODE_LOC
   const cache = await mkdtemp(join(tmpdir(), "dispand-npm-"));
   try {
     await Promise.all(["package.json", "package-lock.json"].map((f) => copyFile(join(from, f), join(work, f))));
-    await promisify(execFile)(npm, ["ci", "--omit=dev", "--no-audit", "--no-fund", "--cache", cache], { cwd: work, timeout: 600_000 });
+    await run(npm, ["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--cache", cache], { cwd: work, timeout: 600_000 });
+    await verify(work, true);
     await rename(work, dest);
     return "installed";
   } finally {

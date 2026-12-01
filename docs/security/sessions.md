@@ -13,7 +13,10 @@
   (`<roots[0]>/cli/<runKey>`: Claude Code's `projects/`, Codex's `sessions/`), plus, read-only at
   `/opt/claude-code`, the Claude Code the supervisor installed on its volume at its first start
   (`apps/runner/src/claude-code.ts`: the image's own lockfile, each package checked against its
-  integrity hash by `npm ci`; no image holds it), its
+  integrity hash by `npm ci`, which runs no install script; npm skips an optional package that fails
+  the check, so the install is kept only if the platform's native package is there, then the
+  supervisor runs Claude Code's install script, which links that package's binary, and requires a
+  `claude --version` that answers; no image holds it), its
   session's own skill packages (their folder in the supervisor's state, at the same path: never
   another session's, nor the rest of the state; see [plugins.md](plugins.md)) and its granted native
   plugins; each CLI's home is a fresh tmpfs at every launch, so nothing a worker wrote
@@ -28,7 +31,7 @@
   is alone on an internal Docker network with no host address on it (`inhibit_ipv4`), which the
   supervisor joins and listens on. Through it, a worker reaches the network only by `CONNECT`:
   the supervisor resolves the name, refuses it if any address it resolves to is a metadata or
-  other host-only credential endpoint (AWS, GCP, Azure, Alibaba; in any IPv4 or IPv6 form),
+  other host-only credential endpoint (AWS, GCP, Azure, Alibaba, Oracle, Linode; in any IPv4 or IPv6 form),
   loopback, link-local, one of the host's addresses (read at each check by a
   helper on the host's network, the runner's own code with no capability, since a supervisor in a
   container can't see them; `DISPAND_HOST_ADDRESSES` adds addresses where Docker's network isn't
