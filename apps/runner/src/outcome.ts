@@ -35,10 +35,17 @@ export type HarnessSession = {
   /** Answers a question the session emitted. */
   answer(questionId: string, answer: Answer): void;
   interrupt(turnId?: string): Promise<"requested" | "stale" | "failed" | void>;
+  /**
+   * The server holds the session (protocol 42): its running turn is cut, no other turn starts,
+   * and a `held` turn-end says so once no call is in flight, at once when no turn runs.
+   */
+  hold(): Promise<void>;
   /** Ends the session: the CLI exits once its current turn is done. */
   close(): void;
   /** Ends the session now with an `error` event: the CLI is stopped, queued work dropped. */
   stop(message: string): void;
+  /** Held: ends the session with no error once its cut turn has, and says so (true); else nothing. */
+  endHeld(): boolean;
   /** Ends the session now without any event (the runner is stopping; it can be resumed): the CLI is stopped. */
   abort(): void;
   /** Settles when the CLI has exited. */
@@ -140,6 +147,8 @@ export type TurnEnd = {
   text: string;
   /** Messages are still queued: their turns run next. */
   queued: boolean;
+  /** Cut by a hold: the session starts no other turn (`queued`: the CLI still has one to cut). */
+  held?: boolean;
 };
 
 /**
@@ -187,6 +196,11 @@ export function sessionOutcome(
     },
 
     turnEnded(turn: TurnEnd) {
+      // Held: the work goes on later, in a new session, so the turn's end fails nothing and reminds of nothing.
+      if (turn.held) {
+        if (accepted) return io.finish({ type: "result", text: turn.text });
+        return turn.queued ? undefined : io.emit({ type: "turn-end", held: true });
+      }
       if (turn.interrupted) {
         if (accepted) return io.finish({ type: "result", text: turn.text });
         // Interactive: it waits for the owner's next message, like any turn end, unless a follow-up

@@ -161,6 +161,9 @@ function ending(over: { state?: Partial<CodexState>; waiting?: number } = {}) {
     interrupted: false,
     turnAbort: new AbortController(),
     closing: false,
+    held: false,
+    others: new Map(),
+    heldTurn: undefined,
     lastText: "done",
     ...over.state,
   };
