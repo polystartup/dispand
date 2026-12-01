@@ -45,6 +45,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
   "engine.ts#Engine.heldTurnEnded": ["holder", "a held session's own turn-end, from its holder; what it gives back goes again through resume (gated)"],
+  "engine.ts#Engine.heldInputsBack": ["holder", "a held session's turn-end or end, from its holder; what it gives back goes again through resume (gated)"],
   "engine.ts#Engine.handOver": ["gated", "handOver, before its claim writes and the cloud runner's resumeQueued"],
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],

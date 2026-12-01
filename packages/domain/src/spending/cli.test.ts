@@ -194,6 +194,35 @@ test("cli › a release before a held session's end lets its step go once, and t
   expect(w.fake.starts[1]!.start).toMatchObject({ sessionId: j.sessionId, resumeCliSessionId: `cli_${j.stepId}` });
 });
 
+test("cli › a held session that ends without its held turn-end still gives back what it may not have read", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w, "chat");
+  // A steer on its way when the hold came.
+  await w.context.db
+    .insert(chatQueue)
+    .values({ id: "msg_steer", ownerId: w.context.ownerId, runId: j.runId, stepRunId: j.stepId, state: "steering", text: "Also add a title." });
+  await w.context.db
+    .insert(messages)
+    .values({
+      id: "msg_steer",
+      ownerId: w.context.ownerId,
+      runId: j.runId,
+      stepRunId: j.stepId,
+      role: "user",
+      text: "Also add a title.",
+      deliveredAt: new Date(),
+    });
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  // Its CLI exits while held: no held turn-end, only its end once a release tells it to end.
+  await j.emit({ type: "error", message: "exited" });
+  await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  await j.emit({ type: "session-ended" });
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+  expect(w.fake.starts[1]!.start.prompt).toContain("Also add a title.");
+  expect((await w.context.db.select().from(chatQueue).where(eq(chatQueue.id, "msg_steer")))[0]).toMatchObject({ state: "dispatched" });
+});
+
 test("cli › a held session whose CLI died before its held end resumes once a release tells it to end", async () => {
   const w = await workspace("claude-code", 100);
   const j = await job(w);

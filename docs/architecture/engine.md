@@ -518,8 +518,10 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the session to end: a held runner ends it quietly, and one whose CLI already exited answers with its
   end. A Codex subagent still draining then ends with it, and its last calls go uncounted. A
   reconnect tells a released session to end, a held one to hold. A held session's
-  error fails nothing. A chat message or Codex input it may not have read goes again in the resume's
-  prompt; one it ran is in its transcript as well, so the agent may see it twice. A turn its CLI
+  error fails nothing. A chat message, a steer the hold cut or a Codex input it may not have read goes
+  again in the resume's prompt (`heldInputsBack`, at its held turn-end and again at its end, which may
+  come without one: its CLI exited, a release or a reconnect stopped it); one it ran is in its
+  transcript as well, so the agent may see it twice. A turn its CLI
   started by itself after the hold (a background agent ending) is cut as it starts and ends held
   again. A CLI killed without a clean exit restores older totals when it resumes, so its first calls
   then go uncounted (the runner subtracts what it reported). A report that sums several calls (a

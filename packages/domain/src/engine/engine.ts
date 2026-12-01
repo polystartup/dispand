@@ -1237,7 +1237,11 @@ export class Engine {
         ),
       )
       .returning();
-    for (const step of rows) await this.resume(step);
+    for (const step of rows) {
+      // A held CLI session waits for itself (`holdCli`): whatever ended it, what it may not have read goes in its resume.
+      if (step.sessionId === sessionId) await this.db.transaction((tx) => this.heldInputsBack(tx, step));
+      await this.resume(step);
+    }
   }
 
   /** Sends the answers and chat messages that wait for the step's session (it holds a slot). */
@@ -2182,9 +2186,10 @@ export class Engine {
   }
 
   /** A held step takes a slot for what it waits to do, and does it once it holds one (`handOver`). */
-  private async wake(step: StepRow) {
+  private async wake(woken: StepRow) {
     // A CLI session held at a limit, not ended yet (`holdCli`): it stays as it is while a limit holds it; let go, it is told to end.
-    if (endingHeld(step) && heldAtLimit(step) && !(await this.letGoCli(step))) return;
+    const step = endingHeld(woken) && heldAtLimit(woken) ? await this.letGoCli(woken) : woken;
+    if (!step) return;
     if (step.resumeAfterSession) return this.resume(step);
     if (this.gate && !(await this.admits("wake", step))) return;
     const undelivered = async () => (await this.undeliveredAnswers(step.sessionId!)).length > 0 || (await undeliveredMessages(this.db, step.id)).length > 0;
@@ -3446,39 +3451,53 @@ export class Engine {
    * Lets a CLI step held at a limit go before its session ended, unless a limit holds it now: its mark
    * goes, so a release finds it once, and the caller tells its session to end (`resume`), which a held
    * runner does quietly and one whose CLI is gone answers with its end. Asked under its run's lock, as
-   * `enforceCli` holds it: a report that holds it again meanwhile is seen. False while it stays held.
+   * `enforceCli` holds it: a report that holds it again meanwhile is seen. The step as locked, which the
+   * caller goes on with (a resume under way meanwhile reused its session id), or null while it stays held.
    */
-  private async letGoCli(step: StepRow): Promise<boolean> {
+  private async letGoCli(step: StepRow): Promise<StepRow | null> {
     const out: Out[] = [];
-    const going = await this.db.transaction(async (tx) => {
+    const fresh = await this.db.transaction(async (tx) => {
       await lockRun(tx, step.runId);
       const [row] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
-      if (!row || !endingHeld(row) || !heldAtLimit(row)) return true;
-      if (await budgetHolds(tx, row.id)) return false;
+      if (!row || !endingHeld(row) || !heldAtLimit(row)) return row ?? null;
+      if (await budgetHolds(tx, row.id)) return null;
       const [cleared] = await tx
         .update(stepRuns)
         .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'` })
         .where(eq(stepRuns.id, row.id))
         .returning();
       if (cleared) out.push({ type: "step", step: stepView(cleared) });
-      return true;
+      return cleared ?? null;
     });
     this.publish(out);
-    return going;
+    return fresh;
   }
 
   /**
    * A CLI session's turn ended held (protocol 42): no call of its turns is in flight and it starts no
    * other turn. Its session is ended (`stopSession`, which a held runner takes quietly) and resumes
-   * its transcript in a new turn once the limit lets it. An input it may not have run (a chat's queued
-   * message, a Codex input) goes again in the resume's prompt; one it ran is in its transcript too,
-   * which the agent then sees twice. A later held end (a turn its CLI started by itself, cut as it
-   * started) ends it again.
+   * its transcript in a new turn once the limit lets it. A later held end (a turn its CLI started by
+   * itself, cut as it started) ends it again.
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
     await this.turn(tx, step, "idle", out);
-    // What the chat sent it that its turn didn't answer goes again in the resume's prompt: the CLI may not have read it,
-    // a steer the hold cut on its way included (its result, if one still comes, then matches nothing).
+    await this.heldInputsBack(tx, step);
+    if (!step.resumeAfterSession)
+      await tx
+        .update(stepRuns)
+        .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
+        .where(eq(stepRuns.id, step.id));
+    return "stop";
+  }
+
+  /**
+   * What a held CLI session (`holdCli`) may not have read, given back at its held turn-end and again at
+   * its end, which may come without one (its CLI exited, a release or a reconnect stopped it): a chat's
+   * message, a steer the hold cut on its way, a Codex input. Each goes again in the resume's prompt; one
+   * it ran is in its transcript too, which the agent then sees twice. Given back once: a second call finds nothing.
+   */
+  private async heldInputsBack(tx: Tx, step: StepRow) {
+    // A steer's result, if one still comes, then matches nothing.
     const sent = await tx
       .update(chatQueue)
       .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
@@ -3508,11 +3527,7 @@ export class Engine {
         .set({ deliveredAt: null, delivering: null })
         .where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));
     }
-    await tx
-      .update(stepRuns)
-      .set({ codexInputId: null, turnId: null, ...(step.resumeAfterSession ? {} : { resumeAfterSession: { sessionId: step.sessionId!, ended: false } }) })
-      .where(eq(stepRuns.id, step.id));
-    return "stop";
+    await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
   }
 
   /** Tells a CLI session its step is held at a limit (`holdCli`), without waiting for it. */
