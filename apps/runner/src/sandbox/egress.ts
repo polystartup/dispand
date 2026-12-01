@@ -69,6 +69,8 @@ export function blockList(hostAddresses: string[] = []): BlockList {
     ["fe80::", 10],
     ["fd00:ec2::254", 128],
     ["fd20:ce::254", 128],
+    ["fd00:c1::a9fe:a9fe", 128],
+    ["fd00:a9fe:a9fe::1", 128],
   ] as const)
     list.addSubnet(net, prefix, "ipv6");
   for (const address of hostAddresses) list.addAddress(address, isIP(address) === 6 ? "ipv6" : "ipv4");

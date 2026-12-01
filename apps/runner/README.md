@@ -70,8 +70,13 @@ Two images, built by `.github/workflows/runner-images.yml` and published as
 Neither image holds Claude Code, which is published under Anthropic's own terms. At its first
 start, the supervisor installs the version `clis/claude-code/package-lock.json` pins onto its
 volume (`clis/claude-code`), with `npm ci`, which checks every package against the lockfile's
-integrity hash (`src/claude-code.ts`); a new image with another pin removes the old install
-and installs that one. It needs the npm registry then (an `NPM_CONFIG_REGISTRY` mirror works).
+integrity hash and runs no install script (`src/claude-code.ts`). npm skips an optional package
+that fails its check, and the native binary is one: the install is kept only if the platform's
+package (`@anthropic-ai/claude-code-linux-<x64|arm64>`) is there, after which the supervisor runs
+Claude Code's install script, which links that package's binary, and `claude --version` answers.
+An install that stops passing this check is installed again; a new image with another pin
+removes the old install and installs that one. It needs the npm registry then (an
+`NPM_CONFIG_REGISTRY` mirror works).
 The runner reports its CLIs to Dispand after waiting at most 20 s for the install; a slower one
 shows at the next "Refresh CLIs". Until it succeeds (tried again at each refresh), Claude Code
 sessions fail and Codex ones run. Each worker binds that folder read-only at `/opt/claude-code`,

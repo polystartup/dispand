@@ -214,6 +214,8 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a worker's rout
       "[::ffff:a9fe:a9fe]:80",
       "[fd00:ec2::254]:80",
       "[fd20:ce::254]:80",
+      "[fd00:c1::a9fe:a9fe]:80",
+      "[fd00:a9fe:a9fe::1]:80",
       "metadata.test:80",
       `${gateway}:${hostPort}`,
       ...hosts.map((h) => `${h}:${hostPort}`),
