@@ -15,7 +15,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
   const client = openAIClient(h, h.baseUrl ?? "", deps);
   const server = JSON.stringify([h.baseUrl ?? "", h.model]);
   return {
-    async turn({ system, items, tools, signal, onText }) {
+    async turn({ system, items, tools, signal, onText, onUsage }) {
       const create = (withUsage: boolean) =>
         client.chat.completions.create(
           {
@@ -45,8 +45,10 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       const calls: { id: string; name: string; arguments: string }[] = [];
       for await (const chunk of stream) {
         // The last chunk, with no choice, carries the counts.
-        if (chunk.usage)
+        if (chunk.usage) {
           usage = { input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens, cacheRead: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0 };
+          onUsage?.(usage);
+        }
         const choice = chunk.choices[0];
         if (!choice) continue;
         const { delta } = choice;

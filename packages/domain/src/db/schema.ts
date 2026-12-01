@@ -629,6 +629,78 @@ export const spending = pgTable(
   ],
 );
 
+/**
+ * One metered model call, priced when it ended (`spending/ledger.ts`): kept by value, with no key to
+ * runs, agents or triggers, so run retention and deletions never lower a period's spend. Tokens in
+ * the four kinds a price has (input uncached), costs in millionths of a dollar.
+ */
+export const spendingCalls = pgTable(
+  "spending_calls",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // When the call started: it counts in that period.
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    runId: text("run_id").notNull(),
+    stepRunId: text("step_run_id").notNull(),
+    harnessId: text("harness_id"),
+    model: text("model").notNull(),
+    // The agent and the trigger, as they were named then.
+    agentId: text("agent_id"),
+    agentName: text("agent_name"),
+    triggerId: text("trigger_id"),
+    triggerName: text("trigger_name"),
+    // When the agent is a person's Stem: that person.
+    personId: text("person_id").references(() => user.id, { onDelete: "set null" }),
+    inputTokens: bigint("input_tokens", { mode: "number" }).notNull(),
+    cacheReadTokens: bigint("cache_read_tokens", { mode: "number" }).notNull(),
+    cacheWriteTokens: bigint("cache_write_tokens", { mode: "number" }).notNull(),
+    // Of the cache writes, those kept an hour.
+    cacheWrite1hTokens: bigint("cache_write_1h_tokens", { mode: "number" }).notNull(),
+    outputTokens: bigint("output_tokens", { mode: "number" }).notNull(),
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull(),
+    // Priced at the dearest rates: the model has no price.
+    priceNotSet: boolean("price_not_set").notNull().default(false),
+    // The provider reported no usage: counted from the size of what was sent and received.
+    estimated: boolean("estimated").notNull().default(false),
+    // Through a runner's plan login: subscription use, not money charged.
+    planLogin: boolean("plan_login").notNull().default(false),
+    // On a person's own subscription: costs nothing and counts toward no budget.
+    personal: boolean("personal").notNull().default(false),
+  },
+  (t) => [index("spending_calls_workspace_at_idx").on(t.workspaceId, t.at), index("spending_calls_run_idx").on(t.runId)],
+);
+
+/**
+ * A model's prices a manager set on a harness (`spending/prices.ts`), read at use: four rates in
+ * millionths of a dollar per million tokens, or `free`, an endpoint that doesn't charge. No row:
+ * the list price.
+ */
+export const modelPrices = pgTable(
+  "model_prices",
+  {
+    harnessId: text("harness_id")
+      .notNull()
+      .references(() => harnesses.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+    free: boolean("free").notNull().default(false),
+    inputMicros: bigint("input_micros", { mode: "number" }),
+    outputMicros: bigint("output_micros", { mode: "number" }),
+    cacheReadMicros: bigint("cache_read_micros", { mode: "number" }),
+    cacheWriteMicros: bigint("cache_write_micros", { mode: "number" }),
+    setBy: text("set_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.harnessId, t.model] }),
+    check(
+      "model_prices_rates",
+      sql`${t.free} or coalesce(${t.inputMicros} >= 0 and ${t.outputMicros} >= 0 and ${t.cacheReadMicros} >= 0 and ${t.cacheWriteMicros} >= 0, false)`,
+    ),
+  ],
+);
+
 export const runs = pgTable(
   "runs",
   {

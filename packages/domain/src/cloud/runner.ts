@@ -46,8 +46,10 @@ import {
   type ModelTurn,
   type ToolCall,
   type ToolSpec,
+  type Usage,
 } from "./model-client.ts";
 import { contextBudget, DEFAULT_BASE_URLS } from "./models.ts";
+import { recordCall, tokensOfSize } from "../spending/ledger.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -206,6 +208,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly driving = new Map<string, Promise<void>>();
   private readonly executions = new Map<string, Execution>();
+  /** Model calls under way, until each is recorded: one cut by a stop is recorded after its loop has let go (`close` waits for them). */
+  private readonly calls = new Set<Promise<void>>();
   private readonly again = new Set<string>();
   /** Set by `close`: no session's loop runs again in this process. */
   private closed = false;
@@ -504,7 +508,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     for (const execution of this.executions.values()) execution.controller.abort();
     // The abort only stops a loop waiting: a state change it had under way (its event, which the
     // engine is handling) holds the session's lock until it is written.
-    while (this.driving.size || this.locks.size) await Promise.allSettled([...this.driving.values(), ...this.locks.values()]);
+    while (this.driving.size || this.locks.size || this.calls.size) await Promise.allSettled([...this.driving.values(), ...this.locks.values(), ...this.calls]);
   }
 
   /** Makes sure the session's loop runs (once). */
@@ -562,7 +566,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const row = found.row;
       const call = nextCall(row.items);
       await cancellable(execution.controller.signal, () =>
-        inJobTrace(found, () => (call ? this.handleCall(row, call, execution) : this.modelCall(row, found.workspaceId, execution))),
+        inJobTrace(found, () => (call ? this.handleCall(row, call, execution) : this.trackedModelCall(row, found.workspaceId, execution))),
       );
     }
   }
@@ -592,6 +596,17 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private async labelOf(sessionId: string, key: string) {
     const { specs } = await this.specs(sessionId);
     return cut(specs.find((s) => s.key === key)?.label ?? key, ID);
+  }
+
+  /** `modelCall`, kept in `calls` until it is recorded: a stop's `close` waits for it. */
+  private async trackedModelCall(row: Row, workspaceId: string | null, execution: Execution) {
+    const call = this.modelCall(row, workspaceId, execution);
+    this.calls.add(call);
+    try {
+      await call;
+    } finally {
+      this.calls.delete(call);
+    }
   }
 
   private async modelCall(row: Row, workspaceId: string | null, execution: Execution) {
@@ -636,6 +651,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     });
     let turn: ModelTurn;
     let sentTokens = 0;
+    // What the provider counted so far, and when the call started: it is recorded however it ends.
+    let reported: Usage | undefined;
+    let at = new Date();
     try {
       const { specs, names } = await this.specs(row.id);
       // The agent's skills as they are now, read at every turn like its tools.
@@ -658,6 +676,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         pdf: harness.kind !== "openai-compatible",
       });
       sentTokens = fit.tokens;
+      at = new Date();
       turn = await modelCall(harness.kind, id, fit.omitted, () =>
         cancellable(execution.controller.signal, () =>
           this.client(harness).turn({
@@ -666,11 +685,16 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
             tools,
             signal: execution.controller.signal,
             onText: text.push,
+            onUsage: (usage) => (reported = usage),
           }),
         ),
       );
     } catch (err) {
       await text.done();
+      // Billed for what the provider counted before it failed or was cut; with nothing counted, an
+      // answer that had begun to stream is estimated from its size, and a call refused before it, never.
+      if (reported) await this.record(row, harness, at, reported);
+      else if (execution.text) await this.record(row, harness, at, { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) }, true);
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
       // as at any model call), unless its answer had begun to stream: that text is shown already.
       const wait = execution.text ? undefined : retryDelay(err, execution.retries);
@@ -701,6 +725,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     execution.retries = 0;
     execution.shrunk = false;
     await this.countUsage(row.stepRunId, turn.usage);
+    // A server that reports no usage: counted from what was sent and what came back.
+    const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
+    await this.record(row, harness, at, turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, !turn.usage);
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
@@ -738,6 +765,21 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         cacheWriteTokens: add(stepRuns.cacheWriteTokens, cacheWrite),
       })
       .where(eq(stepRuns.id, stepRunId));
+  }
+
+  /**
+   * Records a model call in the spending ledger (`spending/ledger.ts`), whatever the session does
+   * next. A ledger that can't be written is logged, and never ends the session.
+   */
+  private async record(row: Row, harness: ClientHarness, at: Date, usage: Usage, estimated = false) {
+    await recordCall(this.db, {
+      stepRunId: row.stepRunId,
+      at,
+      harness: { id: row.harnessId, kind: harness.kind },
+      model: harness.model,
+      usage,
+      estimated,
+    }).catch((err: unknown) => logError("spending.record failed", err, { ref: row.id }));
   }
 
   /** One tool call of the model's last answer: answered at once, asked about, or run. */

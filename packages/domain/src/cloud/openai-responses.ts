@@ -10,6 +10,7 @@ import {
   type ClientHarness,
   type ModelClient,
   type ModelTurn,
+  type Usage,
 } from "./model-client.ts";
 
 // Responses API, stateless: `store: false`, so every turn sends the whole history, and the
@@ -18,7 +19,7 @@ import {
 export function createResponsesClient(h: ClientHarness, deps: ClientDeps): ModelClient {
   const client = openAIClient(h, h.baseUrl ?? "https://api.openai.com/v1", deps);
   return {
-    async turn({ system, items, tools, signal, onText }) {
+    async turn({ system, items, tools, signal, onText, onUsage }) {
       const stream = await client.responses.create(
         {
           model: h.model,
@@ -45,8 +46,14 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
       let final: OpenAI.Responses.Response | undefined;
       for await (const event of stream) {
         if (event.type === "response.output_text.delta") onText(event.delta);
-        else if (event.type === "response.completed" || event.type === "response.incomplete") final = event.response;
-        else if (event.type === "response.failed") throw new Error(`The model failed (${event.response.error?.code ?? "unknown"})`);
+        else if (event.type === "response.completed" || event.type === "response.incomplete") {
+          final = event.response;
+          if (final.usage) onUsage?.(usageOf(final.usage));
+        } else if (event.type === "response.failed") {
+          // Billed for what it counted before it failed.
+          if (event.response.usage) onUsage?.(usageOf(event.response.usage));
+          throw new Error(`The model failed (${event.response.error?.code ?? "unknown"})`);
+        }
       }
       signal.throwIfAborted();
       if (!final) throw new Error("The model's stream ended before the response did");
@@ -115,14 +122,10 @@ function toTurn(response: OpenAI.Responses.Response): ModelTurn {
     toolCalls,
     raw: output,
     stop,
-    ...(response.usage
-      ? {
-          usage: {
-            input: response.usage.input_tokens,
-            output: response.usage.output_tokens,
-            cacheRead: response.usage.input_tokens_details?.cached_tokens ?? 0,
-          },
-        }
-      : {}),
+    ...(response.usage ? { usage: usageOf(response.usage) } : {}),
   };
+}
+
+function usageOf(u: OpenAI.Responses.ResponseUsage): Usage {
+  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.input_tokens_details?.cached_tokens ?? 0 };
 }

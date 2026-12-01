@@ -189,6 +189,14 @@ describe("anthropic client", () => {
     const { fetch } = fakeFetch("anthropic-end.sse");
     const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
     // Input counts the cached tokens too; those read from and written to the cache come apart.
-    expect(turn.usage).toEqual({ input: 55, output: 3, cacheRead: 20, cacheWrite: 5 });
+    expect(turn.usage).toEqual({ input: 55, output: 3, cacheRead: 20, cacheWrite: 5, cacheWrite1h: 0 });
+  });
+
+  it("tells its counts as they stream, so a call cut after them is still counted", async () => {
+    const { fetch } = fakeFetch("anthropic-end.sse");
+    const told: unknown[] = [];
+    await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect(), onUsage: (u) => told.push(u) });
+    expect(told[0]).toMatchObject({ input: 55, cacheRead: 20, cacheWrite: 5 });
+    expect(told.at(-1)).toEqual({ input: 55, output: 3, cacheRead: 20, cacheWrite: 5, cacheWrite1h: 0 });
   });
 });
