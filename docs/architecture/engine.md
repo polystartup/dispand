@@ -507,7 +507,8 @@
   nothing twice): with no room left for anything more under its limit per Job or its workspace's
   budget, by what was settled (`callHeld` with 1 µ$, the question every release asks too, so a step
   released is one it wouldn't hold again; a cloud call's reservation holds no CLI session, which
-  reserves nothing itself), the step is held (`holdCli`: `paused` with `need` 1) and its session
+  reserves nothing itself, so CLI sessions may spend the room the cloud calls in flight reserved, and
+  the period end above its budget by up to what those calls cost once they settle), the step is held (`holdCli`: `paused` with `need` 1) and its session
   told (`session.interrupt` with `hold`). While held, each report, turn start or reconnect tells it
   again (a runner may have missed it). The session cuts its turns and says so with a `held` turn-end
   once nothing of it runs (a subagent's last calls reported): it is stopped then, never mid-call (a
