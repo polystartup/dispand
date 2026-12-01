@@ -73,9 +73,13 @@ what happens then):
   Approvals, consults, platform calls, tool actions, polls, events, memory writes), or an
   Audit row whose details hold content (a value, a prompt, a message, an answer, a path, a URL
   or an error's words) rather than ids, names, counts and kinds.
+- A budget, a limit per Job, a model's price or the budget time zone written by anything but a
+  person through a manager procedure, or their own Stem applying an item of a proposal they approved.
 
 Don't report:
 
+- Amounts in cents, prices in millionths of a dollar and the budget time zone in a budget's Audit
+  rows (`budget.*`, and `job.paused` at a budget): they are a person's own settings, never content.
 - Hardening ideas with no concrete way for someone to reach the problem (who, from where,
   what they gain).
 - Formatting and lint: the linter decides.
