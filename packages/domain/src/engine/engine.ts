@@ -2545,7 +2545,7 @@ export class Engine {
     if (!result) {
       // A replay of an event already applied: what it started may not have finished (advance
       // failed after the commit, and the hub didn't ack), so advancing again is the retry.
-      await this.retryAdvance(sessionId, from.runnerId);
+      await this.retryAdvance(sessionId, from.runnerId, event);
       return;
     }
     this.publish(out);
@@ -2563,13 +2563,16 @@ export class Engine {
     }
   }
 
-  private async retryAdvance(sessionId: string, runnerId: string) {
+  private async retryAdvance(sessionId: string, runnerId: string, event: CloudEvent) {
     const [row] = await this.db
       .select()
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, runnerId)));
     if (row?.status === "succeeded") await this.advance(row.runId);
     else if (row?.harness?.kind === "codex" && row.turnStatus === "idle" && !row.codexInputId) await this.wake(row);
+    // A CLI report or turn start whose limits weren't asked after its commit (`enforceCli`) has them asked now.
+    if (row && (event.type === "usage" || event.type === "turn-start") && cliStep(row) && row.placement?.kind !== "personal")
+      await this.enforceCli(row.id, sessionId, runnerId);
   }
 
   /**
@@ -2857,10 +2860,10 @@ export class Engine {
         try {
           let step = claim.step;
           if (!liveSessions.includes(sessionId) && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
-          // A session held at a limit, still live: told again (it may have missed it) and ended, which it takes quietly once held.
+          // A session held at a limit, still live: told again (it may have missed it), it ends held again once nothing
+          // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`).
           if (endingHeld(step) && liveSessions.includes(sessionId)) {
             this.sendHold(step.id, sessionId, runnerId, step.pendingAction?.paused === "jobLimit" ? "jobLimit" : "budget");
-            this.stopSession(sessionId, runnerId);
             continue;
           }
           if (step.resumeAfterSession) {
@@ -3383,11 +3386,6 @@ export class Engine {
   }
 
   /**
-   * Applies one new event inside its transaction. "advance": a step completed (the run may go
-   * on); "resume": the runner lost its session; "wake": a native chat turn released its slot.
-   */
-  /** `own`: the event is Dispand's own (the cloud runner's), so its error message may be a stored one; a runner's words are stored as they came. */
-  /**
    * A CLI session's usage report (protocol 42): recorded in the ledger as it arrives
    * (`spending/cli.ts`), then its step's limits are asked on the committed total (`enforceCli`).
    */
@@ -3450,10 +3448,11 @@ export class Engine {
       .set({ ackedAt: new Date() })
       .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))
       .returning({ id: chatQueue.id });
+    // Its delivery claim goes too: a write still settling (`delivered`) can't mark it delivered again.
     if (sent.length)
       await tx
         .update(messages)
-        .set({ deliveredAt: null })
+        .set({ deliveredAt: null, delivering: null })
         .where(
           and(
             eq(messages.stepRunId, step.id),
@@ -3466,11 +3465,11 @@ export class Engine {
     if (step.harness?.kind === "codex" && step.codexInputId) {
       await tx
         .update(messages)
-        .set({ deliveredAt: null })
+        .set({ deliveredAt: null, delivering: null })
         .where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));
       await tx
         .update(questions)
-        .set({ deliveredAt: null })
+        .set({ deliveredAt: null, delivering: null })
         .where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));
     }
     await tx
@@ -3493,6 +3492,13 @@ export class Engine {
     );
   }
 
+  /**
+   * Applies one new event inside its transaction. "advance": a step completed (the run may go
+   * on); "resume": the runner lost its session; "wake": a native chat turn released its slot;
+   * "limits": a CLI session's limits are asked once it commits (`enforceCli`); "stop": a held CLI
+   * session's turn ended (`heldTurnEnded`).
+   */
+  /** `own`: the event is Dispand's own (the cloud runner's), so its error message may be a stored one; a runner's words are stored as they came. */
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
     if (event.type === "usage") return this.meterUsage(tx, step, event);

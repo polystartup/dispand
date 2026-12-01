@@ -261,7 +261,21 @@ test("cli › reports of two sessions at once are held on the total they make to
   expect(new Set(w.fake.holds.map(([session]) => session))).toEqual(new Set([a.sessionId, b.sessionId]));
 });
 
-test("cli › a runner that reconnects with a held session still live is told again and ends it", async () => {
+test("cli › a report whose limits weren't asked after its commit has them asked on its replay, and counts once", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  const enforce = vi.spyOn(w.engine as unknown as { enforceCli: () => Promise<void> }, "enforceCli").mockRejectedValueOnce(new Error("lost"));
+  await j.emit(usage(SONNET, ONE_DOLLAR)).catch(() => undefined);
+  expect(w.fake.holds).toEqual([]);
+  // Unacknowledged, the runner sends it again.
+  await j.emit(usage(SONNET, ONE_DOLLAR), j.last());
+  expect(enforce).toHaveBeenCalledTimes(2);
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  expect(await ledger(w.context)).toHaveLength(1);
+  expect(await settled(w.context)).toBe(1_000_000);
+});
+
+test("cli › a runner that reconnects with a held session still live is told again and ends it once its held end comes", async () => {
   const w = await workspace("claude-code", 100);
   const j = await job(w);
   await j.emit(usage(SONNET, ONE_DOLLAR));
@@ -271,6 +285,9 @@ test("cli › a runner that reconnects with a held session still live is told ag
     [j.sessionId, "budget"],
     [j.sessionId, "budget"],
   ]);
+  // A subagent may still run: nothing is stopped before the runner says its held turn ended.
+  expect(w.fake.stops).toEqual([]);
+  await j.emit({ type: "turn-end", held: true });
   await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
   expect(await j.step()).toMatchObject({ pendingAction: { kind: "resume", paused: "budget" }, resumeAfterSession: { sessionId: j.sessionId, ended: false } });
   // Gone by the next hello: its transcript resumes once the limit lets it.
@@ -284,17 +301,15 @@ test("cli › a chat's message a held Claude Code session may not have read goes
   await w.context.db
     .insert(chatQueue)
     .values({ id: "msg_queued", ownerId: w.context.ownerId, runId: j.runId, stepRunId: j.stepId, state: "dispatched", text: "Also add a title." });
-  await w.context.db
-    .insert(messages)
-    .values({
-      id: "msg_queued",
-      ownerId: w.context.ownerId,
-      runId: j.runId,
-      stepRunId: j.stepId,
-      role: "user",
-      text: "Also add a title.",
-      deliveredAt: new Date(),
-    });
+  await w.context.db.insert(messages).values({
+    id: "msg_queued",
+    ownerId: w.context.ownerId,
+    runId: j.runId,
+    stepRunId: j.stepId,
+    role: "user",
+    text: "Also add a title.",
+    deliveredAt: new Date(),
+  });
   await j.emit(usage(SONNET, ONE_DOLLAR));
   await j.emit({ type: "turn-end", turnId: "first", held: true });
   expect((await w.context.db.select().from(messages).where(eq(messages.id, "msg_queued")))[0]?.deliveredAt).toBeNull();
