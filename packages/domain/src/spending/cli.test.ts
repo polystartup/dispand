@@ -2,7 +2,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { messages, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
+import { chatQueue, messages, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -136,17 +136,15 @@ test("cli › two CLI sessions and one cloud call on one budget never spend the 
   // $0.50 of $1 settled by a CLI session.
   await a.emit(usage(SONNET, { output: 50_000 }));
   // A cloud call of the workspace reserves $0.45 of what is left.
-  await w.context.db
-    .insert(runs)
-    .values({
-      id: "run_cloud",
-      workspaceId: w.context.workspaceId,
-      ownerId: w.context.ownerId,
-      source: "agent",
-      version: 1,
-      agentId: w.agentId,
-      status: "running",
-    });
+  await w.context.db.insert(runs).values({
+    id: "run_cloud",
+    workspaceId: w.context.workspaceId,
+    ownerId: w.context.ownerId,
+    source: "agent",
+    version: 1,
+    agentId: w.agentId,
+    status: "running",
+  });
   await w.context.db.insert(stepRuns).values({ id: "step_cloud", runId: "run_cloud", nodeId: "cloud", status: "running", harnessId: w.harnessId });
   const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", 450_000, "cloud_1"));
   expect(gate.kind).toBe("go");
@@ -170,7 +168,7 @@ test("cli › a report delayed past midnight counts in the period it arrives in"
   // A call made on 31 December, reported once the year has turned: it counts in January (the budget's zone is UTC).
   await j.emit(usage(SONNET, { output: 1000 }));
   const [row] = await w.context.db.select({ start: spending.periodStart }).from(spending);
-  expect(row?.start.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+  expect(row?.start?.toISOString()).toBe("2027-01-01T00:00:00.000Z");
   expect((await ledger(w.context))[0]?.at.toISOString()).toBe("2027-01-01T00:00:05.000Z");
 });
 
@@ -235,4 +233,75 @@ test("cli › a Codex input the held session never ran goes again in the resume'
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
   await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
   expect(w.fake.starts[1]!.start.prompt).toContain("And then the summary.");
+});
+
+test("cli › what a session reports after its outputs completed its step still counts, and holds nothing", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit({ type: "result", text: "Done." });
+  expect((await j.step()).status).toBe("succeeded");
+  // The turn's last calls come with its result, after the step completed.
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(await ledger(w.context)).toMatchObject([{ outputTokens: 100_000, costMicros: 1_000_000 }]);
+  expect(await settled(w.context)).toBe(1_000_000);
+  expect(w.fake.holds).toEqual([]);
+});
+
+test("cli › reports of two sessions at once are held on the total they make together", async () => {
+  const w = await workspace("claude-code", 100);
+  const a = await job(w);
+  const b = await job(w);
+  // $0.60 each: each fits alone, not both.
+  await Promise.all([a.emit(usage(SONNET, { output: 60_000 })), b.emit(usage(SONNET, { output: 60_000 }))]);
+  expect(await settled(w.context)).toBe(1_200_000);
+  // The one that settled last is held at once; the other at its next report or turn, whatever it reports.
+  expect(w.fake.holds.length).toBeGreaterThanOrEqual(1);
+  await a.emit(usage(SONNET, { output: 1 }));
+  await b.emit(usage(SONNET, { output: 1 }));
+  expect(new Set(w.fake.holds.map(([session]) => session))).toEqual(new Set([a.sessionId, b.sessionId]));
+});
+
+test("cli › a runner that reconnects with a held session still live is told again and ends it", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(w.fake.holds).toEqual([[j.sessionId, "budget"]]);
+  await w.engine.reconcile(w.runnerId, [j.sessionId]);
+  expect(w.fake.holds).toEqual([
+    [j.sessionId, "budget"],
+    [j.sessionId, "budget"],
+  ]);
+  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
+  expect(await j.step()).toMatchObject({ pendingAction: { kind: "resume", paused: "budget" }, resumeAfterSession: { sessionId: j.sessionId, ended: false } });
+  // Gone by the next hello: its transcript resumes once the limit lets it.
+  await j.emit({ type: "session-ended" });
+  expect(await j.step()).toMatchObject({ resumeAfterSession: { sessionId: j.sessionId, ended: true } });
+});
+
+test("cli › a chat's message a held Claude Code session may not have read goes again in the resume's prompt", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w, "chat");
+  await w.context.db
+    .insert(chatQueue)
+    .values({ id: "msg_queued", ownerId: w.context.ownerId, runId: j.runId, stepRunId: j.stepId, state: "dispatched", text: "Also add a title." });
+  await w.context.db
+    .insert(messages)
+    .values({
+      id: "msg_queued",
+      ownerId: w.context.ownerId,
+      runId: j.runId,
+      stepRunId: j.stepId,
+      role: "user",
+      text: "Also add a title.",
+      deliveredAt: new Date(),
+    });
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  await j.emit({ type: "turn-end", turnId: "first", held: true });
+  expect((await w.context.db.select().from(messages).where(eq(messages.id, "msg_queued")))[0]?.deliveredAt).toBeNull();
+  expect((await w.context.db.select().from(chatQueue).where(eq(chatQueue.id, "msg_queued")))[0]?.ackedAt).toBeInstanceOf(Date);
+  await j.emit({ type: "session-ended" });
+  await w.context.db.update(spendingLimits).set({ amountCents: 10_000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+  expect(w.fake.starts[1]!.start.prompt).toContain("Also add a title.");
 });
