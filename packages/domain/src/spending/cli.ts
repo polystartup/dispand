@@ -6,7 +6,6 @@ import type { CloudKind } from "../harnesses/cloud.ts";
 import { meter } from "../telemetry/index.ts";
 import { workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
-import { type Counts, costOf, priceOf } from "./prices.ts";
 import { jobLimitOf } from "./reservations.ts";
 
 // What a CLI session spends: each usage report its runner sends (protocol 42) is priced and
@@ -17,7 +16,6 @@ import { jobLimitOf } from "./reservations.ts";
 // the limit lets it (`Engine`).
 
 type Usage = Extract<HarnessEvent, { type: "usage" }>;
-type Model = Usage["models"][number];
 
 const counts = meter("spending");
 
@@ -29,25 +27,15 @@ type CliKind = "claude-code" | "codex";
 /** A CLI session's step, as its reports are priced and recorded. `personal`: on its person's own subscription. */
 export type CliStep = { id: string; harnessId: string; kind: CliKind; personal: boolean };
 
-const countsOf = (m: Model): Counts => ({ input: m.input, output: m.output, cacheRead: m.cacheRead, cacheWrite: m.cacheWrite, cacheWrite1h: m.cacheWrite1h });
-
-/** What a report costs, in millionths of a dollar, at its harness's prices: nothing on a person's own subscription. */
-export async function reportCost(db: Db | Tx, step: CliStep, report: Usage): Promise<number> {
-  if (step.personal) return 0;
-  let cost = 0;
-  for (const m of report.models) cost += costOf(await priceOf(db, { id: step.harnessId, kind: PROVIDER[step.kind] }, m.model), countsOf(m));
-  return cost;
-}
-
 /**
- * The limit with no room left once `cost` more is spent, or null: the step's limit per Job, else its
- * workspace's budget after what other calls reserved (a cloud call's reservation keeps its room).
- * Read without locking anything: the engine holds the step before the report is recorded, so it
- * locks no harness after a spending row.
+ * The limit with no room left for the step, or null: its limit per Job, else its workspace's budget
+ * after what other calls reserved (a cloud call's reservation keeps its room). Asked once a report or
+ * a turn start is committed, in a transaction of its own (`Engine.enforceCli`), on the totals every
+ * session's reports moved; read without locking a spending row.
  */
-export async function cliHeld(db: Db | Tx, stepId: string, cost: number, now = new Date()): Promise<HoldReason | null> {
+export async function cliHeld(db: Db | Tx, stepId: string, now = new Date()): Promise<HoldReason | null> {
   const job = await jobLimitOf(db, stepId);
-  if (job && job.spentMicros + cost >= job.limitMicros) return "jobLimit";
+  if (job && job.spentMicros >= job.limitMicros) return "jobLimit";
   const [step] = await db.select({ workspaceId: runs.workspaceId }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(eq(stepRuns.id, stepId));
   if (!step) return null;
   const month = await workspaceMonth(db, step.workspaceId, now);
@@ -58,7 +46,7 @@ export async function cliHeld(db: Db | Tx, stepId: string, cost: number, now = n
         .from(spendingReservations)
         .where(eq(spendingReservations.spendingId, month.spendingId))
     : [];
-  return month.settledMicros + Number(reserved?.micros ?? 0) + cost >= month.limitMicros ? "budget" : null;
+  return month.settledMicros + Number(reserved?.micros ?? 0) >= month.limitMicros ? "budget" : null;
 }
 
 /** Records a report in the ledger at `at`: a call per model, flagged as the runner said (an estimate, a plan login). */

@@ -154,7 +154,7 @@ import {
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
-import { cliHeld, type CliStep, countHold, recordReport, reportCost } from "../spending/cli.ts";
+import { cliHeld, type CliStep, countHold, recordReport } from "../spending/cli.ts";
 import {
   byOf,
   type HeldBy,
@@ -3412,7 +3412,7 @@ export class Engine {
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
       if (!step || !OPEN_STEP.includes(step.status) || step.sessionId !== sessionId) return null;
       if (heldAtLimit(step)) return step.pendingAction!.paused as Hold;
-      const decided = await cliHeld(tx, step.id, 0);
+      const decided = await cliHeld(tx, step.id);
       if (decided) await this.holdCli(tx, step, decided, out);
       return decided;
     });
