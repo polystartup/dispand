@@ -21,6 +21,13 @@ on:
 permissions:
   contents: read
 
+# One run at a time, in order, none dropped: the newest push tags `latest` last (the default queue
+# would cancel a waiting run for a newer one).
+concurrency:
+  group: publish-app-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   build:
     strategy:

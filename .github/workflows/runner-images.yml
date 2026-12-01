@@ -3,7 +3,8 @@ name: Runner images
 # The supervisor (apps/runner/Dockerfile) and the worker (apps/runner/worker/Dockerfile), for
 # amd64 and arm64. `check` (read-only token) builds both and runs the image exit check on pull
 # requests and in the merge queue, on a runner of each architecture; `publish` pushes `latest`
-# and `sha-<sha>` from main, and `<version>` for a release (called from release-please.yml).
+# and `sha-<sha>` from main, and `<version>` and `sha-<sha>` of the release's own commit for a
+# release (called from release-please.yml).
 on:
   pull_request:
   merge_group:
@@ -68,6 +69,12 @@ jobs:
   publish:
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
+    # One at a time, in order, none dropped: the newest push tags `latest` last, and every pushed
+    # commit gets its `sha-` image (the default queue would cancel a waiting run for a newer one).
+    concurrency:
+      group: publish-runner-${{ github.ref }}-${{ inputs.tag }}
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: write
@@ -118,6 +125,14 @@ jobs:
           subject-name: ghcr.io/${{ github.repository }}-runner-worker
           subject-digest: ${{ steps.worker.outputs.digest }}
           push-to-registry: true
+      # A release's server names the runner image of its own commit (`runnerImage`), which may not be
+      # the head of the push that made it (a merge queue batch pushes several commits at once), so it
+      # is tagged here; `type=sha` would name the push's head.
+      - id: release
+        if: inputs.tag != ''
+        env:
+          SHA: ${{ inputs.sha }}
+        run: echo "short=${SHA::7}" >>"$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -125,6 +140,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ inputs.tag == '' }}
             type=sha,prefix=sha-,enable=${{ inputs.tag == '' }}
+            type=raw,value=sha-${{ steps.release.outputs.short }},enable=${{ inputs.tag != '' }}
             type=match,pattern=v(.*),group=1,value=${{ inputs.tag }},enable=${{ inputs.tag != '' }}
           # `latest` only from main: a release's version tag doesn't add it.
           flavor: latest=false

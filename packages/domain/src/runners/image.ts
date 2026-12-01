@@ -1,9 +1,13 @@
-/** Where the runner image is published: the publish workflow of this repository pushes it on every commit of `main`. */
+/**
+ * Where the runner image is published (`.github/workflows/runner-images.yml`): tagged `sha-<commit>` for
+ * the head commit of each push to `main` (a merge queue batch is one push), whose app image names it, and
+ * for each release's own commit, which its release names.
+ */
 export const RUNNER_IMAGE = "ghcr.io/polystartup/dispand-runner";
 
 /**
  * The runner image built from the server's own commit, so the two speak the same protocol:
- * `sha-` and the commit's first 7 characters, as the publish workflow tags it. A server whose build
+ * `sha-` and the commit's first 7 characters, as the runner images workflow tags it. A server whose build
  * recorded no commit (development, a build by hand) names `latest`.
  */
 export function runnerImage(commit: string | undefined): string {
