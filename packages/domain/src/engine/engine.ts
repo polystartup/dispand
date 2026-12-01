@@ -1239,8 +1239,8 @@ export class Engine {
         )
         .returning();
       // A held CLI session waits for itself (`holdCli`): whatever ended it, what it may not have read goes in its
-      // resume, given back with its end (a replay finds both or neither), for the resumed turn's end to acknowledge.
-      for (const step of ended) if (step.sessionId === sessionId) await this.heldInputsBack(tx, step, false);
+      // resume, given back with its end (a replay finds both or neither).
+      for (const step of ended) if (step.sessionId === sessionId) await this.heldInputsBack(tx, step);
       return ended;
     });
     for (const step of rows) await this.resume(step);
@@ -3483,7 +3483,7 @@ export class Engine {
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
     await this.turn(tx, step, "idle", out);
-    await this.heldInputsBack(tx, step, true);
+    await this.heldInputsBack(tx, step);
     if (!step.resumeAfterSession)
       await tx
         .update(stepRuns)
@@ -3496,14 +3496,14 @@ export class Engine {
    * What a held CLI session (`holdCli`) may not have read, given back at its held turn-end and again at
    * its end, which may come without one (its CLI exited, a release or a reconnect stopped it): a chat's
    * message, a steer the hold cut on its way, a Codex input. Each goes again in the resume's prompt; one
-   * it ran is in its transcript too, which the agent then sees twice. `acked`: at a turn's end, its queue
-   * rows are acknowledged; at the session's end, the resumed turn's end will be.
+   * it ran is in its transcript too, which the agent then sees twice. Given back once: its queue rows are
+   * acknowledged, so a second call, or a later hold of the resumed turn, finds nothing.
    */
-  private async heldInputsBack(tx: Tx, step: StepRow, acked: boolean) {
+  private async heldInputsBack(tx: Tx, step: StepRow) {
     // A steer's result, if one still comes, then matches nothing.
     const sent = await tx
       .update(chatQueue)
-      .set({ state: "dispatched", ...(acked ? { ackedAt: new Date() } : {}), updatedAt: new Date() })
+      .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(chatQueue.stepRunId, step.id), or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))))
       .returning({ id: chatQueue.id });
     // Its delivery claim goes too: a write still settling (`delivered`) can't mark it delivered again.
