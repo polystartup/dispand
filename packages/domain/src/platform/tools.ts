@@ -778,6 +778,7 @@ export const NOT_TOOLS: string[] = [
   // The members an agent may be set to ask: the agent page's picker, never a Job's read.
   "agents.people",
   // Runners and their pairing, harnesses and their keys.
+  "runners.setup",
   "runners.create",
   "runners.list",
   "runners.update",

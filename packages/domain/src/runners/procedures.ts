@@ -18,15 +18,22 @@ import { message } from "../messages/index.ts";
 const Name = z.string().trim().min(1).max(100);
 
 /**
- * A new runner: its pairing code (only in this answer, to the manager who created it), the command
- * that pairs the container runner with this server on the machine (it asks for the code, which
- * never goes in a command line), and the runner image to run there, built from this server's commit,
- * with the commit of the setup files.
+ * How a manager sets up a machine before its runner exists: the command that pairs the container
+ * runner with this server there (it asks for the code, which never goes in a command line), and the
+ * runner image to run, built from this server's commit, with the commit of the setup files. The
+ * pairing code comes from `create`, once the machine is up: it expires 15 minutes after.
  */
+function setupOf(context: { auth: Auth; commit?: string }) {
+  // `ref`: where the setup files are read, the same commit as the image, so neither moves with `main`.
+  return { pairCommand: pairCommand(context.auth.options.baseURL), image: runnerImage(context.commit), ref: context.commit ?? "main" };
+}
+
+const setup = managerProcedure.handler(({ context }) => setupOf(context));
+
+/** A new runner: its pairing code, only in this answer, to the manager who created it, with its setup (`setup`). */
 const create = managerProcedure.input(z.object({ name: Name })).handler(async ({ input, context }) => {
   const { runnerId, pairingCode } = await createRunner(context.db, context.actorId, input.name, context.access);
-  // `ref`: where the setup files are read, the same commit as the image, so neither moves with `main`.
-  return { runnerId, pairingCode, pairCommand: pairCommand(context.auth.options.baseURL), image: runnerImage(context.commit), ref: context.commit ?? "main" };
+  return { runnerId, pairingCode, ...setupOf(context) };
 });
 
 /**
@@ -152,6 +159,7 @@ const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() }))
 });
 
 export const runners = {
+  setup,
   create,
   list,
   update,
