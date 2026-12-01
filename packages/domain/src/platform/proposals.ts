@@ -665,6 +665,8 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
   );
   const beforeOf = (item: ProposalItem) => {
     const input = (item.input ?? {}) as Record<string, unknown>;
+    // The checkpoint the item changes it from, as proposed: the value its write compares.
+    if (item.tool === "workspace_set_checkpoint") return typeof input.before === "number" ? { checkpoint: input.before } : undefined;
     const row = item.tool === "agents_update" && typeof input.id === "string" ? current.get(input.id) : undefined;
     if (!row) return undefined;
     return Object.fromEntries(BEFORE_KEYS.filter((k) => k in input).map((k) => [k, row[k]]));

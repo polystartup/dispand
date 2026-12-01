@@ -726,3 +726,21 @@ test("answered proposals do not compare requested values with live settings", ()
   expect(screen.getByText("Approved name")).toBeTruthy();
   expect(screen.queryByText("Later name")).toBeNull();
 });
+
+test("checkpoint › the proposal shows the before and after, still once approved", () => {
+  for (const status of ["asked", "approved"] as const) {
+    const view: ProposalView = {
+      id: "prop_5",
+      status,
+      items: [{ tool: "workspace_set_checkpoint", used: false, refs: [], input: { checkpoint: 500, before: 100 }, before: { checkpoint: 100 } }],
+      names: {},
+    };
+    render(<ProposalItems proposal={view} />);
+    const item = screen.getByRole("listitem");
+    expect(item.textContent).toMatch(/Was:\s*100/);
+    expect(item.textContent).toMatch(/Becomes:\s*500/);
+    // The before is read once, as the checkpoint's: never as a row of its own.
+    expect(within(item).queryByText("before")).toBeNull();
+    cleanup();
+  }
+});
