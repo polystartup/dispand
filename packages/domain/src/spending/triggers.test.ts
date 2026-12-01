@@ -207,4 +207,7 @@ test("trigger budgets › a call more than a trigger's whole budget waits for a 
   expect(exceeds(live, 20_000)).toBe(true);
   expect(exceeds(live, 5_000)).toBe(false);
   expect(exceeds({ ...live, endsAt: new Date() }, 20_000)).toBe(false);
+  // A $0 budget: any work, even one held at its start with nothing priced yet.
+  expect(exceeds({ ...live, budget: { cents: 0, period: "day" } }, 0)).toBe(true);
+  expect(exceeds({ scope: "agent", agentId: "a", budget: { cents: 0, period: "month" } }, 0)).toBe(true);
 });

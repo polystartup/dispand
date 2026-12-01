@@ -150,9 +150,10 @@ export const noRoom = (st: PeriodState, need: number) => st.settledMicros >= st.
 
 /**
  * Whether a call of `need` can never fit budget `b`, even right after its reset (a top-up lasts its
- * period): only a raise lets it go. Never a deleted trigger's, which stops holding when its period ends.
+ * period): only a raise lets it go. A $0 budget holds any work, even one held at its start with no
+ * call priced yet. Never a deleted trigger's, which stops holding when its period ends.
  */
-export const exceeds = (b: Applying, need: number) => !(b.scope === "trigger" && b.endsAt) && need > b.budget.cents * MICROS_PER_CENT;
+export const exceeds = (b: Applying, need: number) => !(b.scope === "trigger" && b.endsAt) && (b.budget.cents === 0 || need > b.budget.cents * MICROS_PER_CENT);
 
 /** An agent's or a trigger's budget's, by its name then, for the words that tell its hold; nothing for another subject. */
 export async function agentNameOf(db: Db | Tx, b: Applying): Promise<{ name?: string }> {
