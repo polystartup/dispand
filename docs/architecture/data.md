@@ -166,7 +166,7 @@
   ten results of large files and five full results), or the organization's
   (`organizations.files_quota_bytes`, 10 GiB until set, 1 MiB to 1 TiB through
   `workspace.filesLimit`/`setFilesLimit` in MiB, organization owner only, not tools, set on the
-  Harnesses page beside the checkpoint; null: no limit). `organizations.files_used_bytes` counts
+  Harnesses page; null: no limit). `organizations.files_used_bytes` counts
   the bytes of every attachment of the organization's workspaces: the `dispand_files_usage()`
   trigger adds or subtracts each row's size in the row's own transaction (cascades included) and
   refuses an insert past the limit with SQLSTATE `P0D02`, which every writer turns into its

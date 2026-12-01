@@ -4,7 +4,6 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { CheckpointSetting } from "../components/settings/CheckpointSetting.tsx";
 import { FilesLimitSetting } from "../components/settings/FilesLimitSetting.tsx";
 import { StrictPermissions } from "../components/settings/StrictPermissions.tsx";
 import { HarnessLimits } from "../components/settings/HarnessLimits.tsx";
@@ -110,7 +109,6 @@ function Harnesses() {
       )}
 
       {loaded && harnesses.data.length > 0 && <HarnessLimits />}
-      {loaded && harnesses.data.length > 0 && <CheckpointSetting />}
       {loaded && harnesses.data.length > 0 && <FilesLimitSetting />}
       {loaded && harnesses.data.length > 0 && <StrictPermissions />}
 

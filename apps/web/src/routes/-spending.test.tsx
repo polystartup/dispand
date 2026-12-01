@@ -222,3 +222,28 @@ test("a budget lowered to exactly this month's spend warns too: its work pauses 
   await user.type(field("Monthly budget for this workspace"), "12");
   expect(screen.getByText(/^This workspace has spent \$12\.00 this month\. At \$12,/)).toBeTruthy();
 });
+
+test("the checkpoint, moved here from Harnesses, changes in the same save within its bounds, and members read it", async () => {
+  const user = userEvent.setup();
+  fake.workspace.checkpoint.mockResolvedValue({ checkpoint: 100 });
+  open(spendingOf(), "owner");
+  const jobs = await screen.findByRole<HTMLInputElement>("spinbutton", { name: "Checkpoint" });
+  expect(jobs.value).toBe("100");
+  expect(screen.getByText(/^After this many Jobs from one cause/)).toBeTruthy();
+  await user.clear(jobs);
+  await user.type(jobs, "0");
+  expect(screen.getByRole("alert").textContent).toBe("A whole number from 1 to 100,000");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+  await user.clear(jobs);
+  await user.type(jobs, "250");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved.");
+  expect(fake.workspace.setCheckpoint.mock.calls[0]![0]).toEqual({ checkpoint: 250 });
+  expect(fake.spending.setBudget).not.toHaveBeenCalled();
+  cleanup();
+
+  open(spendingOf(), "member");
+  await screen.findByText("Managers change these.");
+  expect(await screen.findByText("Ask every 100 Jobs")).toBeTruthy();
+  expect(screen.queryByRole("spinbutton")).toBeNull();
+});
