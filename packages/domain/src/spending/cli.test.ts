@@ -220,7 +220,8 @@ test("cli › a held session that ends without its held turn-end still gives bac
   await j.emit({ type: "session-ended" });
   await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
   expect(w.fake.starts[1]!.start.prompt).toContain("Also add a title.");
-  expect((await w.context.db.select().from(chatQueue).where(eq(chatQueue.id, "msg_steer")))[0]).toMatchObject({ state: "dispatched" });
+  // Given back with the session's end, it is the resumed turn's to acknowledge, so the next queued message waits for that turn.
+  expect((await w.context.db.select().from(chatQueue).where(eq(chatQueue.id, "msg_steer")))[0]).toMatchObject({ state: "dispatched", ackedAt: null });
 });
 
 test("cli › a held session whose CLI died before its held end resumes once a release tells it to end", async () => {
