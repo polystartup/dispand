@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { ChatItem, TurnInput } from "../cloud/model-client.ts";
 import { fakeModel, say, use } from "../cloud/test-model.ts";
-import { proposals, questions, runs, tools as toolsTable, triggers } from "../db/schema.ts";
+import { modelPrices, proposals, questions, runs, tools as toolsTable, triggers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { newId } from "../ids.ts";
@@ -255,6 +255,10 @@ async function scheduledReview() {
     { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", apiKey: "sk-test", model: "m", systemPrompt: "" } as never,
     { context },
   );
+  // Priced, or the Stem's $5 a day, at the dearest rates an unpriced model counts at, would hold its later calls.
+  await context.db
+    .insert(modelPrices)
+    .values({ harnessId: cloud.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
   const assistant = await call(router.agents.ensureAssistant, { harnessId: cloud.id }, { context });
   const clerk = await call(router.agents.create, { name: "Clerk", harnessId: cloud.id, systemPrompt: "" }, { context });
   await call(

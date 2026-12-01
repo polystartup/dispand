@@ -15,6 +15,7 @@ import {
   trace,
   type Tracer,
   isSpanContextValid,
+  ROOT_CONTEXT,
 } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import type { ExportResult } from "@opentelemetry/core";
@@ -247,6 +248,11 @@ export function inJobTrace<T>(job: { traceId?: string | null; spanId?: string | 
   const caller = trace.getSpanContext(active);
   const inJob = trace.setSpanContext(active, { traceId: job.traceId, spanId: job.spanId, traceFlags: TraceFlags.SAMPLED, isRemote: true });
   return context.with(caller && isSpanContextValid(caller) ? inJob.setValue(CALLER, caller) : inJob, fn);
+}
+
+/** Runs `fn` outside any trace: what it records is about no Job, so it keeps no trace that would lead to one. */
+export function untraced<T>(fn: () => T): T {
+  return context.with(ROOT_CONTEXT, fn);
 }
 
 /** The id of the trace running now, to store with what it creates (a Job); none outside a span. */

@@ -3,7 +3,7 @@ import { recordAudit, recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
-import { emitLog, meter } from "../telemetry/index.ts";
+import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
 import { lockedZone } from "./periods.ts";
@@ -107,23 +107,26 @@ export async function recordReached(tx: Tx, workspaceId: string, b: Applying, ne
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by)));
-  await recordAudit(tx, {
-    workspaceId,
-    ownerId: null,
-    actor: b.scope === "stem" ? { type: "stem" } : { type: "scheduler" },
-    agentId: b.scope === "agent" ? b.agentId : null,
-    action: "budget.reached",
-    resource: { type: "budget" },
-    details: {
-      scope: b.scope,
-      period: b.budget.period,
-      limit: toCents(state.limitMicros),
-      spent: toCents(claimed.settled),
-      subscriptionUse: toCents(Number(plan?.micros ?? 0)),
-      ...(needMicros != null ? { reserve: toCents(needMicros) } : {}),
-      jobs: held?.n ?? 0,
-    },
-  });
+  // About the budget, not the Job whose call reached it (a person's Stem's, maybe): it keeps no trace.
+  await untraced(() =>
+    recordAudit(tx, {
+      workspaceId,
+      ownerId: null,
+      actor: b.scope === "stem" ? { type: "stem" } : { type: "scheduler" },
+      agentId: b.scope === "agent" ? b.agentId : null,
+      action: "budget.reached",
+      resource: { type: "budget" },
+      details: {
+        scope: b.scope,
+        period: b.budget.period,
+        limit: toCents(state.limitMicros),
+        spent: toCents(claimed.settled),
+        subscriptionUse: toCents(Number(plan?.micros ?? 0)),
+        ...(needMicros != null ? { reserve: toCents(needMicros) } : {}),
+        jobs: held?.n ?? 0,
+      },
+    }),
+  );
   counts.counter("dispand.spending.reached", { description: "Budgets reached, once per period" }).add(1, { "dispand.spending.scope": b.scope });
   emitLog("spending", "info", "budget reached", { "dispand.spending.scope": b.scope });
   return true;
