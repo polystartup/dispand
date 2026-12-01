@@ -1,0 +1,54 @@
+# The Resource Manager form for main.tf.
+title: Dispand runner
+description: One Ubuntu 24.04 instance that runs the Dispand runner, in a network of its own with SSH open only to the addresses you give. Pair it over SSH once it is up.
+schemaVersion: 1.1.0
+version: "1"
+locale: en
+
+variableGroups:
+  - title: Runner
+    variables:
+      - ssh_public_key
+      - ssh_source_cidr
+      - runner_image
+      - shape
+  - title: Filled by Resource Manager
+    visible: false
+    variables:
+      - tenancy_ocid
+      - compartment_ocid
+      - region
+
+variables:
+  ssh_public_key:
+    type: oci:core:ssh:publickey
+    title: SSH public key
+    description: The key you sign in with, to pair the runner.
+    required: true
+  ssh_source_cidr:
+    type: string
+    title: Addresses allowed to reach SSH
+    description: Yours, such as 203.0.113.7/32.
+    pattern: ^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$
+    required: true
+  runner_image:
+    type: string
+    title: Runner image
+    description: The one Dispand names when you add a runner, built from its own commit.
+    default: ghcr.io/polystartup/dispand-runner:latest
+    pattern: ^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]{64})?$
+    required: true
+  shape:
+    type: enum
+    title: Shape
+    description: AMD (amd64, 1 OCPU = 2 vCPUs, 8 GB) or Ampere (arm64, 2 OCPUs, 12 GB, within the Always Free allowance).
+    enum:
+      - VM.Standard.E5.Flex
+      - VM.Standard.A1.Flex
+    default: VM.Standard.E5.Flex
+    required: true
+
+outputs:
+  ssh:
+    type: copyableString
+    title: Sign in with this, then pair the runner

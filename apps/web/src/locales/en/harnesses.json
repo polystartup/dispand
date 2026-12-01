@@ -164,6 +164,19 @@
       "deploy": "Deploy to Azure",
       "text": "Pick a resource group, then give your SSH public key, the addresses allowed to reach SSH (yours, as <address>/32) and this runner image as runnerImage."
     },
+    "gcp": {
+      "label": "Google Cloud",
+      "open": "Open Cloud Shell",
+      "text": "In Cloud Shell, in the project to use, run these with your zone, the addresses allowed to reach SSH (yours, as <address>/32) and your SSH public key. They make a network that only lets SSH in from your addresses, then the VM, with no service account. Then sign in from your own machine as dispand.",
+      "commands": "Commands to run in Cloud Shell",
+      "noButton": "Google Cloud has no deploy button for this: Open in Cloud Shell gives a repository outside Google's own list a temporary environment without your credentials."
+    },
+    "oracle": {
+      "label": "Oracle Cloud",
+      "deploy": "Deploy to Oracle Cloud",
+      "text": "Name the stack and pick its compartment, then give your SSH public key, the addresses allowed to reach SSH (yours, as <address>/32), this runner image as Runner image, and a shape: AMD (amd64) or Ampere (arm64, within Always Free). Keep Run apply.",
+      "cli": "Or with the OCI CLI, in Cloud Shell, with your OCIDs, region and SSH public key"
+    },
     "digitalocean": {
       "label": "DigitalOcean",
       "open": "Open the Droplet form",
@@ -171,6 +184,14 @@
       "userData": "User data",
       "cli": "Or with doctl, the user data saved as user-data.sh",
       "noButton": "DigitalOcean has no link that creates a Droplet with user data, so there is no deploy button."
+    },
+    "linode": {
+      "label": "Linode",
+      "open": "Open the Linode form",
+      "text": "First create a Cloud Firewall: Custom Firewall, inbound Drop, then an inbound rule that accepts TCP 22 from your addresses. Then create a Linode with Ubuntu 24.04 LTS, Linode 4 GB and your SSH key, paste this user data under Add User Data, and pick that firewall.",
+      "userData": "User data",
+      "cli": "Or with linode-cli, the user data saved as user-data.sh",
+      "noButton": "Linode has no link that creates a Linode with user data, so there is no deploy button."
     },
     "images": {
       "label": "VM image",
