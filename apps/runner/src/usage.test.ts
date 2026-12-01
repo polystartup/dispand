@@ -190,6 +190,59 @@ test("codex › a subagent's update counts once its turn started here, even befo
   ]);
 });
 
+test("codex › a subagent reloaded after a resume, whose sum starts from its saved one, counts only its new responses", () => {
+  const reports: Usage[] = [];
+  const meter = codexUsage(
+    (e) => reports.push(e),
+    () => "plan",
+    "thr_main",
+  );
+  meter.opened("thr_main", "gpt-6-luna", false);
+  meter.started("thr_child", "turn_c");
+  meter.updated("thr_child", "turn_c", breakdown(60_000, 50_000, 900), breakdown(21_000, 20_000, 40));
+  expect(reports.map((r) => r.models[0])).toEqual([{ model: "gpt-6-luna", input: 1000, cacheRead: 20_000, cacheWrite: 0, cacheWrite1h: 0, output: 40 }]);
+});
+
+test("claude › a model whose totals keep a context suffix its frames don't is counted once", () => {
+  const reports: Usage[] = [];
+  const meter = claudeUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  meter.started("msg_1", "claude-sonnet-4-6", { input_tokens: 10 });
+  meter.ended(5);
+  meter.result({ "claude-sonnet-4-6[1m]": { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } });
+  expect(reports).toHaveLength(1);
+  expect(reports[0]!.models[0]!.model).toBe("claude-sonnet-4-6");
+});
+
+test("claude › a model's totals under both its names are summed before what was reported is taken out", () => {
+  const reports: Usage[] = [];
+  const meter = claudeUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  meter.started("msg_1", "claude-sonnet-4-6", { input_tokens: 10 });
+  meter.ended(5);
+  const totals = (input: number, output: number) => ({ inputTokens: input, outputTokens: output, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 });
+  // The main loop on the suffixed name, a subagent on the bare one.
+  meter.result({ "claude-sonnet-4-6[1m]": totals(10, 5), "claude-sonnet-4-6": totals(7, 3) });
+  expect(summed(reports)["claude-sonnet-4-6"]).toEqual({ input: 17, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 8 });
+});
+
+test("claude › a model name of many unclosed brackets is cut in linear time", () => {
+  const reports: Usage[] = [];
+  const meter = claudeUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  const t0 = performance.now();
+  meter.started("msg_1", "[".repeat(200_000), { input_tokens: 1 });
+  meter.ended(1);
+  expect(performance.now() - t0).toBeLessThan(100);
+  expect(reports[0]!.models[0]!.model).toHaveLength(100);
+});
+
 test("codex › a cut response is reported as an estimate, also on a thread cut before its first update", () => {
   const reports: Usage[] = [];
   const meter = codexUsage(

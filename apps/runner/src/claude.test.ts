@@ -38,6 +38,8 @@ type Io = {
   callTool: (name: string, args: Record<string, unknown>) => Promise<string>;
   /** Settles once the runner called `interrupt()`. */
   interrupted: Promise<void>;
+  /** How many times the runner called `interrupt()`. */
+  interrupts: () => number;
   /** The uuids of the user messages read so far, in order. */
   uuids: string[];
   /** For each message read, whether it came marked `client_composed` (delivered as written). */
@@ -76,9 +78,11 @@ function fakeQuery(
     const uuids: string[] = [];
     const composed: boolean[] = [];
     const priorities: (string | undefined)[] = [];
+    let interrupts = 0;
     const io: Io = {
       priorities,
       interrupted,
+      interrupts: () => interrupts,
       uuids,
       composed,
       options: options!,
@@ -112,6 +116,7 @@ function fakeQuery(
         return { added: Object.keys(servers), removed: [], errors: mcp.errors ?? {} };
       },
       interrupt: vi.fn(async () => {
+        interrupts += 1;
         onInterrupt();
         return undefined;
       }),
@@ -2659,6 +2664,8 @@ test("claude › a hold between turns cuts nothing and says held at once; no mes
   await session.hold();
   expect(events.at(-1)).toEqual({ type: "turn-end", held: true });
   session.send("one more");
+  // Time for the CLI to read it, were it let through.
+  await new Promise((resolve) => setTimeout(resolve, 20));
   expect(session.endHeld()).toBe(true);
   await session.done;
   expect(read).toEqual(["Summarize", null]);
@@ -2666,14 +2673,15 @@ test("claude › a hold between turns cuts nothing and says held at once; no mes
 });
 
 test("claude › held, a turn the CLI took before the hold is cut as it starts, and the session ends held once none is left", async () => {
-  const fake = fakeQuery(async function* ({ next, interrupted, uuids }) {
+  const fake = fakeQuery(async function* ({ next, interrupted, uuids, interrupts }) {
     await next();
     yield init;
     await next();
     await interrupted;
     yield { ...(resultWith({}, true) as object), user_message_uuids: [uuids[0]] } as SDKMessage;
-    // The follow-up the CLI read runs next: cut as it starts.
+    // The follow-up the CLI read runs next: cut as it starts, by a second interrupt.
     yield init;
+    await vi.waitFor(() => expect(interrupts()).toBe(2));
     yield* mainCall("msg_q", { input: 3, read: 100, write1h: 0 }, 2);
     yield {
       ...(resultWith({ "claude-sonnet-5-5": { input: 3, output: 9, read: 100, write: 0, write1h: 0 } }, true) as object),
@@ -2775,4 +2783,48 @@ test("claude › a message still being checked when the hold comes never reaches
   expect(session.endHeld()).toBe(true);
   await session.done;
   expect(read).toEqual(["Summarize", null]);
+});
+
+test("claude › a hold during a turn the CLI started by itself cuts it, and says held once it ends", async () => {
+  const fake = fakeQuery(async function* ({ next, interrupted }) {
+    await next();
+    yield init;
+    yield result();
+    // The CLI starts a turn of its own (a background task ending), with no message of ours.
+    yield init;
+    yield cutTurn[0]!;
+    await interrupted;
+    yield* cutTurn.slice(1);
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "turn-start")).toHaveLength(2));
+  await session.hold();
+  expect(events.filter((e) => e.type === "turn-end" && e.held)).toEqual([]);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end", held: true })));
+  expect(events.filter((e) => e.type === "turn-end" && e.held)).toHaveLength(1);
+  session.endHeld();
+  await session.done;
+});
+
+test("claude › a report that comes once the session has ended is never kept as reported", async () => {
+  const kept = new Map<string, ClaudeTotals>();
+  const usage = { load: (id: string) => kept.get(id) ?? {}, save: (id: string, totals: ClaudeTotals) => void kept.set(id, totals) };
+  let go!: () => void;
+  const later = new Promise<void>((resolve) => (go = resolve));
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield cutTurn[0]!;
+    await later;
+    // Buffered frames the SDK still yields after the abort.
+    yield* cutTurn.slice(1, 3);
+  });
+  const { events, session } = run(job, fake.query, undefined, { usage });
+  await vi.waitFor(() => expect(events.some((e) => e.type === "turn-start")).toBe(true));
+  session.abort();
+  go();
+  await session.done;
+  expect(usageOf(events)).toEqual([]);
+  expect(kept.size).toBe(0);
 });

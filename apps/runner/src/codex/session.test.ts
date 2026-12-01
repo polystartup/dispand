@@ -1619,3 +1619,14 @@ test("codex › held while a message's skills are listed, the message never star
   late.session.endHeld();
   await late.session.done;
 });
+
+test("codex › a chat held while its thread opens says held once, never a plain turn end after it", async () => {
+  const s = await run({ start: { interactive: true, prompt: "" }, env: { FAKE_CODEX_INIT_DELAY: "300" } });
+  await s.session.hold();
+  expect(s.events).toEqual([{ type: "turn-end", held: true }]);
+  await waitFor(() => expect(s.events.some((e) => e.type === "cli-session")).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(s.events.filter((e) => e.type === "turn-end")).toEqual([{ type: "turn-end", held: true }]);
+  s.session.endHeld();
+  await s.session.done;
+});

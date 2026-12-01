@@ -41,6 +41,16 @@ function usage(byModel: Map<string, Tokens>, login: UsageLogin, estimated = fals
 /** The most models a Claude Code session's kept totals hold. */
 const KEPT_MODELS = 50;
 
+/**
+ * A Claude Code model's id, as both its frames and its totals name it: its totals keep a requested
+ * context suffix (`claude-sonnet-4-6[1m]`) its frames never have.
+ */
+const keyOf = (name: string) =>
+  name
+    .slice(0, 2 * MAX_USAGE_MODEL)
+    .replace(/\[[^[\]]*\]$/, "")
+    .slice(0, MAX_USAGE_MODEL);
+
 /** Claude Code marks frames it made itself, which no call used, with this model. */
 const SYNTHETIC = "<synthetic>";
 
@@ -82,7 +92,7 @@ export function claudeUsage(send: (event: Usage) => void, login: () => UsageLogi
   return {
     /** A main-loop call starts. */
     started(id: string, name: string, u: MessageUsage) {
-      const model = name.slice(0, MAX_USAGE_MODEL);
+      const model = keyOf(name);
       if (model === SYNTHETIC || counted.has(id)) return;
       const writes = u.cache_creation_input_tokens ?? 0;
       const hour = Math.min(writes, u.cache_creation?.ephemeral_1h_input_tokens ?? 0);
@@ -103,10 +113,30 @@ export function claudeUsage(send: (event: Usage) => void, login: () => UsageLogi
     /** A turn's result: what its cumulative totals hold beyond what was reported. */
     result(modelUsage: Record<string, ModelTotals> | undefined) {
       open = undefined;
-      const rest = new Map<string, Tokens>();
+      // A model's totals under each of its names (with or without a context suffix), summed.
+      const totals = new Map<string, ModelTotals>();
       for (const [name, m] of Object.entries(modelUsage ?? {})) {
-        const model = name.slice(0, MAX_USAGE_MODEL);
+        const model = keyOf(name);
         if (model === SYNTHETIC) continue;
+        const t = totals.get(model);
+        const hours = t && (t.cacheCreationEphemeral1hInputTokens ?? m.cacheCreationEphemeral1hInputTokens) !== undefined;
+        totals.set(
+          model,
+          !t
+            ? m
+            : {
+                inputTokens: t.inputTokens + m.inputTokens,
+                outputTokens: t.outputTokens + m.outputTokens,
+                cacheReadInputTokens: t.cacheReadInputTokens + m.cacheReadInputTokens,
+                cacheCreationInputTokens: t.cacheCreationInputTokens + m.cacheCreationInputTokens,
+                ...(hours
+                  ? { cacheCreationEphemeral1hInputTokens: (t.cacheCreationEphemeral1hInputTokens ?? 0) + (m.cacheCreationEphemeral1hInputTokens ?? 0) }
+                  : {}),
+              },
+        );
+      }
+      const rest = new Map<string, Tokens>();
+      for (const [model, m] of totals) {
         const before = reported.get(model) ?? NONE;
         const now = { ...NONE, input: m.inputTokens, cacheRead: m.cacheReadInputTokens, output: m.outputTokens };
         // The writes beyond those reported, then of them the 1-hour ones: a CLI that doesn't split them by lifetime counts its rest as 5-minute writes.
@@ -195,11 +225,12 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
     },
     updated(threadId: string, turnId: string, total: Breakdown, last: Breakdown) {
       const t = thread(threadId);
-      // First heard of now, on a thread this process didn't open, for a turn that didn't start in it: its saved sum (a resume's replay), the baseline.
-      const baseline = t.total === undefined && !t.fresh && !live.has(`${threadId} ${turnId}`);
       const now = codexTokens(total);
-      const delta = baseline ? NONE : beyond(now, t.total);
-      if (t.total === undefined && !baseline && !openings.has(modelOf(t))) openings.set(modelOf(t), { ...codexTokens(last), output: 0 });
+      // A thread's first update here counts from zero on a thread this process opened; else only its last response
+      // when its turn started here (a subagent reloaded after a resume carries its saved sum); a resume's replay, nothing.
+      const before = t.total ?? (t.fresh ? NONE : live.has(`${threadId} ${turnId}`) ? beyond(now, codexTokens(last)) : now);
+      const delta = beyond(now, before);
+      if (t.total === undefined && t.fresh && !openings.has(modelOf(t))) openings.set(modelOf(t), { ...codexTokens(last), output: 0 });
       t.total = now;
       t.last = codexTokens(last);
       t.streamed = 0;

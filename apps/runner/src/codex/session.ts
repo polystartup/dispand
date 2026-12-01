@@ -899,7 +899,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       usage.opened(thread.opening, thread.model, !start.resumeCliSessionId);
       if (!start.resumeCliSessionId) usage.sent(start.systemPrompt);
       // Until the owner's first message comes, the chat waits between turns, like after any turn.
-      if (!start.prompt && start.interactive && input.waiting() === 0) emit({ type: "turn-end" });
+      if (!start.prompt && start.interactive && input.waiting() === 0 && !state.held) emit({ type: "turn-end" });
       void input.nextTurn();
       await codex.exited;
       if (!state.finished && !state.closing) finish({ type: "error", message: "codex exited before the session finished" });

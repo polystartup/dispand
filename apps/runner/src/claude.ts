@@ -927,7 +927,7 @@ export async function readToEnd(ctx: {
  * personal subscription's, or when the CLI's account names a subscription on Anthropic's own API and
  * no key is in use. What each CLI session reported is kept, so a resume subtracts it.
  */
-function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: HarnessEvent) => void) {
+function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: HarnessEvent) => boolean) {
   let plan = !!deps.subscriptionRelay;
   let keyed = false;
   /** The CLI session the totals are kept under: the one resumed, then the one the CLI names. */
@@ -935,8 +935,8 @@ function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: H
   // Kept once the report is in the backlog: a crash in between counts it again on a resume, never not at all.
   const usage = claudeUsage(
     (event) => {
-      emit(event);
-      if (cliSession) deps.usage?.save(cliSession, usage.totals());
+      // A report that didn't go out (the session had ended) is never kept as reported.
+      if (emit(event) && cliSession) deps.usage?.save(cliSession, usage.totals());
     },
     (): UsageLogin => (plan && !keyed ? "plan" : "key"),
     start.resumeCliSessionId ? deps.usage?.load(start.resumeCliSessionId) : undefined,
@@ -994,14 +994,16 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     state.turnAbort = new AbortController();
     await q.interrupt();
   }
-  const emit = (e: HarnessEvent) => {
-    if (state.finished) return;
+  /** Whether `e` went out: nothing does once the session has its outcome. */
+  const emit = (e: HarnessEvent): boolean => {
+    if (state.finished) return false;
     if (e.type === "cli-session") metering.named(e.cliSessionId);
     // Tool callbacks can arrive before the SDK iterator yields the turn's init message.
     if (e.type === "text" || e.type === "question" || (e.type === "tool" && e.status === "started")) turnStarted();
     if (e.type === "question" && input.steering()) state.askedWhileSteering = true;
     sessionEmit(e.type === "turn-end" && state.reportedTurnId ? { ...e, turnId: state.reportedTurnId } : e);
     if (e.type === "turn-end") state.reportedTurnId = undefined;
+    return true;
   };
   const questions = ownerQuestions(emit);
   const ask = questions.ask;
@@ -1107,8 +1109,8 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     hold: async () => {
       state.held = true;
       input.hold();
-      // No turn runs, or only messages the CLI never read wait: no call is in flight.
-      if (input.inCli() === 0) return emit({ type: "turn-end", held: true });
+      // No turn runs (none the CLI started by itself either), or only messages it never read wait: no call is in flight.
+      if (input.inCli() === 0 && !state.reportedTurnId) return void emit({ type: "turn-end", held: true });
       await cut();
     },
     close: () => input.close(),
