@@ -17,6 +17,7 @@ import { emitLog } from "../telemetry/index.ts";
 import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
+import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { oauthStore } from "./oauth-store.ts";
@@ -277,12 +278,16 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
     .from(toolsTable)
     .where(and(eq(toolsTable.kind, "runner"), eq(toolsTable.runnerId, runnerId), isNull(toolsTable.refreshedAt)));
   if (!rows.length) return;
-  for (const row of rows)
+  // A runner is one workspace's. A refused organization's runner connects, but starts no tool work.
+  const { workspaceId } = rows[0]!;
+  if (await workspaceRefusal(db, workspaceId, "work")) return;
+  const strict = await strictPermissionsOf(db, workspaceId);
+  for (const row of rows) {
     // One deleted meanwhile (NOT_FOUND) leaves the others to list.
     await refreshRunnerActions(db, hub, row).catch((err: unknown) => logError("runner tool not listed on connect", err, { runnerId, ref: row.id }));
-  // A runner is one workspace's.
-  const { workspaceId } = rows[0]!;
-  if (await strictPermissionsOf(db, workspaceId)) await engine.narrowWorkspaceSessions(workspaceId, db);
+    // Each listing may end grants: running sessions lose them before the next one is asked.
+    if (strict) await engine.narrowWorkspaceSessions(workspaceId, db);
+  }
   emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": rows.length });
 }
 

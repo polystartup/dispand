@@ -99,10 +99,14 @@ const move = managerProcedure
     });
     // The sessions the source never got the start of follow their harness: they hold none of its tools.
     const followed = await context.engine.followMoved(input.runnerId);
-    // The source's runner tools follow, each once nothing on the source still uses it.
-    const toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to, input.abandon);
-    // Then those sessions start, with the tools that moved.
-    for (const runId of followed) await context.engine.continueRun(runId);
+    let toolsMoved;
+    try {
+      // The source's runner tools follow, each once nothing on the source still uses it.
+      toolsMoved = await moveRunnerTools(context, { id: input.runnerId }, moved.to, input.abandon);
+    } finally {
+      // Then those sessions start, with the tools that moved: even if a tool's move failed, none is left waiting.
+      for (const runId of followed) await context.engine.continueRun(runId);
+    }
     emitLog("runners", "info", "runner harnesses moved", {
       "dispand.runner.id": input.runnerId,
       "dispand.count": moved.list.length,

@@ -425,14 +425,16 @@ export class Engine {
         const out: Out[] = [];
         try {
           const row = await this.db.transaction(async (tx) => {
-            await lockRun(tx, step.runId);
+            // A run that ended closes its steps its own way (`closeEnded`): none is opened again.
+            const run = await lockRun(tx, step.runId);
+            if (!run || !ACTIVE_RUN.includes(run.status)) return undefined;
             const [now] = await tx
               .select()
               .from(stepRuns)
               .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!), inArray(stepRuns.status, ACTIVE_STEP), startUnseen))
               .for("update");
             const to = now && (await movedRunner(tx, now));
-            return to ? followUnseen(tx, now, to, out) : undefined;
+            return to ? followUnseen(tx, now, to, out, this.secrets) : undefined;
           });
           if (row) followed.push(row.runId);
         } finally {

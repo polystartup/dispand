@@ -194,10 +194,17 @@ export const startUnseen = and(isNull(stepRuns.startDeliveredAt), isNull(stepRun
  * A session its runner never got the start of (`startUnseen`), whose harness has moved since
  * (`movedRunner`): it is opened again on `runnerId`, pending with nothing of that session, and keeps
  * its slot, its place in the queue and what it waits to do, so it starts there as soon as it is
- * opened (`take`), or when it is handed a slot, as it would have where it was.
+ * opened (`take`), or when it is handed a slot, as it would have where it was. A Job's token is
+ * replaced, as a chat's that follows its harness is: a start written just before a crash may have
+ * reached the runner it leaves.
  */
-export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out: Out[]): Promise<StepRow> {
+export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out: Out[], secrets?: SecretBox): Promise<StepRow> {
   expectRunLocked(tx, step.runId);
+  const [run] = await tx.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, step.runId));
+  if (secrets && run?.tokenHash) {
+    const token = issueJobToken(secrets, step.runId);
+    await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+  }
   const { working, queuedAt, queueClass, pendingAction } = step;
   const [row] = await tx
     .update(stepRuns)

@@ -55,7 +55,10 @@
   revoked; a chat's next session follows it too. So does a session the source never got the start
   of (no start written, no event of it: a runner that died), decided under its start claim
   (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
-  in the queue, and starts there once the tools below have moved. Live sessions,
+  in the queue, and starts there once the tools below have moved (not a run that has ended). Its
+  Job token is replaced, as a chat's that follows its harness is. It writes no Audit row of its own:
+  the harness's `workspace.harnessMoved` row says where it went, and its start there its
+  `job.started`. Live sessions,
   and steps that resume one, stay where they ran until they end. The source's runner tools follow
   (`runners/move-tools.ts`), each in a transaction of its own that locks its poll triggers first
   (no key update), then the tool row: the order of a poll that starts a Job (its trigger, then its
@@ -67,7 +70,8 @@
   left: moving it again moves the runner tools it
   was revoked with, whose sessions the revoke ended. A moved tool is re-pointed: its
   actions are discovered again on the target (or, offline, once it connects: the runner tools never
-  listed on a runner are listed when its `hello` is caught up), its Run grants reset (Off choices stay), a
+  listed on a runner are listed when its `hello` is caught up, unless its organization is refused,
+  narrowing a strict workspace's sessions after each), its Run grants reset (Off choices stay), a
   `tool.moved` Audit row is written, and its polls start over with a baseline: no cursor,
   watermark or item of the source's server crosses, and a page the source still answers is skipped
   (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).

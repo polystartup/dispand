@@ -22,7 +22,8 @@ import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "./test-support.ts";
+import { discoverUnlisted } from "../tools/store.ts";
+import { ownerContext, personContext, refusing, runnerWithClis, secondWorkspace } from "./test-support.ts";
 
 // A manager moves a runner's harnesses to another runner of the workspace, so the old one can be
 // revoked: steps not started yet and a chat's next session follow; live sessions stay.
@@ -210,6 +211,8 @@ test("runners.move › a start the dead source never got runs on the target, kee
   // Its one slot is the first Job's: the second queues behind it.
   await vi.waitFor(async () => expect((await stepOf(second)).queuedAt).not.toBeNull());
   const unseen = (await stepOf(first)).sessionId;
+  const tokenOf = async () => (await s.context.db.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, first)))[0]!.tokenHash;
+  const token = await tokenOf();
   adapter.online = true;
   const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context });
   expect(moved.tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
@@ -218,6 +221,8 @@ test("runners.move › a start the dead source never got runs on the target, kee
   const now = await stepOf(first);
   expect(now).toMatchObject({ status: "running", runnerId: s.target, working: true, queuedAt: null });
   expect(now.sessionId).not.toBe(unseen);
+  // A start written just before a crash may have reached the source: its Job token there no longer works.
+  expect(await tokenOf()).not.toBe(token);
   expect(adapter.starts.map((st) => (st.harness as CliHarness).runnerId)).toEqual([s.source, s.target]);
   expect((await stepOf(second)).queuedAt).not.toBeNull();
   // Nothing is pinned to the source any more: revoking it fails no Job.
@@ -267,11 +272,20 @@ test("runners.move › a tool moved to a target that is away is listed there onc
   // No runner is connected: the target can't list the moved tool's actions yet.
   expect((await moveTo(s)).tools.moved.map((t) => t.id)).toEqual(["tool_mail"]);
   expect(await tool()).toMatchObject({ runnerId: s.target, actions: [], refreshedAt: null });
+  const asked: string[] = [];
+  // A refused organization's runner connects, but starts no tool work.
+  const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  s.context.hub.request = async (runnerId) => {
+    asked.push(runnerId);
+    throw new Error("not asked");
+  };
+  await discoverUnlisted(s.context.db, s.context.hub, s.context.engine, s.target);
+  expect(asked).toEqual([]);
+  lift();
   // It connects: once its hello is caught up, the tool is listed there. The handler doesn't wait for
   // the listing, whose reply comes through the connection's own receive loop.
   let reply!: () => void;
   const replied = new Promise<void>((resolve) => (reply = resolve));
-  const asked: string[] = [];
   s.context.hub.request = async (runnerId, msg) => {
     asked.push(runnerId);
     await replied;
