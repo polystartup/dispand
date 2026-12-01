@@ -5,6 +5,7 @@ import { errorKind } from "../log.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
+import { isRunBound } from "../engine/views.ts";
 
 // The Assistant's review of the workspace: what could be better, read from the workspace's rows
 // alone (no model), so a review costs one Job and its findings are testable. The Assistant only
@@ -63,7 +64,7 @@ export async function reviewSignals(db: Db, workspaceId: string, personId: strin
         .from(triggers)
         .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(visibleAgents(workspaceId, personId)))),
       db
-        .select({ id: questions.id, runId: questions.runId, createdAt: questions.createdAt })
+        .select({ id: questions.id, runId: questions.runId, kind: questions.kind, createdAt: questions.createdAt })
         .from(questions)
         // A consult asks no person: it is no Inbox item.
         .where(
@@ -111,7 +112,8 @@ export async function reviewSignals(db: Db, workspaceId: string, personId: strin
           signInPath: `/settings/tools?tool=${encodeURIComponent(t.id)}`,
         });
     }
-    for (const q of stale) signals.push({ key: `question-open:${q.id}`, kind: "question-open", questionId: q.id, runId: q.runId, since: q.createdAt });
+    for (const q of stale.filter(isRunBound))
+      signals.push({ key: `question-open:${q.id}`, kind: "question-open", questionId: q.id, runId: q.runId, since: q.createdAt });
     signals.push(...(await recurringButtons(db, workspaceId, personId, ownTriggers, now, timezone)));
 
     const denied = declined.filter((q) => q.answer?.kind === "permission" && q.answer.decision === "deny").map((q) => JSON.stringify(q.payload));

@@ -5,6 +5,7 @@ import { agents, questions, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, recordingDb, runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "./remember.ts";
+import { runBound } from "../engine/views.ts";
 
 async function setup(cli: "claude-code" | "codex" = "claude-code") {
   const context = await ownerContext();
@@ -81,14 +82,14 @@ test("a removed rule downgrades an undelivered native grant to one call", async 
   const input = { questionId: "q_native", decision: "allow" as const, scope: "always" as const, by: s.by };
   expect(await remember(s.context.db, input)).toBe(true);
   const [q] = await s.context.db.select().from(questions).where(eq(questions.id, "q_native"));
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("remember");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("remember");
   await call(router.agents.removeCliRule, { id: s.agent.id, cli: "claude-code", rule: s.payload.remembers }, { context: s.context });
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("once");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("once");
   await s.context.db
     .update(stepRuns)
     .set({ harness: { id: s.step.harness!.id, runnerId: s.step.runnerId!, kind: "codex", permissionMode: "default" } })
     .where(eq(stepRuns.id, s.step.id));
-  expect(await toolAnswerPermission(s.context.db, q!)).toBe("deny");
+  expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("deny");
 });
 
 test("native candidates cannot grant workflow, inactive or missing-token scopes", async () => {

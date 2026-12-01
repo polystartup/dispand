@@ -125,6 +125,8 @@ export const workspaces = pgTable("workspaces", {
   organizationId: text("organization_id")
     .notNull()
     .references(() => organizations.id, { onDelete: "cascade" }),
+  // When its budgets started counting, for a workspace that existed when budgets came; null for one made since.
+  budgetsSince: timestamp("budgets_since", { withTimezone: true }),
 });
 
 const WORKSPACE_ROLES = ["manager", "member"] as const;
@@ -542,8 +544,89 @@ export const workspaceSettings = pgTable(
     checkpoint: integer("checkpoint").notNull().default(100),
     // Strict permissions: remembered choices also hold only for the versions they were given for (`agents/tool-ask.ts`).
     strictPermissions: boolean("strict_permissions").notNull().default(false),
+    // The IANA time zone budgets' days and months are counted in (null: UTC).
+    budgetTimeZone: text("budget_time_zone"),
   },
   (t) => [check("workspace_settings_checkpoint_range", sql`${t.checkpoint} between 1 and 100000`)],
+);
+
+/** What a budget holds: the workspace's work, an agent's, a trigger's Jobs, or each person's Stem's. */
+export const BUDGET_SCOPES = ["workspace", "agent", "trigger", "stem"] as const;
+export type BudgetScope = (typeof BUDGET_SCOPES)[number];
+export const BUDGET_PERIODS = ["day", "month"] as const;
+export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
+const LIMIT_KINDS = ["budget", "jobLimit"] as const;
+
+/**
+ * A budget or a limit per Job a person set (`spending/limits.ts`). No row is the default, read at
+ * use; an amount of null is "none". Amounts in cents.
+ */
+export const spendingLimits = pgTable(
+  "spending_limits",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: LIMIT_KINDS }).notNull(),
+    scope: text("scope", { enum: BUDGET_SCOPES }).notNull(),
+    agentId: text("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    // No key to triggers: a deleted trigger's budget still holds its Jobs until its reset.
+    triggerId: text("trigger_id"),
+    // A budget's; a limit per Job has none.
+    period: text("period", { enum: BUDGET_PERIODS }),
+    amountCents: bigint("amount_cents", { mode: "number" }),
+    setBy: text("set_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    unique("spending_limits_subject_key").on(t.workspaceId, t.kind, t.scope, t.agentId, t.triggerId).nullsNotDistinct(),
+    check(
+      "spending_limits_shape",
+      sql`(${t.kind} = 'budget') = (${t.period} is not null) and (${t.scope} = 'agent') = (${t.agentId} is not null) and (${t.scope} = 'trigger') = (${t.triggerId} is not null) and ${t.amountCents} >= 0 and not (${t.scope} = 'workspace' and ${t.period} = 'day')`,
+    ),
+    oneOf(t.kind, LIMIT_KINDS),
+    oneOf(t.scope, BUDGET_SCOPES),
+    oneOf(t.period, BUDGET_PERIODS),
+  ],
+);
+
+/** A budget's scopes, and `jobLimit`: a source whose Jobs share one item at their limit per Job. */
+const SPENDING_SCOPES = [...BUDGET_SCOPES, "jobLimit"] as const;
+
+/**
+ * What one budget spent in one period, or a limit per Job's source, with no period. Written at
+ * runtime in its workspace's scope, a default nobody set included. It names what it counts by value,
+ * with no key to the limit, the agent or the trigger, and the Inbox items about it hang on it
+ * (`questions.spending_id`). Spend in millionths of a dollar, top-ups in cents.
+ */
+export const spending = pgTable(
+  "spending",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    scope: text("scope", { enum: SPENDING_SCOPES }).notNull(),
+    agentId: text("agent_id"),
+    triggerId: text("trigger_id"),
+    // A person's Stem's: it goes with the person.
+    personId: text("person_id").references(() => user.id, { onDelete: "cascade" }),
+    // A limit per Job's source when it is a run: a workflow run, or the Job.
+    runId: text("run_id"),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    settledMicros: bigint("settled_micros", { mode: "number" }).notNull().default(0),
+    reservedMicros: bigint("reserved_micros", { mode: "number" }).notNull().default(0),
+    reachedAt: timestamp("reached_at", { withTimezone: true }),
+    topUpCents: bigint("top_up_cents", { mode: "number" }).notNull().default(0),
+    toppedUpBy: text("topped_up_by").references(() => user.id, { onDelete: "set null" }),
+    muted: boolean("muted").notNull().default(false),
+  },
+  (t) => [
+    unique("spending_period_key").on(t.workspaceId, t.scope, t.agentId, t.triggerId, t.personId, t.runId, t.periodStart).nullsNotDistinct(),
+    index("spending_period_end_idx").on(t.periodEnd),
+    oneOf(t.scope, SPENDING_SCOPES),
+  ],
 );
 
 export const runs = pgTable(
@@ -1001,8 +1084,11 @@ export const cloudSessions = pgTable(
 export const QUESTION_STATUSES = ["pending", "answered", "expired"] as const;
 export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
 
-/** `consult`: a question to another agent, answered by that agent's Job (`engine/consults.ts`), never by a person: not an Inbox item. */
-export const QUESTION_KINDS = ["question", "approval", "consult"] as const;
+/**
+ * `consult`: a question to another agent, answered by that agent's Job (`engine/consults.ts`), never by a person: not an Inbox item.
+ * `notice`: an Inbox item with no run, about a spending row.
+ */
+export const QUESTION_KINDS = ["question", "approval", "consult", "notice"] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
 /** One write of a proposal: a platform tool and its input as the tool parsed it; `usedAt` once the Job made that call. */
 /**
@@ -1084,9 +1170,9 @@ export const questions = pgTable(
   {
     id: text("id").primaryKey(),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
-    runId: text("run_id")
-      .notNull()
-      .references(() => runs.id, { onDelete: "cascade" }),
+    // Null for an item about spending, which hangs on its spending row instead (`runBound` reads the others).
+    runId: text("run_id").references(() => runs.id, { onDelete: "cascade" }),
+    spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
     // A checkpoint's Approval has no session (and, outside a chat, no step).
     stepRunId: text("step_run_id").references(() => stepRuns.id, { onDelete: "cascade" }),
     sessionId: text("session_id"),
@@ -1142,6 +1228,11 @@ export const questions = pgTable(
       .where(sql`${t.stepRunId} is not null`),
     unique().on(t.sessionId, t.runnerQuestionId),
     index("questions_run_idx").on(t.runId),
+    index("questions_spending_idx")
+      .on(t.spendingId)
+      .where(sql`${t.spendingId} is not null`),
+    // A notice is never a run's.
+    check("questions_run_or_spending", sql`(${t.runId} is not null or ${t.spendingId} is not null) and (${t.kind} <> 'notice' or ${t.runId} is null)`),
     index("questions_consult_run_idx").on(t.consultRunId),
     index("questions_addressee_agent_idx").on(t.addresseeAgentId),
     index("questions_addressee_idx").on(t.addresseeId),

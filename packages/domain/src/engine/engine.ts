@@ -99,8 +99,10 @@ import {
   type MessageRow,
   messageView,
   type Out,
+  isRunBound,
   type QuestionRow,
   questionView,
+  runBound,
   queuedView,
   continuationNode,
   type RowEvent,
@@ -529,13 +531,13 @@ export class Engine {
     // The committed ones, by id under SYSTEM; then each read in its own run's scope: the caller
     // may be another workspace's Job or the scheduler.
     const committed = await inScope(SYSTEM, () =>
-      this.db.select({ id: questions.id, runId: questions.runId }).from(questions).where(inArray(questions.id, ids)),
+      this.db.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(inArray(questions.id, ids)),
     );
-    for (const { id, runId } of committed) {
+    for (const { id, runId } of committed.filter(isRunBound)) {
       const [q] = await inRunScope(this.db, runId, () => this.db.select().from(questions).where(eq(questions.id, id)));
       // Announced once: a call running alongside (a Job's start, a scheduler's walk) may have taken it meanwhile.
       if (!q || !this.checkpointed.delete(q.id)) continue;
-      this.publish([{ type: "question", question: questionView(q) }]);
+      this.publish([{ type: "question", question: questionView(runBound(q)) }]);
     }
     for (const [id, at] of this.checkpointed) if (Date.now() - at > 60_000) this.checkpointed.delete(id);
   }
@@ -1384,7 +1386,7 @@ export class Engine {
         .from(questions)
         .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
         .for("update");
-      return q ? this.checkLocked(tx, q, actor, out) : null;
+      return q ? this.checkLocked(tx, runBound(q), actor, out) : null;
     });
     this.settled(out);
     return addressee;
@@ -1399,17 +1401,20 @@ export class Engine {
    */
   async sweepEscalations(now: Date): Promise<number> {
     let moved = 0;
-    const due = await this.db.select({ id: questions.id, runId: questions.runId }).from(questions).where(lapsedEscalation(now));
+    const due = (await this.db.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(lapsedEscalation(now))).filter(
+      isRunBound,
+    );
     for (const { id, runId } of due) {
       await inRunScope(this.db, runId, async () => {
         const out: Out[] = [];
         await this.runTx(runId, async (tx) => {
-          const [q] = await tx
+          const [row] = await tx
             .select()
             .from(questions)
             .where(and(eq(questions.id, id), lapsedEscalation(now)))
             .for("update");
-          if (!q) return;
+          if (!row) return;
+          const q = runBound(row);
           const lapsed = q.answerBy !== null && q.answerBy <= now;
           if (q.route) await this.moveOn(tx, { ...q, route: q.route }, { type: "scheduler" }, lapsed ? "timeout" : "notAllowed", out, now);
           // Its addressee was deleted or archived: to whom the Job's questions go now, if anyone is left.
@@ -1437,7 +1442,7 @@ export class Engine {
       details: { to, reason: "not_allowed" },
     });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "not_allowed" });
-    out.push({ type: "question", question: questionView(moved!) });
+    out.push({ type: "question", question: questionView(runBound(moved!)) });
     return true;
   }
 
@@ -1479,7 +1484,7 @@ export class Engine {
         details: { ...details, to: move.addresseeId },
       });
       counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": details.reason });
-      out.push({ type: "question", question: questionView(moved!) });
+      out.push({ type: "question", question: questionView(runBound(moved!)) });
       return move.addresseeId;
     }
     if (q.payload.kind !== "choice") return null;
@@ -1499,7 +1504,7 @@ export class Engine {
       details: { ...details, hops: q.route.tried.length },
     });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "unanswered" });
-    const step = await this.toSession(tx, settled!, out);
+    const step = await this.toSession(tx, runBound(settled!), out);
     if (step) {
       await tx
         .update(stepRuns)
@@ -1525,7 +1530,8 @@ export class Engine {
           .from(questions)
           .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
           .for("update");
-        if (locked?.route && (await this.checkLocked(tx, locked, { type: "user", userId: by.userId }, out)) !== by.userId) return { refused: true as const };
+        if (locked?.route && (await this.checkLocked(tx, runBound(locked), { type: "user", userId: by.userId }, out)) !== by.userId)
+          return { refused: true as const };
       }
       const recorded = await this.recordAnswer(tx, questionId, answer, by);
       if (!recorded) return undefined;
@@ -1576,12 +1582,13 @@ export class Engine {
 
   /** In `tx`, the question locked: the answer recorded once, with what it remembers; undefined when it is no longer pending. */
   private async recordAnswer(tx: Tx, questionId: string, answer: Answer, by?: AnsweredBy) {
-    const [pending] = await tx
+    const [row] = await tx
       .select()
       .from(questions)
       .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
       .for("update");
-    if (!pending) return undefined;
+    if (!row) return undefined;
+    const pending = runBound(row);
     // Its run's content retention removed (a checkpoint's Approval outlives its run): its decision, no words.
     const [run] = await tx.select({ removed: runs.contentRemovedAt }).from(runs).where(eq(runs.id, pending.runId));
     if (run?.removed) answer = answerWithoutWords(answer);
@@ -1595,7 +1602,7 @@ export class Engine {
       if (answer.decision === "allow-always" || !by || !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by })))
         throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
     }
-    const [q] = await tx
+    const [answered] = await tx
       .update(questions)
       .set({
         status: "answered",
@@ -1606,7 +1613,8 @@ export class Engine {
       })
       .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
       .returning();
-    if (!q) return undefined;
+    if (!answered) return undefined;
+    const q = runBound(answered);
     // An agent's answer is its Job's write; one given for a deleted addressee, too.
     const actor: Exclude<EventActor, { type: "step" }> =
       by?.type === "agent"
@@ -1685,12 +1693,13 @@ export class Engine {
     }
     if (routed !== null || row.payload.kind !== "choice") return;
     const answer: Answer = { kind: "choice", answers: Object.fromEntries(row.payload.questions.map((q) => [q.question, REFUSED_TEXT])) };
-    const [q] = await tx
+    const [refused] = await tx
       .update(questions)
       .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" } })
       .where(and(eq(questions.id, row.id), eq(questions.status, "pending")))
       .returning();
-    if (!q) return;
+    if (!refused) return;
+    const q = runBound(refused);
     await recordAudit(tx, {
       ownerId: q.ownerId,
       actor: { type: "job", runId: q.runId },
@@ -1762,7 +1771,7 @@ export class Engine {
       .where(and(eq(questions.id, run.trigger.questionId), eq(questions.status, "pending")));
     if (!q) return;
     const end = await consultEnd(tx, run);
-    await this.deliverConsult(tx, q, end, run, out, end.outcome === "answered" ? "answered" : stoppedByHand(run) ? "stopped" : "failed");
+    await this.deliverConsult(tx, runBound(q), end, run, out, end.outcome === "answered" ? "answered" : stoppedByHand(run) ? "stopped" : "failed");
   }
 
   /**
@@ -1823,12 +1832,13 @@ export class Engine {
     out: Out[],
     outcome: "answered" | "refused" | "failed" | "stopped",
   ): Promise<boolean> {
-    const [q] = await tx
+    const [settled] = await tx
       .update(questions)
       .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: by })
       .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
       .returning();
-    if (!q) return false;
+    if (!settled) return false;
+    const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
     const step = await this.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
@@ -1857,11 +1867,13 @@ export class Engine {
       tx,
       consulted.flatMap((q) => (q.id ? [q.id] : [])),
     );
-    const expired = await tx
-      .update(questions)
-      .set({ status: "expired" })
-      .where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)))
-      .returning();
+    const expired = (
+      await tx
+        .update(questions)
+        .set({ status: "expired" })
+        .where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)))
+        .returning()
+    ).filter(isRunBound);
     await recordInteractions(
       tx,
       expired.filter((q) => q.kind !== "consult"),
@@ -1895,17 +1907,19 @@ export class Engine {
       .from(runs)
       .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.agentId, agentIds)));
     const ofWorkspace = tx.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId));
-    const inFlight = await tx
-      .select()
-      .from(questions)
-      .where(
-        and(
-          inArray(questions.runId, ofWorkspace),
-          eq(questions.kind, "consult"),
-          or(eq(questions.status, "pending"), and(eq(questions.status, "answered"), isNull(questions.deliveredAt))),
-          or(inArray(questions.runId, asking), inArray(sql`${questions.payload}->>'agentId'`, agentIds)),
-        ),
-      );
+    const inFlight = (
+      await tx
+        .select()
+        .from(questions)
+        .where(
+          and(
+            inArray(questions.runId, ofWorkspace),
+            eq(questions.kind, "consult"),
+            or(eq(questions.status, "pending"), and(eq(questions.status, "answered"), isNull(questions.deliveredAt))),
+            or(inArray(questions.runId, asking), inArray(sql`${questions.payload}->>'agentId'`, agentIds)),
+          ),
+        )
+    ).filter(isRunBound);
     const ended: { q: QuestionRow; problem: string }[] = [];
     for (const q of inFlight) {
       const problem = await deliveryProblem(tx, q);
@@ -1929,7 +1943,7 @@ export class Engine {
           .set({ answer: failed(problem) })
           .where(and(eq(questions.id, q.id), isNull(questions.deliveredAt)))
           .returning();
-        if (replaced) out.push({ type: "question", question: questionView(replaced) });
+        if (replaced) out.push({ type: "question", question: questionView(runBound(replaced)) });
       }
     }
     if (ended.length) spanEvent("engine.consults.ended", { "dispand.consults.count": ended.length });
@@ -2115,17 +2129,18 @@ export class Engine {
       await this.db.transaction(async (tx) => {
         await lockConsults(tx, workspaceId);
         // The asking root (`lockRoot`) before its run: opening the consult makes a Job in it (`openConsult`).
-        const [asked] = await tx.select({ runId: questions.runId }).from(questions).where(eq(questions.id, id));
+        const [asked] = await tx.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(eq(questions.id, id));
         if (asked) {
-          await rootGoingLocked(tx, asked.runId, null);
-          await lockRun(tx, asked.runId);
+          const { runId } = runBound(asked);
+          await rootGoingLocked(tx, runId, null);
+          await lockRun(tx, runId);
         }
         const [q] = await tx
           .select()
           .from(questions)
           .where(and(eq(questions.id, id), eq(questions.status, "pending"), isNull(questions.consultRunId)))
           .for("update");
-        if (q) await this.openConsult(tx, q, out);
+        if (q) await this.openConsult(tx, runBound(q), out);
       });
       this.publish(out);
     }
@@ -2746,11 +2761,13 @@ export class Engine {
       });
       if (got === "queued") return this.publish(out);
     }
-    const waiting = await this.db
-      .update(questions)
-      .set({ orphaned: true })
-      .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "pending")))
-      .returning();
+    const waiting = (
+      await this.db
+        .update(questions)
+        .set({ orphaned: true })
+        .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "pending")))
+        .returning()
+    ).filter(isRunBound);
     for (const q of waiting) out.push({ type: "question", question: questionView(q) });
     this.publish(out);
     // Deliveries still under way are carried too (they never mark a lost session's rows delivered).
@@ -2786,7 +2803,7 @@ export class Engine {
           )
         ).map((q) => [q.id, q]),
       );
-      const claimedAnswers = await Promise.all(answered.flatMap((q) => (taken.has(q.id) ? [this.checkedAnswer(taken.get(q.id)!)] : [])));
+      const claimedAnswers = await Promise.all(answered.flatMap((q) => (taken.has(q.id) ? [this.checkedAnswer(runBound(taken.get(q.id)!))] : [])));
       const read = await undeliveredMessages(this.db, step.id);
       const claimed = new Set(
         (
@@ -2862,16 +2879,18 @@ export class Engine {
     // What didn't fit follows as messages, after the start on the same connection. The resumed
     // session doesn't know the old question ids: those answers go as words too (orphaned).
     if (laterAnswers.length) {
-      const orphaned = await this.db
-        .update(questions)
-        .set({ orphaned: true })
-        .where(
-          inArray(
-            questions.id,
-            laterAnswers.map((q) => q.id),
-          ),
-        )
-        .returning();
+      const orphaned = (
+        await this.db
+          .update(questions)
+          .set({ orphaned: true })
+          .where(
+            inArray(
+              questions.id,
+              laterAnswers.map((q) => q.id),
+            ),
+          )
+          .returning()
+      ).filter(isRunBound);
       for (const q of orphaned) this.deliverAnswer(q, step.placement);
     }
     // A reopened session is new: its written callback flushes overflow after the start.
@@ -2989,7 +3008,7 @@ export class Engine {
       .from(questions)
       .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "answered"), isNull(questions.deliveredAt)))
       .orderBy(asc(questions.answeredAt));
-    return Promise.all(rows.map((q) => this.checkedAnswer(q)));
+    return Promise.all(rows.filter(isRunBound).map((q) => this.checkedAnswer(q)));
   }
 
   /**
@@ -3026,7 +3045,7 @@ export class Engine {
       .set({ answer: failed(problem) })
       .where(and(eq(questions.id, q.id), isNull(questions.deliveredAt)))
       .returning();
-    return replaced ?? q;
+    return replaced ? runBound(replaced) : q;
   }
 
   /** Execution reports own activity; receiving work or holding a slot does not prove a turn started. */
@@ -3236,7 +3255,7 @@ export class Engine {
         // person talking is asked, whatever the mode and whatever `to` names.
         const routed = event.payload.kind === "choice" && !step.start?.interactive ? await firstHop(tx, step.runId, event.payload.to) : undefined;
         const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId));
-        const [row] = await tx
+        const [made] = await tx
           .insert(questions)
           .values({
             id: newId("q"),
@@ -3263,6 +3282,7 @@ export class Engine {
           })
           .onConflictDoNothing()
           .returning();
+        const row = made && runBound(made);
         if (row) {
           counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": row.kind });
           // A consult asks nothing of a person: it is no interaction, and no Inbox item; nor is a refused escalation.
@@ -3731,7 +3751,7 @@ export class Engine {
         .select()
         .from(questions)
         .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "answered"), isNull(questions.deliveredAt)));
-      for (const q of recorded) out.push({ type: "question", question: questionView(q, held) });
+      for (const q of recorded.filter(isRunBound)) out.push({ type: "question", question: questionView(q, held) });
     }
     // Told once per pause: a re-check (each reconnect resumes it) that finds it paused for the same reason since
     // its last grant, or its reopening (a new action), pauses nothing new. Read from its trail, not its row, whose
@@ -3786,7 +3806,8 @@ export class Engine {
       return true;
     }
     if (q.answeredBy?.type !== "user") return this.pauseDelivery(stepId, "actor");
-    const [now] = await this.db.select().from(questions).where(eq(questions.id, q.id));
+    const [current] = await this.db.select().from(questions).where(eq(questions.id, q.id));
+    const now = current && runBound(current);
     if (!now || !(await answererHolds(this.db as unknown as Tx, now))) return this.pauseDelivery(stepId, "approver");
     if (now.orphaned || !now.grantId) return this.pauseDelivery(stepId, "worker");
     if (now.consent?.state !== "given") {
@@ -3820,7 +3841,7 @@ export class Engine {
       if (!step || !row) return null;
       await this.auditPersonal(tx, step.id, "question.awaitingConsent", { enrollmentId }, undefined, row.id);
       // With the step as locked: one that ended meanwhile is told as ended, as `consentsEnded` would.
-      out.push({ type: "question", question: questionView(row, step) });
+      out.push({ type: "question", question: questionView(runBound(row), step) });
       return row;
     });
     this.publish(out);
@@ -3852,7 +3873,7 @@ export class Engine {
         .where(eq(questions.id, questionId))
         .returning();
       await this.auditPersonal(tx, locked.stepRunId, "question.consented", { enrollmentId: awaiting.enrollmentId }, { type: "user", userId }, questionId);
-      return q!;
+      return runBound(q!);
     });
     counts.counter("dispand.personal.consents").add(1, { "dispand.result": given ? "given" : "refused" });
     if (!given) return false;
@@ -4032,7 +4053,7 @@ export class Engine {
           placement = row.step.placement;
         }
         await this.sendClaimed(questions, q.id, sessionId, q.runId, q.stepRunId!, async (row) => {
-          const checked = await this.checkedAnswer(row);
+          const checked = await this.checkedAnswer(runBound(row));
           if (placement?.kind === "personal" && checked.stepRunId && !(await this.personalAnswer(checked))) return false;
           if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id))) return false;
           // Who answered goes with the answer itself: an agent's is never shown as the owner's.
@@ -4267,7 +4288,7 @@ export class Engine {
     if (row?.q.status !== "answered" || row.q.deliveredAt || !holdsSlot(row.step)) return;
     // Before `checkedAnswer`, which may rewrite the answer: nothing is written where the delivery isn't admitted.
     if (this.gate && !(await this.admits("answer", row.step))) return;
-    this.deliverAnswer(await this.checkedAnswer(row.q), row.step.placement);
+    this.deliverAnswer(await this.checkedAnswer(runBound(row.q)), row.step.placement);
   }
 
   private async redeliverMessage(id: string) {
@@ -4307,7 +4328,7 @@ export class Engine {
       .select()
       .from(questions)
       .where(and(eq(questions.stepRunId, step.id), sql`${questions.consent}->>'state' = 'awaiting'`, isNull(questions.deliveredAt)));
-    for (const q of awaiting) out.push({ type: "question", question: questionView(q, step) });
+    for (const q of awaiting.filter(isRunBound)) out.push({ type: "question", question: questionView(q, step) });
   }
 
   /** Completes the step; its questions still pending (orphaned ones included) expire. */
@@ -4357,8 +4378,8 @@ export class Engine {
       .select({ runId: questions.runId, rootId: questions.rootId, remember: questions.remember })
       .from(questions)
       .where(eq(questions.id, questionId));
-    // A checkpoint's Approval is its root's: only `settleRoot` writes its runs, all locked at once (`lockRuns`).
-    if (!asked || asked.rootId) return;
+    // A checkpoint's Approval is its root's: only `settleRoot` writes its runs, all locked at once (`lockRuns`). An item with no run has none to lock.
+    if (!asked?.runId || asked.rootId) return;
     if (remembers && asked.remember?.subject.kind === "cli")
       await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, asked.remember.subject.agentId)).for("update");
     await lockRun(tx, asked.runId);
