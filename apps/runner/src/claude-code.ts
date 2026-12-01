@@ -13,7 +13,6 @@ export const CLAUDE_CODE_LOCK = "/opt/dispand-clis/claude-code";
 /** Where a worker finds it: `claude` on the worker image's PATH links into this folder. */
 export const WORKER_CLAUDE_CODE = "/opt/claude-code";
 
-const run = promisify(execFile);
 /** Claude Code's package: its install script links the binary of the platform's own package over its `claude`. */
 const WRAPPER = join("node_modules", "@anthropic-ai", "claude-code");
 /** The platform's package, holding the native binary: only an optional dependency of the wrapper. */
@@ -27,8 +26,8 @@ const NATIVE = join("node_modules", "@anthropic-ai", `claude-code-${process.plat
  */
 async function verify(dir: string, place = false): Promise<true> {
   if (!existsSync(join(dir, NATIVE, "package.json"))) throw new Error(`${NATIVE} isn't installed`);
-  if (place) await run(process.execPath, ["install.cjs"], { cwd: join(dir, WRAPPER), timeout: 120_000 });
-  await run(join(dir, "node_modules", ".bin", "claude"), ["--version"], { timeout: 60_000 });
+  if (place) await promisify(execFile)(process.execPath, ["install.cjs"], { cwd: join(dir, WRAPPER), timeout: 120_000 });
+  await promisify(execFile)(join(dir, "node_modules", ".bin", "claude"), ["--version"], { timeout: 60_000 });
   return true;
 }
 
@@ -59,7 +58,7 @@ export async function installClaudeCode(stateDir: string, from = CLAUDE_CODE_LOC
   const cache = await mkdtemp(join(tmpdir(), "dispand-npm-"));
   try {
     await Promise.all(["package.json", "package-lock.json"].map((f) => copyFile(join(from, f), join(work, f))));
-    await run(npm, ["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--cache", cache], { cwd: work, timeout: 600_000 });
+    await promisify(execFile)(npm, ["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--cache", cache], { cwd: work, timeout: 600_000 });
     await verify(work, true);
     await rename(work, dest);
     return "installed";

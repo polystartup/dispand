@@ -214,10 +214,24 @@ const SITES: Site[] = [
   },
   {
     file: "src/claude-code.ts",
-    in: "run",
-    code: "const run = promisify(execFile);",
+    in: "installClaudeCode",
+    code: 'await promisify(execFile)(npm, ["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--cache", cache], { cwd: work, timeout: 600_000 });',
     where: "supervisor",
-    why: "the image's `npm ci` of the Claude Code its own lockfile pins, its install script and `claude --version`, on its state volume: nothing of the server's",
+    why: "the image's `npm ci` of the Claude Code its own lockfile pins, onto its state volume, with no install script: nothing of the server's",
+  },
+  {
+    file: "src/claude-code.ts",
+    in: "verify",
+    code: 'if (place) await promisify(execFile)(process.execPath, ["install.cjs"], { cwd: join(dir, WRAPPER), timeout: 120_000 });',
+    where: "supervisor",
+    why: "Claude Code's own install script, from the package `npm ci` verified, once its platform package is there",
+  },
+  {
+    file: "src/claude-code.ts",
+    in: "verify",
+    code: 'await promisify(execFile)(join(dir, "node_modules", ".bin", "claude"), ["--version"], { timeout: 60_000 });',
+    where: "supervisor",
+    why: "`claude --version` of the installed Claude Code, once its platform package is there: nothing of the server's",
   },
   {
     file: "src/updates.ts",
