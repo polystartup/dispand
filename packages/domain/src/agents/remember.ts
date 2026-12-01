@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTools, cloudSessions, questions, runs, stepRuns, tools, type AnsweredBy } from "../db/schema.ts";
-import type { QuestionRow } from "../engine/views.ts";
+import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
@@ -116,7 +116,7 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     )
       return false;
     const subject = q.remember.subject;
-    if (subject.kind === "cli") return writeNative(tx, q, run, subject, input);
+    if (subject.kind === "cli") return writeNative(tx, runBound(q), run, subject, input);
     const [tool] = await tx
       .select()
       .from(tools)
@@ -247,7 +247,7 @@ async function nativeSubject(db: Db | Tx, sessionId: string, payload: QuestionPa
   return agent ? { kind: "cli", agentId: agent.id, cli, rule: payload.remembers } : null;
 }
 
-async function writeNative(tx: Tx, q: typeof questions.$inferSelect, run: typeof runs.$inferSelect, subject: CliSubject, input: Input): Promise<boolean> {
+async function writeNative(tx: Tx, q: QuestionRow, run: typeof runs.$inferSelect, subject: CliSubject, input: Input): Promise<boolean> {
   if (!q.sessionId || (subject.cli === "codex" && input.decision === "deny")) return false;
   const current = await nativeSubject(tx, q.sessionId, q.payload);
   if (!current || !same(current, subject)) return false;

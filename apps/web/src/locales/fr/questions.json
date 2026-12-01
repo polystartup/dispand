@@ -484,5 +484,24 @@
     "hint_one": "Il quitte la boîte de réception ; l’exécution reste en échec.",
     "hint_other": "Ils quittent la boîte de réception ; les exécutions restent en échec.",
     "loadFailed": "Impossible de charger vos exécutions en échec."
+  },
+  "notice": {
+    "tag": "Avis",
+    "label": "Avis : {{title}}",
+    "acknowledge": "Prendre en compte",
+    "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez.",
+    "acknowledgedByYou": "Pris en compte par vous",
+    "acknowledged": "Pris en compte",
+    "changeBudget": "Modifier le budget",
+    "openSpending": "Ouvrir Dépenses",
+    "loadFailed": "Impossible de charger vos avis.",
+    "upgrade": {
+      "title": "Cet espace de travail a désormais un budget mensuel de {{budget}}",
+      "text": "Ses agents peuvent désormais dépenser jusqu’à {{budget}} par mois, et {{jobLimit}} par Job. Quand une limite est atteinte, le travail se met en pause ; rien n’est perdu."
+    },
+    "warned": {
+      "title": "Cet espace de travail a utilisé 80 % de son budget de {{month}}",
+      "text": "{{amount}} jusqu’ici. À {{limit}}, tout son travail mesuré se met en pause jusqu’au {{date}}."
+    }
   }
 }

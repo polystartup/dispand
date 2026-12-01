@@ -81,7 +81,8 @@ function starterOf(run: {
   return (run.agentId ? run.cause?.kind === "user" : run.trigger.type === "manual") ? run.person : null;
 }
 
-async function orgOwner(tx: Tx, organizationId: string): Promise<string | null> {
+/** The organization's owner: whom an item goes to when nobody nearer may answer it. */
+export async function orgOwner(tx: Tx, organizationId: string): Promise<string | null> {
   const [owner] = await tx
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)

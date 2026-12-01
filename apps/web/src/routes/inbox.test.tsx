@@ -131,6 +131,7 @@ test("your runs that failed by themselves wait with what you are asked, until yo
     ])
     .mockResolvedValue([]);
   fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
+  fake.questions.notices.mockResolvedValue([]);
   const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -188,4 +189,36 @@ test("when your failures can't be read, the Inbox says so instead of saying noth
   );
   expect(await screen.findByText("Could not load your failed runs.")).toBeTruthy();
   expect(screen.queryByText("Nothing waits for you")).toBeNull();
+});
+
+test("a notice waits with what you are asked, newest first, and moves to Done once acknowledged", async () => {
+  type Notice = import("../test/fake-api.ts").Outputs["questions"]["notices"][number];
+  const upgrade = (answered: boolean): Notice => ({
+    id: "q_notice",
+    kind: "notice",
+    status: answered ? "answered" : "pending",
+    notice: { kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 },
+    answer: answered ? { kind: "notice", action: "acknowledged" } : null,
+    createdAt: new Date("2026-11-17T09:00:00Z"),
+    answeredAt: answered ? new Date("2026-11-17T10:00:00Z") : null,
+    answeredBy: answered ? { type: "user", userId: "u" } : null,
+  });
+  fake.questions.list.mockResolvedValue([approval("pending", [table])]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValueOnce([upgrade(false)]).mockResolvedValue([upgrade(true)]);
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const waiting = await screen.findByRole("region", { name: "Waiting for you" });
+  const notice = await within(waiting).findByRole("article", { name: "Notice: This workspace now has a monthly budget of $50" });
+  // Asked later than the Approval: listed first.
+  expect(within(waiting).getAllByRole("article")[0]).toBe(notice);
+  await userEvent.click(within(notice).getByRole("button", { name: "Acknowledge" }));
+  const done = await screen.findByRole("region", { name: "Done" });
+  expect(await within(done).findByText(/^Acknowledged by you · /)).toBeTruthy();
 });

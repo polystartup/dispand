@@ -13,6 +13,7 @@ import { INTERACTION } from "../triggers/model.ts";
 import { CONSULTED_STOPPED, CONSULTED_STOPPED_AT_CHECKPOINT, IN_CHAIN, NOT_LISTED } from "./consults.ts";
 import { Engine } from "./engine.ts";
 import { answerText } from "./answers.ts";
+import { runBound } from "./views.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
@@ -174,7 +175,7 @@ test("a Job consults an agent: a Job of that agent answers, and the asker goes o
   // Recorded as the consulted agent's answer, by its Job; said so in words.
   const done = await s.question(q.id);
   expect(done).toMatchObject({ status: "answered", answeredBy: { type: "agent", agentId: s.expert.id, runId: consultedId, name: "Expert" } });
-  expect(untagged(answerText(done))).toBe(untagged(consultAnswer("Expert", "Plan B.")));
+  expect(untagged(answerText(runBound(done)))).toBe(untagged(consultAnswer("Expert", "Plan B.")));
   expect(await s.stepOf(asker.runId)).toMatchObject({ status: "running" });
   // Audited on the asking Job: asked by it, ended by the consulted Job, never the question or the answer.
   const rows = await s.consultRows(q.id);

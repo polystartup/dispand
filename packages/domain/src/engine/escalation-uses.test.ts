@@ -48,6 +48,7 @@ const NOT_USES: Record<string, string> = {
   "runners/test-support.ts": "a test helper's insert",
   "engine/roots.ts": "writes a checkpoint's Approval, which is no escalation",
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
+  "spending/items.ts": "writes and acknowledges a notice about spending, which is no escalation: it has no route",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",
   "retention/runs.ts": "lists the column among what retention keeps of a question: never reads, answers or notifies one",
 };

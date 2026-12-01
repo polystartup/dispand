@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { FailureItem } from "../components/questions/FailureItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
+import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { selectClass } from "../components/data/NewFieldPopover.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -34,9 +35,21 @@ function Inbox() {
   const open = items.data?.filter(waiting) ?? [];
   const done = items.data?.filter((q) => !waiting(q)) ?? [];
   const loaded = !!items.data;
-  // Your own failures, not an agent's inbox's.
+  // Your own failures and notices, not an agent's inbox's.
   const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
   const failed = actor ? [] : (failures.data ?? []);
+  const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
+  const told = actor ? [] : (toldList.data ?? []);
+  // With the questions, newest first: what waits by when it came, what is done by when it was.
+  const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
+  const waitingNow = [
+    ...open.map((q) => ({ at: q.createdAt, q, n: undefined })),
+    ...told.filter((n) => n.status === "pending").map((n) => ({ at: n.createdAt, q: undefined, n })),
+  ].sort(newest);
+  const doneNow = [
+    ...done.map((q) => ({ at: q.answeredAt ?? q.createdAt, q, n: undefined })),
+    ...told.filter((n) => n.status !== "pending").map((n) => ({ at: n.answeredAt ?? n.createdAt, q: undefined, n })),
+  ].sort(newest);
   // What answers to a plugin update's items couldn't make, by question: kept here, as an answered Approval moves from Waiting to Done.
   const [notices, setNotices] = useState<Record<string, string[]>>({});
   const noticesOf = (id: string) => ({
@@ -65,17 +78,22 @@ function Inbox() {
           {t("inbox.failed")}
         </p>
       )}
-      {items.data && open.length === 0 && failed.length === 0 && (actor || failures.data) && (
+      {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data)) && (
         <Empty title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")} text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}>
           <span />
         </Empty>
       )}
-      {open.length > 0 && (
+      {!actor && toldList.error && !toldList.data && (
+        <p role="alert" className="text-[14px] text-danger">
+          {t("notice.loadFailed")}
+        </p>
+      )}
+      {waitingNow.length > 0 && (
         <section aria-label={t("inbox.waiting")}>
           <ul className="flex flex-col gap-4">
-            {open.map((q) => (
-              <li key={q.id} id={`item-${q.id}`}>
-                <InboxItem item={q} {...noticesOf(q.id)} />
+            {waitingNow.map((e) => (
+              <li key={(e.q ?? e.n).id} id={`item-${(e.q ?? e.n).id}`}>
+                {e.q ? <InboxItem item={e.q} {...noticesOf(e.q.id)} /> : <NoticeItem notice={e.n} />}
               </li>
             ))}
           </ul>
@@ -98,13 +116,13 @@ function Inbox() {
           </ul>
         </section>
       )}
-      {done.length > 0 && (
+      {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
           <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("inbox.done")}</h2>
           <ul className="flex flex-col gap-4">
-            {done.map((q) => (
-              <li key={q.id} id={`item-${q.id}`}>
-                <InboxItem item={q} {...noticesOf(q.id)} />
+            {doneNow.map((e) => (
+              <li key={(e.q ?? e.n).id} id={`item-${(e.q ?? e.n).id}`}>
+                {e.q ? <InboxItem item={e.q} {...noticesOf(e.q.id)} /> : <NoticeItem notice={e.n} />}
               </li>
             ))}
           </ul>
