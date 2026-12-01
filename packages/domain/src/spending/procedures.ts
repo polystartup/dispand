@@ -36,6 +36,12 @@ const Rate = z.number().int().min(0).max(1_000_000_000_000);
 
 const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
 
+/** The person reading, and the runs they may read: another person's workflow runs and Assistant are theirs alone. */
+const reader = (context: InitialContext & Admitted) => ({
+  id: context.actorId,
+  readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+});
+
 /** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
 async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
   const at = { workspaceId: context.access.workspaceId, by: context.actorId };
@@ -52,11 +58,11 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
 
 /** This month by agent, Stem, harness and model, and every budget and limit per Job, under the visibility rule (`reads.ts`). */
-const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, context.actorId, now(context)));
+const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, reader(context), now(context)));
 
 /** One agent's limits, for its page: another person's Stem isn't found (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  const read = await agentSpending(context.db, context.access.workspaceId, context.actorId, input.agentId, now(context));
+  const read = await agentSpending(context.db, context.access.workspaceId, reader(context), input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return read;
 });

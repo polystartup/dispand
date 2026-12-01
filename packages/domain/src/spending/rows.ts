@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";
@@ -137,15 +137,36 @@ export async function stemRow(db: Db | Tx, workspaceId: string, limits: Workspac
       ),
     );
   const people = new Set([...spent.map((r) => r.personId), ...held.map((r) => r.personId)]);
+  // At $0, a Stem is held before its first call too: every Stem whose period has no room left (none topped up).
+  if (limits.stem.cents === 0) {
+    const roomy = await db
+      .select({ personId: spending.personId })
+      .from(spending)
+      .where(
+        and(
+          eq(spending.workspaceId, workspaceId),
+          eq(spending.scope, "stem"),
+          eq(spending.period, limits.stem.period),
+          eq(spending.periodStart, start),
+          sql`${spending.settledMicros} < ${spending.topUpCents} * ${MICROS_PER_CENT}`,
+        ),
+      );
+    const stems = await db
+      .select({ ownerId: agents.ownerId })
+      .from(agents)
+      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.builtIn, "assistant")));
+    for (const { ownerId } of stems) if (!roomy.some((r) => r.personId === ownerId)) people.add(ownerId);
+  }
   return { scope: "stem" as const, period: limits.stem.period, limitCents: limits.stem.cents, heldPeople: people.size };
 }
 
 /**
  * The Limits per Job table: the workspace's, and each agent's own (never a Stem's), each with the
- * Jobs paused at it now: a paused step of an active run goes to the limit that holds it, its agent's
- * own, else the workspace's. A workflow run's agent step counts on its own, as its limit does.
+ * Jobs paused at it now among the runs the reader may read (`readable`): a paused step of an active
+ * run goes to the limit that holds it, its agent's own, else the workspace's. A workflow run's agent
+ * step counts on its own, as its limit does.
  */
-export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: WorkspaceLimits) {
+export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: WorkspaceLimits, readable: SQL | undefined) {
   const own = await db
     .select({ agentId: agents.id, name: agents.name, cents: spendingLimits.amountCents })
     .from(spendingLimits)
@@ -164,7 +185,9 @@ export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: Wor
     .select({ id: stepRuns.id })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(and(eq(runs.workspaceId, workspaceId), activeRun, inArray(stepRuns.status, OPEN_STEP), sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`));
+    .where(
+      and(eq(runs.workspaceId, workspaceId), activeRun, readable, inArray(stepRuns.status, OPEN_STEP), sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`),
+    );
   const owned = new Set(own.map((o) => o.agentId));
   const at = new Map<string | null, number>();
   for (const { id } of paused) {
@@ -213,27 +236,31 @@ export async function otherLimits(db: Db | Tx, workspaceId: string, readerId: st
   return others;
 }
 
+/** Who reads: the person, and the runs they may read (`readableRun`). */
+export type Reader = { id: string; readable: SQL | undefined };
+
 /**
- * One agent's limits, for its page, as `readerId` may see it (another person's Stem isn't found): its
- * budget in this period, with what it holds once reached; its limit per Job, its own or the
- * workspace's; and the other limits on its work. The reader's own Stem has Stem's budget for each
- * person, and no limit per Job.
+ * One agent's limits, for its page, as `reader` may see it (another person's Stem isn't found): its
+ * budget in this period, with what it holds once reached (among the runs the reader may read); its
+ * limit per Job, its own or the workspace's; and the other limits on its work. The reader's own Stem
+ * has Stem's budget for each person, and no limit per Job.
  */
-export async function agentSpending(db: Db | Tx, workspaceId: string, readerId: string, agentId: string, now: Date) {
+export async function agentSpending(db: Db | Tx, workspaceId: string, reader: Reader, agentId: string, now: Date) {
   const [agent] = await db
     .select({ id: agents.id, builtIn: agents.builtIn })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, reader.id))));
   if (!agent) return null;
   const limits = await limitsOf(db, workspaceId);
-  const subject: Subject = agent.builtIn ? { scope: "stem", personId: readerId } : { scope: "agent", agentId: agent.id };
+  const subject: Subject = agent.builtIn ? { scope: "stem", personId: reader.id } : { scope: "agent", agentId: agent.id };
   const own = agent.builtIn ? null : await agentLimitsOf(db, workspaceId, agent.id);
   const budget = agent.builtIn ? limits.stem : own!.budget;
   const applying = budget ? ({ ...subject, budget } as Applying) : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
+  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader.readable) : null;
   return {
-    budget: applying && row ? { ...applying.budget, ...row, waiting: row.reached ? await waitingCounts(db, workspaceId, byOf(applying)) : null } : null,
+    budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
     jobLimit: own ? { cents: own.jobLimitCents, workspaceCents: limits.jobLimitCents } : null,
-    others: await otherLimits(db, workspaceId, readerId, now, subject),
+    others: await otherLimits(db, workspaceId, reader.id, now, subject),
   };
 }

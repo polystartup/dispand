@@ -1,4 +1,4 @@
-import { and, countDistinct, eq, inArray, sql } from "drizzle-orm";
+import { and, countDistinct, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -28,7 +28,7 @@ export type Waiting = {
  * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a person's
  * Stem's, as the steps' marks name it), else every budget's.
  */
-export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclude<HeldBy, { scope: "job" }>): Promise<Waiting> {
+export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclude<HeldBy, { scope: "job" }>, readable?: SQL): Promise<Waiting> {
   const held = await db
     .select({
       runId: runs.id,
@@ -39,7 +39,13 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclu
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(
-      and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`),
+      and(
+        eq(runs.workspaceId, workspaceId),
+        inArray(runs.status, ACTIVE_RUN),
+        by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
+        // Only the runs a person may read, when they read the counts: another person's workflow runs and chats are theirs alone.
+        readable,
+      ),
     );
   const of = (kind: (h: (typeof held)[number]) => boolean) => new Set(held.filter(kind).map((h) => h.runId)).size;
   const ofWorkspace = db
