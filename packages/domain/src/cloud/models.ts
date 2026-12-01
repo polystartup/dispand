@@ -30,8 +30,42 @@ export const DEFAULT_CONTEXT_LIMIT = 128_000;
  * spare, since tokens are estimated, not counted.
  */
 export function contextBudget(h: { model: string; maxTokens?: number }): number {
-  const limit = CONTEXT_LIMITS.find(([pattern]) => pattern.test(h.model))?.[1] ?? DEFAULT_CONTEXT_LIMIT;
+  const limit = contextLimit(h.model);
   return Math.floor((limit - Math.min(h.maxTokens ?? limit / 8, limit / 2)) * 0.8);
+}
+
+const contextLimit = (model: string) => CONTEXT_LIMITS.find(([pattern]) => pattern.test(model))?.[1] ?? DEFAULT_CONTEXT_LIMIT;
+
+/** What Anthropic's client asks a call to write at most when the harness sets nothing. */
+const ANTHROPIC_DEFAULT_OUTPUT = 64_000;
+
+/**
+ * The most a call may write, sent with every call so its worst case is bounded (and reserved:
+ * `spending/reservations.ts`): the harness's max tokens; else Anthropic's default, or the answer room
+ * `contextBudget` keeps on the others (an eighth of the model's limit). A provider that refuses a
+ * default cap is asked again without it (`openai-chat.ts`, `openai-responses.ts`).
+ */
+export function outputCap(h: { kind: CloudKind; model: string; maxTokens?: number }): number {
+  if (h.maxTokens) return h.maxTokens;
+  return h.kind === "anthropic" ? ANTHROPIC_DEFAULT_OUTPUT : Math.floor(contextLimit(h.model) / 8);
+}
+
+/** The words of a provider's 400 for a prompt longer than the model takes (`contextTooLong`), which names no output cap. */
+export const CONTEXT_TOO_LONG = /prompt is too long|context(?:[ _](?:length|window|size))|maximum context|input token count/i;
+
+type ProviderError = { status?: number | undefined; message: string; code?: string | null | undefined };
+
+/** Whether `err` is a provider refusing a request longer than the model's context, its prompt and its cap together. */
+export function promptTooLong(err: ProviderError): boolean {
+  return err.status === 400 && (err.code === "context_length_exceeded" || CONTEXT_TOO_LONG.test(err.message));
+}
+
+/**
+ * Whether `err` is a provider refusing a request's output cap: the request is made again without it.
+ * A prompt too long is never one ("maximum context length is … tokens"): the runner shrinks it.
+ */
+export function capRefused(err: ProviderError): boolean {
+  return err.status === 400 && !promptTooLong(err) && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(err.message);
 }
 
 export type ModelOption = { id: string; label: string };

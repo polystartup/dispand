@@ -420,21 +420,45 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
   read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
   The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
-  hand-over, a wake, a chat message and a delivery; a cloud session asks before each model call
-  (`Engine.mayCallModel`), so a turn stops before the call that would pass the budget, gives its
-  slot back and keeps its transcript. A step on its person's own subscription costs nothing and is
-  never held, nor is a step with no harness. `hold` marks a step a budget holds
-  (`pending_action.paused: "budget"`), told once (`job.paused`, and the period's spending row's
-  `reached_at`, claimed once). The limit never fails, stops or drops work: held runs stay running.
-  It goes on at the month's reset (`releaseBudgets`, from the scheduler's tick in each workspace with
-  held work) or at once when a budget is raised, removed or topped up (`budgetChanged(tx, workspaceId)`,
-  whose returned release runs once the write commits): each held step wakes (`wake` asks the budget
-  again, and clears the mark as the step takes a slot or queues), one not started yet starts as its
-  run advances, and a turn held mid-way goes on in the same turn. Until calls reserve their worst
-  case, concurrent sessions can each pass the check: a budget can be passed by one call per working
-  session. A provider's own limit (a 429) stays a failure. Telemetry: `dispand.spending.pauses`,
-  `dispand.spending.reached`, `dispand.spending.resumed`.
-  A budget that holds an agent's work holds its triggers' new Jobs too (`triggerHold`): a poll's
+  hand-over, a wake, a chat message and a delivery. Before each model call, a cloud session reserves
+  the call's worst case (`Engine.reserveCall`, `spending/reservations.ts`): its estimated input with a
+  quarter more at the dearest of the input and cache rates, plus its output cap (`outputCap`: the
+  harness's, else Anthropic's 64,000 or the answer room `contextBudget` keeps, sent with every call)
+  at the output rate; nothing on an endpoint that doesn't charge. Reservations are rows on the month's
+  spending row, summed at use under its lock, so calls of several processes reserve in turn; each
+  settles to the call's real cost as it is recorded, or is given back as its call ends. A call that
+  only other calls' reservations keep out waits a second, or until a call of its process ends, and is
+  made again from the session's loop (its harness read again). One whose worst case doesn't fit after
+  the settled spend is held: its turn stops before it, gives its slot back and keeps its transcript.
+  A process that takes over a session gives back that step's reservations; the scheduler's tick gives
+  back those older than an hour. A call can still pass what it reserved: its input is estimated, and
+  a server that refuses a default cap is asked again without it (one past the model's own most, so
+  the answer stays within it; one that refuses the field outright has no other bound). It then passes
+  the limit by that difference only. A call whose prompt and default cap together pass the model's
+  context is asked once more without the cap, for that call only: what it may write is then less
+  than the cap. A step on its person's own subscription costs nothing and is
+  never held, nor is a step with no harness.
+- **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
+  the workspace's limit per Job ($5 until a person sets it); chats, a person's Stem's Jobs and steps on
+  a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
+  the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
+- **Holding and releasing:** `hold` marks a step a limit holds (`pending_action.paused`, `budget` or
+  `jobLimit`, with its next call's worst case as `need`), told once (`job.paused`; for the budget, the
+  period's spending row's `reached_at`, claimed once, with `budget.reached`; for the limit per Job,
+  `budget.jobLimitReached`, which a workflow run's step writes no more than `job.paused`). A held step
+  is compared with its own next call only, priced at each check from what it sends (`call`: its
+  estimated input, output cap and model), so a model priced meanwhile lets it go: another step's call
+  never holds it, a new step meets the gate with its own. The budget counts as reached, for those who
+  read it, once its settled spend leaves no room for the smallest call it holds. The limit never
+  fails, stops or drops work: held runs stay running. It goes on at the month's reset
+  (`releaseBudgets`, from the scheduler's tick in each workspace with held work) or at once when a
+  limit is raised, removed or topped up (`budgetChanged(tx, workspaceId)`, whose returned release runs
+  once the write commits): each held step wakes (`wake` asks the limits again, and clears the mark as
+  the step takes a slot or queues), one not started yet starts as its run advances, and a turn held
+  mid-way goes on in the same turn. A provider's own limit (a 429) stays a failure. Telemetry:
+  `dispand.spending.pauses`, `dispand.spending.reached`, `dispand.spending.resumed`,
+  `dispand.spending.waits`, `dispand.spending.stale_reservations`.
+  A spent month holds an agent's triggers' new Jobs too (`triggerHold`), as it holds their start: a poll's
   items and a table trigger's changes wait as past the rate cap (`Scheduler.room` gives none), each
   saying so (`spending.waitingForBudget` in its message, cleared once the budget lets it go), and a
   schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;

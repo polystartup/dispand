@@ -48,8 +48,10 @@ import {
   type ToolSpec,
   type Usage,
 } from "./model-client.ts";
-import { contextBudget, DEFAULT_BASE_URLS } from "./models.ts";
+import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
+import { priceOf } from "../spending/prices.ts";
+import { type Gate, type HeldCall, releaseReservation, releaseStepReservations, worstCase } from "../spending/reservations.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -142,7 +144,19 @@ type Handler = (sessionId: string, event: CloudEvent, seq: number) => Promise<vo
  * as too long (`contextTooLong`), for the rest of the loop; `shrunk`: the call under way was made
  * again for that already.
  */
-type Execution = { controller: AbortController; text: string; turnId: string; retries: number; contextCap?: number; shrunk?: boolean };
+type Execution = {
+  controller: AbortController;
+  text: string;
+  turnId: string;
+  retries: number;
+  contextCap?: number;
+  shrunk?: boolean;
+  /** The worst case its model call under way reserved (`Engine.reserveCall`): settled when the call is recorded, else given back as it ends. */
+  reservation?: string | null;
+};
+
+/** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
+const ROOM_RETRY_MS = 1_000;
 
 /** A provider may finish after cancellation; its detached result cannot write into the next turn. */
 async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
@@ -209,15 +223,17 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly driving = new Map<string, Promise<void>>();
   private readonly executions = new Map<string, Execution>();
   /** Model calls under way, until each is recorded: one cut by a stop is recorded after its loop has let go (`close` waits for them). */
-  private readonly calls = new Set<Promise<void>>();
+  private readonly calls = new Set<Promise<unknown>>();
   private readonly again = new Set<string>();
   /** Set by `close`: no session's loop runs again in this process. */
   private closed = false;
   private readonly client: (h: ClientHarness) => ModelClient;
   private readonly tools: ToolCaller;
   private readonly claimTurn: (sessionId: string) => Promise<boolean>;
-  /** Asked before each model call: false while a budget holds the session's step, which the engine then holds (`Engine.mayCallModel`). */
-  private readonly mayCall: (sessionId: string) => Promise<boolean>;
+  /** Asked before each model call with its worst case and what it sends: reserved, wait, or held, the engine then holding the session's step (`Engine.reserveCall`). */
+  private readonly reserve: (sessionId: string, worst: number, call: HeldCall) => Promise<Gate>;
+  /** Aborted, then replaced, as a model call of this process ends: the calls waiting for room ask again at once. */
+  private settled = new AbortController();
   /** Asked at every entry and for each session recovery finds (`PlaceGate.drives`); without one, nothing is asked. */
   private readonly gate: PlaceGate | undefined;
 
@@ -232,7 +248,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       client?: (h: ClientHarness) => ModelClient;
       files?: FileStore;
       claimTurn?: (sessionId: string) => Promise<boolean>;
-      mayCall?: (sessionId: string) => Promise<boolean>;
+      reserve?: (sessionId: string, worst: number, call: HeldCall) => Promise<Gate>;
       gate?: PlaceGate;
     },
   ) {
@@ -241,7 +257,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.files = deps.files;
     this.client = deps.client ?? ((h) => createModelClient(h));
     this.claimTurn = deps.claimTurn ?? (async () => true);
-    this.mayCall = deps.mayCall ?? (async () => true);
+    this.reserve = deps.reserve ?? (async () => ({ kind: "go", id: null }));
   }
 
   onEvent(h: Handler): void {
@@ -440,6 +456,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         continue;
       }
       if (this.gate && !(await this.drives("recover", s.id))) continue;
+      // No call of a session taken over is under way anywhere: what it reserved is given back before it goes on.
+      await releaseStepReservations(this.db, [s.stepRunId]);
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
       await this.locked(s.id, async () => {
@@ -569,11 +587,14 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!found) return;
       const row = found.row;
       const call = nextCall(row.items);
-      // Held at a budget before its next model call: the loop lets go; the turn goes on where it stopped once released.
-      if (!call && !(await this.mayCall(id))) return;
-      await cancellable(execution.controller.signal, () =>
-        inJobTrace(found, () => (call ? this.handleCall(row, call, execution) : this.trackedModelCall(row, found.workspaceId, execution))),
+      const done = await cancellable(execution.controller.signal, () =>
+        inJobTrace(found, async (): Promise<"held" | undefined> => {
+          if (!call) return this.trackedModelCall(row, found.workspaceId, execution);
+          await this.handleCall(row, call, execution);
+        }),
       );
+      // Held at a limit before its model call: the loop lets go; the turn goes on where it stopped once released.
+      if (done === "held") return;
     }
   }
 
@@ -604,18 +625,32 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     return cut(specs.find((s) => s.key === key)?.label ?? key, ID);
   }
 
-  /** `modelCall`, kept in `calls` until it is recorded: a stop's `close` waits for it. */
+  /** `modelCall`, kept in `calls` until it is recorded and its reservation given back: a stop's `close` waits for it. */
   private async trackedModelCall(row: Row, workspaceId: string | null, execution: Execution) {
-    const call = this.modelCall(row, workspaceId, execution);
+    const call = (async () => {
+      try {
+        return await this.modelCall(row, workspaceId, execution);
+      } finally {
+        // Settled with its record, or the call never went (refused, cut, failed before it was sent): nothing is held for it any more,
+        // and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
+        const reservation = execution.reservation;
+        execution.reservation = null;
+        if (reservation) {
+          await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: row.id }));
+          this.settled.abort();
+          this.settled = new AbortController();
+        }
+      }
+    })();
     this.calls.add(call);
     try {
-      await call;
+      return await call;
     } finally {
       this.calls.delete(call);
     }
   }
 
-  private async modelCall(row: Row, workspaceId: string | null, execution: Execution) {
+  private async modelCall(row: Row, workspaceId: string | null, execution: Execution): Promise<"held" | undefined> {
     const id = row.id;
     const start = row.start;
     // Messages that came during the turn join it now: no tool call is waiting for its result.
@@ -681,6 +716,22 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         tools,
         pdf: harness.kind !== "openai-compatible",
       });
+      const price = await priceOf(this.db, { id: row.harnessId, kind: harness.kind }, harness.model);
+      // An endpoint that doesn't charge is sent no cap but the harness's own.
+      if (price.free) harness = { ...harness, free: true };
+      const cap = outputCap(harness);
+      const gate = await this.reserve(id, worstCase(price, fit.tokens, cap), { tokens: fit.tokens, cap, model: harness.model });
+      if (gate.kind !== "go") {
+        // Waiting for room, as at a retry, then made again from the session's loop: the harness,
+        // its key and its price are read again, so a harness a manager changed meanwhile is used.
+        if (gate.kind === "wait")
+          await sleep(ROOM_RETRY_MS, undefined, { signal: AbortSignal.any([execution.controller.signal, this.settled.signal]) }).catch(() => {});
+        await text.done();
+        return gate.kind === "held" ? "held" : undefined;
+      }
+      execution.reservation = gate.id;
+      // Stopped while it reserved: nothing is sent, so nothing is counted; its reservation is given back as it ends.
+      execution.controller.signal.throwIfAborted();
       sentTokens = fit.tokens;
       at = new Date();
       turn = await modelCall(harness.kind, id, fit.omitted, () =>
@@ -700,9 +751,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // Billed for what the provider counted before it failed or was cut; with nothing counted, an
       // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
       // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
-      if (reported) await this.record(row, harness, at, reported);
+      if (reported) await this.record(row, execution, harness, at, { usage: reported });
       else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
-        await this.record(row, harness, at, { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) }, true);
+        await this.record(row, execution, harness, at, {
+          usage: { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) },
+          estimated: true,
+        });
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
       // as at any model call), unless its answer had begun to stream: that text is shown already.
       const wait = execution.text ? undefined : retryDelay(err, execution.retries);
@@ -735,7 +789,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     await this.countUsage(row.stepRunId, turn.usage);
     // A server that reports no usage: counted from what was sent and what came back.
     const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
-    await this.record(row, harness, at, turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, !turn.usage);
+    await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
@@ -777,9 +831,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
 
   /**
    * Records a model call in the spending ledger (`spending/ledger.ts`), whatever the session does
-   * next. A ledger that can't be written is logged, and never ends the session.
+   * next, settling its reservation with it. A ledger that can't be written is logged, and never
+   * ends the session.
    */
-  private async record(row: Row, harness: ClientHarness, at: Date, usage: Usage, estimated = false) {
+  private async record(row: Row, execution: Execution, harness: ClientHarness, at: Date, { usage, estimated = false }: { usage: Usage; estimated?: boolean }) {
     await recordCall(this.db, {
       stepRunId: row.stepRunId,
       at,
@@ -787,6 +842,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       model: harness.model,
       usage,
       estimated,
+      reservation: execution.reservation ?? null,
     }).catch((err: unknown) => logError("spending.record failed", err, { ref: row.id }));
   }
 

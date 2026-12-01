@@ -5,15 +5,26 @@ import { BUNDLES, type TableScope } from "../platform/bundles.ts";
 // JSONB columns the engine acts on: one schema each gives the column's type (`schema.ts`) and the
 // check where the engine acts on a stored value, so a writer and a reader can't drift.
 
-/** Why an action can't spend its subscription now (`runners/grants.ts`), or `budget`: a budget holds its model calls (`spending/holds.ts`). */
-export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant", "budget"]);
+/**
+ * Why an action can't spend its subscription now (`runners/grants.ts`), or a limit holds its model
+ * calls (`spending/holds.ts`): `budget`, or `jobLimit`, its limit per Job.
+ */
+export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant", "budget", "jobLimit"]);
 export type Paused = z.infer<typeof Paused>;
 
 /**
  * What a step does once it holds a slot: its session's start, the answers and chat messages that
- * wait for it (`deliver`), or its lost session's resume, which carries those too.
+ * wait for it (`deliver`), or its lost session's resume, which carries those too. Held at a limit:
+ * `need`, the worst case of the call it would make, in millionths of a dollar, as it was told; and
+ * `call`, what that call sends (its estimated input, its output cap, its model), priced again at each
+ * check, so it goes on once it fits at the price then in force (`spending/holds.ts`).
  */
-export const PendingAction = z.object({ kind: z.enum(["start", "deliver", "resume"]), paused: Paused.optional() });
+export const PendingAction = z.object({
+  kind: z.enum(["start", "deliver", "resume"]),
+  paused: Paused.optional(),
+  need: z.number().int().nonnegative().optional(),
+  call: z.object({ tokens: z.number().int().nonnegative(), cap: z.number().int().nonnegative(), model: z.string().max(256) }).optional(),
+});
 export type PendingAction = z.infer<typeof PendingAction>;
 
 /** The agent as it was when its Job was created: the Job's sessions read it, not the `agents` row. */

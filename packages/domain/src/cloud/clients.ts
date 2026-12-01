@@ -2,6 +2,7 @@ import { APIConnectionError as AnthropicConnectionError, APIError as AnthropicEr
 import { APIConnectionError as OpenAIConnectionError, APIError as OpenAIError } from "openai";
 import { createAnthropicClient } from "./anthropic.ts";
 import type { ClientDeps, ClientHarness, ModelClient } from "./model-client.ts";
+import { promptTooLong } from "./models.ts";
 import { createChatClient } from "./openai-chat.ts";
 import { createResponsesClient } from "./openai-responses.ts";
 
@@ -57,8 +58,7 @@ export function retryDelay(err: unknown, retried: number): number | undefined {
  */
 export function contextTooLong(err: unknown): boolean {
   if (!(err instanceof AnthropicError || err instanceof OpenAIError) || err.status !== 400) return false;
-  if (err instanceof OpenAIError && err.code === "context_length_exceeded") return true;
-  return /prompt is too long|context(?:[ _](?:length|window|size))|maximum context|input token count/i.test(err.message);
+  return promptTooLong({ status: 400, message: err.message, code: err instanceof OpenAIError ? err.code : undefined });
 }
 
 /** The wait a provider asks for, in milliseconds: `retry-after-ms`, else `retry-after` in seconds or as a date. */

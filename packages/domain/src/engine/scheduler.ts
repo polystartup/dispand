@@ -58,7 +58,8 @@ import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockRoot } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
-import { heldScopes, triggerHold } from "../spending/holds.ts";
+import { heldScopes, staleReservationScopes, triggerHold } from "../spending/holds.ts";
+import { releaseStaleReservations } from "../spending/reservations.ts";
 import { WAITING_FOR_BUDGET } from "../spending/waits.ts";
 
 /** The scopes, each workspace once. */
@@ -336,7 +337,13 @@ export class Scheduler {
     // What the organization gate held goes on once allowed again (nothing without a gate), before
     // new work takes the free places; its failure leaves the claims below to go on.
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
-    // What a budget held goes on once none holds it (a period reset), in each workspace with some.
+    // Reservations whose process died before their call settled are given back, then what a budget
+    // held goes on once none holds it (a period reset), in each workspace with some.
+    await eachScope(
+      this.db,
+      (db) => staleReservationScopes(db, now),
+      async () => void (await releaseStaleReservations(this.db, now)),
+    ).catch((err: unknown) => logError("spending.releaseStaleReservations failed", err));
     await eachScope(this.db, heldScopes, async () => void (await this.engine.releaseBudgets())).catch((err: unknown) =>
       logError("engine.releaseBudgets failed", err),
     );

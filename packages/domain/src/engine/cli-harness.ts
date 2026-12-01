@@ -38,6 +38,7 @@ import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
 import { oneLine } from "../text.ts";
+import type { Gate } from "../spending/reservations.ts";
 
 /**
  * A chat message to a CLI session with its files: each at a path Dispand makes in the run folder
@@ -276,7 +277,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
   const cloud: CloudRunner = new CloudRunner(db, secrets, {
     tools,
     claimTurn: (sessionId): Promise<boolean> => inSessionRun(sessionId, () => engine.claimCloudTurn(sessionId)),
-    mayCall: (sessionId): Promise<boolean> => inSessionRun(sessionId, () => engine.mayCallModel(sessionId)),
+    reserve: (sessionId, worst, call): Promise<Gate> => inSessionRun(sessionId, () => engine.reserveCall(sessionId, worst, cloud.connection, call)),
     ...(deps.gate ? { gate: deps.gate } : {}),
     ...(deps.client ? { client: deps.client } : {}),
     ...(deps.files ? { files: deps.files } : {}),

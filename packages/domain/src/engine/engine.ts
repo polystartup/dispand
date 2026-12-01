@@ -152,8 +152,9 @@ import {
 } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
-import { budgetHolds, type Hold, workspaceMonth } from "../spending/holds.ts";
-import { recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
+import { budgetHolds, callHeld, type Hold, workspaceMonth } from "../spending/holds.ts";
+import { recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
+import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -2163,8 +2164,9 @@ export class Engine {
       : (step.pendingAction ?? (step.status === "running" && (await undelivered()) ? { kind: "deliver" } : null));
     // An answer waits until no question of the step is pending; a resume carries what the session missed.
     if (!action || (action.kind === "deliver" && step.status !== "running")) return;
-    // Held at a budget that still holds it: it stays held, whoever woke it.
-    if (action.paused === "budget" && (await budgetHolds(this.db, step.id))) return;
+    // Held at a limit that still holds it: it stays held, whoever woke it.
+    const limited = action.paused === "budget" || action.paused === "jobLimit";
+    if (limited && (await budgetHolds(this.db, step.id))) return;
     const out: Out[] = [];
     const got = await this.db.transaction(async (tx) => {
       const got =
@@ -2179,11 +2181,11 @@ export class Engine {
           .set({ pendingAction: action })
           .where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, ACTIVE_STEP)));
       else if (action.kind !== "deliver") await pushStep(tx, step.id, out);
-      // Going on, with its slot or in the queue: no budget holds it any more.
-      if (action.paused === "budget") {
+      // Going on, with its slot or in the queue: no limit holds it any more.
+      if (limited) {
         const [going] = await tx
           .update(stepRuns)
-          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused'` })
+          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
           .where(eq(stepRuns.id, step.id))
           .returning();
         if (going) out.push({ type: "step", step: stepView(going) });
@@ -2195,31 +2197,40 @@ export class Engine {
   }
 
   /**
-   * Before a cloud session's model call (`CloudRunner`): false while a budget holds its step, which
-   * is then held as at any other check (`hold`), its slot given back mid-turn. Its turn goes on
-   * where it stopped once the budget lets it (`releaseBudgets`).
+   * Before a cloud session's model call (`CloudRunner`) that could cost up to `worst`: its worst
+   * case reserved for the runner's `connection` (`spending/reservations.ts`); "wait" while only
+   * other calls' reservations take the room; or "held": a limit has no room for it, and its step is
+   * held as at any other check (`hold`), its slot given back mid-turn, marked with what the call
+   * needs and sends (`call`). Its turn goes on where it stopped once the limit lets it (`releaseBudgets`).
    */
-  async mayCallModel(sessionId: string): Promise<boolean> {
+  async reserveCall(sessionId: string, worst: number, connection: string, call?: HeldCall): Promise<Gate> {
     const [step] = await this.db
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
-    if (!step || !(await budgetHolds(this.db, step.id))) return true;
+    if (!step) return { kind: "go", id: null };
+    const first = await this.db.transaction((tx) => decide(tx, step.id, worst, connection));
+    if (first.kind !== "held") return first;
     const out: Out[] = [];
-    const goes = await this.db.transaction(async (tx) => {
+    const gate = await this.db.transaction(async (tx): Promise<Gate> => {
       await lockRun(tx, step.runId);
       const [current] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
       // Ended meanwhile: no call goes.
-      if (!current || !OPEN_STEP.includes(current.status)) return false;
-      // Decided again under the step's lock, and the hold marks what was decided: a budget raised meanwhile lets the call go.
-      const budget = await budgetHolds(tx, step.id);
-      if (!budget) return true;
+      if (!current || !OPEN_STEP.includes(current.status)) return first;
+      // Decided again under the step's lock, and the hold marks what was decided: a limit raised meanwhile lets the call go.
+      // Read before any spending row is locked: the slot it gives back takes its harness's lock.
+      const held = await callHeld(tx, step.id, worst);
+      if (!held) {
+        const decided = await decide(tx, step.id, worst, connection);
+        // Held only once its budget's row was locked (a call settled meanwhile): asked again from the start.
+        return decided.kind === "held" ? { kind: "wait" } : decided;
+      }
       await release(tx, current, out, this.refused);
-      await this.hold(tx, step.id, { kind: "deliver" }, out, budget);
-      return false;
+      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, held.need, call);
+      return { kind: "held", ...held };
     });
     this.publish(out);
-    return goes;
+    return gate;
   }
 
   /**
@@ -2238,7 +2249,7 @@ export class Engine {
           workspaceId ? eq(runs.workspaceId, workspaceId) : undefined,
           activeRun,
           inArray(stepRuns.status, OPEN_STEP),
-          sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
+          sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
           eq(stepRuns.working, false),
           isNull(stepRuns.queuedAt),
         ),
@@ -2287,28 +2298,43 @@ export class Engine {
    * The root's paused, or a budget holds the step: what the step would do now waits, holding no
    * slot (given back, or out of the queue), in `pending_action`, done once the root goes on
    * (`goOn`) or the budget lets it (`releaseBudgets`). A resume already waiting stays: it carries
-   * the rest. A budget that holds it marks why (`paused: "budget"`), told once, as it newly holds it.
+   * the rest. A limit that holds it marks why (`paused`), told once, as it newly holds it, and what
+   * its next call needs and sends (`need`, `call`, from `reserveCall`), kept while the same limit holds it.
    */
-  private async hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], decided?: Hold | null) {
+  private async hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], decided?: Hold | null, need?: number, call?: HeldCall) {
     const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
     if (!step || !OPEN_STEP.includes(step.status)) return;
     // A chat message arriving during a turn: the turn goes on with its slot, given back at its end
     // (`turn-end`). A slot just handed for what the step waited to do (`pending_action` set) is no turn.
     const turning = action.kind === "deliver" && step.working && step.status === "running" && !!step.startDeliveredAt && !step.pendingAction;
     const budget = decided !== undefined ? decided : await budgetHolds(tx, stepId);
+    const same = budget && step.pendingAction?.paused === budget;
+    const needs = need ?? (same ? step.pendingAction?.need : undefined);
+    const sends = call ?? (same ? step.pendingAction?.call : undefined);
     // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
     if (!turning || budget) await release(tx, step, out, this.refused);
     const [held] = await tx
       .update(stepRuns)
-      .set({ pendingAction: { kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind, ...(budget ? { paused: budget } : {}) } })
+      .set({
+        pendingAction: {
+          kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind,
+          ...(budget ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}), ...(sends ? { call: sends } : {}) } : {}),
+        },
+      })
       .where(eq(stepRuns.id, stepId))
       .returning();
     spanEvent("engine.slot", { "dispand.slot.action": "hold", "dispand.step.id": stepId });
     if (!budget || step.pendingAction?.paused === budget) return;
     out.push({ type: "step", step: stepView(held!) });
+    if (budget === "jobLimit") {
+      const job = await jobLimitOf(tx, stepId);
+      await recordPaused(tx, stepId, budget, job ?? undefined);
+      if (job) await recordJobLimitReached(tx, stepId, job, needs ?? 0);
+      return;
+    }
     await recordPaused(tx, stepId, budget);
     const { spendingId, limitMicros } = await workspaceMonth(tx, (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id);
-    if (spendingId && limitMicros !== null) await recordReached(tx, spendingId, limitMicros);
+    if (spendingId && limitMicros !== null) await recordReached(tx, spendingId, limitMicros, needs);
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */

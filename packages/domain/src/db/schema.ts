@@ -616,7 +616,6 @@ export const spending = pgTable(
     periodStart: timestamp("period_start", { withTimezone: true }),
     periodEnd: timestamp("period_end", { withTimezone: true }),
     settledMicros: bigint("settled_micros", { mode: "number" }).notNull().default(0),
-    reservedMicros: bigint("reserved_micros", { mode: "number" }).notNull().default(0),
     reachedAt: timestamp("reached_at", { withTimezone: true }),
     topUpCents: bigint("top_up_cents", { mode: "number" }).notNull().default(0),
     toppedUpBy: text("topped_up_by").references(() => user.id, { onDelete: "set null" }),
@@ -627,6 +626,30 @@ export const spending = pgTable(
     index("spending_period_end_idx").on(t.periodEnd),
     oneOf(t.scope, SPENDING_SCOPES),
   ],
+);
+
+/**
+ * A model call under way, its worst case reserved against the spending row of the period it counts
+ * in (`spending/reservations.ts`): summed at use with the row's settled spend, so concurrent calls
+ * can't pass a budget together. Its step by value, with no key to a run's rows; `connection`: the
+ * process making the call. Deleted when the call is recorded, and when its process is gone.
+ */
+export const spendingReservations = pgTable(
+  "spending_reservations",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    spendingId: text("spending_id")
+      .notNull()
+      .references(() => spending.id, { onDelete: "cascade" }),
+    stepRunId: text("step_run_id").notNull(),
+    connection: text("connection").notNull(),
+    micros: bigint("micros", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("spending_reservations_spending_idx").on(t.spendingId), index("spending_reservations_step_idx").on(t.stepRunId)],
 );
 
 /**

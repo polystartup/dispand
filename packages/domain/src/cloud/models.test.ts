@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { contextBudget, listModels, ModelListError } from "./models.ts";
+import { capRefused, contextBudget, listModels, ModelListError, outputCap } from "./models.ts";
 
 const KEY = "sk-secret-0123456789";
 
@@ -68,4 +68,24 @@ test("a call's context budget follows the model's limit, less the answer's room 
   // Unknown (`gpt-4o` is 128k too): the default; an answer's room past half the limit counts as half.
   expect(contextBudget({ model: "llama-3.3-70b" })).toBe(89_600);
   expect(contextBudget({ model: "gpt-4o", maxTokens: 500_000 })).toBe(51_200);
+});
+
+test("every call's output cap: the harness's, else Anthropic's default, else the answer room its context leaves", () => {
+  expect(outputCap({ kind: "anthropic", model: "claude-opus-5-5", maxTokens: 8000 })).toBe(8000);
+  expect(outputCap({ kind: "anthropic", model: "claude-opus-5-5" })).toBe(64_000);
+  expect(outputCap({ kind: "openai", model: "o3" })).toBe(25_000);
+  expect(outputCap({ kind: "openai-compatible", model: "llama-3.3-70b" })).toBe(16_000);
+});
+
+test("a refused cap is told from other refusals by the provider's words", () => {
+  expect(capRefused({ status: 400, message: "max_tokens is too large: 16000. This model supports at most 8192 completion tokens." })).toBe(true);
+  expect(capRefused({ status: 400, message: "Invalid 'max_output_tokens': integer above maximum value." })).toBe(true);
+  expect(capRefused({ status: 400, message: "Unrecognized request argument supplied: stream_options" })).toBe(false);
+  expect(capRefused({ status: 429, message: "max_tokens per minute exceeded" })).toBe(false);
+  // A prompt too long names a maximum too, but no cap: the runner shrinks the prompt instead.
+  expect(capRefused({ status: 400, message: "This model's maximum context length is 128000 tokens. However, your messages resulted in 130123 tokens." })).toBe(
+    false,
+  );
+  expect(capRefused({ status: 400, message: "The input token count exceeds the maximum number of tokens allowed." })).toBe(false);
+  expect(capRefused({ status: 400, code: "context_length_exceeded", message: "max_tokens and the input exceed the model's maximum." })).toBe(false);
 });
