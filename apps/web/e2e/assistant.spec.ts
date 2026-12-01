@@ -29,6 +29,22 @@ test.afterAll(async () => {
   await model?.close();
 });
 
+// Firefox and WebKit stop the page a navigation leaves from loading at once, while that page still runs:
+// a lazy module cut short there makes TanStack Router's `lazyRouteComponent`, or the chat's
+// `reloadOncePerMinute` (`chunk-reload.ts`), reload that page over the test's `page.goto`, which then fails.
+// No spec here tests a missing chunk, so each top-level page answers both checks as already reloaded.
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => {
+    if (window !== window.top) return;
+    const getItem = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (this: Storage, key: string) {
+      if (key.startsWith("tanstack_router_reload:")) return "1";
+      if (key === "dispand-chunk-reload") return String(Date.now());
+      return getItem.call(this, key);
+    };
+  });
+});
+
 /** What the lawyer's run left for the studio's: the owner signs in again with these. */
 const ids = { cloud: "", assistant: "", platformSkill: "" };
 
@@ -43,23 +59,8 @@ async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
   return ((await res.json()) as { json: T }).json;
 }
 
-/**
- * `page.goto`, again when the app reloads the page under it: Playwright's Firefox and WebKit reload a page
- * once, with the dev server, when a module they asked for first was optimized meanwhile (`chunk-reload.ts`).
- * Firefox reports that reload as NS_BINDING_ABORTED or, mid-navigation, NS_ERROR_FAILURE.
- */
-async function visit(page: Page, url: string) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await page.goto(url);
-    } catch (error) {
-      if (attempt === 3 || !/interrupted|NS_BINDING_ABORTED|NS_ERROR_FAILURE/.test(String(error))) throw error;
-    }
-  }
-}
-
 async function signIn(page: Page) {
-  await visit(page, "/login");
+  await page.goto("/login");
   await hydrated(page);
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
@@ -844,7 +845,7 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   await context.addCookies([{ name: "page-cookie", value: "1", url: SERVER }]);
   const before = model!.requests.length;
   model!.script(use("artifact_show", { title: "Weekly tasks", format: "html", code: ARTIFACT }, "Here is the chart."), () => ({ text: "The chart is above." }));
-  const response = await visit(page, "/assistant?run=new");
+  const response = await page.goto("/assistant?run=new");
   // The page policy the frame inherits, as served: what the checks below rest on.
   expect(response!.headers()["content-security-policy"]).toContain("script-src 'self' 'unsafe-inline'");
   expect(response!.headers()["content-security-policy"]).toContain("style-src 'self' 'unsafe-inline'");
@@ -984,7 +985,7 @@ test("a running artifact expands to most of the window, follows the theme, and c
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);
   model!.script(use("artifact_show", { title: "Weekly tasks", format: "html", code: THEMED }, "Here is the chart."), () => ({ text: "The chart is above." }));
-  await visit(page, "/assistant?run=new");
+  await page.goto("/assistant?run=new");
   const chat = page.getByRole("region", { name: "Stem", exact: true });
   await chat.getByLabel("Message", { exact: true }).fill("Chart my week again.");
   await chat.getByRole("button", { name: "Send", exact: true }).click();
@@ -1079,7 +1080,7 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
   model!.script(use("jobs_show", { id: earlier.id }, "Here is that conversation."), use("jobs_show", { id: earlier.id }), () => ({
     text: "Both cards follow it.",
   }));
-  await visit(page, "/assistant?run=new");
+  await page.goto("/assistant?run=new");
   const chat = page.getByRole("region", { name: "Stem", exact: true });
   const box = chat.getByLabel("Message", { exact: true });
   await box.fill("Where is my chart conversation?");
@@ -1133,7 +1134,7 @@ test.describe("French browser", () => {
       data: { email: "ada@example.com", password: "correct horse battery" },
     });
     expect(login.ok()).toBe(true);
-    await visit(page, "/assistant?run=new");
+    await page.goto("/assistant?run=new");
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
     const chat = page.getByRole("region", { name: "Stem", exact: true });
     const box = chat.getByRole("textbox", { name: "Message", exact: true });
