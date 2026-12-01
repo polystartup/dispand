@@ -942,6 +942,8 @@ export const NOT_TOOLS: string[] = [
   // Spending: only a person who manages the workspace changes what agents may spend, never a Job;
   // agents read it through a tool of their own.
   "spending.workspace",
+  "spending.month",
+  "spending.job",
   "spending.prices",
   "spending.setBudget",
   "spending.setJobLimit",
