@@ -329,3 +329,24 @@ test("audit › two marks naming one budget are the same, whatever order JSONB k
   expect(sameBy({ scope: "agent", id: "a", period: "day", name: "Writer" }, { name: "Writer", id: "a", scope: "agent", period: "day" })).toBe(true);
   expect(sameBy({ scope: "agent", id: "a", period: "day" }, { scope: "agent", id: "a", period: "day", never: true })).toBe(false);
 });
+
+test("scopes › a step still held when its budget's period begins again is told reached for the new period, once", async () => {
+  const { context, harness, a } = await workspace();
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1 }, { context: { ...context, engine } });
+  const job = await step(context, harness.id, "job", { agentId: a });
+  // Marked as what holds it, in a month whose row was never told reached (the month the hold began in is over).
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } } })
+    .where(eq(stepRuns.id, job));
+  await bill(context, harness, job, 20_000);
+  for (const sweep of [1, 2]) {
+    expect(await engine.releaseBudgets(context.workspaceId), String(sweep)).toBe(0);
+    await engine.idle();
+  }
+  expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
+    "workspace",
+  ]);
+});

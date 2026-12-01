@@ -90,7 +90,7 @@ export async function limitsFor(
 }
 
 /** A budget's row in its current period: what it may spend (a top-up of the period added), what it settled, when the period ends. */
-export type PeriodState = { id: string | null; limitMicros: number; settledMicros: number; end: Date };
+export type PeriodState = { id: string | null; limitMicros: number; settledMicros: number; end: Date; reachedAt: Date | null };
 
 /** The row's key columns for a subject: the workspace's month has no period kind, an agent's and a Stem's rows have theirs. */
 export function rowOf(b: Applying) {
@@ -121,7 +121,7 @@ export async function periodState(
       .values({ id: newId("spend"), workspaceId, ...key, periodStart: p.start, periodEnd: p.end })
       .onConflictDoNothing();
   const query = db
-    .select({ id: spending.id, settled: spending.settledMicros, topUpCents: spending.topUpCents })
+    .select({ id: spending.id, settled: spending.settledMicros, topUpCents: spending.topUpCents, reachedAt: spending.reachedAt })
     .from(spending)
     .where(
       and(
@@ -139,6 +139,8 @@ export async function periodState(
     id: row?.id ?? null,
     limitMicros: (b.budget.cents + (row?.topUpCents ?? 0)) * MICROS_PER_CENT,
     settledMicros: row?.settled ?? 0,
+    // When this period was told reached (`recordReached`): a period it still holds after its reset is told again.
+    reachedAt: row?.reachedAt ?? null,
     end: p.end,
   };
 }

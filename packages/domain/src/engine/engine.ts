@@ -2287,7 +2287,7 @@ export class Engine {
     for (const { id, runId, sessionId, workspaceId: ws, mark } of held) {
       const holds = await heldBy(this.db, id);
       if (holds) {
-        await this.remark(id, ws, mark, holds);
+        await this.remark({ stepId: id, runId, workspaceId: ws }, mark, holds);
         continue;
       }
       resumed++;
@@ -2316,9 +2316,10 @@ export class Engine {
   /**
    * A step a limit still holds, but another than its mark names (its limit per Job raised while a
    * budget has no room, or another budget now the first): the mark follows what holds it, and a
-   * budget newly holding it is told reached, so the counts and the words read what holds it now.
+   * budget newly holding it is told reached, so the counts and the words read what holds it now; one
+   * still holding it in a period it was not yet told reached in (its reset came and went) is told then.
    */
-  private async remark(stepId: string, workspaceId: string, mark: PendingAction | null, holds: Held) {
+  private async remark({ stepId, runId, workspaceId }: { stepId: string; runId: string; workspaceId: string }, mark: PendingAction | null, holds: Held) {
     const first = holds.hold === "budget" ? holds.by[0]! : null;
     const by = first
       ? {
@@ -2327,7 +2328,12 @@ export class Engine {
           ...(exceeds(first, holds.hold === "budget" ? holds.need : 0) ? { never: true as const } : {}),
         }
       : undefined;
-    if (mark?.paused === holds.hold && sameBy(mark.by, by)) return;
+    if (mark?.paused === holds.hold && sameBy(mark.by, by)) {
+      // Its mark is right; a period that holds it but was never told reached (it began since) is told now.
+      if (holds.hold === "budget" && first && !holds.by[0]!.state.reachedAt)
+        this.publish([{ type: "reached", runId, workspaceId, budgets: [first], ...(mark.need !== undefined ? { need: mark.need } : {}) }]);
+      return;
+    }
     const [step] = await this.db
       .update(stepRuns)
       .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
