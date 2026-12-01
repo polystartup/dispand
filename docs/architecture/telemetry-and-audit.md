@@ -55,11 +55,12 @@
   by the writer, or its Job's run's), the person it is filed under (`owner_id`, set to null when
   that person is deleted: the row stays), who (`actor`: a person, a Job, an agent
   acting unattended outside a Job (a trigger's firing or poll, and the Job it makes; migration
-  0104 turned earlier scheduler rows for an agent into the agent's), or the scheduler (rows
-  written before that for no agent; nothing writes it now), plus `actor_agent_id` for the agent filter), the Job, the action (a closed list, `AuditAction` in
+  0104 turned earlier scheduler rows for an agent into the agent's), the scheduler (work no
+  person, Job or agent did: retention's, a budget's, and rows written before 0104 for no agent), or a
+  person's Stem (`stem`, below), plus `actor_agent_id` for the agent filter), the Job, the action (a closed list, `AuditAction` in
   `model.ts`), the resource (type and id), the result (`ok`, `refused`, `failed`), details and
   the trace id (`currentTraceId()` when written). Details are a strict Zod object of ids, names,
-  counts and kinds (an unknown key, or a kind or id that isn't shaped as one, throws), each
+  counts and kinds, and a budget's amounts (an unknown key, or a kind or id that isn't shaped as one, throws), each
   string cut at 200 characters and the whole at 2,000, any value equal to a secret the process
   opened dropped (`isOpenedSecret`, the check `telemetry/redact.ts` makes): the structure is the
   redaction. `recordAudit` writes in the transaction of the change it records, so a rolled-back
@@ -105,7 +106,28 @@
   each memory write (`memory.written`, see Memory): a Job's
   write leaves its call's row and this one, whose event id is the one the Jobs it fires name in
   their `job.created`. A runner session's calls of the runner's own MCP
-  servers never reach the server: their permission prompts are its Approvals' rows. `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
+  servers never reach the server: their permission prompts are its Approvals' rows. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
+  (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
+  limit per Job, the budget time zone or a model's prices; `via: stem` when their Stem applied a
+  proposal they approved, the person as the actor and no id of the Stem's chat or proposal),
+  `budget.warned` (80% of the workspace budget), `budget.reached`, `budget.answered`,
+  `budget.stopped` (Jobs stopped, items dropped), `budget.resumed` (`why`: a reset, a top-up, a raise
+  or a removal), `budget.jobLimitReached` and `budget.jobLimitAnswered`; and `job.paused` takes the
+  reasons `budget` and `jobLimit`. We decided amounts go in the Audit, since spending more is a grant
+  that must be traceable: they are a person's own settings, never content, so details hold amounts in
+  cents (`limit`, `spent`, of which `subscriptionUse`, `before`, `after`, `topUp`, `reserve`), a model's
+  four rates in millionths of a dollar (after, and `…Before`), the budget time zone (an IANA name
+  `Intl` knows), the period (`day`, `month`), the budget's `scope` (`workspace`, `agent`, `trigger`,
+  `stem`, `job`), and fixed words (`setting`, `why`, `answer`, `via`); the page shows amounts as
+  money, and subscription use apart. A person's Stem's work (`STEM_ACTIONS`: `job.paused`,
+  `budget.reached`, `budget.answered`, `budget.stopped`, `budget.resumed`) is recorded by the `stem`
+  actor, whichever budget holds it, and `recordAudit` writes such a row with no person
+  (`owner_id`), Job, agent, resource id, trace (a Job's rows share its trace) or amount, keeping only
+  `scope`, `reason`, `why`, `answer`, `period`, `jobs` and `items`, whatever its caller passed: what is
+  never stored can't be read back, and the page reads "A Stem's Job paused at its budget". So a
+  person finds their Stem's pauses on its chat and Job pages, not in the Audit, and nothing finds a
+  Stem's row by its Job. A change to Stem's budget setting is a person's ordinary `budget.set`.
+  `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
   `audit_list`, which gets only rows naming no table or one of its own; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
   action or family, resource, result and dates; `audit.traceUrl` gives the page

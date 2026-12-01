@@ -142,3 +142,56 @@ test("an agent actor files the row under its agent", async () => {
   expect(await rows(db)).toMatchObject([{ actor: { type: "agent", agentId: "agent_1" }, actorAgentId: "agent_1" }]);
   await expect(recordAudit(db, entry({ actor: { type: "agent" } as never }))).rejects.toThrow();
 });
+
+test("a Stem's row is written with no person, Job, agent, resource id, trace or amount, whatever its writer passes", async () => {
+  const context = await ownerContext();
+  const { runId } = await jobIdentity(context);
+  const telemetry = await captureTelemetry();
+  onTestFinished(telemetry.stop);
+  const everything = {
+    ownerId: context.ownerId,
+    actor: { type: "stem" } as const,
+    agentId: "agent_stem",
+    resource: { type: "job" as const, id: runId },
+    details: {
+      reason: "budget",
+      scope: "workspace",
+      period: "month" as const,
+      jobs: 1,
+      items: 2,
+      limit: 5000,
+      spent: 5012,
+      subscriptionUse: 12,
+      userId: context.ownerId,
+      agentId: "agent_stem",
+      agentName: "Stem",
+      triggerId: "trg_1",
+      triggerName: "Morning mail",
+    },
+  };
+  await tracer("test").startActiveSpan("work", async (span) => {
+    await recordAudit(context.db, { ...everything, workspaceId: context.workspaceId, jobId: runId, action: "job.paused" });
+    // With only its Job given, the row still finds its workspace, and keeps no Job.
+    await recordAudit(context.db, { ...everything, jobId: runId, action: "budget.reached" });
+    span.end();
+  });
+  const rows = await context.db.select().from(audit).where(eq(audit.workspaceId, context.workspaceId)).orderBy(asc(audit.id));
+  const stem = rows.filter((r) => r.actor.type === "stem");
+  expect(stem.map((r) => r.action)).toEqual(["job.paused", "budget.reached"]);
+  for (const row of stem) {
+    expect(row).toMatchObject({ ownerId: null, actorAgentId: null, jobId: null, resourceType: "job", resourceId: null, traceId: null });
+    expect(row.details).toEqual({ reason: "budget", scope: "workspace", period: "month", jobs: 1, items: 2 });
+    for (const named of [runId, context.ownerId, "agent_stem", "trg_1", "Morning mail"]) expect(JSON.stringify(row)).not.toContain(named);
+  }
+});
+
+test("a Stem's actor records only its work, and a person's change to Stem's budget is an ordinary row", async () => {
+  const db = await owner();
+  for (const action of ["budget.set", "job.created", "budget.jobLimitReached"] as const)
+    await expect(recordAudit(db, entry({ actor: { type: "stem" }, action, resource: { type: "budget" } }))).rejects.toThrow();
+  const details = { scope: "stem", setting: "budget", period: "day", before: 500, after: 1000 } as const;
+  await recordAudit(db, entry({ jobId: null, action: "budget.set", resource: { type: "budget" }, details }));
+  expect(await rows(db)).toMatchObject([
+    { ownerId: "user_1", actor: { type: "user", userId: "user_1" }, action: "budget.set", resourceType: "budget", details },
+  ]);
+});

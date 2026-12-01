@@ -155,3 +155,28 @@ test("a row of the built-in agent says so, so the page shows its label rather th
   const [row] = (await call(router.audit.list, {}, { context })).rows;
   expect(row).toMatchObject({ agentName: "Assistant", agentBuiltIn: "assistant" });
 });
+
+test("the Budgets family lists budget rows only, and a Stem's rows by their actor", async () => {
+  const context = await ownerContext();
+  const base = { workspaceId: context.workspaceId, ownerId: null, agentId: null } as const;
+  await recordAudit(context.db, {
+    ...base,
+    actor: { type: "scheduler" },
+    action: "budget.reached",
+    resource: { type: "budget" },
+    details: { scope: "workspace", limit: 5000, spent: 5000 },
+  });
+  await recordAudit(context.db, {
+    ...base,
+    actor: { type: "stem" },
+    action: "job.paused",
+    resource: { type: "job" },
+    details: { reason: "budget", scope: "stem" },
+  });
+  await recordAudit(context.db, { ...base, actor: { type: "scheduler" }, action: "job.skipped", resource: { type: "trigger", id: "trg_1" } });
+  expect((await call(router.audit.list, { action: "budget" }, { context })).rows.map((r) => r.action)).toEqual(["budget.reached"]);
+  expect((await call(router.audit.list, { resourceType: "budget" }, { context })).rows.map((r) => r.action)).toEqual(["budget.reached"]);
+  expect((await call(router.audit.list, { actorType: "stem" }, { context })).rows).toMatchObject([
+    { action: "job.paused", actor: { type: "stem" }, agentName: null, actorName: null, byYou: false },
+  ]);
+});
