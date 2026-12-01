@@ -22,6 +22,14 @@ test("runners.create › returns the pair command for this server, and the runne
   expect(created.pairCommand).toContain("--server https://dispand.test ");
 });
 
+test("runners.setup › gives a manager the same setup before any runner exists, and creates none", async () => {
+  const context = { ...(await ownerContext()), commit: "0123456789abcdef0123456789abcdef01234567" };
+  const { runnerId, pairingCode, ...created } = await call(router.runners.create, { name: "Workstation" }, { context });
+  expect(await call(router.runners.setup, undefined, { context })).toEqual(created);
+  expect((await context.db.select({ id: runners.id }).from(runners)).map((r) => r.id)).toEqual([runnerId]);
+  expect(pairingCode).toMatch(/^[A-Z0-9]{8}$/);
+});
+
 test("pairing code works once", async () => {
   const context = await ownerContext();
   const created = await call(router.runners.create, { name: "Workstation" }, { context });

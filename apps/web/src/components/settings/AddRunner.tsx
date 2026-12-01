@@ -16,7 +16,9 @@ import { CopyField, FormField } from "./parts.tsx";
  */
 const raw = (ref: string) => `https://raw.githubusercontent.com/polystartup/dispand/${ref}/deploy/runner`;
 const docs = (ref: string) => `https://github.com/polystartup/dispand/blob/${ref}/deploy/runner`;
-export const TARGETS = ["vm", "compose", "aws", "azure", "gcp", "oracle", "digitalocean", "linode", "images"] as const;
+// shortcut: the VM images (`deploy/runner/images/`) are left out until a release carries runner.qcow2 and
+// runner.ova; add "images" back then, linked to that release (no setup file of `ref` holds them).
+export const TARGETS = ["vm", "compose", "aws", "azure", "gcp", "oracle", "digitalocean", "linode"] as const;
 type Target = (typeof TARGETS)[number];
 
 /**
@@ -27,14 +29,17 @@ const userData = (RAW: string, image: string, bash = "/usr/bin/env bash") =>
   `#!${bash}\nset -euo pipefail\ncurl -fsSL ${RAW}/cloud-init.sh | DISPAND_RUNNER_IMAGE=${image} bash`;
 
 /**
- * Creates a runner, shows how to set up a machine for it on each target, its single-use pairing
- * code and the command that pairs it there, then waits for it to come online (polling
+ * Shows how to set up a machine for a new runner on each target, then, once the manager names it,
+ * creates the runner and its single-use pairing code (it expires in 15 minutes: issued only once the
+ * machine is up) with the command that pairs it there, and waits for it to come online (polling
  * `runners.list` every 2 s). Nothing it links to carries the code or this server's address.
  */
 export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: string) => void; onCancel: () => void }) {
-  const { t } = useTranslation("harnesses");
+  const { t } = useTranslation(["harnesses", "common"]);
+  const setup = useQuery(orpc.runners.setup.queryOptions());
+  const [target, setTarget] = useState<Target>("vm");
   const [name, setName] = useState("");
-  const [created, setCreated] = useState<{ runnerId: string; pairingCode: string; pairCommand: string; image: string; ref: string } | null>(null);
+  const [created, setCreated] = useState<{ runnerId: string; pairingCode: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const createRunner = useMutation(orpc.runners.create.mutationOptions());
 
@@ -47,36 +52,108 @@ export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: s
     }
   }
 
-  if (created) {
-    const { ref: gitRef, ...rest } = created;
-    return <Setup {...rest} gitRef={gitRef} onConnected={onConnected} onCancel={onCancel} />;
-  }
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void create();
-      }}
-    >
-      <FormField label={t("addRunner.name")} htmlFor="runner-name" hint={t("addRunner.nameHint")}>
-        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-        <Input id="runner-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus />
-      </FormField>
-      {error && (
-        <p role="alert" className="text-[13px] text-danger">
-          {error}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={createRunner.isPending || !name.trim()}>
-          {t("addRunner.create")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          {t("addRunner.back")}
-        </Button>
+  const back = (
+    <Button type="button" variant="ghost" onClick={onCancel}>
+      {t("addRunner.back")}
+    </Button>
+  );
+  if (!setup.data)
+    return (
+      <div className="space-y-4">
+        {setup.isError ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {t("addRunner.setupFailed")}
+          </p>
+        ) : (
+          <p className="text-[14px] text-faint">{t("common:loading")}</p>
+        )}
+        {back}
       </div>
-    </form>
+    );
+  const { image, ref: gitRef, pairCommand } = setup.data;
+  // The VMs' login users aren't in the docker group; a Compose host's is.
+  const sudo = target === "compose" ? "" : "sudo ";
+
+  return (
+    <div className="space-y-5">
+      <section className="space-y-3" aria-labelledby="runner-setup">
+        <h3 id="runner-setup" className="text-[15px] font-medium">
+          {t("addRunner.setUp")}
+        </h3>
+        <p className="text-[14px] text-muted">
+          <Trans t={t} i18nKey="addRunner.imageText" values={{ image }} components={[<code className="break-all font-mono text-[12.5px] text-fg" />]} />
+        </p>
+        <RadioGroup.Root aria-label={t("addRunner.target")} value={target} onValueChange={(v) => setTarget(v as Target)} className="flex flex-wrap gap-2">
+          {TARGETS.map((key) => (
+            <RadioGroup.Item
+              key={key}
+              value={key}
+              className="min-h-9 rounded-full border border-line px-3 text-[13.5px] text-muted hover:text-fg data-[state=checked]:border-primary data-[state=checked]:bg-soft data-[state=checked]:font-medium data-[state=checked]:text-fg"
+            >
+              {t(`addRunner.${key}.label`)}
+            </RadioGroup.Item>
+          ))}
+        </RadioGroup.Root>
+        <TargetSteps target={target} image={image} gitRef={gitRef} />
+      </section>
+      <section className="space-y-3" aria-labelledby="runner-pair">
+        <h3 id="runner-pair" className="text-[15px] font-medium">
+          {t("addRunner.pair")}
+        </h3>
+        {created ? (
+          <>
+            <p className="text-[14px] text-muted">{t("addRunner.codeText")}</p>
+            <CopyField label={t("addRunner.code")} value={created.pairingCode} />
+            <p className="text-[14px] text-muted">{t("addRunner.pairText")}</p>
+            <CopyField label={t("addRunner.pairCommand")} value={`${sudo}${pairCommand}`} />
+            <p className="text-[14px] text-muted">{t("addRunner.modelKeyText")}</p>
+            <CopyField
+              label={t("addRunner.modelKey")}
+              value={`${sudo}docker exec -it dispand-runner dispand-runner model-key anthropic && ${sudo}docker restart dispand-runner`}
+            />
+          </>
+        ) : (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
+          >
+            <p className="text-[14px] text-muted">{t("addRunner.pairIntro")}</p>
+            <FormField label={t("addRunner.name")} htmlFor="runner-name" hint={t("addRunner.nameHint")}>
+              <Input id="runner-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+            </FormField>
+            {error && (
+              <p role="alert" className="text-[13px] text-danger">
+                {error}
+              </p>
+            )}
+            <Button type="submit" disabled={createRunner.isPending || !name.trim()}>
+              {t("addRunner.create")}
+            </Button>
+          </form>
+        )}
+      </section>
+      {created && <Waiting runnerId={created.runnerId} onConnected={onConnected} />}
+      {back}
+    </div>
+  );
+}
+
+/** Waits for the new runner to come online, then hands it over. */
+function Waiting({ runnerId, onConnected }: { runnerId: string; onConnected: (runnerId: string) => void }) {
+  const { t } = useTranslation("harnesses");
+  const { data } = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 2000 }));
+  const online = data?.some((r) => r.id === runnerId && r.status === "online") ?? false;
+  useEffect(() => {
+    if (online) onConnected(runnerId);
+  }, [online, onConnected, runnerId]);
+  return (
+    <p role="status" className="flex items-center gap-2 text-[14px] text-muted">
+      <Loader2 size={15} className="animate-spin" aria-hidden />
+      {t("addRunner.waiting")}
+    </p>
   );
 }
 
@@ -196,15 +273,6 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
         },
         { note: t("addRunner.linode.noButton") },
       ];
-    case "images":
-      return [
-        { link: t("addRunner.images.download"), href: "https://github.com/polystartup/dispand/releases/latest" },
-        { text: t("addRunner.images.text") },
-        {
-          label: t("addRunner.images.userData"),
-          value: `#cloud-config\nusers:\n  - name: dispand\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    ssh_authorized_keys: ["<your SSH public key>"]\nwrite_files:\n  - path: /etc/dispand-runner/image\n    content: ${image}`,
-        },
-      ];
   }
 }
 
@@ -218,7 +286,6 @@ const README: Record<Target, string> = {
   oracle: "oracle/README.md",
   digitalocean: "digitalocean/README.md",
   linode: "linode/README.md",
-  images: "images/README.md",
 };
 
 function TargetSteps({ target, image, gitRef }: { target: Target; image: string; gitRef: string }) {
@@ -231,12 +298,7 @@ function TargetSteps({ target, image, gitRef }: { target: Target; image: string;
             {part.text}
           </p>
         ) : "value" in part ? (
-          <div key={i} className="space-y-1">
-            <p aria-hidden className="text-[13px] font-medium text-muted">
-              {part.label}
-            </p>
-            <CopyField label={part.label} value={part.value} />
-          </div>
+          <CopyField key={i} label={part.label} value={part.value} />
         ) : "link" in part ? (
           <Out key={i} href={part.href} button={part.button}>
             {part.link}
@@ -248,78 +310,6 @@ function TargetSteps({ target, image, gitRef }: { target: Target; image: string;
         ),
       )}
       <Out href={`${docs(gitRef)}/${README[target]}`}>{t("addRunner.readme")}</Out>
-    </div>
-  );
-}
-
-function Setup(props: {
-  runnerId: string;
-  pairingCode: string;
-  pairCommand: string;
-  image: string;
-  /** The commit of the setup files (`runners.create`'s `ref`). */
-  gitRef: string;
-  onConnected: (runnerId: string) => void;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation("harnesses");
-  const [target, setTarget] = useState<Target>("vm");
-  const { data } = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 2000 }));
-  const online = data?.some((r) => r.id === props.runnerId && r.status === "online") ?? false;
-  const { onConnected, runnerId } = props;
-  useEffect(() => {
-    if (online) onConnected(runnerId);
-  }, [online, onConnected, runnerId]);
-
-  return (
-    <div className="space-y-5">
-      <section className="space-y-3" aria-labelledby="runner-setup">
-        <h3 id="runner-setup" className="text-[15px] font-medium">
-          {t("addRunner.setUp")}
-        </h3>
-        <p className="text-[14px] text-muted">
-          <Trans
-            t={t}
-            i18nKey="addRunner.imageText"
-            values={{ image: props.image }}
-            components={[<code className="break-all font-mono text-[12.5px] text-fg" />]}
-          />
-        </p>
-        <RadioGroup.Root aria-label={t("addRunner.target")} value={target} onValueChange={(v) => setTarget(v as Target)} className="flex flex-wrap gap-2">
-          {TARGETS.map((key) => (
-            <RadioGroup.Item
-              key={key}
-              value={key}
-              className="min-h-9 rounded-full border border-line px-3 text-[13.5px] text-muted hover:text-fg data-[state=checked]:border-primary data-[state=checked]:bg-soft data-[state=checked]:font-medium data-[state=checked]:text-fg"
-            >
-              {t(`addRunner.${key}.label`)}
-            </RadioGroup.Item>
-          ))}
-        </RadioGroup.Root>
-        <TargetSteps target={target} image={props.image} gitRef={props.gitRef} />
-      </section>
-      <section className="space-y-3" aria-labelledby="runner-pair">
-        <h3 id="runner-pair" className="text-[15px] font-medium">
-          {t("addRunner.pair")}
-        </h3>
-        <p className="text-[14px] text-muted">{t("addRunner.codeText")}</p>
-        <CopyField label={t("addRunner.code")} value={props.pairingCode} />
-        <p className="text-[14px] text-muted">{t("addRunner.pairText")}</p>
-        {/* The VMs' login users aren't in the docker group; a Compose host's is. */}
-        <CopyField label={t("addRunner.pairCommand")} value={target === "compose" ? props.pairCommand : `sudo ${props.pairCommand}`} />
-        <p className="text-[14px] text-muted">{t("addRunner.modelKeyText")}</p>
-        <CopyField
-          label={t("addRunner.modelKey")}
-          value={`${target === "compose" ? "" : "sudo "}docker exec -it dispand-runner dispand-runner model-key anthropic && ${target === "compose" ? "" : "sudo "}docker restart dispand-runner`}
-        />
-      </section>
-      <p role="status" className="flex items-center gap-2 text-[14px] text-muted">
-        <Loader2 size={15} className="animate-spin" aria-hidden />
-        {t("addRunner.waiting")}
-      </p>
-      <Button type="button" variant="ghost" onClick={props.onCancel}>
-        {t("addRunner.back")}
-      </Button>
     </div>
   );
 }
