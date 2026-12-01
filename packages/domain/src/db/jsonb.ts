@@ -14,13 +14,16 @@ export type Paused = z.infer<typeof Paused>;
 
 /**
  * What a step does once it holds a slot: its session's start, the answers and chat messages that
- * wait for it (`deliver`), or its lost session's resume, which carries those too. `need`: held at a
- * limit, the worst case of the call it would make, in millionths of a dollar: it goes on once that fits.
+ * wait for it (`deliver`), or its lost session's resume, which carries those too. Held at a limit:
+ * `need`, the worst case of the call it would make, in millionths of a dollar, as it was told; and
+ * `call`, what that call sends (its estimated input, its output cap, its model), priced again at each
+ * check, so it goes on once it fits at the price then in force (`spending/holds.ts`).
  */
 export const PendingAction = z.object({
   kind: z.enum(["start", "deliver", "resume"]),
   paused: Paused.optional(),
   need: z.number().int().nonnegative().optional(),
+  call: z.object({ tokens: z.number().int().nonnegative(), cap: z.number().int().nonnegative(), model: z.string().max(256) }).optional(),
 });
 export type PendingAction = z.infer<typeof PendingAction>;
 

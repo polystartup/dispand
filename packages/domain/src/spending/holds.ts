@@ -1,10 +1,12 @@
 import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { agents, harnesses, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
-import { jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
+import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
+import { priceOf } from "./prices.ts";
+import { jobLimitOf, RESERVATION_TTL_MS, worstCase } from "./reservations.ts";
 
 // Whether a budget holds work, read at use from the limits in force and the period's totals: nothing
 // stores "held" to keep in sync. A step marked `paused` is only told so; the sweep that releases it
@@ -71,13 +73,28 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
  */
 export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date()): Promise<Hold | null> {
   const [step] = await db
-    .select({ workspaceId: runs.workspaceId, harnessId: stepRuns.harnessId, placement: stepRuns.placement, pendingAction: stepRuns.pendingAction })
+    .select({
+      workspaceId: runs.workspaceId,
+      harnessId: stepRuns.harnessId,
+      kind: harnesses.kind,
+      placement: stepRuns.placement,
+      pendingAction: stepRuns.pendingAction,
+    })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
     .where(eq(stepRuns.id, stepId));
   if (!step?.harnessId || step.placement?.kind === "personal") return null;
   const paused = step.pendingAction?.paused;
-  const need = paused === "budget" || paused === "jobLimit" ? (step.pendingAction?.need ?? 0) : 0;
+  const call = step.pendingAction?.call;
+  // Its next call at the price in force now: a model priced or marked free meanwhile lets it go.
+  const cloud = step.kind && (CLOUD_KINDS as readonly string[]).includes(step.kind) ? (step.kind as CloudKind) : null;
+  const need =
+    paused !== "budget" && paused !== "jobLimit"
+      ? 0
+      : call && cloud
+        ? worstCase(await priceOf(db, { id: step.harnessId, kind: cloud }, call.model), call.tokens, call.cap)
+        : (step.pendingAction?.need ?? 0);
   if (paused === "jobLimit") {
     const job = await jobLimitOf(db, stepId);
     if (job && job.spentMicros + need > job.limitMicros) return "jobLimit";

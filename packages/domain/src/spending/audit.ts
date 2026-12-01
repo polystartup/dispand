@@ -108,17 +108,18 @@ export async function recordReached(tx: Tx, spendingId: string, limitMicros: num
 }
 
 /**
- * A Job, or a workflow run's agent step, held at its limit per Job: `budget.jobLimitReached`, with
- * the limit, what it spent and what its next call could cost (`needMicros`). Told once per pause,
- * from the step's mark, as `job.paused` is. Chats and a person's Stem's Jobs have no such limit.
+ * A Job held at its limit per Job: `budget.jobLimitReached`, with the limit, what it spent and what
+ * its next call could cost (`needMicros`). Told once per pause, from the step's mark, as `job.paused`
+ * is. Chats and a person's Stem's Jobs have no such limit.
  */
 export async function recordJobLimitReached(tx: Tx, stepId: string, job: JobSpend, needMicros: number): Promise<void> {
   const [run] = await tx
-    .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId })
+    .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId, source: runs.source })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(eq(stepRuns.id, stepId));
-  if (!run) return;
+  // A workflow run's step writes none, as it writes no `job.paused`: the run is its person's.
+  if (run?.source !== "agent") return;
   await recordAudit(tx, {
     workspaceId: run.workspaceId,
     ownerId: run.ownerId,

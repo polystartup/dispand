@@ -154,7 +154,7 @@ import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, Streamed
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Hold, workspaceMonth } from "../spending/holds.ts";
 import { recordJobLimitReached, recordPaused, recordReached, recordResumed, type ResumedWhy } from "../spending/audit.ts";
-import { decide, type Gate, jobLimitOf } from "../spending/reservations.ts";
+import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -2185,7 +2185,7 @@ export class Engine {
       if (limited) {
         const [going] = await tx
           .update(stepRuns)
-          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need'` })
+          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call'` })
           .where(eq(stepRuns.id, step.id))
           .returning();
         if (going) out.push({ type: "step", step: stepView(going) });
@@ -2201,9 +2201,9 @@ export class Engine {
    * case reserved for the runner's `connection` (`spending/reservations.ts`); "wait" while only
    * other calls' reservations take the room; or "held": a limit has no room for it, and its step is
    * held as at any other check (`hold`), its slot given back mid-turn, marked with what the call
-   * needs. Its turn goes on where it stopped once the limit lets it (`releaseBudgets`).
+   * needs and sends (`call`). Its turn goes on where it stopped once the limit lets it (`releaseBudgets`).
    */
-  async reserveCall(sessionId: string, worst: number, connection: string): Promise<Gate> {
+  async reserveCall(sessionId: string, worst: number, connection: string, call?: HeldCall): Promise<Gate> {
     const [step] = await this.db
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)
@@ -2226,7 +2226,7 @@ export class Engine {
         return decided.kind === "held" ? { kind: "wait" } : decided;
       }
       await release(tx, current, out, this.refused);
-      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, held.need);
+      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, held.need, call);
       return { kind: "held", ...held };
     });
     this.publish(out);
@@ -2299,16 +2299,18 @@ export class Engine {
    * slot (given back, or out of the queue), in `pending_action`, done once the root goes on
    * (`goOn`) or the budget lets it (`releaseBudgets`). A resume already waiting stays: it carries
    * the rest. A limit that holds it marks why (`paused`), told once, as it newly holds it, and what
-   * its next call needs (`need`, from `reserveCall`), kept while the same limit holds it.
+   * its next call needs and sends (`need`, `call`, from `reserveCall`), kept while the same limit holds it.
    */
-  private async hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], decided?: Hold | null, need?: number) {
+  private async hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], decided?: Hold | null, need?: number, call?: HeldCall) {
     const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
     if (!step || !OPEN_STEP.includes(step.status)) return;
     // A chat message arriving during a turn: the turn goes on with its slot, given back at its end
     // (`turn-end`). A slot just handed for what the step waited to do (`pending_action` set) is no turn.
     const turning = action.kind === "deliver" && step.working && step.status === "running" && !!step.startDeliveredAt && !step.pendingAction;
     const budget = decided !== undefined ? decided : await budgetHolds(tx, stepId);
-    const needs = need ?? (budget && step.pendingAction?.paused === budget ? step.pendingAction.need : undefined);
+    const same = budget && step.pendingAction?.paused === budget;
+    const needs = need ?? (same ? step.pendingAction?.need : undefined);
+    const sends = call ?? (same ? step.pendingAction?.call : undefined);
     // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
     if (!turning || budget) await release(tx, step, out, this.refused);
     const [held] = await tx
@@ -2316,7 +2318,7 @@ export class Engine {
       .set({
         pendingAction: {
           kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind,
-          ...(budget ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}) } : {}),
+          ...(budget ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}), ...(sends ? { call: sends } : {}) } : {}),
         },
       })
       .where(eq(stepRuns.id, stepId))

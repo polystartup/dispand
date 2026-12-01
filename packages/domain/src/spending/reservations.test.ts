@@ -222,6 +222,28 @@ test("job limit › a Job pauses before a call that could pass $5, and a reset d
   expect(model.inputs).toHaveLength(7);
 });
 
+test("job limit › a Job held for a model with no price goes on once a manager prices it", async () => {
+  const context = await ownerContext();
+  // No price: counted at the dearest list rates, so a 30,000-token cap alone could pass $5.
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "", maxTokens: 30_000 } as never,
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
+  const model = fakeModel(say("Done."));
+  const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
+  await vi.waitFor(async () => expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit"));
+  expect(model.inputs).toHaveLength(0);
+  await call(
+    router.spending.setPrice,
+    { harnessId: harness.id, model: "m", price: { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 } },
+    { context: withEngine },
+  );
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+  expect(model.inputs).toHaveLength(1);
+});
+
 test("job limit › a chat, a person's Stem's Job and a step on a person's own subscription have no limit per Job", async () => {
   const { context, harness, agent } = await workspace(1);
   const stem = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context });

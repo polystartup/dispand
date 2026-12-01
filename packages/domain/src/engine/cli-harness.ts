@@ -277,7 +277,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
   const cloud: CloudRunner = new CloudRunner(db, secrets, {
     tools,
     claimTurn: (sessionId): Promise<boolean> => inSessionRun(sessionId, () => engine.claimCloudTurn(sessionId)),
-    reserve: (sessionId, worst): Promise<Gate> => inSessionRun(sessionId, () => engine.reserveCall(sessionId, worst, cloud.connection)),
+    reserve: (sessionId, worst, call): Promise<Gate> => inSessionRun(sessionId, () => engine.reserveCall(sessionId, worst, cloud.connection, call)),
     ...(deps.gate ? { gate: deps.gate } : {}),
     ...(deps.client ? { client: deps.client } : {}),
     ...(deps.files ? { files: deps.files } : {}),

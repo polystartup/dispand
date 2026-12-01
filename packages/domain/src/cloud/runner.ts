@@ -51,7 +51,7 @@ import {
 import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
 import { priceOf } from "../spending/prices.ts";
-import { type Gate, releaseReservation, releaseStepReservations, worstCase } from "../spending/reservations.ts";
+import { type Gate, type HeldCall, releaseReservation, releaseStepReservations, worstCase } from "../spending/reservations.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -230,8 +230,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly client: (h: ClientHarness) => ModelClient;
   private readonly tools: ToolCaller;
   private readonly claimTurn: (sessionId: string) => Promise<boolean>;
-  /** Asked before each model call with its worst case: reserved, wait, or held, the engine then holding the session's step (`Engine.reserveCall`). */
-  private readonly reserve: (sessionId: string, worst: number) => Promise<Gate>;
+  /** Asked before each model call with its worst case and what it sends: reserved, wait, or held, the engine then holding the session's step (`Engine.reserveCall`). */
+  private readonly reserve: (sessionId: string, worst: number, call: HeldCall) => Promise<Gate>;
   /** Aborted, then replaced, as a model call of this process ends: the calls waiting for room ask again at once. */
   private settled = new AbortController();
   /** Asked at every entry and for each session recovery finds (`PlaceGate.drives`); without one, nothing is asked. */
@@ -248,7 +248,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       client?: (h: ClientHarness) => ModelClient;
       files?: FileStore;
       claimTurn?: (sessionId: string) => Promise<boolean>;
-      reserve?: (sessionId: string, worst: number) => Promise<Gate>;
+      reserve?: (sessionId: string, worst: number, call: HeldCall) => Promise<Gate>;
       gate?: PlaceGate;
     },
   ) {
@@ -719,7 +719,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const price = await priceOf(this.db, { id: row.harnessId, kind: harness.kind }, harness.model);
       // An endpoint that doesn't charge is sent no cap but the harness's own.
       if (price.free) harness = { ...harness, free: true };
-      const gate = await this.reserve(id, worstCase(price, fit.tokens, outputCap(harness)));
+      const cap = outputCap(harness);
+      const gate = await this.reserve(id, worstCase(price, fit.tokens, cap), { tokens: fit.tokens, cap, model: harness.model });
       if (gate.kind !== "go") {
         // Waiting for room, as at a retry, then made again from the session's loop: the harness,
         // its key and its price are read again, so a harness a manager changed meanwhile is used.

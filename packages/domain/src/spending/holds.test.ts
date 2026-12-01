@@ -70,9 +70,14 @@ test("a call made once the budget is reached is never sent: the step is held, no
   const model = fakeModel(paid, paid, paid, paid, paid, say("Done."));
   const { engine, workflow, context } = await setup(model, 25);
   const runId = await engine.startRun(workflow.id);
-  // $0.30 spent, past the $0.25: the fourth call never reaches the provider, and its worst case is kept as what it needs.
+  // $0.30 spent, past the $0.25: the fourth call never reaches the provider; its worst case is kept as what it needs, with what it sends.
   await vi.waitFor(async () =>
-    expect((await noteStep(engine, runId)).pendingAction).toEqual({ kind: "deliver", paused: "budget", need: expect.any(Number) as number }),
+    expect((await noteStep(engine, runId)).pendingAction).toEqual({
+      kind: "deliver",
+      paused: "budget",
+      need: expect.any(Number) as number,
+      call: { tokens: expect.any(Number) as number, cap: 16_000, model: "m" },
+    }),
   );
   await engine.idle();
   expect(model.inputs).toHaveLength(3);

@@ -3,6 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, spendingReservations, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
+import type { PendingAction } from "../db/jsonb.ts";
 import type { Hold } from "./holds.ts";
 import { limitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
@@ -39,6 +40,9 @@ export function worstCase(price: Price, inputTokens: number, outputCap: number):
   const r = price.long && input > price.long.above ? price.long.rates : price.rates;
   return Math.ceil((input * Math.max(r.input, r.cacheRead, r.cacheWrite) + outputCap * r.output) / 1_000_000);
 }
+
+/** What a held call sends, priced again at each check of its hold (`PendingAction.call`). */
+export type HeldCall = NonNullable<PendingAction["call"]>;
 
 /** What a call may do now: go, its worst case reserved (`id`, null with no budget to reserve on); wait for other calls to settle; or be held. */
 export type Gate = { kind: "go"; id: string | null } | { kind: "wait" } | { kind: "held"; hold: Hold; need: number };
