@@ -216,6 +216,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly client: (h: ClientHarness) => ModelClient;
   private readonly tools: ToolCaller;
   private readonly claimTurn: (sessionId: string) => Promise<boolean>;
+  /** Asked before each model call: false while a budget holds the session's step, which the engine then holds (`Engine.mayCallModel`). */
+  private readonly mayCall: (sessionId: string) => Promise<boolean>;
   /** Asked at every entry and for each session recovery finds (`PlaceGate.drives`); without one, nothing is asked. */
   private readonly gate: PlaceGate | undefined;
 
@@ -230,6 +232,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       client?: (h: ClientHarness) => ModelClient;
       files?: FileStore;
       claimTurn?: (sessionId: string) => Promise<boolean>;
+      mayCall?: (sessionId: string) => Promise<boolean>;
       gate?: PlaceGate;
     },
   ) {
@@ -238,6 +241,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.files = deps.files;
     this.client = deps.client ?? ((h) => createModelClient(h));
     this.claimTurn = deps.claimTurn ?? (async () => true);
+    this.mayCall = deps.mayCall ?? (async () => true);
   }
 
   onEvent(h: Handler): void {
@@ -565,6 +569,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!found) return;
       const row = found.row;
       const call = nextCall(row.items);
+      // Held at a budget before its next model call: the loop lets go; the turn goes on where it stopped once released.
+      if (!call && !(await this.mayCall(id))) return;
       await cancellable(execution.controller.signal, () =>
         inJobTrace(found, () => (call ? this.handleCall(row, call, execution) : this.trackedModelCall(row, found.workspaceId, execution))),
       );

@@ -9,6 +9,7 @@ import { messageRow } from "./message-parts.ts";
 import { refusedRun } from "./roots.ts";
 import { give, type Refused } from "./slots.ts";
 import { type Out, type RunRow, type StepRow, stepView } from "./views.ts";
+import { budgetHolds } from "../spending/holds.ts";
 
 // Reads and writes of a run's step rows that need nothing of the engine but the database.
 
@@ -141,9 +142,9 @@ export function expectRunLocked(tx: Tx, runId: string): void {
 }
 
 /** `rootGoing`, with the run's root locked (`lockRootOf`): a chat message and a checkpoint are decided one after the other. */
-export async function rootGoingLocked(tx: Tx, runId: string, refused: Refused): Promise<boolean> {
+export async function rootGoingLocked(tx: Tx, runId: string, refused: Refused, stepId?: string): Promise<boolean> {
   const root = await lockRootOf(tx, runId);
-  return (!root || root.state === "going") && !(await refusedRun(tx, runId, refused));
+  return (!root || root.state === "going") && !(await refusedRun(tx, runId, refused)) && !(stepId && (await budgetHolds(tx, stepId)));
 }
 
 /** A Job carries its own definition; a workflow run reads the version it started on. */

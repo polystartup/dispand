@@ -129,6 +129,10 @@ export const METRICS = {
   "dispand.spending.cost": ["dispand.harness.kind"],
   // Ledger rows and past periods' spending rows the Audit's sweep deleted (`audit/sweep.ts`).
   "dispand.spending.swept": [],
+  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`).
+  "dispand.spending.pauses": ["dispand.pause.reason"],
+  "dispand.spending.reached": ["dispand.spending.scope"],
+  "dispand.spending.resumed": ["dispand.spending.why"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
   // The instrumentations' own (`apps/web/telemetry-preload.mjs`): methods, codes and peers, never a path or a query.

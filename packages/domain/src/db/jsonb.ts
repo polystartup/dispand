@@ -5,8 +5,8 @@ import { BUNDLES, type TableScope } from "../platform/bundles.ts";
 // JSONB columns the engine acts on: one schema each gives the column's type (`schema.ts`) and the
 // check where the engine acts on a stored value, so a writer and a reader can't drift.
 
-/** Why an action can't spend its subscription now (`runners/grants.ts`). */
-export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant"]);
+/** Why an action can't spend its subscription now (`runners/grants.ts`), or `budget`: a budget holds its model calls (`spending/holds.ts`). */
+export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant", "budget"]);
 export type Paused = z.infer<typeof Paused>;
 
 /**
