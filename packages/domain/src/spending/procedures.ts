@@ -5,6 +5,8 @@ import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
+import { readableRun } from "../workspace/access.ts";
+import { jobCost, monthReads } from "./reads.ts";
 import {
   budgetZone,
   type Change,
@@ -43,6 +45,16 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
 
 /** The workspace's limits and its month, as members read them. */
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
+
+/** This month by agent, Stem, harness and model, and the workspace's budget and limit per Job rows, under the visibility rule (`reads.ts`). */
+const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, context.actorId, now(context)));
+
+/** What one Job spent, by kind, and its limit per Job: only a run the reader may open. */
+const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
+  const cost = await jobCost(context.db, context.access.workspaceId, input.runId, readableRun({ db: context.db, job: context.job, ownerId: context.actorId }));
+  if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+  return cost;
+});
 
 /** Its cloud harnesses' models with their prices. */
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
@@ -99,4 +111,4 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
-export const spending = { workspace, prices, setBudget, setJobLimit, setTimeZone, setPrice };
+export const spending = { workspace, month, job, prices, setBudget, setJobLimit, setTimeZone, setPrice };
