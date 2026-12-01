@@ -504,8 +504,10 @@
   a step on its person's own subscription at $0, moving no budget and never held. Once a report or a
   turn start is committed, its step's limits are asked in a transaction of their own, on the totals
   every session's reports moved (`enforceCli`; a replay of the event asks them again, recording
-  nothing twice): with no room left under the limit per Job, or under the budget after what cloud
-  calls reserved, the step is held (`holdCli`: `paused` with `need` 1, nothing left) and its session
+  nothing twice): with no room left for anything more under its limit per Job or its workspace's
+  budget, by what was settled (`callHeld` with 1 µ$, the question every release asks too, so a step
+  released is one it wouldn't hold again; a cloud call's reservation holds no CLI session, which
+  reserves nothing itself), the step is held (`holdCli`: `paused` with `need` 1) and its session
   told (`session.interrupt` with `hold`). While held, each report, turn start or reconnect tells it
   again (a runner may have missed it). The session cuts its turns and says so with a `held` turn-end
   once nothing of it runs (a subagent's last calls reported): it is stopped then, never mid-call (a
@@ -515,7 +517,9 @@
   prompt; one it ran is in its transcript as well, so the agent may see it twice. A turn its CLI
   started by itself after the hold (a background agent ending) is cut as it starts and ends held
   again. A CLI killed without a clean exit restores older totals when it resumes, so its first calls
-  then go uncounted (the runner subtracts what it reported). Telemetry: `dispand.spending.cli_holds`,
+  then go uncounted (the runner subtracts what it reported). A report that sums several calls (a
+  Claude Code turn's subagent calls, which come only in its totals) is priced as one call, so past a
+  model's long-context threshold it is counted at the long rates: an over-count we accept for now. Telemetry: `dispand.spending.cli_holds`,
   `engine.cli` span events.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a

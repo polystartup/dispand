@@ -154,7 +154,7 @@ import {
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
-import { cliHeld, type CliStep, countHold, recordReport } from "../spending/cli.ts";
+import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
 import {
   byOf,
   type HeldBy,
@@ -3412,9 +3412,11 @@ export class Engine {
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
       if (!step || !OPEN_STEP.includes(step.status) || step.sessionId !== sessionId) return null;
       if (heldAtLimit(step)) return step.pendingAction!.paused as Hold;
-      const decided = await cliHeld(tx, step.id);
-      if (decided) await this.holdCli(tx, step, decided, out);
-      return decided;
+      // Room for nothing more, by what was settled: what every release asks too (`budgetHolds`, need 1), so a step
+      // released is one this wouldn't hold again. A cloud call's reservation doesn't hold it: it reserves nothing itself.
+      const held = await callHeld(tx, step.id, 1);
+      if (held) await this.holdCli(tx, step, held.hold, out);
+      return held?.hold ?? null;
     });
     this.publish(out);
     if (reason) this.sendHold(stepId, sessionId, runnerId, reason);

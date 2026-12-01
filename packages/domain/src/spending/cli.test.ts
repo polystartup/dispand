@@ -129,7 +129,7 @@ test("cli › a Codex usage update counts once, even replayed", async () => {
   );
 });
 
-test("cli › two CLI sessions and one cloud call on one budget never spend the same leftover", async () => {
+test("cli › a cloud call's reservation holds no CLI session, what was settled does, and a held one stays held while nothing is left", async () => {
   const w = await workspace("claude-code", 100);
   const a = await job(w);
   const b = await job(w);
@@ -148,8 +148,12 @@ test("cli › two CLI sessions and one cloud call on one budget never spend the 
   await w.context.db.insert(stepRuns).values({ id: "step_cloud", runId: "run_cloud", nodeId: "cloud", status: "running", harnessId: w.harnessId });
   const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", 450_000, "cloud_1"));
   expect(gate.kind).toBe("go");
-  // $0.10 more leaves $0.40 settled-wise, but the cloud call keeps its room: the second session is held.
+  // $0.10 more leaves $0.40 settled: a CLI session reserves nothing, and isn't held on another call's reservation
+  // (a release reads what was settled: held so, it would be released at once, and held again as it resumed).
   await b.emit(usage(SONNET, { output: 10_000 }));
+  expect(w.fake.holds).toEqual([]);
+  // $0.40 more leaves nothing: held.
+  await b.emit(usage(SONNET, { output: 40_000 }));
   expect(w.fake.holds).toEqual([[b.sessionId, "budget"]]);
   // And the first one's next turn is cut as it starts.
   await a.emit({ type: "turn-end", turnId: "first" });
@@ -158,6 +162,24 @@ test("cli › two CLI sessions and one cloud call on one budget never spend the 
     [b.sessionId, "budget"],
     [a.sessionId, "budget"],
   ]);
+  // Ended, the held session isn't started again while nothing is left, by its own end or a release.
+  await b.emit({ type: "turn-end", turnId: "first", held: true });
+  await b.emit({ type: "session-ended" });
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  expect(await b.step()).toMatchObject({ working: false, pendingAction: { paused: "budget" }, resumeAfterSession: { sessionId: b.sessionId, ended: true } });
+  expect(w.fake.starts).toHaveLength(2);
+});
+
+test("cli › a CLI session past its limit per Job is held there", async () => {
+  const w = await workspace("claude-code", 10_000);
+  const j = await job(w);
+  // $10 of the $5 a Job may spend, well under the $100 budget.
+  await j.emit(usage(SONNET, TEN_DOLLARS));
+  expect(w.fake.holds).toEqual([[j.sessionId, "jobLimit"]]);
+  expect(await j.step()).toMatchObject({ pendingAction: { kind: "resume", paused: "jobLimit" } });
+  // A raise of the budget doesn't release it.
+  await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  expect(await j.step()).toMatchObject({ pendingAction: { paused: "jobLimit" } });
 });
 
 test("cli › a report delayed past midnight counts in the period it arrives in", async () => {
@@ -172,17 +194,26 @@ test("cli › a report delayed past midnight counts in the period it arrives in"
   expect((await ledger(w.context))[0]?.at.toISOString()).toBe("2027-01-01T00:00:05.000Z");
 });
 
-test("cli › a step on its person's own subscription costs $0, keeps its tokens and holds no budget", async () => {
+test("cli › a step on its person's own subscription costs $0, keeps its tokens and is never held, even with nothing left", async () => {
   const w = await workspace("claude-code", 100);
   const j = await job(w);
   await w.context.db
     .update(stepRuns)
     .set({ placement: { kind: "personal", enrollmentId: "enr_1", actorId: w.context.ownerId } })
     .where(eq(stepRuns.id, j.stepId));
+  // Another Job spends the whole budget.
+  const spent = await job(w);
+  await spent.emit(usage(SONNET, ONE_DOLLAR));
+  expect(w.fake.holds).toEqual([[spent.sessionId, "budget"]]);
+  // Past the limit per Job too, by its tokens' list price: still nothing to hold.
   await j.emit(usage(SONNET, TEN_DOLLARS, { login: "plan" }));
-  expect(await ledger(w.context)).toMatchObject([{ outputTokens: 1_000_000, costMicros: 0, personal: true, planLogin: true }]);
-  expect(await settled(w.context)).toBe(0);
-  expect(w.fake.holds).toEqual([]);
+  await j.emit({ type: "turn-end", turnId: "first" });
+  await j.emit({ type: "turn-start", turnId: "second", interruptible: false });
+  expect((await ledger(w.context)).filter((c) => c.stepRunId === j.stepId)).toMatchObject([
+    { outputTokens: 1_000_000, costMicros: 0, personal: true, planLogin: true },
+  ]);
+  expect(await settled(w.context)).toBe(1_000_000);
+  expect(w.fake.holds).toEqual([[spent.sessionId, "budget"]]);
   expect((await j.step()).pendingAction).toBeNull();
 });
 
