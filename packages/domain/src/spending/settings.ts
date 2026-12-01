@@ -162,7 +162,8 @@ export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Ch
 export async function budgetZone(db: Db, zone: string, now: Date): Promise<string | null> {
   if (!knownTimezone(zone)) return null;
   const named = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
-  if (!/^[A-Za-z]/.test(named)) return null;
+  // A place's zone ("Europe/Paris") or UTC, as the Audit keeps it: no offset, no abbreviation ("CET").
+  if (named !== "UTC" && !/^[A-Za-z][^/]*\//.test(named)) return null;
   // Every period is cut in the database, which must know it too.
   return periodOf(db, "month", named, now).then(
     () => named,
