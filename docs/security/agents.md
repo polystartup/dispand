@@ -227,7 +227,7 @@
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
 - **No agent changes what the workspace may spend.** Its monthly budget, its limit per Job, Stem's
-  budget, each agent's budget and limit per Job, the budget time zone and its models' prices are written only by a person who manages the
+  budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written only by a person who manages the
   workspace, from their own session: every write of `spending/procedures.ts` refuses a Job
   (`notJob`), even one whose person manages it, and no tool or proposal makes one.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
