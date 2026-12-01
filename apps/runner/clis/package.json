@@ -3,6 +3,6 @@
   "private": true,
   "description": "The Codex version both runner images install (apps/runner/Dockerfile, apps/runner/worker/Dockerfile). Claude Code is installed at the runner's first start instead (claude-code/).",
   "dependencies": {
-    "@openai/codex": "0.171.0"
+    "@openai/codex": "0.172.0"
   }
 }
