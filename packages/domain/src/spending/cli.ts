@@ -1,5 +1,5 @@
 import type { HarnessEvent, HoldReason } from "@dispand/runner-protocol";
-import type { Db, Tx } from "../db/client.ts";
+import type { Tx } from "../db/client.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { meter } from "../telemetry/index.ts";
 import { recordCall } from "./ledger.ts";
@@ -27,7 +27,7 @@ export type CliStep = { id: string; harnessId: string; kind: CliKind; personal: 
 export async function recordReport(tx: Tx, step: CliStep, report: Usage, at: Date): Promise<void> {
   for (const m of report.models)
     // A savepoint in the event's transaction: the ledger's one path, which moves the period's total with each call.
-    await recordCall(tx as unknown as Db, {
+    await recordCall(tx, {
       stepRunId: step.id,
       at,
       harness: { id: step.harnessId, kind: PROVIDER[step.kind] },
