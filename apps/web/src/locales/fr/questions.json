@@ -500,7 +500,7 @@
       "text": "Ses agents peuvent désormais dépenser jusqu’à {{budget}} par mois, et {{jobLimit}} par Job. Quand une limite est atteinte, le travail se met en pause ; rien n’est perdu."
     },
     "warned": {
-      "title": "Cet espace de travail a utilisé 80 % de son budget de {{month}}",
+      "title": "Cet espace de travail a utilisé 80 % de son budget pour {{month}}",
       "text": "{{amount}} jusqu’ici. À {{limit}}, tout son travail mesuré se met en pause jusqu’au {{date}}."
     }
   }

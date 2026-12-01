@@ -215,6 +215,15 @@ test("80% opens one notice a month, with no push, and writes budget.warned; an a
   expect(send).not.toHaveBeenCalled();
 });
 
+test("a month that passes its whole budget at once opens no 80% notice: its budget is reached, which its own item tells", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(10.5);
+  expect(await notices(context)).toEqual([]);
+  expect(await context.db.select().from(audit).where(eq(audit.action, "budget.warned"))).toEqual([]);
+});
+
 test("acknowledging a notice records the person as its actor; a Job can't, and nobody acknowledges it twice", async () => {
   const context = await ownerContext();
   const now = new Date();

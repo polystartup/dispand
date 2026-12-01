@@ -181,6 +181,8 @@ test("when your failures can't be read, the Inbox says so instead of saying noth
   fake.questions.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([]);
   fake.runs.failures.mockRejectedValue(new Error("offline"));
+  // Notices read fine: only the failures could not be.
+  fake.questions.notices.mockResolvedValue([]);
   const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>

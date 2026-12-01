@@ -172,19 +172,28 @@ export async function openWarnedFor(db: Db, stepRunId: string): Promise<boolean>
  * Agent and trigger budgets send none.
  */
 export async function openWarned(db: Db, workspaceId: string, now = new Date()): Promise<boolean> {
+  /** Past 80% and not yet reached: once reached, its budget's own item tells it (`budget.reached`). */
+  const warns = (m: { settledMicros: number; limitMicros: number | null; reached: boolean }) =>
+    m.limitMicros !== null && !m.reached && m.settledMicros * 5 >= m.limitMicros * 4;
   const month = await workspaceMonth(db, workspaceId, now);
-  if (month.limitMicros === null || month.spendingId === null || month.settledMicros * 5 < month.limitMicros * 4) return false;
+  if (!warns(month) || month.spendingId === null) return false;
   const spendingId = month.spendingId;
+  const told = async (q: Db | Tx) =>
+    (
+      await q
+        .select({ id: questions.id })
+        .from(questions)
+        .where(noticeOf("warned", sql`${questions.spendingId} = ${spendingId}`))
+    ).length > 0;
+  // Told this month already: every later call stops here, taking no lock.
+  if (await told(db)) return false;
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, spendingId)).for("update");
-    if (!row) return false;
-    const [told] = await tx
-      .select({ id: questions.id })
-      .from(questions)
-      .where(noticeOf("warned", sql`${questions.spendingId} = ${spendingId}`));
-    if (told) return false;
+    if (!row || (await told(tx))) return false;
+    // Read again under the lock: a raise, a removal or a top-up committed meanwhile may have moved it out of 80%.
     const read = await workspaceSpending(tx, workspaceId, now);
-    if (read.month.limitMicros === null) return false;
+    if (read.month.limitMicros === null || !warns({ settledMicros: read.month.spentMicros, limitMicros: read.month.limitMicros, reached: read.month.reached }))
+      return false;
     const { start, end, limitMicros, estimatedMicros, subscriptionMicros, spentMicros } = read.month;
     const payload = {
       kind: "notice",
