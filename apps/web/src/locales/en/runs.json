@@ -66,7 +66,8 @@
     "approver": "Paused: the person who answered can no longer answer",
     "worker": "Paused: its worker is gone",
     "grant": "Paused: its grant ended mid-turn; it goes on once its worker is gone",
-    "budget": "Paused: the workspace reached its monthly budget"
+    "budget": "Paused: the workspace reached its monthly budget",
+    "jobLimit": "Paused: it reached its limit per Job"
   },
   "work": {
     "title": "Your work",

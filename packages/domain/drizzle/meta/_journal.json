@@ -1051,6 +1051,13 @@
       "when": 1796100691755,
       "tag": "0149_spending_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1796104529006,
+      "tag": "0150_spending_reservations",
+      "breakpoints": true
     }
   ]
 }

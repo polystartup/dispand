@@ -11,8 +11,8 @@ import {
   type ModelTurn,
   type Usage,
 } from "./model-client.ts";
+import { outputCap } from "./models.ts";
 
-const DEFAULT_MAX_TOKENS = 64_000;
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 // Messages API. No `temperature`: API version 2026-10-21 refuses sampling parameters; `effort`
@@ -38,7 +38,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
       const stream = client.messages.stream(
         {
           model: h.model,
-          max_tokens: h.maxTokens ?? DEFAULT_MAX_TOKENS,
+          max_tokens: outputCap(h),
           ...(system ? { system } : {}),
           messages: toMessages(items),
           ...(tools.length > 0

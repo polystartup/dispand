@@ -30,8 +30,29 @@ export const DEFAULT_CONTEXT_LIMIT = 128_000;
  * spare, since tokens are estimated, not counted.
  */
 export function contextBudget(h: { model: string; maxTokens?: number }): number {
-  const limit = CONTEXT_LIMITS.find(([pattern]) => pattern.test(h.model))?.[1] ?? DEFAULT_CONTEXT_LIMIT;
+  const limit = contextLimit(h.model);
   return Math.floor((limit - Math.min(h.maxTokens ?? limit / 8, limit / 2)) * 0.8);
+}
+
+const contextLimit = (model: string) => CONTEXT_LIMITS.find(([pattern]) => pattern.test(model))?.[1] ?? DEFAULT_CONTEXT_LIMIT;
+
+/** What Anthropic's client asks a call to write at most when the harness sets nothing. */
+const ANTHROPIC_DEFAULT_OUTPUT = 64_000;
+
+/**
+ * The most a call may write, sent with every call so its worst case is bounded (and reserved:
+ * `spending/reservations.ts`): the harness's max tokens; else Anthropic's default, or the answer room
+ * `contextBudget` keeps on the others (an eighth of the model's limit). A provider that refuses a
+ * default cap is asked again without it (`openai-chat.ts`, `openai-responses.ts`).
+ */
+export function outputCap(h: { kind: CloudKind; model: string; maxTokens?: number }): number {
+  if (h.maxTokens) return h.maxTokens;
+  return h.kind === "anthropic" ? ANTHROPIC_DEFAULT_OUTPUT : Math.floor(contextLimit(h.model) / 8);
+}
+
+/** Whether `err` is a provider refusing a request's output cap: the request is made again without it. */
+export function capRefused(err: { status?: number; message: string }): boolean {
+  return err.status === 400 && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(err.message);
 }
 
 export type ModelOption = { id: string; label: string };

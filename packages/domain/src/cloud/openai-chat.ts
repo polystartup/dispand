@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { fileInput, parseArgs, type ChatFile, type ChatItem, type ClientDeps, type ClientHarness, type ModelClient, type ModelTurn } from "./model-client.ts";
+import { capRefused, outputCap } from "./models.ts";
 import { openAIClient } from "./openai-responses.ts";
 
 type Message = OpenAI.Chat.ChatCompletionMessageParam;
@@ -8,15 +9,19 @@ type Assistant = OpenAI.Chat.ChatCompletionAssistantMessageParam;
 // Chat Completions on any OpenAI-compatible server (base URL required, key optional). The
 // assistant message is rebuilt from the stream and replayed as such.
 
-// The servers that refused `stream_options` (some strict gateways do), by base URL and model: asked without it from then on, as a client is made per call.
+// The servers that refused `stream_options` (some strict gateways do), or a default output cap, by
+// base URL and model: asked without it from then on, as a client is made per call.
 const refusesUsage = new Set<string>();
+const refusesCap = new Set<string>();
 
 export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClient {
   const client = openAIClient(h, h.baseUrl ?? "", deps);
   const server = JSON.stringify([h.baseUrl ?? "", h.model]);
+  // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
+  const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
     async turn({ system, items, tools, signal, onText, onUsage }) {
-      const create = (withUsage: boolean) =>
+      const create = (withUsage: boolean, withCap: boolean) =>
         client.chat.completions.create(
           {
             model: h.model,
@@ -27,17 +32,26 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
               ? { tools: tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })) }
               : {}),
             ...(h.temperature !== undefined ? { temperature: h.temperature } : {}),
-            ...(h.maxTokens ? { max_tokens: h.maxTokens } : {}),
+            ...(withCap ? { max_tokens: cap } : {}),
           },
           { signal },
         );
       // Retried on what this request sent: another turn may have learned of the refusal meanwhile.
-      const withUsage = !refusesUsage.has(server);
-      const stream = await create(withUsage).catch((err: unknown) => {
-        if (!withUsage || !(err instanceof OpenAI.APIError) || err.status !== 400 || !/stream_options|include_usage/i.test(err.message)) throw err;
-        refusesUsage.add(server);
-        return create(false);
-      });
+      const send = (withUsage: boolean, withCap: boolean): Promise<Awaited<ReturnType<typeof create>>> =>
+        create(withUsage, withCap).catch((err: unknown) => {
+          if (!(err instanceof OpenAI.APIError)) throw err;
+          if (withUsage && err.status === 400 && /stream_options|include_usage/i.test(err.message)) {
+            refusesUsage.add(server);
+            return send(false, withCap);
+          }
+          // A default cap the server refuses (one past the model's own most): asked again without it; a harness's own stays.
+          if (withCap && !h.maxTokens && capRefused(err)) {
+            refusesCap.add(server);
+            return send(withUsage, false);
+          }
+          throw err;
+        });
+      const stream = await send(!refusesUsage.has(server), cap !== undefined && !(refusesCap.has(server) && !h.maxTokens));
       let text = "";
       let refusal = "";
       let finish: string | null = null;

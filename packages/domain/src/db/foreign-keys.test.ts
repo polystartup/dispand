@@ -84,6 +84,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "skill_packages.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
   "skills.package_id → skill_packages": ["child", "the package's skills"],
   "spending_limits.agent_id → agents": ["written", "an agent's limits take the agent's workspace"],
+  "spending_reservations.spending_id → spending": ["written", "decide: the step's workspace's spending row"],
   "step_runs.harness_id → harnesses": ["checked", "agentHarnesses, sessionHarness"],
   "step_runs.run_id → runs": ["child", "the run's steps"],
   "tables.parent_field_id → fields": ["written", "a field of the table itself"],

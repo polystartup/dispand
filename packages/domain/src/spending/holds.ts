@@ -1,15 +1,16 @@
-import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, spending, stepRuns, workspaces } from "../db/schema.ts";
+import { runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { limitsOf } from "./limits.ts";
+import { jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
 
 // Whether a budget holds work, read at use from the limits in force and the period's totals: nothing
-// stores "held" to keep in sync. A step marked `paused: "budget"` is only told so; the sweep that
-// releases it (`Engine.releaseBudgets`) asks here again.
+// stores "held" to keep in sync. A step marked `paused` is only told so; the sweep that releases it
+// (`Engine.releaseBudgets`) asks here again.
 
-/** Why a budget holds a step's work. */
-export type Hold = "budget";
+/** Why a limit holds a step's work: a budget, or its limit per Job (`spending/reservations.ts`). */
+export type Hold = "budget" | "jobLimit";
 
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
@@ -34,24 +35,80 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
     );
   const limitMicros = budget ? (budget.cents + (row?.topUpCents ?? 0)) * MICROS_PER_CENT : null;
   const settledMicros = row?.settled ?? 0;
-  return { spendingId: row?.id ?? null, limitMicros, settledMicros, reached: limitMicros !== null && settledMicros >= limitMicros };
+  // The worst case of the smallest call it holds (`need`): while that doesn't fit, it holds all its work.
+  const [held] =
+    limitMicros === null
+      ? []
+      : await db
+          .select({ need: sql<string | null>`min((${stepRuns.pendingAction}->>'need')::bigint)` })
+          .from(stepRuns)
+          .innerJoin(runs, eq(runs.id, stepRuns.runId))
+          .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ["running", "waiting"]), sql`${stepRuns.pendingAction}->>'paused' = 'budget'`));
+  const need = held?.need == null ? null : Number(held.need);
+  return {
+    spendingId: row?.id ?? null,
+    limitMicros,
+    settledMicros,
+    // Reached when its settled spend leaves no room for the next call it holds.
+    reached: limitMicros !== null && (settledMicros >= limitMicros || (need !== null && settledMicros + need > limitMicros)),
+    need,
+  };
 }
 
 /**
- * Whether a budget holds the step's model calls now: its workspace's month is spent. A step with no
- * harness makes none, and one on its person's own subscription costs nothing, so neither is held.
+ * Whether a limit holds the step's model calls now: its workspace's month is spent, or, once its
+ * limit per Job held it, its next call (`need`) still doesn't fit under it. A step with no harness
+ * makes none, and one on its person's own subscription costs nothing, so neither is held.
  */
 export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date()): Promise<Hold | null> {
+  const [step] = await db
+    .select({ workspaceId: runs.workspaceId, harnessId: stepRuns.harnessId, placement: stepRuns.placement, pendingAction: stepRuns.pendingAction })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(eq(stepRuns.id, stepId));
+  if (!step?.harnessId || step.placement?.kind === "personal") return null;
+  if (step.pendingAction?.paused === "jobLimit") {
+    const job = await jobLimitOf(db, stepId);
+    if (job && job.spentMicros + (step.pendingAction.need ?? 0) > job.limitMicros) return "jobLimit";
+  }
+  return (await workspaceMonth(db, step.workspaceId, now)).reached ? "budget" : null;
+}
+
+/**
+ * Whether a limit has no room for a call of `worst` after what was settled, read without locking
+ * anything: its limit per Job, else its workspace's budget. The engine asks it, under the step's
+ * lock, before it locks any spending row (`Engine.reserveCall`), so giving back the step's slot
+ * never takes a harness lock after one.
+ */
+export async function callHeld(db: Db | Tx, stepId: string, worst: number, now = new Date()): Promise<{ hold: Hold; need: number } | null> {
   const [step] = await db
     .select({ workspaceId: runs.workspaceId, harnessId: stepRuns.harnessId, placement: stepRuns.placement })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(eq(stepRuns.id, stepId));
   if (!step?.harnessId || step.placement?.kind === "personal") return null;
-  return (await workspaceMonth(db, step.workspaceId, now)).reached ? "budget" : null;
+  const job = await jobLimitOf(db, stepId);
+  if (job && job.spentMicros + worst > job.limitMicros) return { hold: "jobLimit", need: worst };
+  const { limitMicros, settledMicros } = await workspaceMonth(db, step.workspaceId, now);
+  return limitMicros !== null && (settledMicros >= limitMicros || settledMicros + worst > limitMicros) ? { hold: "budget", need: worst } : null;
 }
 
-/** The workspaces with a step a budget held, read under SYSTEM from ids only: where the release sweep looks (`Engine.releaseBudgets`). */
+/** The workspaces with a reservation older than any call, read under SYSTEM from ids and times only: where the tick releases them. */
+export function staleReservationScopes(db: Db, now: Date): Promise<Scope[]> {
+  return inScope(SYSTEM, () =>
+    db
+      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+      .from(spendingReservations)
+      .innerJoin(workspaces, eq(workspaces.id, spendingReservations.workspaceId))
+      .where(sql`${spendingReservations.createdAt} < ${new Date(now.getTime() - RESERVATION_TTL_MS).toISOString()}::timestamptz`),
+  );
+}
+
+/**
+ * The workspaces with a step a limit held, read under SYSTEM from ids only: where the release sweep
+ * looks (`Engine.releaseBudgets`). One held at its limit per Job is looked at too: no reset lets it
+ * go, but a budget may hold it as well once its limit is raised.
+ */
 export function heldScopes(db: Db): Promise<Scope[]> {
   return inScope(SYSTEM, () =>
     db
@@ -59,6 +116,6 @@ export function heldScopes(db: Db): Promise<Scope[]> {
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
-      .where(sql`${stepRuns.pendingAction}->>'paused' = 'budget'`),
+      .where(sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`),
   );
 }

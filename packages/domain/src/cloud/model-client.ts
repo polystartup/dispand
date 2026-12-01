@@ -50,7 +50,8 @@ export interface ModelClient {
   turn(input: TurnInput): Promise<ModelTurn>;
 }
 
-export type ClientHarness = CloudHarnessConfig & { apiKey?: string };
+/** `free`: the model's price says its endpoint doesn't charge (`spending/prices.ts`): no default output cap is sent. */
+export type ClientHarness = CloudHarnessConfig & { apiKey?: string; free?: true };
 export type ClientDeps = { fetch?: typeof fetch };
 
 // Whether providers accept this schema with `strict: true`: every object lists all its properties

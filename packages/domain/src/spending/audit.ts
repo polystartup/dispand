@@ -19,8 +19,14 @@ const toCents = (micros: number) => Math.ceil(micros / 10_000);
 /** Why held work went on: its period reset, or its budget was raised, removed or topped up. */
 export type ResumedWhy = "reset" | "raise" | "removal" | "top-up";
 
-/** A step newly held by a budget: its Job's `job.paused`. A person's Stem's names no one. A workflow run's step writes none, as no workflow step does. */
-export async function recordPaused(tx: Tx, stepId: string, reason: Hold): Promise<void> {
+/** A Job's limit per Job and what it spent, in millionths of a dollar (`spending/reservations.ts`). */
+export type JobSpend = { limitMicros: number; spentMicros: number };
+
+/**
+ * A step newly held by a budget, or by its limit per Job (`job`): its Job's `job.paused`. A
+ * person's Stem's names no one. A workflow run's step writes none, as no workflow step does.
+ */
+export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: JobSpend): Promise<void> {
   const [run] = await tx
     .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId, source: runs.source, builtIn: agents.builtIn })
     .from(stepRuns)
@@ -31,7 +37,9 @@ export async function recordPaused(tx: Tx, stepId: string, reason: Hold): Promis
   counts.counter("dispand.spending.pauses", { description: "Steps a budget held" }).add(1, { "dispand.pause.reason": reason });
   emitLog("spending", "info", "step held at a budget", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
   if (run.source !== "agent") return;
-  const details = { reason, scope: "workspace" } as const;
+  const details = job
+    ? ({ reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } as const)
+    : ({ reason, scope: "workspace" } as const);
   if (run.builtIn === "assistant") {
     await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: null, actor: { type: "stem" }, action: "job.paused", resource: { type: "job" }, details });
     return;
@@ -51,9 +59,10 @@ export async function recordPaused(tx: Tx, stepId: string, reason: Hold): Promis
 /**
  * The workspace's budget, of `limitMicros`, reached in the period of spending row `spendingId`:
  * claimed once on the row (`reached_at`), so however many steps it holds, it is told once per
- * period, with its amounts by kind and the Jobs it holds then.
+ * period, with its amounts by kind, what the next call could cost (`needMicros`, when a call was
+ * held) and the Jobs it holds then.
  */
-export async function recordReached(tx: Tx, spendingId: string, limitMicros: number): Promise<boolean> {
+export async function recordReached(tx: Tx, spendingId: string, limitMicros: number, needMicros?: number | null): Promise<boolean> {
   const [claimed] = await tx
     .update(spending)
     .set({ reachedAt: sql`now()` })
@@ -89,12 +98,38 @@ export async function recordReached(tx: Tx, spendingId: string, limitMicros: num
       limit: toCents(limitMicros),
       spent: toCents(claimed.settled),
       subscriptionUse: toCents(Number(plan?.micros ?? 0)),
+      ...(needMicros != null ? { reserve: toCents(needMicros) } : {}),
       jobs: held?.n ?? 0,
     },
   });
   counts.counter("dispand.spending.reached", { description: "Budgets reached, once per period" }).add(1, { "dispand.spending.scope": "workspace" });
   emitLog("spending", "info", "budget reached", { "dispand.spending.scope": "workspace" });
   return true;
+}
+
+/**
+ * A Job, or a workflow run's agent step, held at its limit per Job: `budget.jobLimitReached`, with
+ * the limit, what it spent and what its next call could cost (`needMicros`). Told once per pause,
+ * from the step's mark, as `job.paused` is. Chats and a person's Stem's Jobs have no such limit.
+ */
+export async function recordJobLimitReached(tx: Tx, stepId: string, job: JobSpend, needMicros: number): Promise<void> {
+  const [run] = await tx
+    .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(eq(stepRuns.id, stepId));
+  if (!run) return;
+  await recordAudit(tx, {
+    workspaceId: run.workspaceId,
+    ownerId: run.ownerId,
+    actor: { type: "job", runId: run.id },
+    agentId: run.agentId,
+    jobId: run.id,
+    action: "budget.jobLimitReached",
+    resource: { type: "budget" },
+    details: { scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros), reserve: toCents(needMicros) },
+  });
+  counts.counter("dispand.spending.reached", { description: "Budgets reached, once per period" }).add(1, { "dispand.spending.scope": "job" });
 }
 
 /** Work the workspace's budget held going on again: `jobs` of its runs, and why. Written once their release has run. */

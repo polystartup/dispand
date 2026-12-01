@@ -5,7 +5,7 @@ import { currentTraceId, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, chatQueue, cloudSessions, harnesses, messages, questions, roots, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import { audit, chatQueue, cloudSessions, harnesses, messages, modelPrices, questions, roots, runs, spendingCalls, stepRuns } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
@@ -320,6 +320,10 @@ async function setup(def: (agentId: string) => WorkflowDef, deps: Parameters<typ
   onTestFinished(() => engine.stop());
   return { context, engine, workflow, agent, harness };
 }
+
+/** Model `m` of `harnessId` priced at $1 per million tokens: unpriced, it counts at the dearest rates, and its limit per Job would hold long or many calls. */
+const priceM = (db: Engine["db"], harnessId: string) =>
+  db.insert(modelPrices).values({ harnessId, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
 
 async function stepOf(engine: Engine, runId: string, nodeId: string) {
   const steps = await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
@@ -913,7 +917,8 @@ test("a call the provider finds too long is made again at once with half the his
     },
     say("Done."),
   );
-  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const { engine, workflow, harness } = await setup(buttonStep, { client: model.client, tools });
+  await priceM(engine.db, harness.id);
   const runId = await engine.startRun(workflow.id);
   await until(engine, runId, "succeeded");
   expect(model.inputs).toHaveLength(4);
@@ -964,7 +969,8 @@ test("the agent's model overrides the harness's for cloud sessions", async () =>
 test("too many model calls in one turn fail the step", async () => {
   const loop: Script[] = Array.from({ length: 60 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
   const model = fakeModel(...loop);
-  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const { engine, workflow, harness } = await setup(buttonStep, { client: model.client });
+  await priceM(engine.db, harness.id);
   const runId = await engine.startRun(workflow.id);
   const run = await until(engine, runId, "failed");
   expect(run.error).toBe(stored("cloud.fail.tooManyCalls"));

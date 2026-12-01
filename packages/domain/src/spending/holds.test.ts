@@ -70,8 +70,10 @@ test("a call made once the budget is reached is never sent: the step is held, no
   const model = fakeModel(paid, paid, paid, paid, paid, say("Done."));
   const { engine, workflow, context } = await setup(model, 25);
   const runId = await engine.startRun(workflow.id);
-  // $0.30 spent, past the $0.25: the fourth call never reaches the provider.
-  await vi.waitFor(async () => expect((await noteStep(engine, runId)).pendingAction).toEqual({ kind: "deliver", paused: "budget" }));
+  // $0.30 spent, past the $0.25: the fourth call never reaches the provider, and its worst case is kept as what it needs.
+  await vi.waitFor(async () =>
+    expect((await noteStep(engine, runId)).pendingAction).toEqual({ kind: "deliver", paused: "budget", need: expect.any(Number) as number }),
+  );
   await engine.idle();
   expect(model.inputs).toHaveLength(3);
   expect(await workspaceMonth(engine.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 300_000, limitMicros: 250_000 });
@@ -149,7 +151,8 @@ test("a Job held at a budget writes job.paused once, with its reason", async () 
       ownerId: null,
       actor: { type: "scheduler" },
       resourceType: "budget",
-      details: { scope: "workspace", period: "month", limit: 5, spent: 10, subscriptionUse: 0, jobs: 1 },
+      // The next call's worst case: its output cap, 16,000 tokens at $1 per million, and its input.
+      details: { scope: "workspace", period: "month", limit: 5, spent: 10, subscriptionUse: 0, reserve: 2, jobs: 1 },
     },
   ]);
   await raise(engine, context.workspaceId, 1000);
@@ -218,7 +221,13 @@ test("a step on its person's own subscription is never held, nor one with no har
 
 test("a workspace no person set holds $50 a month", async () => {
   const context = await ownerContext();
-  expect(await workspaceMonth(context.db, context.workspaceId)).toEqual({ spendingId: null, limitMicros: 50_000_000, settledMicros: 0, reached: false });
+  expect(await workspaceMonth(context.db, context.workspaceId)).toEqual({
+    spendingId: null,
+    limitMicros: 50_000_000,
+    settledMicros: 0,
+    reached: false,
+    need: null,
+  });
 });
 
 test("every pause reason reads in both languages", () => {
