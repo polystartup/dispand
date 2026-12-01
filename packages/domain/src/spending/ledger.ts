@@ -1,13 +1,12 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agents, runs, spending, spendingCalls, stepRuns, triggers, workspaceSettings } from "../db/schema.ts";
+import { agents, runs, spending, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
 import type { Usage } from "../cloud/model-client.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { DEFAULT_TIME_ZONE } from "./limits.ts";
-import { periodOf } from "./periods.ts";
+import { lockedZone, periodOf } from "./periods.ts";
 import { type Counts, costOf, priceOf } from "./prices.ts";
 
 // The ledger: one row per metered model call, priced when it ends, and the period totals the limits
@@ -67,11 +66,9 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
           ownerId: agents.ownerId,
           triggerId: runs.triggerId,
           triggerName: triggers.name,
-          timeZone: workspaceSettings.budgetTimeZone,
         })
         .from(stepRuns)
         .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .leftJoin(workspaceSettings, eq(workspaceSettings.workspaceId, runs.workspaceId))
         .leftJoin(agents, eq(agents.id, runs.agentId))
         .leftJoin(triggers, eq(triggers.id, runs.triggerId))
         .where(eq(stepRuns.id, call.stepRunId));
@@ -102,7 +99,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         priceNotSet: !!price.notSet,
         estimated: !!call.estimated,
       });
-      const month = await periodOf(tx, "month", who.timeZone ?? DEFAULT_TIME_ZONE, call.at);
+      const month = await periodOf(tx, "month", await lockedZone(tx, who.workspaceId), call.at);
       await tx
         .insert(spending)
         .values({ id: newId("spend"), workspaceId: who.workspaceId, scope: "workspace", periodStart: month.start, periodEnd: month.end, settledMicros: cost })

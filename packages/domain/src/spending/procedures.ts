@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { BUDGET_PERIODS } from "../db/schema.ts";
-import { ModelName } from "../harnesses/procedures.ts";
+import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
@@ -44,7 +44,7 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
 
 /** Its cloud harnesses' models with their prices. */
-const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId));
+const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
 
 /** The workspace's monthly budget (null: none), or Stem's budget for each person, per day or per month, which is never none. */
 const setBudget = managerProcedure
@@ -80,14 +80,14 @@ const setTimeZone = managerProcedure
 
 /**
  * A model's prices on a cloud harness: its four rates, "this endpoint doesn't charge" (on an
- * OpenAI-compatible harness only), or null to take the list price back. New calls only.
+ * OpenAI-compatible harness only), or null to take the list price back. For the calls recorded from now.
  */
 const setPrice = managerProcedure
   .use(notJob)
   .input(
     z.object({
       harnessId: z.string(),
-      model: ModelName,
+      model: CloudFields.shape.model,
       price: z.union([z.object({ free: z.literal(true) }), z.object({ input: Rate, output: Rate, cacheRead: Rate, cacheWrite: Rate }), z.null()]),
     }),
   )

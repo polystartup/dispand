@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, gt, lte } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { questions, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers, workspaces } from "../db/schema.ts";
+import { agents, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -12,6 +12,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
+import { setTimeZone } from "./settings.ts";
 import { listPrice, priceOf } from "./prices.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -230,29 +231,27 @@ test("Stem's budget changes, per day or per month, but is never removed", async 
   expect((await call(router.spending.workspace, undefined, { context })).stem).toEqual({ cents: 3000, period: "month" });
 });
 
-test("a time-zone change moves the reset and keeps this period's spend, in one row that stays held", async () => {
-  const context = await ownerContext();
+/** A running Job's step `step_1`, of an agent on `endpoint`, whose calls `recordCall` records. */
+async function step(context: Owner) {
   const harness = await endpoint(context);
   const agent = await call(router.agents.create, { name: "Mail triage", harnessId: harness.id, systemPrompt: "" }, { context });
-  await context.db.insert(triggers).values({
-    id: "trg_mail",
-    ownerId: context.ownerId,
-    agentId: agent.id,
-    kind: "poll",
-    name: "New mail",
-    config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
-  } as never);
-  await context.db.insert(runs).values({
-    id: "run_1",
-    workspaceId: context.workspaceId,
-    ownerId: context.ownerId,
-    source: "agent",
-    version: 1,
-    agentId: agent.id,
-    triggerId: "trg_mail",
-    status: "running",
-  });
+  await context.db
+    .insert(runs)
+    .values({ id: "run_1", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, agentId: agent.id, status: "running" });
   await context.db.insert(stepRuns).values({ id: "step_1", runId: "run_1", nodeId: "job", status: "running" });
+  return harness;
+}
+
+/** The workspace's spending rows whose period holds `now`. */
+const covering = (context: Owner, now: Date) =>
+  context.db
+    .select({ settled: spending.settledMicros, end: spending.periodEnd })
+    .from(spending)
+    .where(and(eq(spending.workspaceId, context.workspaceId), eq(spending.scope, "workspace"), lte(spending.periodStart, now), gt(spending.periodEnd, now)));
+
+test("a time-zone change moves the reset and keeps this period's spend, in one row that stays held", async () => {
+  const context = await ownerContext();
+  const harness = await step(context);
   await call(router.spending.setBudget, { scope: "workspace", cents: 0 }, { context });
   await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
   expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 1000 });
@@ -266,12 +265,27 @@ test("a time-zone change moves the reset and keeps this period's spend, in one r
 
   // The next call counts in that same row.
   await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 2000, output: 0 } });
-  const covering = await context.db
-    .select({ settled: spending.settledMicros, end: spending.periodEnd })
-    .from(spending)
-    .where(and(eq(spending.workspaceId, context.workspaceId), eq(spending.scope, "workspace"), lte(spending.periodStart, now), gt(spending.periodEnd, now)));
-  expect(covering).toEqual([{ settled: 3000, end: month.end }]);
+  expect(await covering(context, now)).toEqual([{ settled: 3000, end: month.end }]);
   expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, settledMicros: 3000 });
+});
+
+test("a call recorded while the time zone changes waits for the change, and counts in the moved row", async () => {
+  const context = await ownerContext();
+  const harness = await step(context);
+  await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
+  let commit!: () => void;
+  const changing = context.db.transaction(async (tx) => {
+    await setTimeZone(tx, { workspaceId: context.workspaceId, by: context.ownerId }, "Pacific/Kiritimati", new Date());
+    await new Promise<void>((resolve) => (commit = resolve));
+  });
+  await vi.waitFor(() => expect(commit).toBeDefined());
+  // Recorded on another connection, while the change hasn't committed: it reads the zone after it.
+  const recording = recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 2000, output: 0 } });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  commit();
+  await Promise.all([changing, recording]);
+  const now = new Date();
+  expect(await covering(context, now)).toEqual([{ settled: 3000, end: (await periodOf(context.db, "month", "Pacific/Kiritimati", now)).end }]);
 });
 
 test("a manager sets a model's prices, or says an endpoint doesn't charge, for new calls only; Reset brings the list price back", async () => {
@@ -312,16 +326,44 @@ test("a manager sets a model's prices, or says an endpoint doesn't charge, for n
   await expect(call(router.spending.setPrice, { harnessId: "harness_none", model: "m", price: null }, { context })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+
+  // Pointed at another endpoint, the harness counts at the list's prices again: "doesn't charge" was said of the old one.
+  await call(
+    router.harnesses.update,
+    {
+      id: local.id,
+      type: "cloud",
+      name: "Local",
+      kind: "openai-compatible",
+      baseUrl: "https://gateway.test/v1",
+      model: "qwen-local",
+      systemPrompt: "",
+    } as never,
+    { context },
+  );
+  expect(await priceOf(context.db, { id: local.id, kind: "openai-compatible" }, "qwen-local")).toMatchObject({ notSet: true });
 });
 
-test("a price change applies to new calls only", async () => {
+test("another person's Stem's model isn't listed with the prices", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  await personContext(owner, "mia", "member");
+  await owner.db.insert(agents).values({
+    id: "agent_mia_stem",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    name: "Stem",
+    harnessId: harness.id,
+    systemPrompt: "",
+    builtIn: "assistant",
+    model: "mias-pick",
+  });
+  expect((await call(router.spending.prices, undefined, { context: owner }))[0]!.models.map((m) => m.model)).toEqual(["m"]);
+});
+
+test("a price change applies to the calls recorded after it", async () => {
   const context = await ownerContext();
-  const harness = await endpoint(context);
-  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
-  await context.db
-    .insert(runs)
-    .values({ id: "run_1", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, agentId: agent.id, status: "running" });
-  await context.db.insert(stepRuns).values({ id: "step_1", runId: "run_1", nodeId: "job", status: "running" });
+  const harness = await step(context);
   await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
   await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: { input: 5e6, output: 5e6, cacheRead: 5e6, cacheWrite: 5e6 } }, { context });
   await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });

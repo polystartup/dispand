@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
@@ -7,7 +7,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { workspaceMonth } from "./holds.ts";
 import { type Budget, limitsOf } from "./limits.ts";
-import { periodOf } from "./periods.ts";
+import { lockedZone, periodOf } from "./periods.ts";
 import { listPrice, type Rates } from "./prices.ts";
 
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
@@ -135,10 +135,11 @@ export async function budgetZone(db: Db, zone: string, now: Date): Promise<strin
 /**
  * The budget time zone, a zone `budgetZone` gave. The month going now keeps its spend and ends at
  * the new zone's next reset: its row moves to the new zone's month, so the ledger's next call counts
- * in that same row. Only the workspace's month has a row until agent, trigger and Stem totals exist.
+ * in that same row, which a call recorded meanwhile waits for (`lockedZone`). Only the workspace's
+ * month has a row until agent, trigger and Stem totals exist.
  */
 export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): Promise<Change> {
-  const before = (await limitsOf(tx, at.workspaceId)).timeZone;
+  const before = await lockedZone(tx, at.workspaceId, true);
   await tx
     .insert(workspaceSettings)
     .values({ workspaceId: at.workspaceId, budgetTimeZone: zone })
@@ -180,9 +181,10 @@ async function setPriceOf(tx: Tx, harnessId: string, model: string): Promise<Mod
 }
 
 /**
- * A model's price on a cloud harness, for the calls that start from now: its four rates, `free`
- * (an endpoint that doesn't charge, only an OpenAI-compatible one, which the caller checks), or
- * null to take the list price back. Recorded calls keep the price they had.
+ * A model's price on a cloud harness, for the calls recorded from now: its four rates, `free` (an
+ * endpoint that doesn't charge, only an OpenAI-compatible one, which the caller checks), or null to
+ * take the list price back. Recorded calls keep the price they had. It holds while the harness
+ * keeps its provider and address (`harnesses.update` drops it otherwise).
  */
 export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: string, price: ModelPrice): Promise<Change> {
   const before = await setPriceOf(tx, harnessId, model);
@@ -202,10 +204,10 @@ export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: str
 
 /**
  * Each cloud harness of the workspace with its models' prices: the harness's model, those its
- * agents pick, and those a manager priced. A model nobody priced counts at the dearest rates
- * (`notSet`), and comes first.
+ * agents pick (of the Assistants, only the reader's own), and those a manager priced. A model
+ * nobody priced counts at the dearest rates (`notSet`), and comes first.
  */
-export async function harnessPrices(db: Db | Tx, workspaceId: string) {
+export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: string) {
   const cloud = await db
     .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, model: harnesses.model })
     .from(harnesses)
@@ -216,7 +218,7 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string) {
     ? await db
         .select({ harnessId: agents.harnessId, model: agents.model })
         .from(agents)
-        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model)))
+        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))))
     : [];
   const set = ids.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, ids)) : [];
   return cloud.map((h) => {
