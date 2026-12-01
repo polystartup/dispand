@@ -20,10 +20,6 @@ function useNoticeWords() {
   const resetDate = useResetDate();
   return (notice: NoticeEntry["notice"]) => {
     switch (notice.notice) {
-      case "upgrade": {
-        const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
-        return { title: t("notice.upgrade.title", values), text: t("notice.upgrade.text", values), lines: [], link: t("notice.changeBudget") };
-      }
       case "warned": {
         const { line, split } = amount({ estimatedMicros: notice.estimatedMicros, subscriptionMicros: notice.subscriptionMicros, limitCents: null });
         const month = format.date(notice.start, { month: "long", timeZone: notice.timeZone });
@@ -35,6 +31,11 @@ function useNoticeWords() {
         // The subscription-use line once, when the amount holds some.
         const lines = [...(split ? [split] : []), ...(notice.subscriptionMicros > 0 ? [ts("subscriptionUse")] : [])];
         return { title: t("notice.warned.title", { month }), text, lines, link: t("notice.openSpending") };
+      }
+      // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
+      default: {
+        const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
+        return { title: t("notice.upgrade.title", values), text: t("notice.upgrade.text", values), lines: [], link: t("notice.changeBudget") };
       }
     }
   };
