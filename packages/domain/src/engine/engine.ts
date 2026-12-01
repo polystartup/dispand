@@ -2266,7 +2266,9 @@ export class Engine {
         continue;
       }
       resumed++;
-      const agentId = mark?.paused === "jobLimit" ? (await stepOf(this.db, id))?.agentId : null;
+      // A Job's agent; a workflow run's step names none, as its run is its person's.
+      const job = mark?.paused === "jobLimit" ? await stepOf(this.db, id) : undefined;
+      const agentId = job?.source === "agent" ? job.agentId : null;
       const by: HeldBy =
         mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
       const key = JSON.stringify([ws, by]);
