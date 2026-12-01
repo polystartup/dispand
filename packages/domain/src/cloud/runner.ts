@@ -631,12 +631,15 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       try {
         return await this.modelCall(row, workspaceId, execution);
       } finally {
-        // Settled with its record, or the call never went (refused, cut, failed before it was sent): nothing is held for it any more.
+        // Settled with its record, or the call never went (refused, cut, failed before it was sent): nothing is held for it any more,
+        // and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
         const reservation = execution.reservation;
         execution.reservation = null;
-        if (reservation) await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: row.id }));
-        this.settled.abort();
-        this.settled = new AbortController();
+        if (reservation) {
+          await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: row.id }));
+          this.settled.abort();
+          this.settled = new AbortController();
+        }
       }
     })();
     this.calls.add(call);
