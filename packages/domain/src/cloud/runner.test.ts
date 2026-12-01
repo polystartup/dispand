@@ -1195,10 +1195,13 @@ test("a call stopped while it reserves is neither sent nor counted", async () =>
     await reserving;
     return { kind: "go", id: null };
   });
-  await runner.send(sessionId, "First input");
-  await vi.waitFor(() => expect(asked).toBe(1));
-  expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
-  release();
+  try {
+    await runner.send(sessionId, "First input");
+    await vi.waitFor(() => expect(asked).toBe(1));
+    expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
+  } finally {
+    release();
+  }
   await runner.close();
   expect(model.inputs).toHaveLength(0);
   expect(await context.db.select().from(spendingCalls)).toEqual([]);

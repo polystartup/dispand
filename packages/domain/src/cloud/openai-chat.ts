@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { fileInput, parseArgs, type ChatFile, type ChatItem, type ClientDeps, type ClientHarness, type ModelClient, type ModelTurn } from "./model-client.ts";
-import { capRefused, outputCap } from "./models.ts";
+import { capRefused, outputCap, promptTooLong } from "./models.ts";
 import { openAIClient } from "./openai-responses.ts";
 
 type Message = OpenAI.Chat.ChatCompletionMessageParam;
@@ -53,6 +53,9 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
             completionCap.add(server);
             return send(withUsage, "max_completion_tokens");
           }
+          // A prompt too long with a default cap: asked once more without it, for this call only.
+          // Prompt and cap together passed the model's context, so what it may write is less than the cap.
+          if (field && !h.maxTokens && promptTooLong(err)) return send(withUsage, null);
           // A default cap past the model's own most: asked again without it, the model's own most
           // keeping the answer within what was reserved; a harness's own stays.
           if (field && !h.maxTokens && capRefused(err)) {

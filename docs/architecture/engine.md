@@ -435,7 +435,9 @@
   back those older than an hour. A call can still pass what it reserved: its input is estimated, and
   a server that refuses a default cap is asked again without it (one past the model's own most, so
   the answer stays within it; one that refuses the field outright has no other bound). It then passes
-  the limit by that difference only. A step on its person's own subscription costs nothing and is
+  the limit by that difference only. A call whose prompt and default cap together pass the model's
+  context is asked once more without the cap, for that call only: what it may write is then less
+  than the cap. A step on its person's own subscription costs nothing and is
   never held, nor is a step with no harness.
 - **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
   the workspace's limit per Job ($5 until a person sets it); chats, a person's Stem's Jobs and steps on

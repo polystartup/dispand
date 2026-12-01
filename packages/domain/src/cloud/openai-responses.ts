@@ -12,7 +12,7 @@ import {
   type ModelTurn,
   type Usage,
 } from "./model-client.ts";
-import { capRefused, outputCap } from "./models.ts";
+import { capRefused, outputCap, promptTooLong } from "./models.ts";
 
 // The servers that refused a default output cap, by base URL and model: asked without it from then on, as a client is made per call.
 const refusesCap = new Set<string>();
@@ -55,7 +55,11 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
       // own most keeping the answer within what was reserved; a harness's own stays.
       const withCap = cap !== undefined && !(refusesCap.has(server) && !h.maxTokens);
       const stream = await create(withCap).catch((err: unknown) => {
-        if (!withCap || h.maxTokens || !(err instanceof OpenAI.APIError) || !capRefused(err)) throw err;
+        if (!withCap || h.maxTokens || !(err instanceof OpenAI.APIError)) throw err;
+        // A prompt too long: asked once more without the default cap, for this call only. Prompt and
+        // cap together passed the model's context, so what it may write is less than the cap.
+        if (promptTooLong(err)) return create(false);
+        if (!capRefused(err)) throw err;
         refusesCap.add(server);
         return create(false);
       });

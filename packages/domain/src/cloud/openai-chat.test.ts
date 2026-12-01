@@ -82,6 +82,30 @@ describe("openai-compatible chat client", () => {
     expect(sent.map((b) => b.max_tokens)).toEqual([16000]);
   });
 
+  it("asks a call once more without a default cap that doesn't fit the model's context, for that call only", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sent.push(body);
+      if ("max_tokens" in body)
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "This model's maximum context length is 8192 tokens. However, you requested 16100 tokens (100 in the messages, 16000 in the completion).",
+              type: "BadRequestError",
+            },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        );
+      return new Response(fixture("chat-end.sse"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof globalThis.fetch;
+    const small = { ...uncapped, baseUrl: "http://small-context.local:8000/v1" };
+    expect((await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).stop).toBe("end");
+    await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((b) => "max_tokens" in b)).toEqual([true, false, true, false]);
+  });
+
   it("sends the cap as max_completion_tokens to a server that asks for it, keeping its bound", async () => {
     const sent: Record<string, unknown>[] = [];
     const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {

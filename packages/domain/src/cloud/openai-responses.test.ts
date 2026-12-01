@@ -44,6 +44,24 @@ describe("openai responses client", () => {
     expect(sent.map((b) => b.max_output_tokens)).toEqual([16000]);
   });
 
+  it("asks a call once more without a default cap that doesn't fit the model's context, for that call only", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sent.push(body);
+      if ("max_output_tokens" in body)
+        return new Response(JSON.stringify({ error: { message: "Your input exceeds the context window of this model.", code: "context_length_exceeded" } }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        });
+      return new Response(fixture("responses-end.sse"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof globalThis.fetch;
+    const small = { ...uncapped, baseUrl: "https://small-context.test/v1" };
+    expect((await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).stop).toBe("end");
+    await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((b) => "max_output_tokens" in b)).toEqual([true, false, true, false]);
+  });
+
   it("replays interrupted text before the next user message without inventing tool calls", async () => {
     const { fetch, sent } = fakeFetch("responses-end.sse");
     const items: ChatItem[] = [user, { role: "assistant", text: "Partial answer", toolCalls: [] }, { role: "user", text: "Continue differently" }];
