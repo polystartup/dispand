@@ -138,5 +138,12 @@
   "until": {
     "midnight": "minuit",
     "date": "le {{date}}"
+  },
+  "goesOnStep": {
+    "manager": "Elle reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
+    "member": "Elle reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
+    "jobLimit": "Elle reprend dès qu’un responsable relève sa limite par Job.",
+    "memberTold": "Elle reprend {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage. {{person}} a été prévenu·e.",
+    "memberWaited": "Elle reprend {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage. {{person}} a choisi d’attendre {{until}}."
   }
 }

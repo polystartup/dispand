@@ -84,6 +84,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
     subscription: null,
     paused: "step",
     holds: [{ scope: "jobLimit", cents: 500 }],
+    held: [],
     timeZone: "UTC",
   });
   const Page = Route.options.component as () => React.JSX.Element;

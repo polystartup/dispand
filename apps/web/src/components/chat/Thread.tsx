@@ -44,6 +44,7 @@ import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
+import { ChatSpending } from "./ChatSpending.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
@@ -561,7 +562,12 @@ function ChatThreadView({
               <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
                 <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
               </div>
-              <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>{children}</div>
+              <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
+                {run && !removed && (
+                  <ChatSpending runId={run.run.id} paused={!!run.steps.find((s) => s.id === chatStepId)?.paused} live={!run.run.finishedAt} />
+                )}
+                {children}
+              </div>
               {centeredWelcome ? (
                 <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
                   <div className="relative flex justify-center">

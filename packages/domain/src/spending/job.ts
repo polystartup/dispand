@@ -94,30 +94,29 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   const [subscriber] = actorId && actorId !== reader.id ? await db.select({ name: user.name }).from(user).where(eq(user.id, actorId)) : [];
   const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
   const holds: JobHold[] = [];
-  // One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit.
-  const add = (h: JobHold) => {
-    const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
-    if (!same) holds.push(h);
-    else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") same.never ||= h.never;
-  };
+  // Each paused step's own limits, for its line on a workflow run's page.
+  const held: { stepRunId: string; holds: JobHold[] }[] = [];
   for (const s of steps) {
     const paused = pausedFor(s);
     if (paused !== "budget" && paused !== "jobLimit") continue;
-    const held = await heldBy(db, s.id, now);
-    if (held?.hold === "jobLimit") {
+    const own: JobHold[] = [];
+    const by = await heldBy(db, s.id, now);
+    if (by?.hold === "jobLimit") {
       const limit = await jobLimitOf(db, s.id);
-      if (limit) add({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });
-    } else if (held)
-      for (const b of held.by)
-        add({
+      if (limit) own.push({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });
+    } else if (by)
+      for (const b of by.by)
+        own.push({
           scope: b.scope,
           period: b.budget.period,
           name: (await agentNameOf(db, b)).name ?? null,
           cents: b.budget.cents,
           resetsAt: b.state.end,
-          never: exceeds(b, held.need),
+          never: exceeds(b, by.need),
           told: b.scope === "stem" || !b.state.id ? null : await toldOf(db, b.state.id),
         });
+    if (own.length) held.push({ stepRunId: s.id, holds: own });
+    for (const h of own) addHold(holds, h);
   }
   const marks = (await runMarks(db, [runId])).get(runId)!;
   return {
@@ -126,6 +125,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     subscription,
     paused: marks.paused,
     holds,
+    held,
     timeZone: (await limitsOf(db, workspaceId)).timeZone,
   };
 }
@@ -139,4 +139,11 @@ async function toldOf(db: Db | Tx, spendingId: string) {
     .where(and(eq(questions.kind, "notice"), eq(questions.spendingId, spendingId), sql`${questions.payload}->>'notice' = 'reached'`));
   if (!item) return null;
   return { name: item.name, waited: (item.answer as { action?: string } | null)?.action === "waited" };
+}
+
+/** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit. */
+function addHold(holds: JobHold[], h: JobHold) {
+  const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
+  if (!same) holds.push({ ...h });
+  else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") same.never ||= h.never;
 }

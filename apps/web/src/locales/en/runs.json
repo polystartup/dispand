@@ -138,5 +138,12 @@
   "until": {
     "midnight": "until midnight",
     "date": "until {{date}}"
+  },
+  "goesOnStep": {
+    "manager": "It goes on {{reset}}, or as soon as a manager lets the budget spend more.",
+    "member": "It goes on {{reset}}, or sooner if a manager lets the budget spend more.",
+    "jobLimit": "It goes on once a manager raises its limit per Job.",
+    "memberTold": "It goes on {{reset}}, or sooner if {{person}} lets the budget spend more. {{person}} has been told.",
+    "memberWaited": "It goes on {{reset}}, or sooner if {{person}} lets the budget spend more. {{person}} chose to wait {{until}}."
   }
 }

@@ -124,6 +124,12 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   // Its two steps' next calls differ: Writer's day is told once, as never fitting.
   await job(owner, "run_never", harnessId, [{ pendingAction: atBudget }, { pendingAction: { ...atBudget, need: 20_000 } }]);
   expect((await call(router.spending.job, { runId: "run_never" }, { context: owner })).holds.map((h) => "never" in h && h.never)).toEqual([false, true]);
+  // Each step keeps its own: only the second one's next call can't fit Writer's day.
+  const steps = (await call(router.spending.job, { runId: "run_never" }, { context: owner })).held;
+  expect(steps.map((s) => [s.stepRunId, s.holds.map((h) => "never" in h && h.never)])).toEqual([
+    ["run_never_1", [false, false]],
+    ["run_never_2", [false, true]],
+  ]);
   // At its limit per Job ($5 by default) once it spent it.
   await job(owner, "run_limit", harnessId, [{ pendingAction: { kind: "deliver", paused: "jobLimit", need: 10_000 } }]);
   await owner.db.insert(spendingCalls).values(call$(owner, { id: "c_limit", runId: "run_limit", stepRunId: "run_limit_1", costMicros: 5_000_000 }));

@@ -9,6 +9,7 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 import { ChatTranscript } from "../chat/Thread.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
+import { type Hold, HoldLines } from "./JobSpend.tsx";
 import { Status } from "../workflow/Runs.tsx";
 
 type Step = RunSnapshot["steps"][number];
@@ -25,12 +26,18 @@ export function RunSteps({
   agentNames,
   peopleNames = new Map(),
   spend = new Map(),
+  held = new Map(),
+  zone = "UTC",
+  manages = false,
 }: {
   state: RunSnapshot;
   def: WorkflowDef | undefined;
   agentNames: Map<string, string>;
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
   /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
+  /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
+  zone?: string;
+  /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
 }) {
   const { t } = useTranslation("runs");
   const nodes = def ? nodesOf(def) : [];
@@ -52,6 +59,9 @@ export function RunSteps({
         state={state}
         peopleNames={peopleNames}
         spend={spend.get(step.id)}
+        held={held.get(step.id)}
+        zone={zone}
+        manages={manages}
       />
     );
   };
@@ -116,6 +126,9 @@ function StepCard({
   state,
   peopleNames,
   spend,
+  held,
+  zone,
+  manages,
 }: {
   step: Step;
   name: string;
@@ -123,6 +136,9 @@ function StepCard({
   state: RunSnapshot;
   peopleNames: Map<string, string>;
   spend: StepSpend | undefined;
+  held: Hold[] | undefined;
+  zone: string;
+  manages: boolean;
 }) {
   const { t } = useTranslation("runs");
   const amount = useAmount();
@@ -137,11 +153,16 @@ function StepCard({
   // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
   const by = step.pausedBy;
   const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
-  const pausedText = by?.never
-    ? t(`pausedBy.never.${by.scope}_${by.period}`, names)
-    : by && by.scope !== "workspace"
-      ? t(`pausedBy.${by.scope}_${by.period}`, names)
-      : step.paused && t(`paused.${step.paused}`);
+  // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
+  // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
+  const job = state.run.source === "agent";
+  const pausedText = held?.length
+    ? null
+    : by?.never
+      ? t(`pausedBy.never.${by.scope}_${by.period}`, names)
+      : by && by.scope !== "workspace"
+        ? t(`pausedBy.${by.scope}_${by.period}`, names)
+        : step.paused && t(`paused.${step.paused}`);
   return (
     <section aria-label={name} className="rounded-2xl bg-surface px-5 py-4 shadow-card">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -159,7 +180,12 @@ function StepCard({
           )}
         </span>
       </header>
-      {step.paused && !step.credential && (
+      {held?.length && !job ? (
+        <div role="status" className="mt-1 text-[13px] text-fg">
+          <HoldLines holds={held} zone={zone} manages={manages} what="goesOnStep" />
+        </div>
+      ) : null}
+      {step.paused && pausedText && !step.credential && (
         <p role="status" className="mt-1 text-[13px] text-fg">
           {pausedText}
         </p>
@@ -167,7 +193,7 @@ function StepCard({
       {step.credential && (
         <p className="mt-1 text-[13px] text-muted">
           {t(`credential.${step.credential}`)}
-          {step.paused && (
+          {step.paused && pausedText && (
             <span role="status" className="ml-2 text-fg">
               {pausedText}
             </span>

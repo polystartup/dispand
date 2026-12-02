@@ -148,5 +148,17 @@
   "jobStale": "Pas à jour : dernière réception à {{time}}",
   "jobLastActivity": "Dernière activité le {{time}}",
   "jobEnded": "Terminé le {{time}}",
-  "contentRemoved": "La conservation des données a effacé le contenu de cette conversation le {{when}}. Commencez une nouvelle conversation pour continuer."
+  "contentRemoved": "La conservation des données a effacé le contenu de cette conversation le {{when}}. Commencez une nouvelle conversation pour continuer.",
+  "budgetPaused": {
+    "kept": "Votre message est gardé.",
+    "manager": "La réponse arrive {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
+    "member": "La réponse arrive {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
+    "memberTold": "La réponse arrive {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage. {{person}} a été prévenu·e.",
+    "memberWaited": "La réponse arrive {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage. {{person}} a choisi d’attendre {{until}}."
+  },
+  "estimate": {
+    "estimated": "Cette conversation : environ {{amount}}",
+    "subscription": "Cette conversation : {{amount}} d’usage d’abonnement",
+    "both": "Cette conversation : environ {{amount}} ({{split}})"
+  }
 }

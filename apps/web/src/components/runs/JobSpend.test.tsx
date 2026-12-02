@@ -14,6 +14,7 @@ const read = (over: Partial<JobSpending> = {}): JobSpending => ({
   subscription: null,
   paused: null,
   holds: [],
+  held: [],
   timeZone: zone,
   ...over,
 });
