@@ -298,9 +298,10 @@ test("scopes › a step held by two budgets is told reached by the one its mark 
     { context: withEngine },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
-  // Its call's worst case passes both $0.01: the workspace's holds it first, in lock order.
+  // Its call's worst case passes both $0.01: the workspace's holds it first, in lock order. A button
+  // Job has its trigger's step too, in no set order: the agent's is the one held.
   await vi.waitFor(async () =>
-    expect((await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!.pendingAction?.by?.scope).toBe("workspace"),
+    expect((await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((s) => s.pendingAction)?.pendingAction?.by?.scope).toBe("workspace"),
   );
   await engine.idle();
   expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
