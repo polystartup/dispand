@@ -29,22 +29,6 @@ test.afterAll(async () => {
   await model?.close();
 });
 
-// Firefox and WebKit stop the page a navigation leaves from loading at once, while that page still runs:
-// a lazy module cut short there makes TanStack Router's `lazyRouteComponent`, or the chat's
-// `reloadOncePerMinute` (`chunk-reload.ts`), reload that page over the test's `page.goto`, which then fails.
-// No spec here tests a missing chunk, so each top-level page answers both checks as already reloaded.
-test.beforeEach(async ({ context }) => {
-  await context.addInitScript(() => {
-    if (window !== window.top) return;
-    const getItem = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (this: Storage, key: string) {
-      if (key.startsWith("tanstack_router_reload:")) return "1";
-      if (key === "dispand-chunk-reload") return String(Date.now());
-      return getItem.call(this, key);
-    };
-  });
-});
-
 /** What the lawyer's run left for the studio's: the owner signs in again with these. */
 const ids = { cloud: "", assistant: "", platformSkill: "" };
 
