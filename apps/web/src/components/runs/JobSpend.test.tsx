@@ -11,7 +11,7 @@ const read = (over: Partial<JobSpending> = {}): JobSpending => ({
   spend: { estimatedMicros: 190_000, subscriptionMicros: 0 },
   limitCents: 500,
   steps: [],
-  yourSubscription: false,
+  subscription: null,
   paused: null,
   holds: [],
   timeZone: zone,
@@ -35,16 +35,19 @@ test("the header's cost by kind against its limit per Job", () => {
   expect(text()).toBe("Estimated cost: $0.19");
 });
 
-test("a step on the reader's own subscription is included in it", () => {
-  render(<JobSpend spending={read({ spend: { estimatedMicros: 0, subscriptionMicros: 0 }, limitCents: null, yourSubscription: true })} manages={false} />);
+test("a step on a personal subscription is included in the reader's, or in its subscriber's", () => {
+  const none = { spend: { estimatedMicros: 0, subscriptionMicros: 0 }, limitCents: null };
+  const { rerender } = render(<JobSpend spending={read({ ...none, subscription: { yours: true } })} manages={false} />);
   expect(text()).toBe("Included in your subscription");
+  rerender(<JobSpend spending={read({ ...none, subscription: { yours: false, name: "Ana" } })} manages />);
+  expect(text()).toBe("Included in Ana's subscription");
 });
 
 test("a paused Job has one line per limit holding it, then when it goes on, for a manager or a member", () => {
-  const holds: JobSpending["holds"] = [
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1) },
-    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30) },
-  ];
+  const holds = [
+    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false },
+    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false },
+  ] satisfies JobSpending["holds"];
   const { rerender } = render(<JobSpend spending={read({ holds })} manages />);
   expect(screen.getByText("Paused: this workspace reached its monthly budget ($50).")).toBeTruthy();
   expect(screen.getByText("Paused: Mail triage reached its daily budget ($10).")).toBeTruthy();
@@ -57,4 +60,8 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   rerender(<JobSpend spending={read({ holds: [{ scope: "jobLimit", cents: 500 }] })} manages />);
   expect(screen.getByText("Paused: this Job reached its $5 limit per Job.")).toBeTruthy();
   expect(screen.getByText("This Job goes on once a manager raises its limit per Job.")).toBeTruthy();
+  // A call bigger than a whole budget: no reset is promised.
+  rerender(<JobSpend spending={read({ holds: [holds[0]!, { ...holds[1]!, never: true }] })} manages />);
+  expect(screen.getByText("Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raised")).toBeTruthy();
+  expect(screen.queryByText(/^This Job goes on/)).toBeNull();
 });

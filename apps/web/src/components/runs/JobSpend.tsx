@@ -21,8 +21,9 @@ function useResetWords() {
 
 /**
  * The Job's header lines about spend: one "Paused: …" line per limit holding it and when it goes on
- * (a manager's or a member's wording), then its cost by kind against its limit per Job, or "Included
- * in your subscription". Subscription use is explained once, here, for the whole page.
+ * (a manager's or a member's wording; none once a call needs more than a whole budget, which its line
+ * says), then its cost by kind against its limit per Job, and "Included in your subscription" (or its
+ * subscriber's). Subscription use is explained once, here, for the whole page.
  */
 export function JobSpend({ spending, manages }: { spending: JobSpending; manages: boolean }) {
   const { t } = useTranslation(["runs", "spending"]);
@@ -30,6 +31,7 @@ export function JobSpend({ spending, manages }: { spending: JobSpending; manages
   const resetWords = useResetWords();
   const { spend, limitCents, holds } = spending;
   const budgets = holds.filter((h): h is Extract<Hold, { period: string }> => h.scope !== "jobLimit");
+  const never = budgets.some((b) => b.never);
   // It goes on once the last budget holding it resets.
   const last = budgets.reduce<(typeof budgets)[number] | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
   const kind = spend.subscriptionMicros === 0 ? "estimated" : spend.estimatedMicros === 0 ? "subscription" : "both";
@@ -46,15 +48,23 @@ export function JobSpend({ spending, manages }: { spending: JobSpending; manages
             <p key={JSON.stringify(h)}>
               {h.scope === "jobLimit"
                 ? t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) })
-                : t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) })}
+                : h.never
+                  ? t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" })
+                  : t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) })}
             </p>
           ))}
-          <p className="mt-1 text-muted">
-            {last ? t(manages ? "goesOn.manager" : "goesOn.member", { reset: resetWords(last, spending.timeZone) }) : t("goesOn.jobLimit")}
-          </p>
+          {!never && (
+            <p className="mt-1 text-muted">
+              {last ? t(manages ? "goesOn.manager" : "goesOn.member", { reset: resetWords(last, spending.timeZone) }) : t("goesOn.jobLimit")}
+            </p>
+          )}
         </div>
       )}
-      {spending.yourSubscription && <p className="mt-2 text-[14px] text-muted">{t("cost.yourSubscription")}</p>}
+      {spending.subscription && (
+        <p className="mt-2 text-[14px] text-muted">
+          {spending.subscription.yours ? t("cost.yourSubscription") : t("cost.theirSubscription", { person: spending.subscription.name ?? t("formerMember") })}
+        </p>
+      )}
       {(spent || limitCents !== null) && (
         <div className="mt-2 text-[14px]">
           <p>{limitCents === null ? t(`spending:month.${kind}`, values) : t(`cost.${kind}Of`, values)}</p>

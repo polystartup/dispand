@@ -37,7 +37,6 @@
     "job": "Job",
     "loadMore": "Charger plus",
     "contentRemoved": "Contenu effacé",
-    "paused": "en pause",
     "pausedCheckpoint": "En pause à un point de contrôle"
   },
   "trigger": {
@@ -110,6 +109,7 @@
     "subscriptionOf": "Usage d’abonnement : {{spent}} sur une limite de {{limit}}",
     "bothOf": "{{spent}} sur une limite de {{limit}}",
     "yourSubscription": "Inclus dans votre abonnement",
+    "theirSubscription": "Inclus dans l’abonnement de {{person}}",
     "sizeEstimated": "Estimé d’après la taille"
   },
   "pausedLine": {

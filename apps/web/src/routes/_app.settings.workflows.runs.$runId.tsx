@@ -51,7 +51,7 @@ function RunPage() {
     ...orpc.spending.job.queryOptions({ input: { runId } }),
     enabled: !!run,
     retry: false,
-    refetchInterval: run?.finishedAt ? false : POLL_MS,
+    refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
   });
   const { current } = useWorkspaces();
 

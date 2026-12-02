@@ -1,21 +1,25 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, roots, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import { roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { pausedFor } from "../engine/views.ts";
 import { heldBy } from "./holds.ts";
 import { limitsOf } from "./limits.ts";
 import { jobCost } from "./reads.ts";
 import { jobLimitOf } from "./reservations.ts";
 import { type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
+import { agentNameOf, exceeds } from "./scopes.ts";
 
 // What a Job's page and the lists show of its spend and its pauses, for a reader who may open it:
-// its spend by kind and by step, whether it ran on the reader's own subscription, and each limit
-// holding it now, read at use (`heldBy`), with when it resets.
+// its spend by kind and by step, whose personal subscription it ran on, and each limit holding it
+// now, read at use (`heldBy`), with when it resets.
 
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
 
-/** A limit holding the Job now: a budget (whose, its period and amount, when it resets), or its limit per Job. */
+/**
+ * A limit holding the Job now: a budget (whose, its period and amount, when it resets, and `never`
+ * when its next call needs more than the whole budget, so no reset lets it go), or its limit per Job.
+ */
 export type JobHold =
   | {
       scope: "workspace" | "agent" | "trigger" | "stem";
@@ -23,6 +27,7 @@ export type JobHold =
       name: string | null;
       cents: number;
       resetsAt: Date;
+      never: boolean;
     }
   | { scope: "jobLimit"; cents: number };
 
@@ -60,8 +65,8 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
 }
 
 /**
- * A Job's spend for its page (`jobCost`, then by step), the subscription it ran on when it is the
- * reader's own, whether it is paused, and the limits holding it now, once each: the reader may open
+ * A Job's spend for its page (`jobCost`, then by step), whose personal subscription it ran on (the
+ * reader's own, or its subscriber's name; a deleted person's has none), whether it is paused, and the limits holding it now, once each: the reader may open
  * the run, so every limit on its work is theirs to read (another person's Stem's Job isn't found).
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
@@ -83,8 +88,9 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
-  // Only the reader's own subscription is named: whose another step ran on stays the step's kind alone.
-  const yourSubscription = steps.some((s) => s.placement?.kind === "personal" && s.placement.actorId === reader.id);
+  const actorId = steps.map((s) => (s.placement?.kind === "personal" ? s.placement.actorId : null)).find(Boolean);
+  const [subscriber] = actorId && actorId !== reader.id ? await db.select({ name: user.name }).from(user).where(eq(user.id, actorId)) : [];
+  const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
   const holds: JobHold[] = [];
   const add = (h: JobHold) => {
     if (!holds.some((o) => JSON.stringify(o) === JSON.stringify(h))) holds.push(h);
@@ -101,23 +107,19 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
         add({
           scope: b.scope,
           period: b.budget.period,
-          name: b.scope === "agent" ? await agentName(db, b.agentId) : b.scope === "trigger" ? b.name : null,
+          name: (await agentNameOf(db, b)).name ?? null,
           cents: b.budget.cents,
           resetsAt: b.state.end,
+          never: exceeds(b, held.need),
         });
   }
   const marks = (await runMarks(db, [runId])).get(runId)!;
   return {
     ...cost,
     steps: bySteps.map((s) => ({ stepRunId: s.stepRunId, spend: spendOf(s), sizeEstimated: s.sizeEstimated })),
-    yourSubscription,
+    subscription,
     paused: marks.paused,
     holds,
     timeZone: (await limitsOf(db, workspaceId)).timeZone,
   };
-}
-
-async function agentName(db: Db | Tx, agentId: string) {
-  const [agent] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
-  return agent?.name ?? null;
 }

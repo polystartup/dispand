@@ -1,8 +1,9 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
-import { agents, roots, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
+import { eq } from "drizzle-orm";
+import { agents, roots, runs, spending, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { ownerContext, personContext } from "../runners/test-support.ts";
 import { periodOf } from "./periods.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -55,7 +56,7 @@ async function job(owner: Owner, id: string, harnessId: string, steps: { pending
   );
 }
 
-test("a Job's spend by step, with its size estimate, and only the reader's own subscription named", async () => {
+test("a Job's spend by step, with its size estimate, and whose personal subscription it ran on", async () => {
   const owner = await ownerContext();
   const harnessId = await writer(owner);
   await job(owner, "run_job", harnessId, [{}, { placement: { kind: "personal", enrollmentId: "e", actorId: owner.ownerId } }]);
@@ -69,11 +70,15 @@ test("a Job's spend by step, with its size estimate, and only the reader's own s
   expect(read).toMatchObject({
     spend: { estimatedMicros: 150_000, subscriptionMicros: 40_000 },
     limitCents: 500,
-    yourSubscription: true,
+    subscription: { yours: true },
     paused: null,
     holds: [],
   });
   expect(read.steps).toEqual([{ stepRunId: "run_job_1", spend: { estimatedMicros: 150_000, subscriptionMicros: 40_000 }, sizeEstimated: true }]);
+  // To a manager reading it, the subscriber is named.
+  const manager = await personContext(owner, "mia", "manager");
+  const [subscriber] = await owner.db.select({ name: user.name }).from(user).where(eq(user.id, owner.ownerId));
+  expect((await call(router.spending.job, { runId: "run_job" }, { context: manager })).subscription).toEqual({ yours: false, name: subscriber!.name });
 });
 
 test("a paused Job names each limit holding it once, with its reset; its limit per Job, without one", async () => {
@@ -93,9 +98,12 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   // Two steps held by the same budgets: each told once.
   await job(owner, "run_held", harnessId, [{ pendingAction: atBudget }, { pendingAction: atBudget }]);
   expect((await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds).toEqual([
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: month.end },
-    { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end },
+    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: month.end, never: false },
+    { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end, never: false },
   ]);
+  // A next call bigger than Writer's whole day: no reset lets it go.
+  await job(owner, "run_never", harnessId, [{ pendingAction: { ...atBudget, need: 20_000 } }]);
+  expect((await call(router.spending.job, { runId: "run_never" }, { context: owner })).holds.map((h) => "never" in h && h.never)).toEqual([false, true]);
   // At its limit per Job ($5 by default) once it spent it.
   await job(owner, "run_limit", harnessId, [{ pendingAction: { kind: "deliver", paused: "jobLimit", need: 10_000 } }]);
   await owner.db.insert(spendingCalls).values(call$(owner, { id: "c_limit", runId: "run_limit", stepRunId: "run_limit_1", costMicros: 5_000_000 }));
