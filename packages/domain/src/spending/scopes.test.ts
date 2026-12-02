@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, audit, modelPrices, runs, spendingLimits, stepRuns } from "../db/schema.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -204,7 +204,14 @@ test("scopes › a Stem's pause writes no person, Job or amount in the workspace
     { context: withEngine },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
-  const held = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  // A button Job has its trigger's step too, in no set order: the agent's has a harness.
+  const held = async () =>
+    (
+      await engine.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)))
+    )[0]!;
   // $0.10 spent of Stem's $0.05 a day: its next call is held, by Stem's budget.
   await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day" }));
   expect(model.inputs).toHaveLength(1);
@@ -274,7 +281,14 @@ test("scopes › a call that needs more than Stem's whole daily budget is held a
     { context: withEngine },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
-  const held = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  // A button Job has its trigger's step too, in no set order: the agent's has a harness.
+  const held = async () =>
+    (
+      await engine.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)))
+    )[0]!;
   await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day", never: true }));
   expect(model.inputs).toHaveLength(0);
   expect(stepView(await held()).pausedBy).toEqual({ scope: "stem", period: "day", never: true });
