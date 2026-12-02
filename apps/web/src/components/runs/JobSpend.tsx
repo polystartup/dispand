@@ -90,7 +90,7 @@ export function HoldLines({ holds, zone, manages, what }: { holds: Hold[]; zone:
  * says), then its cost by kind against its limit per Job, and "Included in your subscription" (or its
  * subscriber's). Subscription use is explained once, here, for the whole page.
  */
-export function JobSpend({ spending, manages }: { spending: JobSpending; manages: boolean }) {
+export function JobSpend({ spending, manages, holdsOnSteps = false }: { spending: JobSpending; manages: boolean; holdsOnSteps?: boolean }) {
   const { t } = useTranslation(["runs", "spending"]);
   const format = useFormat();
   const { spend, limitCents, holds } = spending;
@@ -102,7 +102,8 @@ export function JobSpend({ spending, manages }: { spending: JobSpending; manages
   const spent = spend.estimatedMicros + spend.subscriptionMicros > 0;
   return (
     <>
-      {holds.length > 0 && (
+      {/* A workflow run tells them on each paused step instead. */}
+      {holds.length > 0 && !holdsOnSteps && (
         <div className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] shadow-card">
           <HoldLines holds={holds} zone={spending.timeZone} manages={manages} what="goesOn" />
         </div>

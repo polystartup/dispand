@@ -34,13 +34,13 @@ const atBudget = [{ scope: "agent" as const, period: "day" as const, name: "Mail
 function mount(paused: boolean) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSpending runId="run_1" paused={paused} live />
+      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} />
     </QueryClientProvider>,
   );
 }
 
 test("a paused chat says why its reply waits and when it comes, as a polite status, to a manager and a member", async () => {
-  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget }));
+  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_chat", holds: atBudget }] }));
   mount(true);
   const status = await screen.findByRole("status");
   expect(status.textContent).toBe(
@@ -55,7 +55,7 @@ test("a paused chat says why its reply waits and when it comes, as a polite stat
 });
 
 test("a call bigger than the whole budget promises no reset", async () => {
-  fake.spending.job.mockResolvedValue(read({ holds: [{ ...atBudget[0]!, never: true }] }));
+  fake.spending.job.mockResolvedValue(read({ held: [{ stepRunId: "step_chat", holds: [{ ...atBudget[0]!, never: true }] }] }));
   mount(true);
   expect((await screen.findByRole("status")).textContent).toBe(
     "Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raisedYour message is kept.",
@@ -83,4 +83,11 @@ test("a chat the reader can't read shows nothing", async () => {
   mount(true);
   await vi.waitFor(() => expect(fake.spending.job).toHaveBeenCalled());
   expect(document.body.textContent).toBe("");
+});
+
+test("another step's hold isn't the chat's: its reply waits for another reason", async () => {
+  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_other", holds: atBudget }] }));
+  mount(true);
+  expect(await screen.findByText("This conversation: about $3.20")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
 });

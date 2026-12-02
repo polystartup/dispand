@@ -117,7 +117,7 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
-        {spending.data && <JobSpend spending={spending.data} manages={manages} />}
+        {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />

@@ -9,7 +9,10 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream } = await import("../../test/fake-api.ts");
 const { buttonDef, chatDef, runRow, workflowView } = await import("../../test/fixtures.ts");
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ children }: { children: unknown }) => children,
+}));
 const { WorkflowFormWidget } = await import("./WorkflowFormWidget.tsx");
 // Loaded up front, or the first chat's wait would include transforming the whole chat stack.
 await import("./ChatSessionHost.tsx");

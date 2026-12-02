@@ -564,7 +564,12 @@ function ChatThreadView({
               </div>
               <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
                 {run && !removed && (
-                  <ChatSpending runId={run.run.id} paused={!!run.steps.find((s) => s.id === chatStepId)?.paused} live={!run.run.finishedAt} />
+                  <ChatSpending
+                    runId={run.run.id}
+                    chatStepId={chatStepId}
+                    paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
+                    messages={run.messages.length}
+                  />
                 )}
                 {children}
               </div>
