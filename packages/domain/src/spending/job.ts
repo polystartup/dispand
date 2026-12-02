@@ -1,0 +1,123 @@
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, roots, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import { pausedFor } from "../engine/views.ts";
+import { heldBy } from "./holds.ts";
+import { limitsOf } from "./limits.ts";
+import { jobCost } from "./reads.ts";
+import { jobLimitOf } from "./reservations.ts";
+import { type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
+
+// What a Job's page and the lists show of its spend and its pauses, for a reader who may open it:
+// its spend by kind and by step, whether it ran on the reader's own subscription, and each limit
+// holding it now, read at use (`heldBy`), with when it resets.
+
+/** Millionths of a dollar in a cent. */
+const MICROS_PER_CENT = 10_000;
+
+/** A limit holding the Job now: a budget (whose, its period and amount, when it resets), or its limit per Job. */
+export type JobHold =
+  | {
+      scope: "workspace" | "agent" | "trigger" | "stem";
+      period: "day" | "month";
+      name: string | null;
+      cents: number;
+      resetsAt: Date;
+    }
+  | { scope: "jobLimit"; cents: number };
+
+/**
+ * Each run's spend by kind (a person's own subscription costs nothing) and whether it is paused: at
+ * its root's checkpoint, or a step paused as its page tells it (`pausedFor`). For runs the caller
+ * already found readable.
+ */
+export async function runMarks(db: Db | Tx, runIds: string[]) {
+  const marks = new Map<string, { spend: Spend; paused: "checkpoint" | "step" | null }>();
+  if (runIds.length === 0) return marks;
+  const spent = await db
+    .select({ runId: spendingCalls.runId, ...spendColumns })
+    .from(spendingCalls)
+    .where(and(inArray(spendingCalls.runId, runIds), eq(spendingCalls.personal, false)))
+    .groupBy(spendingCalls.runId);
+  const atCheckpoint = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .innerJoin(roots, eq(roots.id, runs.rootId))
+    .where(and(inArray(runs.id, runIds), isNull(runs.finishedAt), eq(roots.state, "paused")));
+  const steps = await db
+    .select({ runId: stepRuns.runId, status: stepRuns.status, pendingAction: stepRuns.pendingAction, working: stepRuns.working, queuedAt: stepRuns.queuedAt })
+    .from(stepRuns)
+    .where(and(inArray(stepRuns.runId, runIds), sql`${stepRuns.pendingAction}->>'paused' is not null`));
+  const checkpoint = new Set(atCheckpoint.map((r) => r.id));
+  const paused = new Set(steps.filter((s) => pausedFor(s)).map((s) => s.runId));
+  const spend = new Map(spent.map((r) => [r.runId, spendOf(r)]));
+  for (const id of runIds)
+    marks.set(id, {
+      spend: spend.get(id) ?? { estimatedMicros: 0, subscriptionMicros: 0 },
+      paused: checkpoint.has(id) ? "checkpoint" : paused.has(id) ? "step" : null,
+    });
+  return marks;
+}
+
+/**
+ * A Job's spend for its page (`jobCost`, then by step), the subscription it ran on when it is the
+ * reader's own, whether it is paused, and the limits holding it now, once each: the reader may open
+ * the run, so every limit on its work is theirs to read (another person's Stem's Job isn't found).
+ */
+export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
+  const cost = await jobCost(db, workspaceId, runId, reader.readable);
+  if (!cost) return null;
+  const bySteps = await db
+    .select({ stepRunId: spendingCalls.stepRunId, sizeEstimated: sql<boolean>`bool_or(${spendingCalls.estimated})`, ...spendColumns })
+    .from(spendingCalls)
+    .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)))
+    .groupBy(spendingCalls.stepRunId);
+  const steps = await db
+    .select({
+      id: stepRuns.id,
+      status: stepRuns.status,
+      pendingAction: stepRuns.pendingAction,
+      working: stepRuns.working,
+      queuedAt: stepRuns.queuedAt,
+      placement: stepRuns.placement,
+    })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
+  // Only the reader's own subscription is named: whose another step ran on stays the step's kind alone.
+  const yourSubscription = steps.some((s) => s.placement?.kind === "personal" && s.placement.actorId === reader.id);
+  const holds: JobHold[] = [];
+  const add = (h: JobHold) => {
+    if (!holds.some((o) => JSON.stringify(o) === JSON.stringify(h))) holds.push(h);
+  };
+  for (const s of steps) {
+    const paused = pausedFor(s);
+    if (paused !== "budget" && paused !== "jobLimit") continue;
+    const held = await heldBy(db, s.id, now);
+    if (held?.hold === "jobLimit") {
+      const limit = await jobLimitOf(db, s.id);
+      if (limit) add({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });
+    } else if (held)
+      for (const b of held.by)
+        add({
+          scope: b.scope,
+          period: b.budget.period,
+          name: b.scope === "agent" ? await agentName(db, b.agentId) : b.scope === "trigger" ? b.name : null,
+          cents: b.budget.cents,
+          resetsAt: b.state.end,
+        });
+  }
+  const marks = (await runMarks(db, [runId])).get(runId)!;
+  return {
+    ...cost,
+    steps: bySteps.map((s) => ({ stepRunId: s.stepRunId, spend: spendOf(s), sizeEstimated: s.sizeEstimated })),
+    yourSubscription,
+    paused: marks.paused,
+    holds,
+    timeZone: (await limitsOf(db, workspaceId)).timeZone,
+  };
+}
+
+async function agentName(db: Db | Tx, agentId: string) {
+  const [agent] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
+  return agent?.name ?? null;
+}

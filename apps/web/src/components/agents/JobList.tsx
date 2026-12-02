@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { Empty, List } from "../settings/parts.tsx";
-import { Status, useTriggerText } from "../workflow/Runs.tsx";
+import { useAmount } from "../spending/ThisMonth.tsx";
+import { RunPaused, Status, useTriggerText } from "../workflow/Runs.tsx";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
@@ -13,6 +14,7 @@ export function JobList({ agentId }: { agentId: string }) {
   const { t } = useTranslation(["agents", "runs"]);
   const format = useFormat();
   const triggerText = useTriggerText();
+  const amount = useAmount();
   const jobs = useQuery({
     ...orpc.runs.list.queryOptions({ input: { agentId } }),
     // Follows the Jobs still going.
@@ -45,7 +47,9 @@ export function JobList({ agentId }: { agentId: string }) {
             className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
           >
             <span className="flex min-w-0 items-center gap-3">
-              <Status status={r.queued && r.status === "running" ? "queued" : r.status} />
+              <RunPaused paused={r.finishedAt ? null : r.paused}>
+                <Status status={r.queued && r.status === "running" ? "queued" : r.status} />
+              </RunPaused>
               {/* A consulted Job has no trigger: the agent that asked is its origin. */}
               <span className="truncate text-[15px] font-medium">
                 {r.consultedBy ? t("runs:consultedBy", { agent: r.consultedBy }) : (r.triggerId && names.get(r.triggerId)) || t("agents:jobs.deletedTrigger")}
@@ -56,6 +60,7 @@ export function JobList({ agentId }: { agentId: string }) {
               </span>
             </span>
             <span className="shrink-0 text-[13px] text-muted">
+              {r.spend.estimatedMicros + r.spend.subscriptionMicros > 0 && `${amount({ ...r.spend, limitCents: null }).line} · `}
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("runs:stillGoing")}
             </span>
           </Link>

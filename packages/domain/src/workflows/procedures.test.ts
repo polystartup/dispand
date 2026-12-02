@@ -96,7 +96,16 @@ test("an agent used by a run still going cannot be deleted, even once the workfl
     [wf.def.trigger.field.id, "succeeded"],
   ]);
   expect(await call(router.runs.list, { workflowId: wf.id }, { context })).toEqual([
-    { ...got.run, workflowName: "Ship", queued: false, title: null, waitingOn: null, consultedBy: null },
+    {
+      ...got.run,
+      workflowName: "Ship",
+      queued: false,
+      title: null,
+      waitingOn: null,
+      consultedBy: null,
+      spend: { estimatedMicros: 0, subscriptionMicros: 0 },
+      paused: null,
+    },
   ]);
   await expect(call(router.runs.sendChat, { runId, text: "hi" }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
 });

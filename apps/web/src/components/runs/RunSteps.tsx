@@ -2,14 +2,17 @@ import { parseList } from "@dispand/domain/workflows/loop";
 import { nodesOf, type LoopStep, type WorkflowDef } from "@dispand/domain/workflows/model";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import { ChatTranscript } from "../chat/Thread.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
+import { useAmount } from "../spending/ThisMonth.tsx";
 import { Status } from "../workflow/Runs.tsx";
 
 type Step = RunSnapshot["steps"][number];
+type StepSpend = Awaited<ReturnType<typeof api.spending.job>>["steps"][number];
 
 /**
  * One run's steps as they went: each step's prompt, outputs, error, transcript and questions, to
@@ -21,11 +24,13 @@ export function RunSteps({
   def,
   agentNames,
   peopleNames = new Map(),
+  spend = new Map(),
 }: {
   state: RunSnapshot;
   def: WorkflowDef | undefined;
   agentNames: Map<string, string>;
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
+  /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
 }) {
   const { t } = useTranslation("runs");
   const nodes = def ? nodesOf(def) : [];
@@ -46,6 +51,7 @@ export function RunSteps({
         agent={node?.agentId ? (agentNames.get(node.agentId) ?? t("deletedAgent")) : null}
         state={state}
         peopleNames={peopleNames}
+        spend={spend.get(step.id)}
       />
     );
   };
@@ -109,14 +115,18 @@ function StepCard({
   agent,
   state,
   peopleNames,
+  spend,
 }: {
   step: Step;
   name: string;
   agent: string | null;
   state: RunSnapshot;
   peopleNames: Map<string, string>;
+  spend: StepSpend | undefined;
 }) {
   const { t } = useTranslation("runs");
+  const amount = useAmount();
+  const cost = spend && amount({ ...spend.spend, limitCents: null });
   const format = useFormat();
   const stored = useStored();
   const when = format.dateTimeSeconds;
@@ -165,6 +175,12 @@ function StepCard({
           {step.credential === "personal" && step.nativePlugins && (
             <span className="block">{t("nativePlugins", { names: step.nativePlugins.join(", ") })}</span>
           )}
+        </p>
+      )}
+      {/* Its amount by kind before its tokens; subscription use is explained once, in the page's header. */}
+      {spend && (
+        <p className="mt-1 text-[13px] text-muted">
+          {[cost?.line, cost?.split, spend.sizeEstimated ? t("cost.sizeEstimated") : null].filter(Boolean).join(" · ")}
         </p>
       )}
       {step.usage && (
