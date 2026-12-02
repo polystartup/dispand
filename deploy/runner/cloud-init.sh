@@ -23,7 +23,7 @@ add_repo() {
   apt-get update
   apt-get install -y --no-install-recommends ca-certificates curl
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "$2" -o "/etc/apt/keyrings/$1.asc"
+  curl -fsSL --proto '=https' --tlsv1.2 "$2" -o "/etc/apt/keyrings/$1.asc"
   echo "deb [arch=$arch signed-by=/etc/apt/keyrings/$1.asc] $3" >"/etc/apt/sources.list.d/$1.list"
   apt-get update
 }

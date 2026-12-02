@@ -33,7 +33,7 @@ RUN apt-get update \
 COPY apps/runner/clis/package.json apps/runner/clis/package-lock.json /opt/dispand-clis/
 COPY apps/runner/clis/claude-code/package.json apps/runner/clis/claude-code/package-lock.json /opt/dispand-clis/claude-code/
 RUN cd /opt/dispand-clis \
- && npm ci --omit=dev --no-audit --no-fund \
+ && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && ln -s /opt/dispand-clis/node_modules/.bin/codex /usr/local/bin/ \
  && ln -s /var/lib/dispand-runner/clis/claude-code/node_modules/.bin/claude /usr/local/bin/claude \
  && npm cache clean --force

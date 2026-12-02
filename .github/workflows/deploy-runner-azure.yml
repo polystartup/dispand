@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Bicep
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/bicep" "https://github.com/Azure/bicep/releases/download/$BICEP_VERSION/bicep-linux-x64"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/bicep" "https://github.com/Azure/bicep/releases/download/$BICEP_VERSION/bicep-linux-x64"
           echo "$BICEP_SHA256  $RUNNER_TEMP/bicep" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/bicep"
       - name: azuredeploy.json is main.bicep built
