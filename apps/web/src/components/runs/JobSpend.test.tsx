@@ -52,7 +52,7 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   expect(screen.getByText("Paused: this workspace reached its monthly budget ($50).")).toBeTruthy();
   expect(screen.getByText("Paused: Mail triage reached its daily budget ($10).")).toBeTruthy();
   // It goes on once the later of the two resets.
-  expect(screen.getByText("This Job goes on on December 1, or as soon as a manager lets the budget spend more.")).toBeTruthy();
+  expect(screen.getByText("This Job goes on from December 1, or as soon as a manager lets the budget spend more.")).toBeTruthy();
   rerender(<JobSpend spending={read({ holds: holds.slice(1) })} manages={false} />);
   expect(screen.getByText("This Job goes on at midnight, or sooner if a manager lets the budget spend more.")).toBeTruthy();
   rerender(<JobSpend spending={read({ holds: holds.slice(1), timeZone: zone === "Asia/Tokyo" ? "Europe/Paris" : "Asia/Tokyo" })} manages={false} />);

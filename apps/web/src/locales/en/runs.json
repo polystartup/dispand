@@ -131,6 +131,6 @@
   "reset": {
     "midnight": "at midnight",
     "midnightZoned": "at midnight ({{zone}})",
-    "on": "on {{date}}"
+    "on": "from {{date}}"
   }
 }
