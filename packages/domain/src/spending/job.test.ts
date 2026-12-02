@@ -102,7 +102,8 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
     { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end, never: false },
   ]);
   // A next call bigger than Writer's whole day: no reset lets it go.
-  await job(owner, "run_never", harnessId, [{ pendingAction: { ...atBudget, need: 20_000 } }]);
+  // Its two steps' next calls differ: Writer's day is told once, as never fitting.
+  await job(owner, "run_never", harnessId, [{ pendingAction: atBudget }, { pendingAction: { ...atBudget, need: 20_000 } }]);
   expect((await call(router.spending.job, { runId: "run_never" }, { context: owner })).holds.map((h) => "never" in h && h.never)).toEqual([false, true]);
   // At its limit per Job ($5 by default) once it spent it.
   await job(owner, "run_limit", harnessId, [{ pendingAction: { kind: "deliver", paused: "jobLimit", need: 10_000 } }]);
