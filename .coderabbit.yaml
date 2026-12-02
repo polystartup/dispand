@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+enable_free_tier: true
+reviews:
+  high_level_summary_in_walkthrough: true
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - AGENTS.md
+      - SECURITY.md
