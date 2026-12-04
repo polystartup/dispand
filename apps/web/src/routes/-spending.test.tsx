@@ -551,7 +551,7 @@ test("Spending tables › the month's bar is hidden from screen readers", async 
   const { container } = render(<ThisMonth spending={spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 })} />);
   const bar = container.querySelector("[data-slot='spending-bar']");
   expect(bar?.getAttribute("aria-hidden")).toBe("true");
-  expect((bar?.firstElementChild as HTMLElement).style.width).toBe("24%");
+  expect((bar?.firstElementChild as HTMLElement | null | undefined)?.style.width).toBe("24%");
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
 

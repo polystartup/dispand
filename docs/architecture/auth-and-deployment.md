@@ -183,7 +183,7 @@
   (`src/styles.css` is Tailwind's entry). A class name Tailwind doesn't know, in a `className`,
   a `cn()` or `cva()` call or a variable named `className`, fails lint
   (`better-tailwindcss/no-unknown-classes`); one kept in another constant isn't checked.
-  `eslint.config.js` lists the few it allows (plain CSS of `styles.css`, and the names React
+  `.oxlintrc.json` lists the few it allows (plain CSS of `styles.css`, and the names React
   Flow and the dashboard's drag handle look for).
 - **Build and migrations:** the web build leaves `@dispand/domain` external (its message
   catalogs apart), so an entry that imports both gets one domain module, and the domain finds
@@ -274,7 +274,10 @@
     the framework, and its Agent Builder browses skills.sh. The skills.sh API needs a Vercel OIDC
     token, so an app deployed off Vercel can't call it. Most skills.sh entries are GitHub
     repositories, which can be added directly.
-  - TypeScript 6, not 7: typescript-eslint does not support 7 yet (revisit with its 7.1 support).
+  - TypeScript 6, not 7: dependency-cruiser refuses TypeScript 7.0 (it takes 7.1), and 15 files (14
+    tests and `test-support-source.ts`) import TypeScript's classic compiler API, which 7 moves
+    under `typescript/unstable/*`. Revisit when 7.1 is out. The lint doesn't hold it back: Oxlint's
+    type-aware rules bring their own TypeScript 7 checker ([Linting](linting.md)).
   - Better Auth reads only `x-real-ip` for the client IP (rate limiting): the reverse proxy in
     front of the app sets it to the peer it saw, and only that proxy may reach the app's port.
     `auth.setup` is an oRPC procedure, which Better Auth's throttle doesn't see: it counts wrong

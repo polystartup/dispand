@@ -8,8 +8,8 @@
   "scripts": {
     "dev": "pnpm --filter @dispand/web dev",
     "format": "prettier --write .",
-    "lint": "prettier --check . && eslint . --max-warnings 0 && depcruise apps packages",
-    "lint:types": "s=0; for p in packages/runner-protocol packages/domain apps/runner apps/web; do eslint --config eslint.types.config.js --max-warnings 0 $p || s=1; done; exit $s",
+    "lint": "prettier --check . && oxlint --deny-warnings && depcruise apps packages",
+    "lint:types": "oxlint --type-aware --deny-warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
@@ -20,16 +20,13 @@
     "eval": "pnpm --filter @dispand/domain run eval"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "dependency-cruiser": "^18.9.0",
-    "eslint": "^10.15.0",
     "eslint-plugin-better-tailwindcss": "^4.11.0",
     "eslint-plugin-i18next": "^6.1.5",
-    "eslint-plugin-jsx-a11y": "^6.10.2",
-    "eslint-plugin-react-hooks": "^7.1.1",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
     "prettier": "^3.10.1",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript": "^6.0.3"
   }
 }
