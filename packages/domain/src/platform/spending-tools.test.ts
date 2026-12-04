@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { spendingCalls } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, type JobIdentity, toolsOf } from "./call.ts";
 
 // Agents with `configure` read what the workspace may spend and has spent, as Settings › Spending
@@ -27,7 +28,7 @@ async function setup() {
     workspaceId: owner.workspaceId,
     agentId,
   });
-  const agent = async (name: string, bundles: string[]) => {
+  const agent = async (name: string, bundles: Bundle[]) => {
     const made = await call(router.agents.create, { name, harnessId: harness.id, systemPrompt: "", bundles }, { context: mia });
     const trigger = await call(
       router.triggers.create,
