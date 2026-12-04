@@ -118,7 +118,11 @@ test("a member reads the workspace's limits, its month and its prices; only a ma
   });
   expect((await owner.db.select({ setBy: spendingLimits.setBy }).from(spendingLimits)).map((l) => l.setBy)).toEqual(Array(7).fill("max"));
   expect(await agentLimitsOf(owner.db, owner.workspaceId, agent.id)).toEqual({ budget: { cents: 300, period: "day" }, jobLimitCents: 200 });
-  expect(await triggerLimitsOf(owner.db, owner.workspaceId, trigger, new Date())).toEqual({ budget: { cents: 100, period: "day" }, jobLimitCents: 50 });
+  expect(await triggerLimitsOf(owner.db, owner.workspaceId, trigger, new Date())).toEqual({
+    budget: { cents: 100, period: "day" },
+    jobLimitCents: 50,
+    endsAt: null,
+  });
   // The owner may too, and a removal is kept as "none".
   await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: owner });
   expect(await call(router.spending.workspace, undefined, { context: member })).toMatchObject({
@@ -470,10 +474,10 @@ test("a trigger's budget and limit per Job are set and taken back; a Stem's trig
   const jobLimit = (triggerId: string, cents: number | null) => call(router.spending.setJobLimit, { scope: "trigger", triggerId, cents }, { context: owner });
   await budget(mail, { period: "month", cents: 400 });
   await jobLimit(mail, 0);
-  expect(await own(mail)).toEqual({ budget: { cents: 400, period: "month" }, jobLimitCents: 0 });
+  expect(await own(mail)).toEqual({ budget: { cents: 400, period: "month" }, jobLimitCents: 0, endsAt: null });
   await budget(mail, null);
   await jobLimit(mail, null);
-  expect(await own(mail)).toEqual({ budget: null, jobLimitCents: null });
+  expect(await own(mail)).toEqual({ budget: null, jobLimitCents: null, endsAt: null });
   expect(await owner.db.select().from(spendingLimits)).toEqual([]);
   // A chat's trigger takes a budget, never a new limit per Job: a chat has none.
   await budget(chat, { period: "day", cents: 100 });
@@ -485,7 +489,7 @@ test("a trigger's budget and limit per Job are set and taken back; a Stem's trig
   });
   await expect(jobLimit(mail, 60)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "spending.chatTrigger" } });
   await jobLimit(mail, null);
-  expect(await own(mail)).toEqual({ budget: null, jobLimitCents: null });
+  expect(await own(mail)).toEqual({ budget: null, jobLimitCents: null, endsAt: null });
   await call(router.triggers.update, { id: mail, name: "Mail", instructions: "Go", config: { kind: "manual", placement: "button" } } as never, {
     context: owner,
   });
