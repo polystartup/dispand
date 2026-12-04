@@ -15,7 +15,7 @@ The bare install below takes a single-use pairing code from the API (`runners.cr
 curl -fsSL https://<server>/runner/install.sh | DISPAND_PAIRING_CODE=<code> sh -s -- --server https://<server> [--root <dir>]
 ```
 
-`install.sh` (POSIX sh, no sudo) needs Node.js 22 or later. The runner checks its `PATH`
+`install.sh` (POSIX sh, no sudo) needs Node.js 26 or later. The runner checks its `PATH`
 at startup and when a workspace manager selects **Refresh CLIs** in the runner's settings.
 After installing a CLI or changing its login, refresh to report its current status. If you
 added a directory to your shell's `PATH`, rerun the update command below from that shell
