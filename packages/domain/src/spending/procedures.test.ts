@@ -675,6 +675,37 @@ test("another person's Stem's model isn't listed with the prices", async () => {
   expect((await call(router.spending.prices, undefined, { context: owner }))[0]!.models.map((m) => m.model)).toEqual(["m"]);
 });
 
+test("a priced model is listed only to whoever may see a use of it, or priced it", async () => {
+  const owner = await ownerContext();
+  const harness = await endpoint(owner);
+  const mia = await personContext(owner, "mia", "member");
+  const max = await personContext(owner, "max", "manager");
+  await owner.db.insert(agents).values({
+    id: "agent_own_stem",
+    workspaceId: owner.workspaceId,
+    ownerId: owner.ownerId,
+    name: "Stem",
+    harnessId: harness.id,
+    systemPrompt: "",
+    builtIn: "assistant",
+    model: "owners-pick",
+  });
+  const $1 = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 };
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "owners-pick", price: $1 }, { context: owner });
+  const models = async (context: typeof owner) => (await call(router.spending.prices, undefined, { context }))[0]!.models.map((m) => m.model);
+  // The owner sees their own Stem's model; nobody else does, though it is priced.
+  expect(await models(owner)).toEqual(["m", "owners-pick"]);
+  expect(await models(mia)).toEqual(["m"]);
+  expect(await models(max)).toEqual(["m"]);
+  // A price set on a model no agent uses any more stays listed to whoever set it, to take back.
+  await owner.db.update(agents).set({ model: null }).where(eq(agents.id, "agent_own_stem"));
+  expect(await models(owner)).toEqual(["m", "owners-pick"]);
+  expect(await models(mia)).toEqual(["m"]);
+  // Once a shared agent picks it, everyone sees it.
+  await call(router.agents.create, { name: "Writer", harnessId: harness.id, model: "owners-pick", systemPrompt: "" }, { context: owner });
+  expect(await models(mia)).toEqual(["m", "owners-pick"]);
+});
+
 test("a price change applies to the calls recorded after it", async () => {
   const context = await ownerContext();
   const harness = await step(context);
