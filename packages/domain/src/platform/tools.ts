@@ -206,6 +206,9 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 }
 
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
+/** What every spending read says of its figures. */
+const SPENDING =
+  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from prices; subscriptionMicros is what calls through a subscription would cost at list prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
 
 /** The id of what a create returned: its view's `id`. */
 const idOf = (output: unknown): string | null => {
@@ -440,6 +443,25 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     // We decided only a person's Stem proposes it, and the write checks so again (`personOrTheirStem`).
     { tables: none, grant: true, available: (rights) => rights.assistant === true && rights.bundles.includes("configure"), shown: checkpointBefore },
   ),
+  tool(
+    "spending.month",
+    "configure",
+    `Gives this month's spending on models: by agent (each with its triggers), every person's Stem as one row, by harness and model with tokens (unpriced models first), every budget with its limit, spend, whether it is reached and when it resets, and every limit per Job with the Jobs paused at it. ${SPENDING}`,
+    { tables: none },
+  ),
+  tool(
+    "spending.agent",
+    "configure",
+    `Gives one agent's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or the workspace's; and the other budgets on its work. ${SPENDING}`,
+    { tables: none },
+  ),
+  tool(
+    "spending.trigger",
+    "configure",
+    `Gives one trigger's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or what it inherits; and the other budgets on its work. ${SPENDING}`,
+    { tables: none },
+  ),
+  tool("spending.job", "configure", `Gives what one Job spent so far, and the limit per Job it runs under (null: none). ${SPENDING}`, { tables: none }),
   tool("agents.setToolPermission", "configure", `Sets one action of an agent's tool to run without asking, ask before use, or be off. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
@@ -950,12 +972,8 @@ export const NOT_TOOLS: string[] = [
   "memories.revert",
   "memories.restore",
   // Spending: only a person who manages the workspace changes what agents may spend, never a Job;
-  // agents read it through a tool of their own.
+  // agents read it through the spending tools above.
   "spending.workspace",
-  "spending.month",
-  "spending.job",
-  "spending.agent",
-  "spending.trigger",
   "spending.prices",
   "spending.pastJobLimit",
   "spending.setBudget",
