@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import { z } from "zod";
 import { agents, BUDGET_PERIODS, runs, stepRuns, triggers } from "../db/schema.ts";
+import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -360,7 +361,9 @@ const topUp = managerProcedure
           .select({ id: stepRuns.id })
           .from(stepRuns)
           .innerJoin(runs, eq(runs.id, stepRuns.runId))
-          .where(and(eq(runs.workspaceId, at.workspaceId), heldByMark(by)))
+          .where(and(eq(runs.workspaceId, at.workspaceId), activeRun, heldByMark(by)))
+          // Enough to tell whether its work still waits.
+          .limit(MAX_IDS)
       ).map((r) => r.id);
       const done = await topUpBudget(tx, at, subject, input.cents, { now: now(context), ...(input.questionId ? { questionId: input.questionId } : {}) });
       if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
@@ -375,7 +378,8 @@ const topUp = managerProcedure
       ? await context.db
           .select({ id: stepRuns.id })
           .from(stepRuns)
-          .where(and(inArray(stepRuns.id, held), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
+          .innerJoin(runs, eq(runs.id, stepRuns.runId))
+          .where(and(inArray(stepRuns.id, held), activeRun, sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
           .limit(1)
       : [];
     return { stillWaits: !!waits };

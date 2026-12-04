@@ -550,8 +550,8 @@
     "waitFailed": "Impossible d’enregistrer votre choix. Réessayez.",
     "done": {
       "toppedUpWaits": {
-        "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. Une partie de son travail attend encore une autre limite.",
-        "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. Une partie de son travail attend encore une autre limite."
+        "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. Une partie de son travail attend encore.",
+        "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. Une partie de son travail attend encore."
       },
       "toppedUpHeld": {
         "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. {{still}}",

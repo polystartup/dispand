@@ -1,9 +1,22 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, spendingLimits, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  modelPrices,
+  pollItems,
+  questions,
+  runs,
+  spending,
+  spendingCalls,
+  spendingLimits,
+  stepRuns,
+  triggers,
+  user,
+  workspaceMembers,
+} from "../db/schema.ts";
 
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, spendingCalls, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
