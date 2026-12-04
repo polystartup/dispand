@@ -497,6 +497,13 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   still makes its Job, held at its start, and so does a consult, whose asker waits.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, waiting items and changes), naming none.
+  A reached budget opens one Inbox item (`spending/items.ts`), to whoever last set it while they
+  manage, else the organization owner (a person's Stem's to that person). Its period's reach is
+  claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
+  period be told reached again, so a reach after it opens a new item, pushed once. A person's own
+  chat or button Job paused at it after the item closed opens it again, once per person and period,
+  naming no one. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
+  that budget's later reaches to the Audit until its month ends in the budget time zone.
 - **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
   so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
   Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for

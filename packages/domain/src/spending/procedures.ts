@@ -8,7 +8,7 @@ import { type Admitted, type InitialContext, managerProcedure, memberProcedure, 
 import type { Tx } from "../db/client.ts";
 import { readableRun } from "../workspace/access.ts";
 import { jobsPast } from "./past.ts";
-import { claimDecided, topUp as topUpBudget } from "./items.ts";
+import { claimDecided, closeRelieved, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { NOTHING_WAITS, whatWaits } from "./waits.ts";
@@ -66,6 +66,8 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
   const at = { workspaceId: context.access.workspaceId, by: context.actorId };
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
+    // The items of a budget raised or removed close with this write, letting their period be told reached again.
+    await closeRelieved(tx, at.workspaceId, now(context));
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
@@ -271,6 +273,8 @@ const topUp = managerProcedure
         z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
       ]),
       cents: Cents.min(1),
+      // Given from its item: only while that item is still open on this period.
+      questionId: z.string().optional(),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -278,7 +282,9 @@ const topUp = managerProcedure
     const release = await context.db.transaction(async (tx) => {
       // A trigger's budget outlives its trigger's name: its row is found by id.
       const subject = input.subject.scope === "trigger" ? { ...input.subject, name: null } : input.subject;
-      if (!(await topUpBudget(tx, at, subject, input.cents, now(context)))) throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
+      const done = await topUpBudget(tx, at, subject, input.cents, now(context), input.questionId);
+      if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
+      if (done === "notPending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
     });
     await release();

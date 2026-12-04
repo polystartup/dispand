@@ -374,3 +374,161 @@ test("members read who was told of a reached budget and what they chose, until i
   const after = new Date(new Date((item.notice as { end: string }).end).getTime() + 1000);
   expect(await toldOf(context.db, context.workspaceId, by, after)).toBeNull();
 });
+
+/** The reach of `b` told for run `runId`'s hold, as the engine tells it (`Engine.publish`). */
+const reachFor = (context: Owner, b: Applying, runId: string, need = 720_000) =>
+  context.db.transaction((tx) => recordReached(tx, context.workspaceId, b, need, { runId }));
+const reachedItems = async (context: Owner) => (await notices(context)).filter((n) => n.notice.notice === "reached");
+
+test("a reach after a top-up too small for it opens a new item, with exactly one new push", async () => {
+  const context = await ownerContext();
+  const { sent, sender } = await device(context);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(10);
+  await reach(context, workspaceBudget(1000));
+  const [first] = await reachedItems(context);
+  await sender.flush();
+  expect(sent).toHaveLength(1);
+
+  // $1 more, from its item: the next call still needs more than that.
+  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 100, questionId: first!.id }, { context });
+  await spend(1);
+  await reach(context, workspaceBudget(1000));
+  const items = await reachedItems(context);
+  expect(items.map((i) => i.status)).toEqual(["pending", "answered"]);
+  expect(items[0]!.notice).toMatchObject({ amounts: { limitCents: 1100 } });
+  await sender.flush();
+  await sender.flush();
+  expect(sent.map((p) => p.itemId)).toEqual([first!.id, items[0]!.id]);
+  // Told again while it is open: it grows, with no other item or push.
+  await reach(context, workspaceBudget(1000));
+  expect(await reachedItems(context)).toHaveLength(2);
+});
+
+test("a top-up from an item answered meanwhile, or another period's, is refused: never twice", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(10);
+  await reach(context, workspaceBudget(1000));
+  const [item] = await reachedItems(context);
+  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 200, questionId: item!.id }, { context });
+  await expect(call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 200, questionId: item!.id }, { context })).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  expect(await call(router.spending.workspace, undefined, { context })).toMatchObject({ month: { limitMicros: 12_000_000 } });
+});
+
+test("a raise closes the item in its own write, and the period's next reach opens a new one", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const agentBudget = (cents: number): Applying => ({ scope: "agent", agentId: agent.id, budget: { cents, period: "day" } });
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  await reach(context, agentBudget(100));
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 200 } }, { context });
+  expect((await context.db.select({ status: questions.status }).from(questions)).map((q) => q.status)).toEqual(["answered"]);
+  await spend(1);
+  await reach(context, agentBudget(200));
+  expect((await reachedItems(context)).map((i) => [i.status, i.answer?.action ?? null])).toEqual([
+    ["pending", null],
+    ["answered", "raised"],
+  ]);
+});
+
+test("a muted item closes as waited, writes budget.answered as muted, and its budget opens no item this month", async () => {
+  const context = await ownerContext();
+  const { sent, sender } = await device(context);
+  const { agent, spend } = await spender(context);
+  const agentBudget = (cents: number): Applying => ({ scope: "agent", agentId: agent.id, budget: { cents, period: "day" } });
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  await reach(context, agentBudget(100));
+  const [item] = await reachedItems(context);
+  await sender.flush();
+  await call(router.questions.mute, { questionId: item!.id }, { context });
+  const [muted] = await reachedItems(context);
+  expect(muted).toMatchObject({ status: "answered", answer: { kind: "notice", action: "muted" } });
+  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.answered"))).toEqual([
+    { details: { scope: "agent", period: "day", answer: "muted" } },
+  ]);
+
+  // Raised, then reached again this month: told in the Audit only, with no item or push.
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 200 } }, { context });
+  await spend(1);
+  expect(await reach(context, agentBudget(200))).toBe(true);
+  expect(await reachedItems(context)).toHaveLength(1);
+  await sender.flush();
+  expect(sent).toHaveLength(1);
+  // Once its month has ended, a reach opens its item again.
+  const until = new Date((muted!.answer as { until: string }).until);
+  await context.db.transaction((tx) => recordReached(tx, context.workspaceId, agentBudget(200), 9_000_000, { now: new Date(until.getTime() + 1000) }));
+  expect(await reachedItems(context)).toHaveLength(2);
+});
+
+test("only an agent's or a trigger's item can be muted, by whom it goes to", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(10);
+  await reach(context, workspaceBudget(1000));
+  const [item] = await reachedItems(context);
+  await expect(call(router.questions.mute, { questionId: item!.id }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const mia = await personContext(context, "mia", "member");
+  await expect(call(router.questions.mute, { questionId: item!.id }, { context: mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await reachedItems(context))[0]).toMatchObject({ status: "pending" });
+});
+
+test("a person's own chat or button Job paused after the item closed opens it again, once per person and period, naming no one", async () => {
+  const context = await ownerContext();
+  const { sent, sender } = await device(context);
+  await personContext(context, "pat", "member");
+  await personContext(context, "mia", "member");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { agent, spend } = await spender(context);
+  const run = async (id: string, ownerId: string, chat: boolean) => {
+    await context.db.insert(runs).values({
+      id,
+      workspaceId: context.workspaceId,
+      ownerId,
+      source: "agent",
+      version: 1,
+      agentId: agent.id,
+      status: "running",
+      ...(chat ? {} : { cause: { kind: "user", depth: 0 } }),
+    });
+    await context.db
+      .insert(stepRuns)
+      .values({ id: `step_${id}`, runId: id, nodeId: "job", status: "running", ...(chat ? { start: { interactive: true } as never } : {}) });
+  };
+  await spend(10);
+  // While its item is open, or before one ever opened, a hold opens no other.
+  await run("chat_pat", "pat", true);
+  await reachFor(context, workspaceBudget(1000), "chat_pat");
+  await reachFor(context, workspaceBudget(1000), "chat_pat");
+  const [first] = await reachedItems(context);
+  await sender.flush();
+  await call(router.questions.acknowledge, { questionId: first!.id }, { context });
+
+  await reachFor(context, workspaceBudget(1000), "chat_pat");
+  await run("chat_pat_2", "pat", true);
+  await reachFor(context, workspaceBudget(1000), "chat_pat_2");
+  let items = await reachedItems(context);
+  expect(items).toHaveLength(2);
+  expect(items[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "chat" } } });
+  expect(JSON.stringify(items[0])).not.toContain("pat");
+  await sender.flush();
+
+  // Another person's button Job: once more. A Job a schedule started: none.
+  await call(router.questions.acknowledge, { questionId: items[0]!.id }, { context });
+  await run("job_mia", "mia", false);
+  await reachFor(context, workspaceBudget(1000), "job_mia");
+  await reachFor(context, workspaceBudget(1000), "run_1");
+  items = await reachedItems(context);
+  expect(items.map((i) => i.notice.notice === "reached" && i.notice.reopened?.kind)).toEqual(["job", "chat", undefined]);
+  await sender.flush();
+  await sender.flush();
+  expect(sent).toHaveLength(3);
+  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(2);
+});

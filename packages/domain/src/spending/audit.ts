@@ -7,13 +7,13 @@ import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
-import { budgetOf, openReached } from "./items.ts";
+import { budgetOf, openReached, reopenFor } from "./items.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
 // What a budget's holds tell: a Job paused at it, once per pause (the step's mark, never the
-// Audit trail, says it was told); the budget reached, once per period, claimed on its spending
-// row; and its work going on again. A person's Stem's work is told by the `stem` actor, whose row
+// Audit trail, says it was told); the budget reached, once per period (again once a top-up or a
+// raise let its item go), claimed on its spending row; and its work going on again. A person's Stem's work is told by the `stem` actor, whose row
 // the writer keeps free of any person, Job or amount (`audit/record.ts`).
 
 const counts = meter("spending");
@@ -92,18 +92,30 @@ export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
     : { scope: b.scope, id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : b.personId, period: b.budget.period };
 
 /**
- * The budget a hold names (`named`), as it is in force now, reached in its current period: claimed once on its spending row
- * (`reached_at`, the row made first for a budget reached before any call), so however many steps it
- * holds, it is told once per period, with its amounts by kind, what the next call could cost
+ * The budget a hold names (`named`), as it is in force now, reached in its current period: claimed
+ * on its spending row (`reached_at`, the row made first for a budget reached before any call), so
+ * however many steps it holds, it is told once per period, and again once a top-up or a raise let
+ * its item go (`spending/items.ts`), with its amounts by kind, what the next call could cost
  * (`needMicros`, when a call was held) and the Jobs it holds then. An agent's names the agent; a
- * person's Stem's is told by the `stem` actor, with no person or amount.
+ * person's Stem's is told by the `stem` actor, with no person or amount. Told already, the hold of a
+ * person's own chat or button Job (`runId`) may open its item again (`reopenFor`).
  */
-export async function recordReached(tx: Tx, workspaceId: string, named: Applying, needMicros?: number | null, now = new Date()): Promise<boolean> {
-  // Read at use, as the hold was told: the budget in force now (none once removed, another once its period kind changed).
+export async function recordReached(
+  tx: Tx,
+  workspaceId: string,
+  named: Applying,
+  needMicros?: number | null,
+  { now = new Date(), runId }: { now?: Date; runId?: string } = {},
+): Promise<boolean> {
+  const zone = await lockedZone(tx, workspaceId);
+  // The period's row first, locked, then the budget in force read at use (none once removed, another
+  // once its period kind changed): a change committed before is read here, one committed after
+  // finds this reach told and lets its item go (`closeRelieved`).
+  await periodState(tx, workspaceId, named, { zone, now, lock: true });
   const budget = await budgetOf(tx, workspaceId, named, now);
   if (!budget || budget.period !== named.budget.period) return false;
   const b: Applying = { ...named, budget };
-  const state = await periodState(tx, workspaceId, b, { zone: await lockedZone(tx, workspaceId), now, lock: true });
+  const state = await periodState(tx, workspaceId, b, { zone, now });
   // A raise or a top-up committed since the hold left room for its call: nothing was reached, and the period's reach stays to be told.
   if (!noRoom(state, needMicros ?? 0)) return false;
   const [claimed] = await tx
@@ -111,25 +123,46 @@ export async function recordReached(tx: Tx, workspaceId: string, named: Applying
     .set({ reachedAt: sql`now()` })
     .where(and(eq(spending.id, state.id!), isNull(spending.reachedAt)))
     .returning({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd });
-  if (!claimed) return false;
-  const [plan] = await tx
-    .select({ micros: sql<string>`coalesce(sum(${spendingCalls.costMicros}), 0)` })
-    .from(spendingCalls)
-    .where(
-      and(
-        eq(spendingCalls.workspaceId, workspaceId),
-        eq(spendingCalls.planLogin, true),
-        gte(spendingCalls.at, claimed.start!),
-        lt(spendingCalls.at, claimed.end!),
-        b.scope === "agent"
-          ? eq(spendingCalls.agentId, b.agentId)
-          : b.scope === "trigger"
-            ? eq(spendingCalls.triggerId, b.triggerId)
-            : b.scope === "stem"
-              ? eq(spendingCalls.personId, b.personId)
-              : undefined,
-      ),
-    );
+  const [row] = claimed
+    ? [claimed]
+    : await tx
+        .select({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd })
+        .from(spending)
+        .where(eq(spending.id, state.id!));
+  const reach = async () => {
+    const [plan] = await tx
+      .select({ micros: sql<string>`coalesce(sum(${spendingCalls.costMicros}), 0)` })
+      .from(spendingCalls)
+      .where(
+        and(
+          eq(spendingCalls.workspaceId, workspaceId),
+          eq(spendingCalls.planLogin, true),
+          gte(spendingCalls.at, row!.start!),
+          lt(spendingCalls.at, row!.end!),
+          b.scope === "agent"
+            ? eq(spendingCalls.agentId, b.agentId)
+            : b.scope === "trigger"
+              ? eq(spendingCalls.triggerId, b.triggerId)
+              : b.scope === "stem"
+                ? eq(spendingCalls.personId, b.personId)
+                : undefined,
+        ),
+      );
+    return {
+      spendingId: state.id!,
+      start: row!.start!,
+      end: row!.end!,
+      limitMicros: state.limitMicros,
+      settledMicros: row!.settled,
+      subscriptionMicros: Number(plan?.micros ?? 0),
+      needMicros: needMicros ?? null,
+    };
+  };
+  if (!claimed) {
+    if (runId) await reopenFor(tx, workspaceId, b, await reach(), runId, now);
+    return false;
+  }
+  const told = await reach();
   const by = byOf(b);
   const [held] = await tx
     .select({ n: countDistinct(stepRuns.runId) })
@@ -152,29 +185,17 @@ export async function recordReached(tx: Tx, workspaceId: string, named: Applying
         period: b.budget.period,
         limit: toCents(state.limitMicros),
         spent: toCents(claimed.settled),
-        subscriptionUse: toCents(Number(plan?.micros ?? 0)),
+        subscriptionUse: toCents(told.subscriptionMicros),
         ...(needMicros != null ? { reserve: toCents(needMicros) } : {}),
         jobs: held?.n ?? 0,
       },
     }),
   );
-  counts.counter("dispand.spending.reached", { description: "Budgets reached, once per period" }).add(1, { "dispand.spending.scope": b.scope });
+  counts
+    .counter("dispand.spending.reached", { description: "Budgets reached: once per period, and again once a top-up or a raise let its item go" })
+    .add(1, { "dispand.spending.scope": b.scope });
   emitLog("spending", "info", "budget reached", { "dispand.spending.scope": b.scope });
-  await openReached(
-    tx,
-    workspaceId,
-    b,
-    {
-      spendingId: state.id!,
-      start: claimed.start!,
-      end: claimed.end!,
-      limitMicros: state.limitMicros,
-      settledMicros: claimed.settled,
-      subscriptionMicros: Number(plan?.micros ?? 0),
-      needMicros: needMicros ?? null,
-    },
-    now,
-  );
+  await openReached(tx, workspaceId, b, told, now);
   return true;
 }
 
@@ -201,7 +222,9 @@ export async function recordJobLimitReached(tx: Tx, stepId: string, job: JobSpen
     resource: { type: "budget" },
     details: { scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros), reserve: toCents(needMicros) },
   });
-  counts.counter("dispand.spending.reached", { description: "Budgets reached, once per period" }).add(1, { "dispand.spending.scope": "job" });
+  counts
+    .counter("dispand.spending.reached", { description: "Budgets reached: once per period, and again once a top-up or a raise let its item go" })
+    .add(1, { "dispand.spending.scope": "job" });
 }
 
 /**

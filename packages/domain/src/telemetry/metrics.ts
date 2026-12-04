@@ -129,7 +129,7 @@ export const METRICS = {
   "dispand.spending.cost": ["dispand.harness.kind"],
   // Ledger rows and past periods' spending rows the Audit's sweep deleted (`audit/sweep.ts`).
   "dispand.spending.swept": [],
-  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`).
+  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period and again once a top-up or a raise let their item go; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`).
   "dispand.spending.pauses": ["dispand.pause.reason"],
   "dispand.spending.reached": ["dispand.spending.scope"],
   "dispand.spending.resumed": ["dispand.spending.why"],
