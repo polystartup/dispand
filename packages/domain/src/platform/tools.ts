@@ -208,7 +208,7 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
 /** What every spending read says of its figures. */
 const SPENDING =
-  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from prices; subscriptionMicros is what calls through a subscription would cost at list prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
+  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
 
 /** The id of what a create returned: its view's `id`. */
 const idOf = (output: unknown): string | null => {
