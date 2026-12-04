@@ -9,7 +9,7 @@ import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
 import { openReached } from "./items.ts";
 import { lockedZone } from "./periods.ts";
-import { type Applying, periodState, type Subject } from "./scopes.ts";
+import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
 // What a budget's holds tell: a Job paused at it, once per pause (the step's mark, never the
 // Audit trail, says it was told); the budget reached, once per period, claimed on its spending
@@ -100,6 +100,8 @@ export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
  */
 export async function recordReached(tx: Tx, workspaceId: string, b: Applying, needMicros?: number | null, now = new Date()): Promise<boolean> {
   const state = await periodState(tx, workspaceId, b, { zone: await lockedZone(tx, workspaceId), now, lock: true });
+  // A top-up committed since the hold left room for its call: nothing was reached, and the period's reach stays to be told.
+  if (!noRoom(state, needMicros ?? 0)) return false;
   const [claimed] = await tx
     .update(spending)
     .set({ reachedAt: sql`now()` })
