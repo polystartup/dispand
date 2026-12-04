@@ -13,6 +13,22 @@ import { workspaceSpending } from "./settings.ts";
 
 export type { Spend };
 
+// Most spent first, then by name and id: equal spend never comes out in the database's order.
+type Ordered = { spend: Spend; name: string };
+const triggerOrder = (a: Ordered & { triggerId: string }, b: Ordered & { triggerId: string }) =>
+  total(b.spend) - total(a.spend) || a.name.localeCompare(b.name) || a.triggerId.localeCompare(b.triggerId);
+const agentOrder = (a: Ordered & { agentId: string | null }, b: Ordered & { agentId: string | null }) =>
+  total(b.spend) - total(a.spend) || a.name.localeCompare(b.name) || (a.agentId ?? "").localeCompare(b.agentId ?? "");
+/** Unpriced models first, then most spent, then by the row's whole key: harness, model and kind of login. */
+type ModelRow = { notSet: boolean; spend: Spend; harnessId: string | null; harnessName: string | null; model: string; planLogin: boolean };
+const modelOrder = (a: ModelRow, b: ModelRow) =>
+  Number(b.notSet) - Number(a.notSet) ||
+  total(b.spend) - total(a.spend) ||
+  (a.harnessName ?? "").localeCompare(b.harnessName ?? "") ||
+  (a.harnessId ?? "").localeCompare(b.harnessId ?? "") ||
+  a.model.localeCompare(b.model) ||
+  Number(a.planLogin) - Number(b.planLogin);
+
 /** Below this many other people, the Stems' sum would tell one apart. */
 const STEM_FOLD = 3;
 
@@ -142,14 +158,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
       outputTokens: Number(r.outputTokens),
       spend: spendOf(r),
     }))
-    .sort(
-      (a, b) =>
-        Number(b.notSet) - Number(a.notSet) ||
-        total(b.spend) - total(a.spend) ||
-        (a.harnessName ?? "").localeCompare(b.harnessName ?? "") ||
-        a.model.localeCompare(b.model) ||
-        Number(a.planLogin) - Number(b.planLogin),
-    );
+    .sort(modelOrder);
 
   // The budgets, and the limits per Job with the Jobs paused at each.
   const { month } = await workspaceSpending(db, workspaceId, now);
@@ -168,12 +177,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
 
   return {
     // Most spent first, then by name: equal spend never comes out in the database's order.
-    byAgent: [...byAgent.values()]
-      .sort((a, b) => total(b.spend) - total(a.spend) || a.name.localeCompare(b.name) || (a.agentId ?? "").localeCompare(b.agentId ?? ""))
-      .map((a) => ({
-        ...a,
-        triggers: a.triggers.sort((x, y) => total(y.spend) - total(x.spend) || x.name.localeCompare(y.name) || x.triggerId.localeCompare(y.triggerId)),
-      })),
+    byAgent: [...byAgent.values()].sort(agentOrder).map((a) => ({ ...a, triggers: a.triggers.sort(triggerOrder) })),
     stem: {
       people: stemRows.length,
       total: foldsOthers ? stemRows.map(spendOf).reduce(add, NONE) : null,

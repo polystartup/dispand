@@ -306,7 +306,7 @@ export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: Wor
             },
           ],
     ),
-    ...kept.values(),
+    ...[...kept.values()].sort((a, b) => a.name.localeCompare(b.name) || a.triggerId.localeCompare(b.triggerId)),
   ];
 }
 
