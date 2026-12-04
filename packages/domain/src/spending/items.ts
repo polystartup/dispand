@@ -20,7 +20,7 @@ import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { orgOwner } from "../engine/routing.ts";
 import type { StoredQuestion } from "../engine/views.ts";
 import { newId } from "../ids.ts";
-import { emitLog, meter } from "../telemetry/index.ts";
+import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
@@ -476,8 +476,9 @@ export async function openReached(
       .from(spendingLimits)
       .where(and(eq(spendingLimits.workspaceId, workspaceId), limitOf(b)));
     const by: AnsweredBy = limit?.setBy ? { type: "user", userId: limit.setBy } : { type: "nobody" };
+    // About the budget, not the Job whose call told the reach: it keeps no trace, as `budget.reached` doesn't.
     if (await close(tx, open.id, { kind: "notice", action: "raised", budget: b.budget }, by))
-      await recordAudit(tx, closedBy(workspaceId, open.id, open.payload as ReachedPayload, "raised", by));
+      await untraced(() => recordAudit(tx, closedBy(workspaceId, open.id, open.payload as ReachedPayload, "raised", by)));
   }
   if (await muted(tx, workspaceId, b, now)) return null;
   const subscriptionMicros = Math.min(r.subscriptionMicros, r.settledMicros);
@@ -731,7 +732,7 @@ export async function topUp(
   const state = await periodState(tx, at.workspaceId, { ...subject, budget }, { zone, now, lock: true });
   const [item] = (await pendingOf(tx, at.workspaceId, "reached", eq(questions.spendingId, state.id!)).for("update")).filter(isNotice);
   // From its item: only while it is open on this period, and about the budget as it is (not one raised since).
-  if (questionId && (item?.id !== questionId || (item.payload as ReachedPayload).budgetCents !== budget.cents)) return "notPending";
+  if (questionId && (item?.id !== questionId || (item.payload as ReachedPayload).budgetCents < budget.cents)) return "notPending";
   await tx
     .update(spending)
     .set({ topUpCents: sql`${spending.topUpCents} + ${cents}`, toppedUpBy: at.by, reachedAt: null })

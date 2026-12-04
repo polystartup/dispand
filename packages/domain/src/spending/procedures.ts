@@ -67,7 +67,9 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
     if (change.setting === "triggerBudget" && change.after)
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
-    if (change.setting === "stemBudget") await rearmStems(tx, at.workspaceId, change.after, now(context));
+    // Raised (or another period kind): every person's Stem's period with room now may be told reached again.
+    if (change.setting === "stemBudget" && (change.after.period !== change.before.period || change.after.cents > change.before.cents))
+      await rearmStems(tx, at.workspaceId, change.after, now(context));
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
