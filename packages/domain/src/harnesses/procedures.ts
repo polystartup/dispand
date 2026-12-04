@@ -142,12 +142,14 @@ const update = managerProcedure
       values = { ...fields, type: "cli" as const, model: fields.model ?? null };
     }
     const row = await context.db.transaction(async (tx) => {
-      if (repointed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
+      // The harness is locked (updated) before its prices go: a price a person's Stem applies locks it
+      // before writing (`platform/stem-spending.ts`), so one never outlives the address it was approved for.
       const [updated] = await tx
         .update(harnessesTable)
         .set(values)
         .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId)))
         .returning();
+      if (repointed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
       return updated!;
     });
     return toHarness(row);

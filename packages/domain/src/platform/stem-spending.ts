@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses } from "../db/schema.ts";
+import { withoutCredentials } from "../harnesses/model.ts";
 import { canonicalHash } from "./approvals.ts";
 import { isTheirStem } from "../rpc/context.ts";
 import { jobsPast } from "../spending/past.ts";
@@ -143,14 +144,15 @@ async function inheritedOf(db: Db | Tx, workspaceId: string, made: Change): Prom
 }
 
 /**
- * A harness's name, and its provider and address as one opaque hash: a price applies only to the
- * endpoint its person approved it for, whatever the harness is pointed at by then. Shared-locked in
- * `tx`, so a change of its address waits for the price, and drops it.
+ * A harness's name, and its provider and address (without any user name and password an older save
+ * kept in it) as one opaque hash: a price applies only to the endpoint its person approved it for,
+ * whatever the harness is pointed at by then. Shared-locked in `tx`, so a change of its address
+ * waits for the price, and drops it.
  */
 async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
   const query = db.select({ name: harnesses.name, kind: harnesses.kind, baseUrl: harnesses.baseUrl }).from(harnesses).where(eq(harnesses.id, harnessId));
   const [row] = lock ? await query.for("share") : await query;
-  return row ? { name: row.name, endpoint: canonicalHash({ kind: row.kind, baseUrl: row.baseUrl }) } : null;
+  return row ? { name: row.name, endpoint: canonicalHash({ kind: row.kind, baseUrl: row.baseUrl && withoutCredentials(row.baseUrl) }) } : null;
 }
 
 /** What a lowered limit would pause now: the running Jobs past a limit per Job, or a budget's work once its spend reaches it. */
@@ -218,14 +220,20 @@ async function applied(
       {
         ...app,
         at: { workspaceId: job.workspaceId, by: approvedBy, via: "stem" },
+        // A price's harness is share-locked before its price row is written, and checked against the
+        // endpoint its person approved: a repoint, which locks it before dropping its prices, comes wholly before or after.
+        ...(name === "spending_set_price"
+          ? {
+              first: async (tx: Tx) => {
+                const harnessId = (input.change as { harnessId: string }).harnessId;
+                if ((await endpointOf(tx, harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint)
+                  throw new Refusal(MOVED_ENDPOINT);
+              },
+            }
+          : {}),
         check: async (tx, made) => {
           if (!(await manages(tx, place, approvedBy))) throw new Refusal(NOT_MANAGER);
           if (canonical(made.before) !== canonical(input.before)) throw new Refusal(moved(made.before));
-          if (
-            made.setting === "price" &&
-            (await endpointOf(tx, made.harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint
-          )
-            throw new Refusal(MOVED_ENDPOINT);
           // What its Jobs inherit, as the person read it: they approved that limit, not whatever it is by now.
           const inherits = await inheritedOf(tx, job.workspaceId, made);
           if (inherits !== (approved?.shown as { inherits?: number } | undefined)?.inherits) throw new Refusal(MOVED_INHERITED(inherits ?? 0));

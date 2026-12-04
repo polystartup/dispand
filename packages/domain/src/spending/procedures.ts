@@ -62,9 +62,14 @@ async function reader(context: InitialContext & Admitted) {
 
 /**
  * Who changes a setting, and where: a person from their own session, or their Stem as they approved
- * it (`at.via`). `check` runs in the write's transaction once it is made, and throws to undo it.
+ * it (`at.via`). In the write's transaction, `first` runs before it (to lock what its checks read),
+ * and `check` once it is made; either throws to undo it.
  */
-export type Writer = Pick<InitialContext, "db" | "engine" | "now"> & { at: Setter; check?: (tx: Tx, change: Change) => Promise<void> };
+export type Writer = Pick<InitialContext, "db" | "engine" | "now"> & {
+  at: Setter;
+  first?: (tx: Tx) => Promise<void>;
+  check?: (tx: Tx, change: Change) => Promise<void>;
+};
 
 /** A person's own session. */
 const person = (context: InitialContext & Admitted): Writer => ({ ...context, at: { workspaceId: context.access.workspaceId, by: context.actorId } });
@@ -78,6 +83,7 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
   let made: Change | undefined;
   const release = await w.db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:spending-settings:${w.at.workspaceId}`}))`);
+    await w.first?.(tx);
     const change = await write(tx, w.at);
     await w.check?.(tx, change);
     made = change;
