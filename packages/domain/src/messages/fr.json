@@ -908,11 +908,13 @@
     "chatTrigger": "Une discussion n’a pas de limite par Job : donnez plutôt un budget à ce déclencheur.",
     "stemAgent": "Stem n’a ni budget ni limite par Job à lui : changez plutôt le budget de Stem par personne.",
     "stemTrigger": "Les déclencheurs de Stem n’ont ni budget ni limite par Job à eux : changez plutôt le budget de Stem par personne.",
-    "waitingForBudget": "En attente : l’espace de travail a atteint son budget mensuel"
+    "waitingForBudget": "En attente : l’espace de travail a atteint son budget mensuel",
+    "stoppedAtBudget": "son travail a été arrêté à un budget"
   },
   "inbox": {
     "budget": {
       "noBudget": "Ce budget n’est pas défini : il n’y a rien à compléter.",
+      "notMutable": "Seul l’avis du budget d’un agent ou d’un déclencheur peut être mis en sourdine pour le mois.",
       "push": {
         "workspace_one": "Cet espace de travail a atteint son budget mensuel : son travail attend.",
         "workspace_other": "Cet espace de travail a atteint son budget mensuel : son travail attend, et {{count}} éléments attendent en tout.",

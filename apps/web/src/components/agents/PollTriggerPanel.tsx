@@ -7,6 +7,7 @@ import { useFormat } from "../../lib/format.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { useStored } from "@/lib/message";
+import { waitsForBudget } from "../settings/AgentSpending.tsx";
 
 /** A poll's settings as the sheet edits them: the arguments as the JSON text typed; the continuation as a preset gave it. */
 export type PollForm = {
@@ -31,6 +32,7 @@ export function PollTriggerPanel({
   config,
   rateCap,
   polls,
+  budgetWait = null,
   onChange,
   onRateCap,
 }: {
@@ -38,10 +40,11 @@ export function PollTriggerPanel({
   config: PollForm;
   rateCap: number;
   polls: PollRecord[];
+  /** What an item waiting for a budget says, naming whose (`useBudgetWait`). */ budgetWait?: string | null;
   onChange: (config: PollForm) => void;
   onRateCap: (cap: number) => void;
 }) {
-  const { t, i18n } = useTranslation("agents");
+  const { t } = useTranslation("agents");
   const format = useFormat();
   const stored = useStored();
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
@@ -62,10 +65,7 @@ export function PollTriggerPanel({
         return p.status;
     }
   };
-  const itemText = (i: PollItem): string => {
-    const status = i18n.exists(`agents:poll.item.${i.status}`) ? t(`poll.item.${i.status}` as never) : i.status;
-    return i.message && i.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(i.message) }) : status;
-  };
+  const itemText = useItemText(budgetWait);
   // The agent's own tools, chosen or through its skills: a poll reads no more than its agent may.
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const actions = useQuery({ ...orpc.tools.pollable.queryOptions({ input: { id: config.toolId } }), enabled: !!config.toolId });
@@ -194,4 +194,15 @@ export function PollTriggerPanel({
       )}
     </>
   );
+}
+
+/** What a polled item did: its status, with its message; one waiting for a budget names whose (`budgetWait`). */
+function useItemText(budgetWait: string | null) {
+  const { t, i18n } = useTranslation("agents");
+  const stored = useStored();
+  return (i: PollItem): string => {
+    const status = i18n.exists(`agents:poll.item.${i.status}`) ? t(`poll.item.${i.status}` as never) : i.status;
+    if (i.status === "deferred" && waitsForBudget(i.message)) return budgetWait ?? stored(i.message) ?? status;
+    return i.message && i.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(i.message) }) : status;
+  };
 }

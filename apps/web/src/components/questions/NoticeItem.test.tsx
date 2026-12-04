@@ -117,7 +117,10 @@ test("a manager tops it up for this period only, prefilled with a quarter of its
   await userEvent.clear(field);
   await userEvent.type(field, "10");
   await userEvent.click(within(item).getByRole("button", { name: "Let it spend $10 more today" }));
-  expect(fake.spending.topUp).toHaveBeenCalledWith({ subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000 }, expect.anything());
+  expect(fake.spending.topUp).toHaveBeenCalledWith(
+    { subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000, questionId: "q_notice" },
+    expect.anything(),
+  );
   expect(onDone).toHaveBeenCalledWith("Let it spend $10 more today. Its work goes on.");
 });
 
@@ -151,4 +154,31 @@ test("a member reads who was told, then what they chose", () => {
     "Ana chose to wait until January 1.",
   );
   expect(result.current({ ...told, answer: { kind: "notice", action: "topped-up", cents: 1000 } })).toBe("Ana let it spend $10 more.");
+});
+
+test("an agent's or a trigger's item can be muted for the month, a workspace's can't, and a muted item says so", async () => {
+  fake.questions.mute.mockResolvedValue(undefined);
+  const onDone = vi.fn();
+  show(notice(reached({ scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" })), onDone);
+  const item = screen.getByRole("article", { name: "Notice: New mail, a trigger of Mail triage, reached its daily budget" });
+  await userEvent.click(within(item).getByRole("button", { name: "Don't tell me again this month" }));
+  expect(fake.questions.mute).toHaveBeenCalledWith({ questionId: "q_notice" }, expect.anything());
+  expect(onDone).toHaveBeenCalledWith("Not told again this month");
+  cleanup();
+
+  show(notice(reached()));
+  expect(screen.queryByRole("button", { name: "Don't tell me again this month" })).toBeNull();
+  cleanup();
+
+  show({
+    ...notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" }), true),
+    answer: { kind: "notice", action: "muted", until: "2027-01-01T00:00:00.000Z" },
+  });
+  expect(screen.getByText(/^Not told again this month · /)).toBeTruthy();
+});
+
+test("an item opened again for a person's own work says what paused and since when, naming no one", () => {
+  show(notice(reached({ reopened: { kind: "chat", since: "2026-12-04T15:00:00.000Z" } })));
+  const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
+  expect(within(item).getByText(/^A chat has been paused since .+\.$/)).toBeTruthy();
 });

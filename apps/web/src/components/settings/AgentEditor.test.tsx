@@ -4,7 +4,8 @@ import { createQueryClient } from "../../lib/query-client.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, expect, test, vi } from "vitest";
+import "../../test/jsdom-shims.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -21,6 +22,11 @@ type Agent = NonNullable<Parameters<typeof AgentEditor>[0]["agent"]>;
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+// The Spending section reads the agent's limits apart from the form: none set.
+beforeEach(() => {
+  fake.spending.agent.mockResolvedValue({ budget: null, jobLimit: { cents: null, workspaceCents: 500 }, others: [] } as never);
 });
 
 const platform = {

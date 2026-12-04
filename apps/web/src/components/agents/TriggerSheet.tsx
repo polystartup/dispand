@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Overridden } from "../settings/Overridden.tsx";
+import { SpendingLimits, useBudgetWait } from "../settings/AgentSpending.tsx";
 import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -82,6 +83,8 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
     concurrency: t("sheet.overridden.concurrency"),
     rateCap: t("sheet.overridden.rateCap"),
   };
+  // What its waiting items say while a budget holds it.
+  const budgetWait = useBudgetWait(trigger?.id);
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
   function save(form: HTMLFormElement) {
@@ -187,9 +190,27 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
           <FormField label={t("sheet.instructions")} htmlFor="trigger-instructions" hint={t("sheet.instructionsHint")}>
             <Textarea id="trigger-instructions" rows={5} value={instructions} maxLength={100_000} onChange={(e) => setInstructions(e.target.value)} />
           </FormField>
+          {trigger && (
+            <SpendingLimits
+              subject={{
+                scope: "trigger",
+                triggerId: trigger.id,
+                schedule: trigger.config.kind === "schedule",
+              }}
+              name={trigger.name}
+            />
+          )}
           {starts === "poll" ? (
             <>
-              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
+              <PollTriggerPanel
+                agentId={agentId}
+                config={poll}
+                rateCap={rateCap}
+                polls={trigger?.lastPolls ?? []}
+                budgetWait={budgetWait}
+                onChange={setPoll}
+                onRateCap={setRateCap}
+              />
               <label className="flex items-start gap-3 text-[14px]">
                 <input
                   type="checkbox"
@@ -202,21 +223,18 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                   <span className="block text-[12px] text-faint">{t("sheet.oneAtATimePoll")}</span>
                 </span>
               </label>
-              {trigger && (
-                <label className="flex items-center justify-between gap-3 text-[14px]">
-                  {t("sheet.enabled")}
-                  <Switch
-                    aria-label={t("sheet.enabled")}
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                    className="size-4 accent-[var(--color-accent)]"
-                  />
-                </label>
-              )}
+              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
-              <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
+              <PrimitiveTriggerPanel
+                config={change}
+                rateCap={rateCap}
+                events={trigger?.lastEvents ?? []}
+                budgetWait={budgetWait}
+                onChange={setChange}
+                onRateCap={setRateCap}
+              />
               <label className="flex items-start gap-3 text-[14px]">
                 <input
                   type="checkbox"
@@ -229,17 +247,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                   <span className="block text-[12px] text-faint">{t("sheet.oneAtATimeChange")}</span>
                 </span>
               </label>
-              {trigger && (
-                <label className="flex items-center justify-between gap-3 text-[14px]">
-                  {t("sheet.enabled")}
-                  <Switch
-                    aria-label={t("sheet.enabled")}
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                    className="size-4 accent-[var(--color-accent)]"
-                  />
-                </label>
-              )}
+              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "schedule" ? (
             <>
@@ -269,17 +277,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
               </label>
             </>
           ) : (
-            trigger && (
-              <label className="flex items-center justify-between gap-3 text-[14px]">
-                {t("sheet.enabled")}
-                <Switch
-                  aria-label={t("sheet.enabled")}
-                  checked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
-                  className="size-4 accent-[var(--color-accent)]"
-                />
-              </label>
-            )
+            trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
           {error && (
             <p role="alert" className="text-[13px] text-danger">
@@ -299,5 +297,16 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
         </form>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Whether the trigger is on: off, it starts no Job. */
+function Enabled({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
+  const { t } = useTranslation("agents");
+  return (
+    <label className="flex items-center justify-between gap-3 text-[14px]">
+      {t("sheet.enabled")}
+      <Switch aria-label={t("sheet.enabled")} checked={enabled} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
+    </label>
   );
 }

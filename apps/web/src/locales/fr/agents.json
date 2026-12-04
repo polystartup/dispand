@@ -218,7 +218,8 @@
       "pollPaused": "Interrogation · En pause",
       "schedule": "Planification",
       "schedulePaused": "Planification · En pause",
-      "scheduleNext": "Planification · Prochaine : {{when}} ({{timezone}})"
+      "scheduleNext": "Planification · Prochaine : {{when}} ({{timezone}})",
+      "waitingForBudget": "En attente d’un budget"
     },
     "fire": {
       "started": "lancé",
@@ -301,6 +302,7 @@
       "deferred": "En attente : le plafond horaire est atteint, ou un Job est encore en cours",
       "out-of-scope": "Ignoré : l’agent ne peut plus lire cette action",
       "refused": "Refusé",
+      "stopped": "Arrêté",
       "withMessage": "{{status}} : {{message}}"
     },
     "tool": "Outil",
@@ -388,5 +390,45 @@
     "behind": "Ses derniers changements attendent l’approbation d’un gestionnaire de l’espace.",
     "failed": "Impossible de charger les plugins natifs.",
     "saveFailed": "Impossible d’enregistrer les plugins natifs."
+  },
+  "spending": {
+    "title": "Dépenses",
+    "failed": "Impossible de charger ses dépenses.",
+    "budget": "Budget",
+    "own": "Sa propre limite",
+    "inherited": "Valeur par défaut de l’espace ({{amount}})",
+    "save": "Appliquer les limites de dépenses",
+    "saveFailed": "Impossible d’enregistrer ses dépenses. Réessayez.",
+    "midnight": "à minuit",
+    "state_day": "{{spent}} sur {{limit}} aujourd’hui · remise à zéro {{reset}}",
+    "state_month": "{{spent}} sur {{limit}} ce mois-ci · remise à zéro le {{reset}}",
+    "reached_day": "{{name}} a atteint son budget quotidien",
+    "reached_month": "{{name}} a atteint son budget mensuel",
+    "reachedAt_day": "{{name}} a atteint son budget quotidien à {{time}}",
+    "reachedAt_month": "{{name}} a atteint son budget mensuel à {{time}}",
+    "alsoLimited": "Aussi limité par :",
+    "other_workspace_month": "Le budget mensuel de cet espace de travail",
+    "other_agent_day": "Le budget quotidien de {{name}}",
+    "other_agent_month": "Le budget mensuel de {{name}}",
+    "other_stem_day": "Le budget quotidien de votre Stem",
+    "other_stem_month": "Le budget mensuel de votre Stem",
+    "otherLeft": "il reste {{left}} sur {{limit}}",
+    "otherReached": "atteint ({{limit}})",
+    "another": "une autre limite",
+    "other_workspace_day": "Le budget quotidien de cet espace de travail",
+    "other_trigger_day": "Le budget quotidien de {{name}}",
+    "other_trigger_month": "Le budget mensuel de {{name}}",
+    "atOnce": "Ces réglages s’appliquent tout de suite, aux Jobs déjà en cours.",
+    "scheduleHint": "Une fois atteint, sa planification attend, puis se déclenche une fois, pour sa dernière heure prévue.",
+    "agentDefault": "Limite de l’agent ({{amount}}, la valeur par défaut de l’espace)",
+    "agentLimit": "Limite de l’agent ({{amount}})",
+    "lowered_day": "{{name}} a dépensé {{spent}} aujourd’hui. À {{limit}}, son travail est mis en pause jusqu’à minuit.",
+    "lowered_month": "{{name}} a dépensé {{spent}} ce mois-ci. À {{limit}}, son travail est mis en pause jusqu’au {{date}}."
+  },
+  "fires": {
+    "waitingTrigger": "En attente : ce déclencheur a atteint son budget",
+    "waitingAgent": "En attente : {{agent}} a atteint son budget",
+    "waitingWorkspace": "En attente : cet espace de travail a atteint son budget",
+    "waitingStem": "En attente : votre Stem a atteint son budget"
   }
 }

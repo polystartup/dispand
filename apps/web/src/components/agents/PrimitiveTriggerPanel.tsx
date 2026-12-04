@@ -6,7 +6,15 @@ import { useFormat } from "../../lib/format.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { storedText } from "@dispand/domain/messages/index.ts";
 import { useStored } from "@/lib/message";
+import { waitsForBudget } from "../settings/AgentSpending.tsx";
+
+/** A table change dropped from what a budget held, rather than declined at a checkpoint: both are `stopped`. */
+const droppedAtBudget = (message: string | undefined) => {
+  const said = message ? storedText(message) : null;
+  return !!said && "key" in said && said.key === "spending.stoppedAtBudget";
+};
 
 export type Operation = "created" | "updated" | "deleted" | "finished" | "failed";
 export type ChangeConfig = { tableId: string; operations: Operation[]; fields?: string[] };
@@ -26,12 +34,14 @@ export function PrimitiveTriggerPanel({
   config,
   rateCap,
   events,
+  budgetWait = null,
   onChange,
   onRateCap,
 }: {
   config: ChangeConfig;
   rateCap: number;
   events: EventFire[];
+  /** What a change waiting for a budget says, naming whose (`useBudgetWait`). */ budgetWait?: string | null;
   onChange: (config: ChangeConfig) => void;
   onRateCap: (cap: number) => void;
 }) {
@@ -125,8 +135,12 @@ export function PrimitiveTriggerPanel({
               <li key={f.eventId} className="flex flex-wrap justify-between gap-x-3">
                 <span className="text-muted">{when(f.at)}</span>
                 <span className={f.status === "refused" || f.status === "out-of-scope" || f.status === "stopped" ? "text-danger" : undefined}>
-                  {f.status === "started" && f.runId ? (
+                  {f.status === "deferred" && waitsForBudget(f.message) ? (
+                    (budgetWait ?? stored(f.message))
+                  ) : f.status === "started" && f.runId ? (
                     <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a>
+                  ) : f.status === "stopped" && droppedAtBudget(f.message) ? (
+                    t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(f.message) })
                   ) : i18n.exists(`agents:change.status.${f.status}`) ? (
                     t(`change.status.${f.status}` as never)
                   ) : (

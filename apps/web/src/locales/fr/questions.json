@@ -603,6 +603,9 @@
       },
       "waited": { "day": "Son travail attend jusqu’à minuit.", "month": "Son travail attend jusqu’au {{date}}." }
     },
+    "mute": "Ne plus me prévenir ce mois-ci",
+    "muted": "Plus d’avis ce mois-ci",
+    "reopened": { "chat": "Une conversation est en pause depuis {{time}}.", "job": "Un Job est en pause depuis {{time}}." },
     "told": "L’avis a été envoyé à {{name}}.",
     "chose": {
       "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },

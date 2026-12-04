@@ -2,11 +2,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import "../../test/jsdom-shims.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { agentDetail, pollAction, tableRow, tableView, toolEntry, toolRow, triggerRow } = await import("../../test/fixtures.ts");
+const workspace = { role: "manager" };
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
 const { TriggerSheet } = await import("./TriggerSheet.tsx");
 
 afterEach(() => {
@@ -14,6 +19,16 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.resetAllMocks();
 });
+
+// An existing trigger's Spending section reads its limits apart from the form: none set.
+beforeEach(() => {
+  fake.spending.trigger.mockResolvedValue(spendingRead());
+});
+
+/** A trigger's limits as `spending.trigger` reads them: no budget, the agent's limit per Job, no other limit. */
+function spendingRead(over: Record<string, unknown> = {}) {
+  return { stem: false, budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [], ...over } as never;
+}
 
 function mount(trigger?: unknown) {
   const onClose = vi.fn();
@@ -218,6 +233,7 @@ test("TriggerSheet edits a table-change trigger as one, and shows what its lates
     config: { kind: "primitive", tableId: "tbl_1", operations: ["deleted"] },
     lastFires: [],
     lastEvents: [
+      { eventId: "evt_3", at: new Date(), status: "stopped", message: JSON.stringify({ key: "spending.stoppedAtBudget" }) },
       { eventId: "evt_2", at: new Date(), status: "stopped", message: "Stopped at a checkpoint" },
       { eventId: "evt_1", at: new Date(), status: "out-of-scope", message: "The agent may no longer read this table" },
     ],
@@ -226,6 +242,8 @@ test("TriggerSheet edits a table-change trigger as one, and shows what its lates
   expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Table change"]);
   const recent = screen.getByRole("list", { name: "Recent" }).textContent;
   expect(recent).toContain("Stopped: its work was declined at a checkpoint");
+  // One a person dropped while a budget held it says so instead.
+  expect(recent).toContain("Stopped: its work was stopped at a budget");
   expect(recent).toContain("Skipped: the agent may not read this");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toEqual({
@@ -377,4 +395,112 @@ test("a plugin's trigger has no Delete, and a reset that fails says so", async (
   await user.click(screen.getByRole("button", { name: "Reset What the agent is told to the plugin's" }));
   expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "trigger", id: "trigger_1", field: "instructions" });
   expect((await screen.findByRole("alert")).textContent).toContain("Could not reset the field");
+});
+
+test("TriggerSheet › an existing trigger's Spending section comes after its common fields, and says it applies at once", async () => {
+  fake.spending.trigger.mockResolvedValue(
+    spendingRead({
+      budget: {
+        cents: 1000,
+        period: "day",
+        spend: { estimatedMicros: 8_100_000, subscriptionMicros: 0 },
+        limitMicros: 10_000_000,
+        leftMicros: 1_900_000,
+        reached: false,
+        reachedAt: null,
+        resetsAt: new Date(2026, 11, 5),
+        waiting: null,
+      },
+      jobLimit: { cents: null, agentCents: 300, workspaceCents: 500 },
+    }),
+  );
+  mount(triggerRow({ id: "trigger_1", name: "New mail", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } as never }));
+  const section = await screen.findByRole("group", { name: "Spending" });
+  // After the instructions, before the kind's own fields.
+  expect(screen.getByLabelText("Instructions").compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(section.textContent).toContain("These apply at once, to Jobs already running.");
+  expect(section.textContent).toContain("When it is reached, its schedule waits, then fires once, for its latest time.");
+  expect(screen.getByRole("radio", { name: "Agent's limit ($3)" }).getAttribute("aria-checked")).toBe("true");
+  expect(fake.spending.trigger).toHaveBeenCalledWith({ triggerId: "trigger_1" }, expect.anything());
+});
+
+test("TriggerSheet › no limit per Job on a chat, and no fields on the reader's own Stem's trigger", async () => {
+  fake.spending.trigger.mockResolvedValue(spendingRead({ jobLimit: null }));
+  mount(triggerRow({ id: "trigger_chat", config: { kind: "manual", placement: "chat" } as never }));
+  const chat = await screen.findByRole("group", { name: "Spending" });
+  expect(chat.textContent).not.toContain("Limit per Job");
+  expect(screen.getByRole("radio", { name: "Per day" })).toBeTruthy();
+  cleanup();
+  const stem = {
+    cents: 500,
+    period: "day",
+    spend: { estimatedMicros: 0, subscriptionMicros: 0 },
+    limitMicros: 5_000_000,
+    leftMicros: 5_000_000,
+    reached: false,
+    reachedAt: null,
+    resetsAt: new Date(2026, 11, 5),
+    waiting: null,
+  };
+  fake.spending.trigger.mockResolvedValue(spendingRead({ stem: true, budget: stem, jobLimit: null }));
+  mount(triggerRow({ id: "trigger_stem", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } as never }));
+  const section = await screen.findByRole("group", { name: "Spending" });
+  expect(section.textContent).toContain("Stem's budget, for each person");
+  expect(section.textContent).toContain("$5 a day");
+  expect(section.querySelector("input")).toBeNull();
+  expect(section.textContent).not.toContain("These apply at once");
+});
+
+test("TriggerSheet › lowering a budget below this period's spend says so before saving", async () => {
+  fake.spending.trigger.mockResolvedValue(
+    spendingRead({
+      budget: {
+        cents: 2000,
+        period: "day",
+        spend: { estimatedMicros: 12_000_000, subscriptionMicros: 0 },
+        limitMicros: 20_000_000,
+        leftMicros: 8_000_000,
+        reached: false,
+        reachedAt: null,
+        resetsAt: new Date(2026, 11, 5),
+        waiting: null,
+      },
+    }),
+  );
+  const { user } = mount(triggerRow({ id: "trigger_1", name: "New mail" }));
+  await screen.findByRole("group", { name: "Spending" });
+  const [amount] = screen.getAllByRole("textbox").filter((i) => i.getAttribute("aria-labelledby") === "budget-trigger_1");
+  await user.clear(amount!);
+  await user.type(amount!, "10");
+  expect(screen.getByText("New mail has spent $12.00 today. At $10, its work pauses until midnight.")).toBeTruthy();
+});
+
+test("recent fires › a change waiting for a budget names whose budget holds it, read at use", async () => {
+  fake.tables.list.mockResolvedValue([]);
+  fake.spending.trigger.mockResolvedValue(
+    spendingRead({
+      others: [
+        { scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 40_000_000, reached: false, resetsAt: new Date(2027, 0, 1) },
+        {
+          scope: "agent",
+          agentId: "agent_1",
+          name: "Writer",
+          period: "day",
+          limitMicros: 1_000_000,
+          leftMicros: 0,
+          reached: true,
+          resetsAt: new Date(2026, 11, 5),
+        },
+      ],
+    }),
+  );
+  mount(
+    triggerRow({
+      id: "trigger_1",
+      kind: "primitive",
+      config: { kind: "primitive", tableId: "tbl_1", operations: ["created"] } as never,
+      lastEvents: [{ eventId: "event_1", at: new Date(2026, 11, 4, 9), status: "deferred", message: JSON.stringify({ key: "spending.waitingForBudget" }) }],
+    }),
+  );
+  expect(await screen.findByText("Waiting: Writer reached its budget")).toBeTruthy();
 });

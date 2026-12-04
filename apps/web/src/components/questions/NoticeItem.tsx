@@ -55,7 +55,8 @@ export function useTold() {
   const resetOf = useReset();
   return (told: { name: string; answer: Answer | null; period: Reached["period"]; end: string; timeZone: string }) => {
     const { name, answer } = told;
-    if (answer?.action === "waited") return t(`budget.chose.waited.${told.period}`, { name, date: resetOf(told).date });
+    // Muted: they chose to wait, and not to be told again this month.
+    if (answer?.action === "waited" || answer?.action === "muted") return t(`budget.chose.waited.${told.period}`, { name, date: resetOf(told).date });
     if (answer?.action === "topped-up") return t("budget.chose.toppedUp", { name, amount: format.money.limit(answer.cents) });
     return t("budget.told", { name });
   };
@@ -91,6 +92,7 @@ function useNoticeWords() {
           link: t("notice.openSpending"),
           act: t("notice.acknowledge"),
           acted: t("notice.acknowledged"),
+          mute: null,
           failed: t("notice.acknowledgeFailed"),
           done: acknowledged(entry),
         };
@@ -108,13 +110,15 @@ function useNoticeWords() {
         const done =
           answer?.action === "waited"
             ? until("waited")
-            : answer?.action === "topped-up"
-              ? t(`budget.toppedUp.${notice.period}`, { amount: format.money.limit(answer.cents) })
-              : answer?.action === "raised"
-                ? answer.budget
-                  ? t(`budget.raised.${answer.budget.period}`, { amount: format.money.limit(answer.budget.cents) })
-                  : t("budget.removed")
-                : t("budget.wentOn", { reset });
+            : answer?.action === "muted"
+              ? t("budget.muted")
+              : answer?.action === "topped-up"
+                ? t(`budget.toppedUp.${notice.period}`, { amount: format.money.limit(answer.cents) })
+                : answer?.action === "raised"
+                  ? answer.budget
+                    ? t(`budget.raised.${answer.budget.period}`, { amount: format.money.limit(answer.budget.cents) })
+                    : t("budget.removed")
+                  : t("budget.wentOn", { reset });
         // Its person's Stem: theirs to wait for, never to change, and no amount.
         const stem = notice.scope === "stem";
         const a = notice.amounts;
@@ -128,14 +132,18 @@ function useNoticeWords() {
               ...heldOf(entry.waiting),
             ].join(" ")
           : null;
+        // Opened again for a person's own work: what paused, and since when, never whose.
+        const reopened = notice.reopened ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
         return {
           title,
-          text: [...(body ? [body] : []), t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset })],
+          text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset })],
           // The subscription-use line once, when the amount holds some.
           lines: [...(spent?.split ? [spent.split] : []), ...(a && a.subscriptionMicros > 0 ? [ts("subscriptionUse")] : [])],
           link: stem ? null : t("notice.changeBudget"),
           act: until("wait"),
           acted: t(`budget.done.waited.${notice.period}`, { date: resetOf(notice).date }),
+          // An agent's or a trigger's: not told again this month.
+          mute: notice.scope === "agent" || notice.scope === "trigger" ? t("budget.mute") : null,
           failed: t("budget.waitFailed"),
           done,
         };
@@ -151,6 +159,7 @@ function useNoticeWords() {
           link: t("notice.changeBudget"),
           act: t("notice.acknowledge"),
           acted: t("notice.acknowledged"),
+          mute: null,
           failed: t("notice.acknowledgeFailed"),
           done: acknowledged(entry),
         };
@@ -163,7 +172,15 @@ function useNoticeWords() {
  * A top-up of a reached budget for its period only, as a manager answers its item: prefilled with a
  * quarter of its limit rounded up to a whole dollar, the currency outside the value.
  */
-function TopUp({ notice, onDone }: { notice: Reached & { amounts: NonNullable<Reached["amounts"]> }; onDone?: (said: string) => void }) {
+function TopUp({
+  questionId,
+  notice,
+  onDone,
+}: {
+  questionId: string;
+  notice: Reached & { amounts: NonNullable<Reached["amounts"]> };
+  onDone?: (said: string) => void;
+}) {
   const { t, i18n } = useTranslation("questions");
   const { t: ts } = useTranslation("spending");
   const format = useFormat();
@@ -193,7 +210,8 @@ function TopUp({ notice, onDone }: { notice: Reached & { amounts: NonNullable<Re
       className="flex flex-col gap-2 sm:flex-row sm:items-end"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) topUp.mutate({ subject, cents });
+        // Bound to this item: refused once it was answered, or if its period ended meanwhile.
+        if (valid) topUp.mutate({ subject, cents, questionId });
       }}
     >
       <div className="flex flex-col gap-1">
@@ -241,6 +259,12 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
       onSettled: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
     }),
   );
+  const mute = useMutation(
+    orpc.questions.mute.mutationOptions({
+      onSuccess: () => onDone?.(t("budget.muted")),
+      onSettled: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
+    }),
+  );
   const open = notice.status === "pending";
   const n = notice.notice;
   // A budget's item goes to a manager, who may top it up; a person's Stem's tells no amount, and offers none.
@@ -266,11 +290,16 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
       ))}
       {open ? (
         <div className="mt-4 flex flex-col gap-3">
-          {topUp && <TopUp notice={topUp} onDone={onDone} />}
+          {topUp && <TopUp questionId={notice.id} notice={topUp} onDone={onDone} />}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
               {words.act}
             </Button>
+            {words.mute && (
+              <Button variant="outline" className={control} disabled={mute.isPending} onClick={() => mute.mutate({ questionId: notice.id })}>
+                {words.mute}
+              </Button>
+            )}
             {words.link && (
               <Button variant="outline" asChild className={control}>
                 <Link to="/settings/spending">{words.link}</Link>
@@ -284,7 +313,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
           {notice.answeredAt ? ` · ${format.dateTimeSeconds(notice.answeredAt)}` : ""}
         </p>
       )}
-      {acknowledge.isError && (
+      {(acknowledge.isError || mute.isError) && (
         <p role="alert" className="mt-2 text-[13px] text-danger">
           {words.failed}
         </p>

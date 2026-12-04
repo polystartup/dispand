@@ -129,7 +129,7 @@ export const METRICS = {
   "dispand.spending.cost": ["dispand.harness.kind"],
   // Ledger rows and past periods' spending rows the Audit's sweep deleted (`audit/sweep.ts`).
   "dispand.spending.swept": [],
-  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`).
+  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period and again once a top-up or a raise let their item go; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`).
   "dispand.spending.pauses": ["dispand.pause.reason"],
   "dispand.spending.reached": ["dispand.spending.scope"],
   "dispand.spending.resumed": ["dispand.spending.why"],
@@ -138,6 +138,9 @@ export const METRICS = {
   "dispand.spending.stale_reservations": [],
   // A hold the server sent a CLI session at a limit (`spending/cli.ts`), by the limit's reason (`budget`, `jobLimit`).
   "dispand.spending.cli_holds": ["dispand.pause.reason"],
+  // Jobs a person stopped, and waiting items they dropped, from what a reached budget holds (`spending/procedures.ts`).
+  "dispand.spending.stopped": [],
+  "dispand.spending.dropped": [],
   // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.

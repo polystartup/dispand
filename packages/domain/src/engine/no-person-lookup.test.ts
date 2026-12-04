@@ -272,6 +272,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A budget's item opened again for a person's own chat or button Job: whose work it was, kept once per person and period, never shown or used to find anything.
+  ["spending/items.ts", "reopenFor", "const person = run?.ownerId;", 1, "identity"],
   // A Job at its limit per Job: its `budget.jobLimitReached` names the Job's person, as its `job.paused` does.
   [
     "spending/audit.ts",

@@ -989,6 +989,7 @@ export const NOT_TOOLS: string[] = [
   // A person's notices about the workspace's spending, and acknowledging one: a person's, never a Job's.
   "questions.notices",
   "questions.acknowledge",
+  "questions.mute",
   "questions.count",
   "questions.stream",
   "questions.answer",
@@ -1046,6 +1047,8 @@ export const NOT_TOOLS: string[] = [
   // agents read it through the spending tools above.
   "spending.workspace",
   "spending.waits",
+  "spending.stopJobs",
+  "spending.dropItems",
   "spending.prices",
   "spending.pastJobLimit",
   "spending.setBudget",

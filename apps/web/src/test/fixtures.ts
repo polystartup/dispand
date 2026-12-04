@@ -133,6 +133,7 @@ export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Ou
 });
 
 export const triggerRow = (given: Partial<Outputs["triggers"]["list"][number]> = {}): Outputs["triggers"]["list"][number] => ({
+  waitingForBudget: false,
   id: "trigger_1",
   agentId: "agent_1",
   name: "Morning mail",
