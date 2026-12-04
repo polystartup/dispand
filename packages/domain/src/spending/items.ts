@@ -583,7 +583,8 @@ export async function toldOf(
   // What they chose names whoever chose it (another manager may top it up), while they are still a person here.
   const chose = (answer?.action === "waited" || answer?.action === "topped-up") && row.answeredBy?.type === "user" ? row.answeredBy.userId : null;
   const [chooser] = chose ? await db.select({ name: user.name }).from(user).where(eq(user.id, chose)) : [];
-  // Neither the chooser nor the person told is here any more: nobody to name.
+  // A choice is told only with who made it: once they are gone, only who was told.
+  if (chose && !chooser) return row.name ? { name: row.name, answer: null, period, end, timeZone } : null;
   const name = chooser?.name ?? row.name;
   return name ? { name, answer, period, end, timeZone } : null;
 }

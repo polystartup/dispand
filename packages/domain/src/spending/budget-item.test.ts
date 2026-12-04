@@ -365,6 +365,12 @@ test("members read who was told of a reached budget and what they chose, until i
   // The person told gone, the chooser still names it.
   await context.db.update(questions).set({ addresseeId: null }).where(eq(questions.id, item.id));
   expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: anaRow!.name });
+  // The chooser gone, their choice isn't said under the name of the person told.
+  await context.db
+    .update(questions)
+    .set({ addresseeId: context.ownerId, answeredBy: { type: "user", userId: "gone" } })
+    .where(eq(questions.id, item.id));
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: owner!.name, answer: null });
   const after = new Date(new Date((item.notice as { end: string }).end).getTime() + 1000);
   expect(await toldOf(context.db, context.workspaceId, by, after)).toBeNull();
 });
