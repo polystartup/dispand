@@ -388,5 +388,33 @@
     "behind": "Ses derniers changements attendent l’approbation d’un gestionnaire de l’espace.",
     "failed": "Impossible de charger les plugins natifs.",
     "saveFailed": "Impossible d’enregistrer les plugins natifs."
+  },
+  "spending": {
+    "title": "Dépenses",
+    "failed": "Impossible de charger les dépenses de cet agent.",
+    "budget": "Budget",
+    "own": "Sa propre limite",
+    "inherited": "Valeur par défaut de l’espace ({{amount}})",
+    "save": "Enregistrer les dépenses",
+    "saveFailed": "Impossible d’enregistrer ses dépenses. Réessayez.",
+    "midnight": "à minuit",
+    "state_day": "{{spent}} sur {{limit}} aujourd’hui · remise à zéro {{reset}}",
+    "state_month": "{{spent}} sur {{limit}} ce mois-ci · remise à zéro le {{reset}}",
+    "reached_day": "{{name}} a atteint son budget quotidien",
+    "reached_month": "{{name}} a atteint son budget mensuel",
+    "reachedAt_day": "{{name}} a atteint son budget quotidien à {{time}}",
+    "reachedAt_month": "{{name}} a atteint son budget mensuel à {{time}}",
+    "alsoLimited": "Aussi limité par :",
+    "other_workspace_month": "Le budget mensuel de cet espace de travail",
+    "other_agent_day": "Le budget quotidien de {{name}}",
+    "other_agent_month": "Le budget mensuel de {{name}}",
+    "other_stem_day": "Le budget quotidien de votre Stem",
+    "other_stem_month": "Le budget mensuel de votre Stem",
+    "otherLeft": "il reste {{left}} sur {{limit}}",
+    "otherReached": "atteint ({{limit}})",
+    "another": "une autre limite",
+    "other_workspace_day": "Le budget quotidien de cet espace de travail",
+    "other_trigger_day": "Le budget quotidien de {{name}}",
+    "other_trigger_month": "Le budget mensuel de {{name}}"
   }
 }

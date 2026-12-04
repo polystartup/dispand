@@ -388,5 +388,33 @@
     "behind": "Its latest changes wait for a manager's approval.",
     "failed": "Could not load the native plugins.",
     "saveFailed": "Could not save the native plugins."
+  },
+  "spending": {
+    "title": "Spending",
+    "failed": "Could not load this agent's spending.",
+    "budget": "Budget",
+    "own": "Its own",
+    "inherited": "Workspace default ({{amount}})",
+    "save": "Save spending",
+    "saveFailed": "Could not save its spending. Try again.",
+    "midnight": "at midnight",
+    "state_day": "{{spent}} of {{limit}} today · resets {{reset}}",
+    "state_month": "{{spent}} of {{limit}} this month · resets on {{reset}}",
+    "reached_day": "{{name}} reached its daily budget",
+    "reached_month": "{{name}} reached its monthly budget",
+    "reachedAt_day": "{{name}} reached its daily budget at {{time}}",
+    "reachedAt_month": "{{name}} reached its monthly budget at {{time}}",
+    "alsoLimited": "Also limited by:",
+    "other_workspace_month": "This workspace's monthly budget",
+    "other_agent_day": "{{name}}'s daily budget",
+    "other_agent_month": "{{name}}'s monthly budget",
+    "other_stem_day": "Your Stem's daily budget",
+    "other_stem_month": "Your Stem's monthly budget",
+    "otherLeft": "{{left}} left of {{limit}}",
+    "otherReached": "reached ({{limit}})",
+    "another": "another limit",
+    "other_workspace_day": "This workspace's daily budget",
+    "other_trigger_day": "{{name}}'s daily budget",
+    "other_trigger_month": "{{name}}'s monthly budget"
   }
 }
