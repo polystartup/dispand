@@ -311,7 +311,8 @@ const update = managerProcedure
     }
     if (input.runnerId !== undefined || input.runnerTool !== undefined) bad("tools.httpNoRunner");
     // Its template sent back unchanged keeps the sealed URL; a new URL typed with secrets is sealed, and shown as its template.
-    const kept = input.url === undefined || input.url === current.url;
+    // Unchanged: as stored, or as views show it (`toView`, checked at use).
+    const kept = input.url === undefined || input.url === current.url || (current.url !== null && input.url === splitSecretUrl(current.url).url);
     // A changed URL that still shows a secret's placeholder would seal the placeholder in its place.
     if (!kept && /\$\{[^}]*\}/.test(input.url!)) bad("tools.urlPlaceholder");
     const split = kept ? null : splitSecretUrl(input.url!);

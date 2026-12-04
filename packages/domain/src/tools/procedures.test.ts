@@ -566,9 +566,12 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
       disabled: ["echo_abc123"],
     })
     .where(eq(tools.id, tool.id));
-  // A row the pass couldn't seal yet is still shown as its template: checked at use.
+  // A row the pass couldn't seal yet is still shown as its template: checked at use; sent back unchanged, it keeps what is stored.
   await context.db.update(tools).set({ url: typed }).where(eq(tools.id, tool.id));
-  expect((await call(router.tools.get, { id: tool.id }, { context })).url).toBe(`${server.url}?access_token=\${access_token}`);
+  const shown = (await call(router.tools.get, { id: tool.id }, { context })).url!;
+  expect(shown).toBe(`${server.url}?access_token=\${access_token}`);
+  await call(router.tools.update, { id: tool.id, name: "Echo 2", url: shown }, { context });
+  expect((await context.db.select().from(tools).where(eq(tools.id, tool.id)))[0]!.url).toBe(typed);
   // An OAuth tool: an ordinary parameter stays as it is; a secret is sealed, and the tool stops until a manager gives it a URL without one.
   const oauth = async (name: string, url: string) => {
     const made = await call(router.tools.create, { name, url: server.url, transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
