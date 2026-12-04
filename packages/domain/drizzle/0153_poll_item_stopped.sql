@@ -1,2 +1,2 @@
 ALTER TABLE "poll_items" DROP CONSTRAINT "poll_items_status_check";--> statement-breakpoint
-ALTER TABLE "poll_items" ADD CONSTRAINT "poll_items_status_check" CHECK ("poll_items"."status" in ('baseline', 'started', 'deferred', 'out-of-scope', 'refused', 'stopped'));
+ALTER TABLE "poll_items" ADD CONSTRAINT "poll_items_status_check" CHECK ("poll_items"."status" in ('baseline', 'started', 'deferred', 'out-of-scope', 'refused', 'stopped')) NOT VALID;
