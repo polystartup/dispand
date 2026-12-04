@@ -552,6 +552,9 @@
       "toppedUp": { "day": "Let it spend {{amount}} more today. Its work goes on.", "month": "Let it spend {{amount}} more this month. Its work goes on." },
       "waited": { "day": "Its work waits until midnight.", "month": "Its work waits until {{date}}." }
     },
+    "mute": "Don't tell me again this month",
+    "muted": "Not told again this month",
+    "reopened": { "chat": "A chat has been paused since {{time}}.", "job": "A Job has been paused since {{time}}." },
     "told": "{{name}} has been told.",
     "chose": {
       "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },

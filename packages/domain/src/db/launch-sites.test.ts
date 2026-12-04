@@ -76,7 +76,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
       'this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId }))); } ' +
       'else if (e.type === "end") this.endSessions(e.steps); ' +
       'else if (e.type === "reached") { const { runId, workspaceId, budgets, need } = e; ' +
-      "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need); })).then(() => this.questionChanged(workspaceId)); " +
+      "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need, { runId }); })).then(() => this.questionChanged(workspaceId)); " +
       'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId }))); } ' +
       "else this.events.publish(runOf(e), e);",
     1,

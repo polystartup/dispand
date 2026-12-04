@@ -2388,9 +2388,9 @@ export class Engine {
         .update(triggers)
         .set({ nextFireAt: now })
         .where(and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace)));
-      await this.releaseBudgets(workspaceId, why);
-      // The items of the budgets that hold nothing any more close (`spending/items.ts`).
+      // The items of the budgets raised or removed close first, so what they still hold is told reached again (`spending/items.ts`).
       if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
+      await this.releaseBudgets(workspaceId, why);
     };
   }
 
@@ -5022,7 +5022,7 @@ export class Engine {
         const { runId, workspaceId, budgets, need } = e;
         const told = inRunScope(this.db, runId, () =>
           this.db.transaction(async (tx) => {
-            for (const b of budgets) await recordReached(tx, workspaceId, b, need);
+            for (const b of budgets) await recordReached(tx, workspaceId, b, need, { runId });
           }),
         ).then(() => this.questionChanged(workspaceId));
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));

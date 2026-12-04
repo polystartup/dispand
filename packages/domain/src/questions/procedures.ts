@@ -10,7 +10,7 @@ import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { proposalView } from "../platform/proposals.ts";
-import { acknowledgeNotice, closeRelieved, isNotice, noticeView, readdressNotices } from "../spending/items.ts";
+import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
@@ -381,4 +381,25 @@ const acknowledge = memberProcedure
     context.engine.questionChanged(workspaceId);
   });
 
-export const questions = { list, notices, count: countPending, stream, answer, consent, acknowledge };
+/**
+ * "Don't tell me again this month", on an item of an agent's or a trigger's budget: it closes as
+ * waited, and that budget opens no item until the month ends (`muteNotice`). Its addressee's, as
+ * `acknowledge`; any other notice is refused.
+ */
+const mute = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    const [q] = await context.db
+      .select({ status: questionsTable.status })
+      .from(questionsTable)
+      .where(and(eq(questionsTable.id, input.questionId), eq(questionsTable.kind, "notice"), inbox(context.db, context.actorId, workspaceId)));
+    if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    const done = await context.db.transaction((tx) => muteNotice(tx, workspaceId, input.questionId, context.actorId));
+    if (done === "notMutable") throw new ORPCError("BAD_REQUEST", message("inbox.budget.notMutable"));
+    if (done === "none") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    context.engine.questionChanged(workspaceId);
+  });
+
+export const questions = { list, notices, count: countPending, stream, answer, consent, acknowledge, mute };
