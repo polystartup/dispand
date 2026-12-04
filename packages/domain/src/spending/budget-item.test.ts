@@ -652,6 +652,9 @@ test("an open item lists every other limit on its work, the reached ones among t
   });
   await context.db.insert(spendingCalls).values([
     ledger("c_mail", 3_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "New mail" }),
+    // Its Jobs before a rename kept the old name: one trigger, $5 in all, ahead of another's $4.
+    ledger("c_mail_before", 2_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "Old mail" }),
+    ledger("c_digest", 4_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_digest", triggerName: "Digest" }),
     // A person's Stem's trigger spent more: no one else may see it.
     ledger("c_stem", 5_000_000, { agentId: "stem_pat", agentName: "Stem", personId: "pat", stem: true, triggerId: "trg_pat", triggerName: "Pat's mail" }),
   ]);
@@ -660,7 +663,7 @@ test("an open item lists every other limit on its work, the reached ones among t
   const byScope = (scope: string) => items.find((i) => i.notice.notice === "reached" && i.notice.scope === scope)!;
   expect(byScope("agent")).toMatchObject({
     others: [{ scope: "workspace", period: "month", reached: true, limitMicros: 10_000_000 }],
-    topTrigger: { name: "New mail", deleted: false, spentMicros: 3_000_000 },
+    topTrigger: { name: "New mail", deleted: false, spentMicros: 5_000_000 },
   });
   expect(byScope("workspace")).toMatchObject({
     others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true }],

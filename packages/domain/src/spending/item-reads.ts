@@ -2,6 +2,7 @@ import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { spendingCalls, triggers } from "../db/schema.ts";
 import { type NoticeRow, type ReachedPayload, subjectOf } from "./items.ts";
+import { limitsOf } from "./limits.ts";
 import { type OtherLimit, otherLimits, spendColumns, spendOf, total } from "./rows.ts";
 
 // What a reached budget's open item says beyond what it was opened with, read at use for its
@@ -18,7 +19,8 @@ export type TopTrigger = { name: string; deleted: boolean; spentMicros: number }
 async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): Promise<TopTrigger | null> {
   if (p.scope !== "workspace" && p.scope !== "agent") return null;
   const [top] = await db
-    .select({ triggerId: spendingCalls.triggerId, kept: spendingCalls.triggerName, ...spendColumns })
+    // By trigger, whatever names its Jobs kept (a rename mid-period splits nothing).
+    .select({ triggerId: spendingCalls.triggerId, kept: sql<string | null>`max(${spendingCalls.triggerName})`, ...spendColumns })
     .from(spendingCalls)
     .where(
       and(
@@ -31,7 +33,7 @@ async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): 
         p.scope === "agent" ? eq(spendingCalls.agentId, p.agentId ?? "") : undefined,
       ),
     )
-    .groupBy(spendingCalls.triggerId, spendingCalls.triggerName)
+    .groupBy(spendingCalls.triggerId)
     .orderBy(desc(sql`sum(${spendingCalls.costMicros})`))
     .limit(1);
   if (!top?.triggerId) return null;
@@ -42,7 +44,8 @@ async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): 
 /**
  * What an open item of a reached budget (but a person's Stem's, which its person alone reads) says
  * now, for `readerId`: the other limits on the same work, each with its state this period, another
- * person's Stem's only as "another limit" (`otherLimits`); and the trigger spending most.
+ * person's Stem's only as "another limit" (`otherLimits`), in the budget time zone in force; and the
+ * trigger spending most.
  */
 export async function itemReads(
   db: Db | Tx,
@@ -50,8 +53,13 @@ export async function itemReads(
   readerId: string,
   q: NoticeRow,
   now = new Date(),
-): Promise<{ others: OtherLimit[]; topTrigger: TopTrigger | null } | null> {
+): Promise<{ others: OtherLimit[]; topTrigger: TopTrigger | null; timeZone: string } | null> {
   const p = q.payload;
   if (q.status !== "pending" || p.notice !== "reached" || p.scope === "stem") return null;
-  return { others: await otherLimits(db, workspaceId, readerId, now, await subjectOf(db, q)), topTrigger: await topTrigger(db, workspaceId, p) };
+  return {
+    others: await otherLimits(db, workspaceId, readerId, now, await subjectOf(db, q)),
+    topTrigger: await topTrigger(db, workspaceId, p),
+    // The budget time zone in force now, which the other limits' resets read in.
+    timeZone: (await limitsOf(db, workspaceId)).timeZone,
+  };
 }

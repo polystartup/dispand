@@ -179,7 +179,7 @@ function useNoticeWords() {
               ...heldOf(entry.waiting),
             ].join(" ")
           : null;
-        const { lines: others, still, top } = othersOf(entry, notice.timeZone);
+        const { lines: others, still, top } = othersOf(entry, entry.timeZone ?? notice.timeZone);
         // Opened again for a person's own work: what paused, and since when, never whose.
         const reopened = notice.reopened ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
         return {
