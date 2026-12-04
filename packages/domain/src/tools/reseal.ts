@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
@@ -80,15 +80,13 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
     let sealed = 0;
     await eachScope(db, workspaceScopes, async () => {
       const rows = await db
-        .select({ id: toolsTable.id, url: toolsTable.url, actions: toolsTable.actions })
+        .select({ id: toolsTable.id, url: toolsTable.url, auth: toolsTable.auth, actions: toolsTable.actions, actionsError: toolsTable.actionsError })
         .from(toolsTable)
-        // An OAuth tool holds no secret URL (its sign-in is its credential): its parameters stay as they are.
-        .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed), ne(toolsTable.auth, "oauth")));
+        .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
       for (const row of rows) {
         const split = splitSecretUrl(row.url!);
         if (!split.secretUrl) continue;
         try {
-          // Only while the tool still holds the URL read above, unsealed: another instance's change wins.
           const updated = await db
             .update(toolsTable)
             // Its cached listing too: a server that echoed the secret back had it kept unredacted.
@@ -96,8 +94,19 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
               url: split.url,
               urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)),
               actions: redact(row.actions, {}, split.secretUrl.secrets),
+              actionsError: row.actionsError === null ? null : redact(row.actionsError, {}, split.secretUrl.secrets),
+              // An OAuth tool can't hold a secret URL: it stops until a manager gives it a URL without one.
+              ...(row.auth === "oauth" ? { oauthStatus: "reauthorize" as const } : {}),
             })
-            .where(and(eq(toolsTable.id, row.id), eq(toolsTable.url, row.url!), isNull(toolsTable.urlSealed)))
+            // Only as read: another instance's change (a new URL, a refreshed listing) wins.
+            .where(
+              and(
+                eq(toolsTable.id, row.id),
+                eq(toolsTable.url, row.url!),
+                isNull(toolsTable.urlSealed),
+                sql`${toolsTable.actions} = ${JSON.stringify(row.actions)}::jsonb`,
+              ),
+            )
             .returning({ id: toolsTable.id });
           sealed += updated.length;
         } catch (err) {

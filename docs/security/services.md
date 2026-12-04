@@ -81,7 +81,9 @@
   http only to loopback) and can't carry a user name and password. A query parameter whose
   name says it holds a secret is sealed with the URL, which is shown as its template
   (`splitSecretUrl`); URLs saved with one in plain before are sealed once, at server start
-  (`sealToolUrls`). They are for the server they
+  (`sealToolUrls`), with their cached listing redacted; an OAuth tool found so stops
+  (`reauthorize`) until a manager gives it a URL without one, as an OAuth tool can't hold a secret
+  URL. They are for the server they
   were entered for: changing a tool's origin (scheme, host, port) or its transport drops
   every saved header, and only those given with that change are kept, so the owner enters
   them again for the new address. The cryptography holds it too: a header's AAD also names

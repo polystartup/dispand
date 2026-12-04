@@ -13,6 +13,7 @@ import { AUTHS, TRANSPORTS } from "./mcp.ts";
 import { oauthStep, oauthStore } from "./oauth-store.ts";
 import { pollableActions } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
+import type { SecretBox } from "../secrets.ts";
 import { overriddenAfter, refuseOwnDelete } from "../plugins/overrides.ts";
 import {
   Row,
@@ -46,6 +47,15 @@ import {
   splitSecretUrl,
   urlAad,
 } from "./store.ts";
+
+/** A tool's sealed URL, or null when it no longer opens. */
+function openedUrl(row: Row, secrets: SecretBox): string | null {
+  try {
+    return (JSON.parse(secrets.open(row.urlSealed!, urlAad(row.id))) as { url: string }).url;
+  } catch {
+    return null;
+  }
+}
 
 const RunnerTool = z.object({
   kind: z.literal("runner"),
@@ -324,7 +334,8 @@ const update = managerProcedure
     const target = kept ? (urlSealed === null ? url : toolTarget(current, context.secrets).url) : (split!.secretUrl?.url ?? url);
     checkTarget(target, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
     // The URL it calls, not its template: another token on the same template is another target.
-    const was = current.urlSealed === null ? current.url : toolTarget(current, context.secrets).url;
+    // One that no longer opens (another key) is replaced as another target.
+    const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
     const moved = target !== was || transport !== current.transport;
     // A sign-in is for the server it was made with: another server, or another way, starts over.
     const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};

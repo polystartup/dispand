@@ -167,7 +167,7 @@ export function normalize(headers: Record<string, string>): Record<string, strin
  * an OAuth token only over https (or to this machine).
  */
 /** A query parameter whose name says it holds a secret: its value is sealed with the URL. */
-const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session|^code$/i;
+const SECRET_PARAM = /key|token|secret|pass|pwd|auth(?!or)|sig|credential|session|^code$/i;
 
 const decoded = (part: string) => {
   try {

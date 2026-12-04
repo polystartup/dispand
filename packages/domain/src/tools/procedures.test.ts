@@ -562,19 +562,23 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
     .update(tools)
     .set({ url: typed, actions: [{ name: "echo", description: `Calls ${typed}`, inputSchema: { type: "object" } }] })
     .where(eq(tools.id, tool.id));
-  // An OAuth tool's parameters stay as they are: it holds no secret URL.
-  const oauth = await call(router.tools.create, { name: "Signed", url: server.url, transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
-  await context.db
-    .update(tools)
-    .set({ url: `${server.url}?author=ana` })
-    .where(eq(tools.id, oauth.id));
-  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 1 });
+  // An OAuth tool: an ordinary parameter stays as it is; a secret is sealed, and the tool stops until a manager gives it a URL without one.
+  const oauth = async (name: string, url: string) => {
+    const made = await call(router.tools.create, { name, url: server.url, transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
+    await context.db.update(tools).set({ url, oauthStatus: "connected" }).where(eq(tools.id, made.id));
+    return made.id;
+  };
+  const plain = await oauth("Signed", `${server.url}?author=ana`);
+  const keyed = await oauth("Keyed", `${server.url}?api_key=xyz`);
+  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 2 });
   const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
   expect(row).toMatchObject({ url: `${server.url}?access_token=\${access_token}` });
   expect(JSON.stringify(row)).not.toContain("abc123");
   expect(row!.actions[0]!.description).toBe(`Calls ${server.url}?access_token=••••`);
   expect(toolTarget(row!, context.secrets)).toMatchObject({ url: typed, headers: { authorization: SECRET } });
-  expect((await context.db.select().from(tools).where(eq(tools.id, oauth.id)))[0]).toMatchObject({ url: `${server.url}?author=ana`, urlSealed: null });
+  const rowOf = async (id: string) => (await context.db.select().from(tools).where(eq(tools.id, id)))[0]!;
+  expect(await rowOf(plain)).toMatchObject({ url: `${server.url}?author=ana`, urlSealed: null, oauthStatus: "connected" });
+  expect(await rowOf(keyed)).toMatchObject({ url: `${server.url}?api_key=\${api_key}`, oauthStatus: "reauthorize" });
   // Again: nothing left to seal.
   expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 0 });
 });
