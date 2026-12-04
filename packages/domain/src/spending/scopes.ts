@@ -3,7 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
-import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
+import { appliedLimits, type Budget } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 
 // Which budgets hold a step's calls, and their rows in the current period, read at use: the one
@@ -69,23 +69,31 @@ export type StepSubject = NonNullable<Awaited<ReturnType<typeof stepOf>>>;
  * agent's, its trigger's, its person's Stem's), and its limit per Job (its Job's own, kept from a
  * deleted trigger; else the trigger's, the agent's, the workspace's; null for a chat, a person's
  * Stem's work and a step on a person's own subscription). A Stem's agent and triggers take no budget
- * or limit per Job of their own: only Stem's budget for each person holds its work.
+ * or limit per Job of their own: only Stem's budget for each person holds its work. All read in one
+ * statement (`appliedLimits`): what its Job kept and what it would inherit, at the same moment.
  */
 export async function limitsFor(
   db: Db | Tx,
-  s: Pick<StepSubject, "workspaceId" | "agentId" | "stem" | "ownerId" | "chat" | "placement" | "trigger"> & { jobLimitCents?: number | null },
+  s: Pick<StepSubject, "workspaceId" | "agentId" | "stem" | "ownerId" | "chat" | "placement" | "trigger"> & { runId?: string },
   now = new Date(),
 ) {
-  const limits = await limitsOf(db, s.workspaceId);
-  const own = s.agentId && !s.stem ? await agentLimitsOf(db, s.workspaceId, s.agentId) : null;
-  const trig = s.trigger && !s.stem ? await triggerLimitsOf(db, s.workspaceId, s.trigger.id, now) : null;
+  const {
+    workspace: limits,
+    agent: own,
+    trigger: trig,
+    kept,
+  } = await appliedLimits(
+    db,
+    { workspaceId: s.workspaceId, agentId: s.stem ? null : s.agentId, triggerId: s.stem ? null : s.trigger?.id, runId: s.runId },
+    now,
+  );
   const budgets: Applying[] = [];
   if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
   if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget, endsAt: trig.endsAt });
   if (s.stem && s.ownerId) budgets.push({ scope: "stem", personId: s.ownerId, budget: limits.stem });
   const jobLimitCents =
-    s.chat || s.stem || s.placement?.kind === "personal" ? null : (s.jobLimitCents ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
+    s.chat || s.stem || s.placement?.kind === "personal" ? null : (kept ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
   return { timeZone: limits.timeZone, budgets, jobLimitCents };
 }
 
