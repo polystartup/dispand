@@ -5,7 +5,8 @@ What checks the code before it merges, and why Oxlint does it.
 ## What runs
 
 - `pnpm run lint`: Prettier's check, then Oxlint (`.oxlintrc.json`, about 5 seconds), then
-  dependency-cruiser (`.dependency-cruiser.js`). It is what to run before pushing.
+  dependency-cruiser (`.dependency-cruiser.js`), then Knip (`knip.json`). It is what to run before
+  pushing.
 - `pnpm run lint:types`: `oxlint --type-aware`, the same rules plus those that need TypeScript's
   types, checked by `oxlint-tsgolint`. One process lints the whole repository in about a minute
   and up to 4 GB of memory. CI runs it in a job of its own, "Type-aware lint".
@@ -26,6 +27,14 @@ literal in JSX) and eslint-plugin-better-tailwindcss (no class Tailwind doesn't 
 resolve from the config file's folder, so `.oxlintrc.json` stays at the root. The existing
 `eslint-disable-next-line` comments work unchanged: Oxlint reads `react-hooks/` and `jsx-a11y/`
 names as its own ports.
+
+Knip fails on a file, dependency or export nothing uses. A file that runs by path or outside the
+import graph (a test fixture started by path, a service worker) goes in `entry` in `knip.json`.
+The files named in a package's `exports` are the hosted app's API, so Knip never reports them.
+An export kept on purpose gets a `/** @public */` tag. An export its own file still uses is not
+reported (`ignoreExportsUsedInFile`), so dead code shows up once its last use goes away. Exports
+under `apps/web/src/components/ui/` are not reported on purpose: they are the vendored shadcn
+components, kept whole so an update replaces a file instead of editing it.
 
 ## Why Oxlint
 
