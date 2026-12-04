@@ -593,8 +593,8 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
 /**
  * A pending notice of the workspace whose addressee lost the role it reached them by (a person's
  * Stem's: no longer in the workspace; any other: no longer managing it) goes to whoever it goes to
- * now (`budgetRecipient`), with `question.rerouted`. One whose addressee still may answer it stays
- * with them. How many moved.
+ * now (`budgetRecipient`), with `question.rerouted`; one opened again for a person's own work closes
+ * instead. One whose addressee still may answer it stays with them. How many moved or closed.
  */
 export async function readdressNotices(db: Db, workspaceId: string): Promise<number> {
   let moved = 0;
@@ -606,6 +606,7 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
     if (q.payload.notice === "reached" && q.payload.reopened) {
       await db.transaction(async (tx) => {
         if (!(await close(tx, q.id, { kind: "notice", action: "waited" }, { type: "nobody" }))) return;
+        moved++;
         await recordAudit(tx, {
           workspaceId,
           ownerId: null,
@@ -753,7 +754,9 @@ export async function toldOf(
     .limit(1);
   if (!row) return null;
   const { period, end, timeZone } = row.payload as ReachedPayload;
-  const answer = row.answer as NoticeAnswer | null;
+  const stored = row.answer as NoticeAnswer | null;
+  // A choice is a person's: an item closed by nobody (its addressee gone) tells only who was told.
+  const answer = row.answeredBy?.type === "user" ? stored : null;
   // What they chose names whoever chose it (another manager may top it up), while they are still a person here.
   const chose = (answer?.action === "waited" || answer?.action === "topped-up") && row.answeredBy?.type === "user" ? row.answeredBy.userId : null;
   const [chooser] = chose ? await db.select({ name: user.name }).from(user).where(eq(user.id, chose)) : [];

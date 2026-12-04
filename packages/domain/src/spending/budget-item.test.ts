@@ -583,6 +583,8 @@ test("an item opened again for a person's own work never moves: its addressee go
       .from(audit)
       .where(and(eq(audit.action, "question.rerouted"), eq(audit.resourceId, reopened!.id))),
   ).toEqual([]);
+  // Told to Pat, chosen by nobody: a member reads only that Pat was told.
+  expect(await toldOf(owner.db, owner.workspaceId, { scope: "workspace", period: "month" })).toMatchObject({ answer: null });
   // Still once per person: Pat's next chat this period opens nothing more.
   await chat("chat_pat_2");
   await reachFor(owner, workspaceBudget(1000), "chat_pat_2");
