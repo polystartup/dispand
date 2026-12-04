@@ -913,6 +913,10 @@
     "stoppedAtBudget": "son travail a été arrêté à un budget"
   },
   "inbox": {
+    "jobLimit": {
+      "push_one": "Des Jobs de {{agent}} ont atteint leur limite par Job.",
+      "push_other": "Des Jobs de {{agent}} ont atteint leur limite par Job, et {{count}} éléments attendent en tout."
+    },
     "budget": {
       "noBudget": "Ce budget n’est pas défini : il n’y a rien à compléter.",
       "notMutable": "Seul l’avis du budget d’un agent ou d’un déclencheur peut être mis en sourdine pour le mois.",

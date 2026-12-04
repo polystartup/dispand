@@ -57,7 +57,22 @@ export type NoticePayload =
       estimatedMicros: number;
       subscriptionMicros: number;
     }
-  | ReachedPayload;
+  | ReachedPayload
+  | JobLimitPayload;
+
+/**
+ * Jobs held at their limit per Job (`jobLimit`, `spending/job-items.ts`): their source (the trigger
+ * they keep, by its name then; a workflow run; or the Job), and when it opened. Which Jobs, their
+ * spend and limit are read at use, for each reader.
+ */
+export type JobLimitPayload = {
+  kind: "notice";
+  notice: "jobLimit";
+  source: { kind: "trigger"; triggerId: string; name?: string } | { kind: "workflowRun" | "job"; runId: string };
+  /** The agent its first Job runs, by its name then: what its push names. */
+  agentName?: string;
+  openedAt: string;
+};
 
 /**
  * A budget reached in its period (`reached`): whose (an agent's by its id and its name then, a
@@ -101,7 +116,11 @@ export type NoticeAnswer =
   | { kind: "notice"; action: "muted"; until: string }
   | { kind: "notice"; action: "topped-up"; cents: number }
   | { kind: "notice"; action: "raised"; budget: Budget | null }
-  | { kind: "notice"; action: "reset" };
+  | { kind: "notice"; action: "reset" }
+  // A limit-per-Job item: its last Jobs let go on (each up to `cents`), stopped, or released (no limit per Job holds them any more).
+  | { kind: "notice"; action: "let-go-on"; cents: number }
+  | { kind: "notice"; action: "stopped" }
+  | { kind: "notice"; action: "released" };
 
 /** A notice as stored: no run, and a notice's payload and answer. */
 export type NoticeRow = Omit<StoredQuestion, "payload" | "answer"> & { kind: "notice"; payload: NoticePayload; answer: NoticeAnswer | null };
@@ -359,7 +378,8 @@ export async function acknowledgeNotice(tx: Tx, workspaceId: string, questionId:
   const [q] = (await pendingOf(tx, workspaceId, undefined, and(eq(questions.id, questionId), eq(questions.addresseeId, userId))).for("update")).filter(
     isNotice,
   );
-  if (!q) return false;
+  // A limit-per-Job item is answered only by letting its Jobs go on or stopping them (`spending/job-items.ts`).
+  if (!q || q.payload.notice === "jobLimit") return false;
   const subject = await subjectOf(tx, q);
   if (!(await mayAnswer(tx, workspaceId, subject, userId))) return false;
   const p = q.payload;
@@ -636,6 +656,12 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
   return closed;
 }
 
+/** The organization owner of the workspace. */
+async function ownerOf(db: Db | Tx, workspaceId: string): Promise<string | null> {
+  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return ws ? orgOwner(db, ws.organizationId) : null;
+}
+
 /**
  * A pending notice of the workspace whose addressee lost the role it reached them by (a person's
  * Stem's: no longer in the workspace; any other: no longer managing it) goes to whoever it goes to
@@ -664,7 +690,8 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
       });
       continue;
     }
-    const to = await budgetRecipient(db, workspaceId, subject);
+    // A limit-per-Job item goes to the organization's owner, even while its limit's last setter manages.
+    const to = q.payload.notice === "jobLimit" ? await ownerOf(db, workspaceId) : await budgetRecipient(db, workspaceId, subject);
     if (!to || to === q.addresseeId) continue;
     await db.transaction(async (tx) => {
       const [done] = await tx

@@ -60,6 +60,7 @@ import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockRoot } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
 import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
+import { reconcileHeldJobLimits } from "../spending/job-items.ts";
 import { releaseStaleReservations } from "../spending/reservations.ts";
 import { WAITING_FOR_BUDGET } from "../spending/waits.ts";
 
@@ -348,6 +349,10 @@ export class Scheduler {
     await eachScope(this.db, heldScopes, async () => void (await this.engine.releaseBudgets())).catch((err: unknown) =>
       logError("engine.releaseBudgets failed", err),
     );
+    // Jobs held at their limit per Job each sit on their source's Approval (`spending/job-items.ts`).
+    await eachScope(this.db, heldScopes, async () => {
+      for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);
+    }).catch((err: unknown) => logError("spending.reconcileJobLimits failed", err));
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];

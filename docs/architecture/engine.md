@@ -507,6 +507,16 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the Audit sweep removes its period's record, under an Audit period shorter than that). An item
   opened again for a person's own work never moves to another recipient, who may not read that
   work: if its addressee loses the role, it closes as waited, as it would at its reset.
+  Jobs held at their limit per Job (or running past one just lowered) sit on one Approval per
+  source (`spending/job-items.ts`): the trigger they keep, a workflow run, or the Job, on that
+  source's spending row. Who is on it is never stored but read at use, as the gate reads each step,
+  and a hold (at the scheduler's next tick), a limit's change, an answer and an Inbox read each
+  reconcile the items with it: a source with Jobs opens one, pushed once, and one with none left
+  closes. It goes to the Job's person while they manage, else the limit's last setter while they
+  manage, else the organization's owner, and to the owner when its addressee loses the role.
+  "Let them go on, up to $X each" sets each shown Job's own limit (`runs.job_limit_cents`) and
+  "Stop" stops them, each only for the Jobs it showed that are still on it, with
+  `budget.jobLimitAnswered`; nothing answers it for its addressee.
 - **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
   so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
   Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for

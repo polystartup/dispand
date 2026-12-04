@@ -1,0 +1,280 @@
+import { and, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { type AuditEntry, recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { type AnsweredBy, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
+import { activeRun } from "../engine/discovery.ts";
+import { orgOwner } from "../engine/routing.ts";
+import { OPEN_STEP } from "../engine/step-lifecycle.ts";
+import { newId } from "../ids.ts";
+import { emitLog, meter, untraced } from "../telemetry/index.ts";
+import { authorize } from "../workspace/authorize.ts";
+import type { JobLimitPayload, NoticeAnswer } from "./items.ts";
+import { limitOwner } from "./past.ts";
+import { jobSpent } from "./reservations.ts";
+import { limitsFor, stepOf } from "./scopes.ts";
+
+// The limit-per-Job Approval: one Inbox item per source of Jobs held at their limit per Job (the
+// trigger the Jobs keep; for a workflow's agent step, its workflow run; else the Job), on that
+// source's spending row. Who is on it is never stored: it is read at use, as the gate reads each
+// step, and every path that could change it (a hold, a limit's change, an answer, the scheduler's
+// tick, an Inbox read) reconciles the items with it, so a race heals at the next of them.
+
+const counts = meter("engine");
+
+/** Millionths of a dollar in a cent. */
+const MICROS_PER_CENT = 10_000;
+
+/** What a source's Jobs share: the trigger they keep (deleted, maybe), else their run (a workflow run's, or the Job's own). */
+type Source = JobLimitPayload["source"];
+
+/** A step held at its limit per Job, or running past it: its Job, the limit that holds it and what it spent. */
+export type Member = {
+  stepId: string;
+  runId: string;
+  personId: string | null;
+  agentName: string | null;
+  source: Source;
+  limitCents: number;
+  spentMicros: number;
+};
+
+const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : `run:${s.runId}`);
+
+/**
+ * The steps a limit per Job holds now, read at use as the gate reads them (`limitsFor`, `jobSpent`):
+ * those held at it, and the open steps of active runs that already spent it (a lowered limit holds
+ * them at their next call). A chat, a person's Stem's work and a step on a person's own subscription
+ * have no limit per Job.
+ */
+export async function members(db: Db | Tx, workspaceId: string, now = new Date()): Promise<Member[]> {
+  const candidates = await db
+    .select({ id: stepRuns.id, personId: runs.ownerId, paused: sql<string | null>`${stepRuns.pendingAction}->>'paused'` })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(
+      and(
+        eq(runs.workspaceId, workspaceId),
+        activeRun,
+        inArray(stepRuns.status, OPEN_STEP),
+        isNotNull(stepRuns.harnessId),
+        or(
+          sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`,
+          exists(db.select({ id: spendingCalls.id }).from(spendingCalls).where(eq(spendingCalls.runId, runs.id))),
+        ),
+      ),
+    );
+  const found: Member[] = [];
+  for (const c of candidates) {
+    const s = await stepOf(db, c.id);
+    if (!s) continue;
+    const limitCents = (await limitsFor(db, s, now)).jobLimitCents;
+    if (limitCents === null) continue;
+    const spentMicros = await jobSpent(db, s, c.id);
+    if (c.paused !== "jobLimit" && spentMicros < limitCents * MICROS_PER_CENT) continue;
+    const source: Source = s.trigger
+      ? { kind: "trigger", triggerId: s.trigger.id, ...(s.trigger.name ? { name: s.trigger.name } : {}) }
+      : { kind: s.source === "workflow" ? "workflowRun" : "job", runId: s.runId };
+    found.push({ stepId: c.id, runId: s.runId, personId: c.personId, agentName: s.agentName, source, limitCents, spentMicros });
+  }
+  return found;
+}
+
+/** The pending limit-per-Job items of a workspace. */
+const pendingItems = (db: Db | Tx, workspaceId: string) =>
+  db
+    .select()
+    .from(questions)
+    .where(
+      and(
+        eq(questions.kind, "notice"),
+        eq(questions.status, "pending"),
+        sql`${questions.payload}->>'notice' = 'jobLimit'`,
+        sql`${questions.spendingId} in (select ${spending.id} from ${spending} where ${spending.workspaceId} = ${workspaceId})`,
+      ),
+    );
+
+/** A source's spending row: made when missing, then locked until the transaction ends. */
+async function sourceRow(tx: Tx, workspaceId: string, source: Source): Promise<string> {
+  const key = {
+    workspaceId,
+    scope: "jobLimit" as const,
+    triggerId: source.kind === "trigger" ? source.triggerId : null,
+    runId: source.kind === "trigger" ? null : source.runId,
+  };
+  await tx
+    .insert(spending)
+    .values({ id: newId("spend"), ...key })
+    .onConflictDoNothing();
+  const [row] = await tx
+    .select({ id: spending.id })
+    .from(spending)
+    .where(
+      and(
+        eq(spending.workspaceId, workspaceId),
+        eq(spending.scope, "jobLimit"),
+        key.triggerId ? eq(spending.triggerId, key.triggerId) : isNull(spending.triggerId),
+        key.runId ? eq(spending.runId, key.runId) : isNull(spending.runId),
+        isNull(spending.period),
+        isNull(spending.periodStart),
+      ),
+    )
+    .for("update");
+  return row!.id;
+}
+
+/** Whether `userId` manages the workspace now (or owns its organization). */
+async function manages(db: Db | Tx, workspaceId: string, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  const role = ws ? await authorize(db, userId, ws.organizationId, workspaceId) : null;
+  return role === "manager" || role === "owner";
+}
+
+/**
+ * Whom a source's item goes to: its Job's person when they manage the workspace, else whoever last
+ * set the limit that holds it while they manage, else the organization's owner.
+ */
+async function recipient(db: Db | Tx, workspaceId: string, m: Member): Promise<string | null> {
+  if (await manages(db, workspaceId, m.personId)) return m.personId;
+  const s = await stepOf(db, m.stepId);
+  const owner = s ? await limitOwner(db, workspaceId, s) : null;
+  if (owner) {
+    const [set] = await db
+      .select({ by: spendingLimits.setBy })
+      .from(spendingLimits)
+      .where(
+        and(
+          eq(spendingLimits.workspaceId, workspaceId),
+          eq(spendingLimits.kind, "jobLimit"),
+          eq(spendingLimits.scope, owner.scope),
+          owner.scope === "agent" ? eq(spendingLimits.agentId, owner.id) : isNull(spendingLimits.agentId),
+          owner.scope === "trigger" ? eq(spendingLimits.triggerId, owner.id) : isNull(spendingLimits.triggerId),
+        ),
+      );
+    if (set?.by && (await manages(db, workspaceId, set.by))) return set.by;
+  }
+  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return ws ? orgOwner(db, ws.organizationId) : null;
+}
+
+/** `question.asked` or `question.answered` of a limit-per-Job item, with no content: kept off any Job's trace. */
+const itemRow = (workspaceId: string, id: string, action: "question.asked" | "question.answered", details: AuditEntry["details"]): AuditEntry => ({
+  workspaceId,
+  ownerId: null,
+  actor: { type: "scheduler" },
+  action,
+  resource: { type: "question", id },
+  details: { questionKind: "notice", ...details },
+});
+
+/**
+ * Brings a workspace's limit-per-Job items in line with who is on them now (`members`): a source with
+ * Jobs and no open item opens one, pushed once (`push/sender.ts`); an open item with none left closes,
+ * as `answer` by `by` when an answer just let its last Jobs go, else as released. Each source in a
+ * transaction of its own, which locks its one row. How many items opened or closed.
+ */
+export async function reconcileJobLimits(
+  db: Db,
+  workspaceId: string,
+  { now = new Date(), answer, by }: { now?: Date; answer?: NoticeAnswer; by?: AnsweredBy } = {},
+): Promise<number> {
+  const all = await members(db, workspaceId, now);
+  const bySource = new Map<string, Member[]>();
+  for (const m of all) bySource.set(keyOf(m.source), [...(bySource.get(keyOf(m.source)) ?? []), m]);
+  let changed = 0;
+  for (const group of bySource.values()) {
+    const first = group[0]!;
+    const opened = await db.transaction(async (tx) => {
+      const spendingId = await sourceRow(tx, workspaceId, first.source);
+      const [open] = await tx
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(eq(questions.spendingId, spendingId), eq(questions.status, "pending"), sql`${questions.payload}->>'notice' = 'jobLimit'`));
+      if (open) return false;
+      const to = await recipient(tx, workspaceId, first);
+      if (!to) return false;
+      const id = newId("q");
+      const payload: JobLimitPayload = {
+        kind: "notice",
+        notice: "jobLimit",
+        source: first.source,
+        ...(first.agentName ? { agentName: first.agentName } : {}),
+        openedAt: now.toISOString(),
+      };
+      await tx
+        .insert(questions)
+        .values({ id, ownerId: to, addresseeId: to, spendingId, placement: "notifications", kind: "notice", payload, status: "pending" });
+      await untraced(() => recordAudit(tx, itemRow(workspaceId, id, "question.asked", { scope: "job" })));
+      counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "notice" });
+      emitLog("spending", "info", "job limit item opened", { "dispand.question.id": id });
+      return true;
+    });
+    if (opened) changed++;
+  }
+  for (const q of await pendingItems(db, workspaceId)) {
+    const p = q.payload as JobLimitPayload;
+    if (bySource.has(keyOf(p.source))) continue;
+    const closing: NoticeAnswer = answer ?? { kind: "notice", action: "released" };
+    const who: AnsweredBy = answer && by ? by : { type: "nobody" };
+    const closed = await db.transaction(async (tx) => {
+      await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
+      const [done] = await tx
+        .update(questions)
+        .set({ status: "answered", answer: closing, answeredAt: now, answeredBy: who })
+        .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
+        .returning({ id: questions.id });
+      if (!done) return false;
+      await untraced(() =>
+        recordAudit(tx, itemRow(workspaceId, q.id, "question.answered", { decision: closing.action, answeredBy: who.type === "user" ? "person" : "nobody" })),
+      );
+      return true;
+    });
+    if (closed) changed++;
+  }
+  return changed;
+}
+
+/** The members of a source's item that `reader` may read (`readable`), and how many more there are. */
+export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown }, readable: Parameters<typeof and>[number], now = new Date()) {
+  const p = q.payload as JobLimitPayload;
+  const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
+  const ids = ofSource.map((m) => m.runId);
+  const may = ids.length
+    ? new Set(
+        (
+          await db
+            .select({ id: runs.id })
+            .from(runs)
+            .where(and(inArray(runs.id, ids), readable))
+        ).map((r) => r.id),
+      )
+    : new Set<string>();
+  const shown = ofSource.filter((m) => may.has(m.runId));
+  return {
+    jobs: shown.map(({ runId, limitCents, spentMicros }) => ({ runId, limitCents, spentMicros })),
+    others: new Set(ofSource.filter((m) => !may.has(m.runId)).map((m) => m.runId)).size,
+  };
+}
+
+/** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds, and that `readable` lets the caller read. */
+export async function answerable(db: Db | Tx, workspaceId: string, q: { payload: unknown }, runIds: string[], readable: Parameters<typeof and>[number]) {
+  const { jobs } = await itemJobs(db, workspaceId, q, readable);
+  const asked = new Set(runIds);
+  return [...new Set(jobs.map((j) => j.runId).filter((id) => asked.has(id)))];
+}
+
+/**
+ * The scheduler's tick: every workspace (of the scope it runs in) with a step held at its limit per
+ * Job gets its items reconciled, so a Job held before any item could open (or while one couldn't)
+ * gets its Approval with no settings write.
+ */
+export async function reconcileHeldJobLimits(db: Db, now = new Date()): Promise<string[]> {
+  const held = await db
+    .selectDistinct({ workspaceId: runs.workspaceId })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(and(activeRun, sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`));
+  const changed: string[] = [];
+  for (const { workspaceId } of held) if (await reconcileJobLimits(db, workspaceId, { now })) changed.push(workspaceId);
+  return changed;
+}

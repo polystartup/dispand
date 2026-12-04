@@ -913,6 +913,10 @@
     "stoppedAtBudget": "its work was stopped at a budget"
   },
   "inbox": {
+    "jobLimit": {
+      "push_one": "Jobs of {{agent}} reached their limit per Job.",
+      "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all."
+    },
     "budget": {
       "noBudget": "This budget isn't set: there is nothing to top up.",
       "notMutable": "Only an agent's or a trigger's budget item can be muted for the month.",
