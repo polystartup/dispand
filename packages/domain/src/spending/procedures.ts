@@ -11,7 +11,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { privateViewer, readableRun } from "../workspace/access.ts";
 import type { HeldBy } from "./audit.ts";
 import { jobsPast } from "./past.ts";
-import { claimDecided, closeRelieved, topUp as topUpBudget } from "./items.ts";
+import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
@@ -75,26 +75,25 @@ const person = (context: InitialContext & Admitted): Writer => ({ ...context, at
  */
 async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change>): Promise<Change> {
   let made: Change | undefined;
-  let closed = 0;
   const release = await w.db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:spending-settings:${w.at.workspaceId}`}))`);
     const change = await write(tx, w.at);
     await w.check?.(tx, change);
     made = change;
     const at = w.at;
-    // The items of a budget raised or removed close with this write, letting their period be told reached again.
-    closed = await closeRelieved(tx, at.workspaceId, now(w));
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
     if (change.setting === "triggerBudget" && change.after)
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
+    // Raised (or another period kind): every person's Stem's period with room now may be told reached again.
+    if (change.setting === "stemBudget" && (change.after.period !== change.before.period || change.after.cents > change.before.cents))
+      await rearmStems(tx, at.workspaceId, change.after, now(w));
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return w.engine.budgetChanged(tx, w.at.workspaceId, removed ? "removal" : "raise");
   });
-  // Its items closed with it: the streams count again.
-  if (closed > 0) w.engine.questionChanged(w.at.workspaceId);
+  // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
   await release();
   counts.counter("dispand.spending.set", { description: "Spending settings people changed" }).add(1, { "dispand.spending.setting": made!.setting });
   emitLog("spending", "info", "spending setting changed", { "dispand.spending.setting": made!.setting });

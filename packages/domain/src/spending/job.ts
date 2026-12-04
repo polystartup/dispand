@@ -32,8 +32,8 @@ export type JobHold =
       cents: number;
       resetsAt: Date;
       never: boolean;
-      /** Whom its Inbox item went to (a person's Stem's goes to its person: none told here), and whether they chose to wait. */
-      told: { name: string | null; waited: boolean } | null;
+      /** Whom its Inbox item went to, and what they chose (`toldOf`); a person's Stem's goes to its person: none told here. */
+      told: Awaited<ReturnType<typeof toldOf>>;
       /** The agent's or trigger's id, for a top-up; and what the budget holds, as counts of the work the reader may read. */
       id: string | null;
       waiting: Waiting | null;
@@ -113,11 +113,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader));
     return counted.get(key)!;
   };
-  // Whom a budget's item went to, and whether they chose to wait (`toldOf`).
-  const told = async (by: Parameters<typeof toldOf>[2]) => {
-    const item = await toldOf(db, workspaceId, by, now);
-    return item && { name: item.name, waited: item.answer?.action === "waited" };
-  };
+  const told = (by: Parameters<typeof toldOf>[2]) => toldOf(db, workspaceId, by, now);
   for (const s of steps) {
     const paused = pausedFor(s);
     if (paused !== "budget" && paused !== "jobLimit") continue;
