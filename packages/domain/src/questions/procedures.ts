@@ -15,7 +15,7 @@ import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, memberProcedure, notJob } from "../rpc/context.ts";
-import type { RunReader } from "../workspace/access.ts";
+import { readableRun, type RunReader } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
@@ -267,7 +267,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   await checkListed(context);
   const rows = [...(await of(true)), ...(input.status === "all" ? await of(false).limit(MAX_DONE) : [])];
   const out = [];
-  // A reached budget's item that waits: what it holds now, as counts naming nothing; none on a person's Stem's item.
+  // A reached budget's item that waits: what it holds now, as counts naming nothing, of the runs the
+  // caller may read (another person's workflow runs and chats are theirs alone); none on a person's Stem's item.
+  const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
   for (const q of rows.filter(isNotice)) {
     const p = q.payload;
     const by =
@@ -276,7 +278,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
         : p.scope === "workspace"
           ? { scope: "workspace" as const, period: p.period }
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
-    out.push({ ...noticeView(q), ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by) } : {}) });
+    out.push({ ...noticeView(q), ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, readable) } : {}) });
   }
   return out;
 });

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, modelPrices, questions, runs, spending, spendingLimits, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, questions, runs, spending, spendingLimits, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -214,6 +214,34 @@ test("the item counts what waits and names no Job, chat or person", async () => 
   const said = JSON.stringify(item);
   for (const named of ["run_1", "step_1", context.ownerId, "Ada"]) expect(said).not.toContain(named);
   expect(await context.db.select().from(questions).where(eq(questions.runId, "run_1"))).toEqual([]);
+});
+
+test("the item's counts leave out another person's Assistant chats", async () => {
+  const context = await ownerContext();
+  await personContext(context, "pat", "member");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { agent, spend } = await spender(context);
+  await spend(10);
+  await context.db.insert(agents).values({
+    id: "stem_pat",
+    workspaceId: context.workspaceId,
+    ownerId: "pat",
+    name: "Stem",
+    harnessId: agent.harnessId,
+    systemPrompt: "",
+    builtIn: "assistant",
+  });
+  await context.db
+    .insert(runs)
+    .values({ id: "run_pat", workspaceId: context.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: "stem_pat", status: "running" });
+  await context.db.insert(stepRuns).values({ id: "step_pat", runId: "run_pat", nodeId: "job", status: "running", start: { interactive: true } as never });
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { paused: "budget", by: { scope: "workspace", period: "month" } } as never })
+    .where(inArray(stepRuns.id, ["step_1", "step_pat"]));
+  await reach(context, workspaceBudget(1000));
+  const [item] = await notices(context);
+  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 0 });
 });
 
 test("a trigger's budget opens its item, named by the trigger and its agent, and its push names the agent", async () => {
