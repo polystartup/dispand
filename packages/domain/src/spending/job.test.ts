@@ -98,8 +98,29 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   // Two steps held by the same budgets: each told once.
   await job(owner, "run_held", harnessId, [{ pendingAction: atBudget }, { pendingAction: atBudget }]);
   expect((await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds).toEqual([
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: month.end, never: false, told: null },
-    { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end, never: false, told: null },
+    {
+      scope: "workspace",
+      period: "month",
+      name: null,
+      cents: 5_000,
+      resetsAt: month.end,
+      never: false,
+      told: null,
+      id: null,
+      // Its steps' marks name no budget: the workspace's holds them.
+      waiting: { jobs: 1, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
+    },
+    {
+      scope: "agent",
+      period: "day",
+      name: "Writer",
+      cents: 1,
+      resetsAt: day.end,
+      never: false,
+      told: null,
+      id: "agent_writer",
+      waiting: { jobs: 0, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
+    },
   ]);
   // Writer's day reached its Inbox item, to the owner: told, then waiting.
   const [owner$] = await owner.db.select({ name: user.name }).from(user).where(eq(user.id, owner.ownerId));

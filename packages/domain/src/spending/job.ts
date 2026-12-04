@@ -100,6 +100,13 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   const holds: JobHold[] = [];
   // Each paused step's own limits, for its line on a workflow run's page.
   const held: { stepRunId: string; holds: JobHold[] }[] = [];
+  // What each budget holds, read once whatever number of its steps it holds.
+  const counted = new Map<string, Promise<Waiting>>();
+  const waiting = (by: Parameters<typeof waitingCounts>[2] & object) => {
+    const key = JSON.stringify(by);
+    if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader));
+    return counted.get(key)!;
+  };
   for (const s of steps) {
     const paused = pausedFor(s);
     if (paused !== "budget" && paused !== "jobLimit") continue;
@@ -122,12 +129,11 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           waiting:
             b.scope === "stem"
               ? null
-              : await waitingCounts(
-                  db,
-                  workspaceId,
-                  { scope: b.scope, ...(b.scope === "agent" ? { id: b.agentId } : b.scope === "trigger" ? { id: b.triggerId } : {}), period: b.budget.period },
-                  reader,
-                ),
+              : await waiting({
+                  scope: b.scope,
+                  ...(b.scope === "agent" ? { id: b.agentId } : b.scope === "trigger" ? { id: b.triggerId } : {}),
+                  period: b.budget.period,
+                }),
         });
     if (own.length) held.push({ stepRunId: s.id, holds: own });
     for (const h of own) addHold(holds, h);
