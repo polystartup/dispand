@@ -549,6 +549,10 @@
     "topUpFailed": "Couldn't let it spend more. Try again.",
     "waitFailed": "Couldn't save your choice. Try again.",
     "done": {
+      "toppedUpWaits": {
+        "day": "Let it spend {{amount}} more today. Some of its work still waits on another limit.",
+        "month": "Let it spend {{amount}} more this month. Some of its work still waits on another limit."
+      },
       "toppedUpHeld": { "day": "Let it spend {{amount}} more today. {{still}}", "month": "Let it spend {{amount}} more this month. {{still}}" },
       "toppedUp": { "day": "Let it spend {{amount}} more today. Its work goes on.", "month": "Let it spend {{amount}} more this month. Its work goes on." },
       "waited": { "day": "Its work waits until midnight.", "month": "Its work waits until {{date}}." }

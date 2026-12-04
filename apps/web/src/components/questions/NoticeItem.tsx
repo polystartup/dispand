@@ -204,7 +204,8 @@ function useNoticeWords() {
           still,
           link: stem ? null : t("notice.changeBudget"),
           act: until("wait"),
-          acted: t(`budget.done.waited.${notice.period}`, { date: resetOf(notice).date }),
+          // What the work does now: it waits until the latest reset holding it, whatever this budget's own.
+          acted: t(`budget.done.waited.${goesOnAt.period}`, { date: resetOf(goesOnAt).date }),
           // An agent's or a trigger's: not told again this month.
           mute: notice.scope === "agent" || notice.scope === "trigger" ? t("budget.mute") : null,
           failed: t("budget.waitFailed"),
@@ -260,12 +261,17 @@ function TopUp({
   const invalid = ts("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) });
   const topUp = useMutation(
     orpc.spending.topUp.mutationOptions({
-      onSuccess: (_, input) =>
+      // What it did, as the server found it once the top-up let go what it could: some of its work may still wait on another limit.
+      onSuccess: (done, input) => {
+        const amount = format.money.limit(input.cents);
         onDone?.(
-          still
-            ? t(`budget.done.toppedUpHeld.${notice.period}`, { amount: format.money.limit(input.cents), still })
-            : t(`budget.done.toppedUp.${notice.period}`, { amount: format.money.limit(input.cents) }),
-        ),
+          !done.stillWaits
+            ? t(`budget.done.toppedUp.${notice.period}`, { amount })
+            : still
+              ? t(`budget.done.toppedUpHeld.${notice.period}`, { amount, still })
+              : t(`budget.done.toppedUpWaits.${notice.period}`, { amount }),
+        );
+      },
       onSettled: () => {
         void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
         void queryClient.invalidateQueries({ queryKey: orpc.spending.key() });

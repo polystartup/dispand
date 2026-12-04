@@ -108,7 +108,7 @@ test("a reached budget's item tells its amount by kind, what the next call could
 });
 
 test("a manager tops it up for this period only, prefilled with a quarter of its limit rounded up to a dollar, and hears what it did", async () => {
-  fake.spending.topUp.mockResolvedValue(undefined);
+  fake.spending.topUp.mockResolvedValue({ stillWaits: false });
   const onDone = vi.fn();
   show(notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" })), onDone);
   const item = screen.getByRole("article", { name: "Notice: Mail triage reached its daily budget" });
@@ -184,7 +184,7 @@ test("an item opened again for a person's own work says what paused and since wh
 });
 
 test("an open item lists its other limits and the trigger spending most, and says before a top-up what still holds its work", async () => {
-  fake.spending.topUp.mockResolvedValue(undefined);
+  fake.spending.topUp.mockResolvedValue({ stillWaits: true });
   const onDone = vi.fn();
   show(
     {
@@ -228,4 +228,26 @@ test("an open item lists its other limits and the trigger spending most, and say
   expect(button.getAttribute("aria-describedby")).toBe(within(item).getByText(still).id);
   await userEvent.click(button);
   expect(onDone).toHaveBeenCalledWith(`Let it spend $3 more today. ${still}`);
+});
+
+test("a workspace's item lists a spent agent budget among its other limits, but never says its work still waits on it", () => {
+  show({
+    ...notice(reached()),
+    others: [
+      {
+        scope: "agent",
+        agentId: "agent_mail",
+        name: "Mail triage",
+        period: "day",
+        limitMicros: 1_000_000,
+        leftMicros: 0,
+        reached: true,
+        resetsAt: new Date("2026-12-05T00:00:00.000Z"),
+      },
+    ],
+    topTrigger: null,
+  });
+  const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
+  expect(within(item).getByRole("listitem").textContent).toMatch(/^Mail triage: reached · pauses until midnight/);
+  expect(within(item).queryByText(/^Its work still waits/)).toBeNull();
 });
