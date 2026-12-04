@@ -143,6 +143,7 @@ function RunPage() {
         peopleNames={peopleNames}
         spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
         held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
+        unpriced={new Set(spending.data?.held.filter((s) => s.unpriced).map((s) => s.stepRunId))}
         zone={spending.data?.timeZone}
         manages={manages}
       />

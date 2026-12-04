@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -8,6 +9,10 @@ const { fake } = await import("../../test/fake-api.ts");
 const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ to, hash, children }: { to: string; hash?: string; children: ReactNode }) => <a href={hash ? `${to}#${hash}` : to}>{children}</a>,
 }));
 const { ChatSpending } = await import("./ChatSpending.tsx");
 
@@ -26,6 +31,7 @@ const read = (over: Partial<Read> = {}): Read => ({
   paused: null,
   holds: [],
   held: [],
+  unpriced: false,
   timeZone: zone,
   ...over,
 });
@@ -52,7 +58,7 @@ function mount(paused: boolean) {
 }
 
 test("a paused chat says why its reply waits and when it comes, as a polite status, to a manager and a member", async () => {
-  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_chat", holds: atBudget }] }));
+  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_chat", holds: atBudget, unpriced: false }] }));
   mount(true);
   const status = await screen.findByRole("status");
   expect(status.textContent).toBe(
@@ -67,7 +73,7 @@ test("a paused chat says why its reply waits and when it comes, as a polite stat
 });
 
 test("a call bigger than the whole budget promises no reset", async () => {
-  fake.spending.job.mockResolvedValue(read({ held: [{ stepRunId: "step_chat", holds: [{ ...atBudget[0]!, never: true }] }] }));
+  fake.spending.job.mockResolvedValue(read({ held: [{ stepRunId: "step_chat", holds: [{ ...atBudget[0]!, never: true }], unpriced: false }] }));
   mount(true);
   expect((await screen.findByRole("status")).textContent).toBe(
     "Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raisedYour message is kept.",
@@ -98,21 +104,21 @@ test("a chat the reader can't read shows nothing", async () => {
 });
 
 test("another step's hold isn't the chat's: its reply waits for another reason", async () => {
-  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_other", holds: atBudget }] }));
+  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_other", holds: atBudget, unpriced: false }] }));
   mount(true);
   expect(await screen.findByText("This conversation: about $3.20")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
 });
 
 type Budget = Extract<Read["holds"][number], { period: string }>;
-const held = (over: Partial<Budget> = {}) => {
+const held = (over: Partial<Budget> = {}, unpriced = false) => {
   const hold: Budget = {
     ...atBudget[0]!,
     id: "agent_mail",
     waiting: { jobs: 3, chats: 1, consults: 0, workflowRuns: 0, pollItems: 20, tableChanges: 3 },
     ...over,
   };
-  return read({ paused: "step", holds: [hold], held: [{ stepRunId: "step_chat", holds: [hold] }] });
+  return read({ paused: "step", holds: [hold], held: [{ stepRunId: "step_chat", holds: [hold], unpriced }] });
 };
 
 test("a manager tops up the budget holding the chat, naming what else goes on, and the reply comes", async () => {
@@ -150,4 +156,20 @@ test("a person's own Stem's budget offers no top-up: it only resets", async () =
   mount(true);
   expect((await screen.findByRole("status")).textContent).toContain("Paused: your Stem reached its daily budget ($10).");
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a call on a model with no price says so: a manager gets the way to its price, a member is told to ask", async () => {
+  fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }, true));
+  mount(true);
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toContain("This model has no price set, so it counts at the highest listed rate.");
+  expect(screen.getByRole("link", { name: "Set its price" }).getAttribute("href")).toBe("/settings/spending#spending-prices");
+  cleanup();
+  workspace.role = "member";
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain(
+    "This model has no price set, so it counts at the highest listed rate. Ask a manager to set its price.",
+  );
+  expect(screen.queryByRole("link")).toBeNull();
+  workspace.role = "manager";
 });

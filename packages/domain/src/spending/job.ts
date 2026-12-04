@@ -1,11 +1,13 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
+import { harnesses, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
+import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 import { pausedFor } from "../engine/views.ts";
 import { heldBy } from "./holds.ts";
 import { toldOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
 import { jobCost } from "./reads.ts";
+import { priceOf } from "./prices.ts";
 import { jobLimitOf } from "./reservations.ts";
 import { type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
 import { agentNameOf, exceeds } from "./scopes.ts";
@@ -92,15 +94,18 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
       working: stepRuns.working,
       queuedAt: stepRuns.queuedAt,
       placement: stepRuns.placement,
+      harnessId: stepRuns.harnessId,
+      kind: harnesses.kind,
     })
     .from(stepRuns)
+    .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
   const actorId = steps.map((s) => (s.placement?.kind === "personal" ? s.placement.actorId : null)).find(Boolean);
   const [subscriber] = actorId && actorId !== reader.id ? await db.select({ name: user.name }).from(user).where(eq(user.id, actorId)) : [];
   const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
   const holds: JobHold[] = [];
   // Each paused step's own limits, for its line on a workflow run's page.
-  const held: { stepRunId: string; holds: JobHold[] }[] = [];
+  const held: { stepRunId: string; holds: JobHold[]; unpriced: boolean }[] = [];
   // What each budget holds, read once whatever number of its steps it holds.
   const counted = new Map<string, Promise<Waiting>>();
   const waiting = (by: Parameters<typeof waitingCounts>[2] & object) => {
@@ -148,7 +153,11 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
                   period: b.budget.period,
                 }),
         });
-    if (own.length) held.push({ stepRunId: s.id, holds: own });
+    // Its held call's model has no price, read at use: it counts at the dearest rates until a manager prices it.
+    const call = s.pendingAction?.call;
+    const cloud = (CLOUD_KINDS as readonly string[]).includes(s.kind ?? "") ? (s.kind as CloudKind) : null;
+    const unpriced = by?.hold === "budget" && !!call && !!cloud && !!(await priceOf(db, { id: s.harnessId!, kind: cloud }, call.model)).notSet;
+    if (own.length) held.push({ stepRunId: s.id, holds: own, unpriced });
     for (const h of own) addHold(holds, h);
   }
   const marks = (await runMarks(db, [runId])).get(runId)!;
@@ -159,6 +168,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     paused: marks.paused,
     holds,
     held,
+    unpriced: held.some((h) => h.unpriced),
     timeZone: (await limitsOf(db, workspaceId)).timeZone,
   };
 }

@@ -139,5 +139,10 @@
     "member": "Elle reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
     "memberPerson": "Elle reprend {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage.",
     "jobLimit": "Elle reprend dès qu’un responsable relève sa limite par Job."
+  },
+  "unpriced": {
+    "why": "Ce modèle n’a pas de prix défini : il compte au tarif le plus élevé de la liste.",
+    "setIt": "Définir son prix",
+    "ask": "Demandez à un responsable de définir son prix."
   }
 }

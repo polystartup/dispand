@@ -139,5 +139,10 @@
     "member": "It goes on {{reset}}, or sooner if a manager lets the budget spend more.",
     "memberPerson": "It goes on {{reset}}, or sooner if {{person}} lets the budget spend more.",
     "jobLimit": "It goes on once a manager raises its limit per Job."
+  },
+  "unpriced": {
+    "why": "This model has no price set, so it counts at the highest listed rate.",
+    "setIt": "Set its price",
+    "ask": "Ask a manager to set its price."
   }
 }
