@@ -355,7 +355,7 @@ function SpendingLine({ item }: { item: Items[number] }) {
   const format = useFormat();
   const { change, before } = item.input as { change: Record<string, unknown>; before: unknown };
   const shown = (item.shown ?? {}) as { name?: string; pauses?: Pauses };
-  const name = shown.name ?? String(change.agentId ?? change.triggerId ?? "");
+  const name = shown.name ?? "";
   const money = (cents: number) => format.money.limit(cents);
   // A rate in millionths of a dollar per million tokens, exact to the millionth, as the price form shows it.
   const rate = (micros: number) =>
