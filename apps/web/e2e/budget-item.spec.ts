@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { startFakeModel, type FakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
@@ -13,6 +13,14 @@ test.afterAll(async () => {
 });
 
 type Notice = { id: string; status: string; notice: { notice: string; agentId?: string } };
+
+/** The page in light and dark, for the pull request. */
+async function shoot(page: Page, name: string) {
+  await page.screenshot({ path: test.info().outputPath(`${name}-light.png`), animations: "disabled" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: test.info().outputPath(`${name}-dark.png`), animations: "disabled" });
+  await page.emulateMedia({ colorScheme: "light" });
+}
 
 // The main project shares the owner and the workspace with every other spec: this one holds a Job
 // with a budget of an agent of its own, never the workspace's, and deletes that agent.
@@ -62,6 +70,7 @@ test("a Job paused by its agent's budget goes on once the item a push opens is t
     const card = page.getByRole("article", { name: "Notice: Budget clerk reached its daily budget" });
     await expect(card).toBeInViewport();
     expect((await new AxeBuilder({ page }).include(`#item-${item!.id}`).withTags(WCAG).analyze()).violations).toEqual([]);
+    await shoot(page, "budget-item-phone");
 
     const field = card.getByRole("textbox", { name: "Top-up for today" });
     await expect(field).toHaveValue("1");
@@ -69,7 +78,10 @@ test("a Job paused by its agent's budget goes on once the item a push opens is t
     const topUp = card.getByRole("button", { name: "Let it spend $1 more today" });
     const wait = card.getByRole("button", { name: "Wait until midnight" });
     for (const control of [field, topUp, wait]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    expect((await topUp.boundingBox())!.width).toBe((await wait.boundingBox())!.width);
+    const full = (await wait.boundingBox())!.width;
+    expect((await topUp.boundingBox())!.width).toBe(full);
+    // The field too, but for its currency beside it.
+    expect((await field.boundingBox())!.width).toBeGreaterThan(full * 0.8);
 
     await topUp.click();
     await expect(page.getByRole("status").filter({ hasText: "Let it spend $1 more today. Its work goes on." })).toBeAttached();

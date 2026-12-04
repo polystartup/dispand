@@ -563,7 +563,8 @@ export async function toldOf(
     .select({ name: user.name, answer: questions.answer, payload: questions.payload })
     .from(questions)
     .innerJoin(spending, eq(spending.id, questions.spendingId))
-    .innerJoin(user, eq(user.id, questions.addresseeId))
+    // Whoever answered it (another manager may top it up), else whom it was told to.
+    .innerJoin(user, eq(user.id, sql`coalesce(${questions.answeredBy}->>'userId', ${questions.addresseeId})`))
     .where(
       and(
         noticeOf("reached", sql`${questions.spendingId} = ${spending.id}`),

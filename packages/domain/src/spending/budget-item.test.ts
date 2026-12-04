@@ -355,6 +355,13 @@ test("members read who was told of a reached budget and what they chose, until i
   const item = (await notices(context)).find((n) => n.notice.notice === "reached")!;
   await call(router.questions.acknowledge, { questionId: item.id }, { context });
   expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: owner!.name, answer: { kind: "notice", action: "waited" } });
+  // Another manager's top-up names them.
+  const ana = await personContext(context, "ana", "manager");
+  await context.db.update(questions).set({ status: "pending", answer: null, answeredBy: null }).where(eq(questions.id, item.id));
+  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 500 }, { context: ana });
+  const [anaRow] = await context.db.select({ name: user.name }).from(user).where(eq(user.id, "ana"));
+  expect(anaRow!.name).not.toBe(owner!.name);
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: anaRow!.name, answer: { kind: "notice", action: "topped-up", cents: 500 } });
   const after = new Date(new Date((item.notice as { end: string }).end).getTime() + 1000);
   expect(await toldOf(context.db, context.workspaceId, by, after)).toBeNull();
 });
