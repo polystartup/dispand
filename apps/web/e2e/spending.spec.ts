@@ -60,7 +60,7 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
 });
 
 type Rates = { input: number; output: number; cacheRead: number; cacheWrite: number };
-type HarnessPrices = { id: string; name: string; models: { model: string; rates: Rates; set: boolean; free: boolean }[] }[];
+type HarnessPrices = { id: string; name: string; models: { model: string; rates: Rates; set: boolean; free: boolean; notSet: boolean }[] }[];
 
 // Writer's harness, an OpenAI-compatible endpoint the shared workspace keeps: what this spec sets, it puts back.
 test("a manager sets a model's prices under Prices", async ({ page }) => {
@@ -71,7 +71,8 @@ test("a manager sets a model's prices under Prices", async ({ page }) => {
     await page.goto("/settings/spending");
     await hydrated(page);
     const prices = page.getByRole("table", { name: `Prices on ${harness.name}` });
-    await prices.getByRole("button", { name: new RegExp(`^(Set|Edit) the prices of ${before.model} on `) }).click();
+    const verb = before.notSet ? "Set" : "Edit";
+    await prices.getByRole("button", { name: `${verb} the prices of ${before.model} on ${harness.name}`, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: `Prices of ${before.model}, per million tokens` });
     await dialog.getByRole("radio", { name: "Its own prices" }).click();
     for (const [name, value] of [
@@ -83,7 +84,8 @@ test("a manager sets a model's prices under Prices", async ({ page }) => {
       await dialog.getByRole("textbox", { name }).fill(value);
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toBeHidden();
-    await expect(prices.getByRole("row", { name: new RegExp(`^${before.model}`) }).getByRole("cell")).toHaveText(["$3", "$15", "$0.30", "$3.75", "Edit"]);
+    const row = prices.getByRole("row").filter({ has: page.getByRole("rowheader", { name: before.model, exact: true }) });
+    await expect(row.getByRole("cell")).toHaveText(["$3", "$15", "$0.30", "$3.75", "Edit"]);
     const saved = (await rpc<HarnessPrices>(page, "spending/prices")).find((h) => h.id === harnessId)!.models.find((m) => m.model === before.model)!;
     expect(saved.rates).toEqual({ input: 3_000_000, output: 15_000_000, cacheRead: 300_000, cacheWrite: 3_750_000 });
   } finally {
