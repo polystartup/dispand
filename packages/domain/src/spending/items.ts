@@ -560,11 +560,10 @@ export async function toldOf(
   now = new Date(),
 ): Promise<{ name: string; answer: NoticeAnswer | null; period: BudgetPeriod; end: string; timeZone: string } | null> {
   const [row] = await db
-    .select({ name: user.name, answer: questions.answer, payload: questions.payload })
+    .select({ name: user.name, answer: questions.answer, answeredBy: questions.answeredBy, payload: questions.payload })
     .from(questions)
     .innerJoin(spending, eq(spending.id, questions.spendingId))
-    // Whoever answered it (another manager may top it up), else whom it was told to.
-    .innerJoin(user, eq(user.id, sql`coalesce(${questions.answeredBy}->>'userId', ${questions.addresseeId})`))
+    .innerJoin(user, eq(user.id, questions.addresseeId))
     .where(
       and(
         noticeOf("reached", sql`${questions.spendingId} = ${spending.id}`),
@@ -580,5 +579,9 @@ export async function toldOf(
     .limit(1);
   if (!row) return null;
   const { period, end, timeZone } = row.payload as ReachedPayload;
-  return { name: row.name, answer: row.answer as NoticeAnswer | null, period, end, timeZone };
+  const answer = row.answer as NoticeAnswer | null;
+  // What they chose names whoever chose it (another manager may top it up), while they are still a person here.
+  const chose = (answer?.action === "waited" || answer?.action === "topped-up") && row.answeredBy?.type === "user" ? row.answeredBy.userId : null;
+  const [chooser] = chose ? await db.select({ name: user.name }).from(user).where(eq(user.id, chose)) : [];
+  return { name: chooser?.name ?? row.name, answer, period, end, timeZone };
 }
