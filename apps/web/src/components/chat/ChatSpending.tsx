@@ -1,11 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { orpc } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { POLL_MS } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
+import { type Hold, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
+import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
+import { Button } from "../ui/button.tsx";
 
 /**
  * Under a paused chat's last message: why its reply waits and when it comes, announced as a polite
@@ -50,6 +52,7 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
           </p>
         </div>
       )}
+      {hold && manages && topUpOf(holds) && <TopUp hold={topUpOf(holds)!} onDone={() => void refetch()} />}
       {/* Inside the thread's polite region, the estimate isn't read out at each turn. */}
       <div aria-live="off">
         {total > 0 && (
@@ -70,5 +73,73 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
         {spend.subscriptionMicros > 0 && <p className="mt-1 px-1 text-[12px] text-faint">{t("spending:subscriptionUse")}</p>}
       </div>
     </>
+  );
+}
+
+type Budget = Extract<Hold, { period: string }>;
+
+/** The budget a manager tops up from the chat: of those holding it, the one that resets last; none for a person's Stem's, which only resets. */
+function topUpOf(holds: Hold[]): Budget | null {
+  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && h.scope !== "stem" && !h.never);
+  return budgets.reduce<Budget | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
+}
+
+/**
+ * A manager lets the budget holding the chat spend more, this period only (`spending.topUp`),
+ * prefilled with a quarter of its amount rounded up to a dollar, naming what else it lets go on.
+ */
+function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
+  const { t, i18n } = useTranslation("chat");
+  const format = useFormat();
+  const id = useId();
+  const [text, setText] = useState(() => amountText(Math.ceil(hold.cents / 4 / 100) * 100 || 100, i18n.language));
+  const cents = parseCents(text);
+  const top = useMutation({
+    mutationFn: () =>
+      api.spending.topUp({
+        subject:
+          hold.scope === "workspace"
+            ? { scope: "workspace" }
+            : hold.scope === "agent"
+              ? { scope: "agent", agentId: hold.id! }
+              : { scope: "trigger", triggerId: hold.id! },
+        cents: cents!,
+      }),
+    onSuccess: onDone,
+  });
+  // What else goes on: this chat aside.
+  const w = hold.waiting;
+  const parts = w
+    ? [
+        w.jobs + w.consults + w.workflowRuns && t("topUp.jobs", { count: w.jobs + w.consults + w.workflowRuns }),
+        w.chats - 1 > 0 && t("topUp.chats", { count: w.chats - 1 }),
+        w.pollItems + w.tableChanges && t("topUp.items", { count: w.pollItems + w.tableChanges }),
+      ].filter((p): p is string => !!p)
+    : [];
+  const list = new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(parts);
+  const amount = cents === null ? "" : format.money.limit(cents);
+  return (
+    <form
+      className="mt-2 flex flex-col gap-2 rounded-xl bg-hover px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (cents) top.mutate();
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <label htmlFor={id} className="text-[13px] font-medium">
+          {t(`topUp.label_${hold.period}`)}
+        </label>
+        <MoneyInput id={id} value={text} onChange={setText} aria-invalid={cents === null || cents === 0} />
+      </div>
+      <Button type="submit" className="w-full sm:w-auto" disabled={!cents || top.isPending}>
+        {parts.length ? t(`topUp.releases_${hold.period}`, { amount, list }) : t(`topUp.button_${hold.period}`, { amount })}
+      </Button>
+      {top.error && (
+        <p role="alert" className="w-full text-[13px] text-danger">
+          {top.error.message}
+        </p>
+      )}
+    </form>
   );
 }

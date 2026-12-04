@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -29,7 +29,7 @@ const read = (over: Partial<Read> = {}): Read => ({
   timeZone: zone,
   ...over,
 });
-const atBudget = [{ scope: "agent" as const, period: "day" as const, name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false }];
+const atBudget = [{ scope: "agent" as const, period: "day" as const, name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null, id: null, waiting: null }];
 
 function mount(paused: boolean) {
   render(
@@ -90,4 +90,45 @@ test("another step's hold isn't the chat's: its reply waits for another reason",
   mount(true);
   expect(await screen.findByText("This conversation: about $3.20")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+type Budget = Extract<Read["holds"][number], { period: string }>;
+const held = (over: Partial<Budget> = {}) => {
+  const hold: Budget = { ...atBudget[0]!, id: "agent_mail", waiting: { jobs: 3, chats: 1, consults: 0, workflowRuns: 0, pollItems: 20, tableChanges: 3 }, ...over };
+  return read({ paused: "step", holds: [hold], held: [{ stepRunId: "step_chat", holds: [hold] }] });
+};
+
+test("a manager tops up the budget holding the chat, naming what else goes on, and the reply comes", async () => {
+  fake.spending.job.mockResolvedValue(held());
+  fake.spending.topUp.mockResolvedValue(undefined as never);
+  mount(true);
+  // A quarter of its $10, rounded up to a dollar.
+  const field = await screen.findByLabelText("Top-up for today");
+  expect((field as HTMLInputElement).value).toBe("3");
+  fireEvent.change(field, { target: { value: "10" } });
+  fake.spending.job.mockResolvedValue(read());
+  fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today: 3 Jobs and 23 items go on too" }));
+  await vi.waitFor(() => expect(fake.spending.topUp).toHaveBeenCalledWith({ subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000 }));
+  // Read again: no longer paused, the notice goes.
+  await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+});
+
+test("a member reads whom the item went to and what they chose, and gets no top-up", async () => {
+  workspace.role = "member";
+  fake.spending.job.mockResolvedValue(held({ told: { name: "Ana", waited: false } }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("The reply comes at midnight, or sooner if Ana lets the budget spend more. Ana has been told.");
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+  fake.spending.job.mockResolvedValue(held({ told: { name: "Ana", waited: true } }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("Ana chose to wait until midnight.");
+  workspace.role = "manager";
+});
+
+test("a person's own Stem's budget offers no top-up: it only resets", async () => {
+  fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("Paused: your Stem reached its daily budget ($10).");
+  expect(screen.queryByRole("button")).toBeNull();
 });

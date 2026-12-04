@@ -136,8 +136,8 @@
     "on": "le {{date}}"
   },
   "until": {
-    "midnight": "minuit",
-    "date": "le {{date}}"
+    "midnight": "jusqu’à minuit",
+    "date": "jusqu’au {{date}}"
   },
   "goesOnStep": {
     "manager": "Elle reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",

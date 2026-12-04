@@ -8,6 +8,7 @@ import { jobCost } from "./reads.ts";
 import { jobLimitOf } from "./reservations.ts";
 import { type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
 import { agentNameOf, exceeds } from "./scopes.ts";
+import { type Waiting, waitingCounts } from "./waits.ts";
 
 // What a Job's page and the lists show of its spend and its pauses, for a reader who may open it:
 // its spend by kind and by step, whose personal subscription it ran on, and each limit holding it
@@ -30,6 +31,9 @@ export type JobHold =
       never: boolean;
       /** Whom its Inbox item went to (a person's Stem's goes to its person: none told here), and whether they chose to wait. */
       told: { name: string | null; waited: boolean } | null;
+      /** The agent's or trigger's id, for a top-up; and what the budget holds, as counts of the work the reader may read. */
+      id: string | null;
+      waiting: Waiting | null;
     }
   | { scope: "jobLimit"; cents: number };
 
@@ -114,6 +118,16 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           resetsAt: b.state.end,
           never: exceeds(b, by.need),
           told: b.scope === "stem" || !b.state.id ? null : await toldOf(db, b.state.id),
+          id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : null,
+          waiting:
+            b.scope === "stem"
+              ? null
+              : await waitingCounts(
+                  db,
+                  workspaceId,
+                  { scope: b.scope, ...(b.scope === "agent" ? { id: b.agentId } : b.scope === "trigger" ? { id: b.triggerId } : {}), period: b.budget.period },
+                  reader,
+                ),
         });
     if (own.length) held.push({ stepRunId: s.id, holds: own });
     for (const h of own) addHold(holds, h);

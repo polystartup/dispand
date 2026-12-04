@@ -160,5 +160,19 @@
     "estimated": "Cette conversation : environ {{amount}}",
     "subscription": "Cette conversation : {{amount}} d’usage d’abonnement",
     "both": "Cette conversation : environ {{amount}} ({{split}})"
+  },
+  "topUp": {
+    "label_day": "Complément pour aujourd’hui",
+    "label_month": "Complément pour ce mois-ci",
+    "button_day": "Autoriser {{amount}} de plus aujourd’hui",
+    "button_month": "Autoriser {{amount}} de plus ce mois-ci",
+    "releases_day": "Autoriser {{amount}} de plus aujourd’hui : {{list}} reprennent aussi",
+    "releases_month": "Autoriser {{amount}} de plus ce mois-ci : {{list}} reprennent aussi",
+    "jobs_one": "{{count}} Job",
+    "jobs_other": "{{count}} Jobs",
+    "chats_one": "{{count}} autre conversation",
+    "chats_other": "{{count}} autres conversations",
+    "items_one": "{{count}} élément",
+    "items_other": "{{count}} éléments"
   }
 }

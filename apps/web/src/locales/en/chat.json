@@ -160,5 +160,19 @@
     "estimated": "This conversation: about {{amount}}",
     "subscription": "This conversation: {{amount}} of subscription use",
     "both": "This conversation: about {{amount}} ({{split}})"
+  },
+  "topUp": {
+    "label_day": "Top-up for today",
+    "label_month": "Top-up for this month",
+    "button_day": "Let it spend {{amount}} more today",
+    "button_month": "Let it spend {{amount}} more this month",
+    "releases_day": "Let it spend {{amount}} more today: {{list}} go on too",
+    "releases_month": "Let it spend {{amount}} more this month: {{list}} go on too",
+    "jobs_one": "{{count}} Job",
+    "jobs_other": "{{count}} Jobs",
+    "chats_one": "{{count}} other chat",
+    "chats_other": "{{count}} other chats",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items"
   }
 }

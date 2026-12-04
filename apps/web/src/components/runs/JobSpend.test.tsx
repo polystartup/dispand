@@ -46,8 +46,8 @@ test("a step on a personal subscription is included in the reader's, or in its s
 
 test("a paused Job has one line per limit holding it, then when it goes on, for a manager or a member", () => {
   const holds = [
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null },
-    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null },
+    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null, id: null, waiting: null },
+    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null, id: null, waiting: null },
   ] satisfies JobSpending["holds"];
   const { rerender } = render(<JobSpend spending={read({ holds })} manages />);
   expect(screen.getByText("Paused: this workspace reached its monthly budget ($50).")).toBeTruthy();
