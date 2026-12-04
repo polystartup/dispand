@@ -312,7 +312,8 @@ export async function whatWaits(
         n: count(),
         first: min(at),
         last: max(at),
-        ids: sql<string[]>`array_agg(${table.id} order by ${at})`,
+        // Only a manager drops items: no ids are gathered for anyone else, and at most an action's worth leave the database.
+        ids: reader.manages ? sql<string[]>`(array_agg(${table.id} order by ${at}))[1:${sql.raw(String(MAX_IDS))}]` : sql<string[]>`'{}'::text[]`,
       })
       .from(table)
       .innerJoin(triggers, eq(triggers.id, table.triggerId))
@@ -341,8 +342,7 @@ export async function whatWaits(
         tableChangeIds: [],
       };
       at[kind] += r.n;
-      // Only a manager drops items (`spending.dropItems`).
-      if (reader.manages) at[kind === "pollItems" ? "pollItemIds" : "tableChangeIds"] = r.ids.slice(0, MAX_IDS);
+      at[kind === "pollItems" ? "pollItemIds" : "tableChangeIds"] = r.ids;
       if (r.first! < at.firstSeen) at.firstSeen = r.first!;
       if (r.last! > at.lastSeen) at.lastSeen = r.last!;
       items.set(r.triggerId, at);
