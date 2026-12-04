@@ -111,8 +111,14 @@ export const heldWork = and(
   sql`coalesce(${stepRuns.resumeAfterSession}->>'ended', 'true') <> 'false'`,
   or(and(eq(stepRuns.working, false), isNull(stepRuns.queuedAt)), handedStep),
 );
-/** Held at a limit (`Engine.hold`): an open step of a run still going, marked by a budget or its limit per Job, whatever mark an ended one kept (`Engine.releaseBudgets`). */
-export const limitHeldStep = and(activeRun, inArray(stepRuns.status, OPEN_STEP), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`);
+/** Held at a limit (`Engine.hold`): an open step of a run still going, marked by a budget or its limit per Job, holding no slot and out of the queue (`Engine.releaseBudgets`). */
+export const limitHeldStep = and(
+  activeRun,
+  inArray(stepRuns.status, OPEN_STEP),
+  sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
+  eq(stepRuns.working, false),
+  isNull(stepRuns.queuedAt),
+);
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Engine.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */

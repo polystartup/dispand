@@ -9,7 +9,7 @@ import { heldScopes } from "../engine/discovery.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed, sameBy } from "./audit.ts";
 import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
@@ -357,24 +357,18 @@ test("scopes › a step that ends while held keeps no hold mark: the release swe
   const { context, harness } = await workspace();
   const stem = await stemOf(context, harness.id, context.ownerId);
   await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context });
-  const model = fakeModel(say("Done."));
-  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
-  onTestFinished(() => engine.stop());
-  const withEngine = { ...context, engine };
-  const trigger = await call(
-    router.triggers.create,
-    { name: "Start", agentId: stem, instructions: "Go", config: { kind: "manual", placement: "button" } },
-    { context: withEngine },
-  );
-  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
+  // Its first call can't fit in $0.01 a day: it is held before any call, on the context's engine.
+  const { runId } = await jobIdentity(context, stem);
+  const { engine } = context;
   // The Job's own step: it has its trigger's too, in no set order.
-  const step = async () =>
-    (
-      await engine.db
-        .select()
-        .from(stepRuns)
-        .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
-    )[0]!;
+  const step = async () => {
+    const [own] = await engine.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
+    if (!own) throw new Error("no Job step");
+    return own;
+  };
   await vi.waitFor(async () => expect((await step()).pendingAction?.paused).toBe("budget"));
   await engine.stopRun(runId);
   await engine.idle();
@@ -408,5 +402,7 @@ test("scopes › a step a budget held is not let go while its Job is past a limi
   await call(router.spending.setBudget, { scope: "workspace", cents: 100_000 }, { context: { ...context, engine } });
   await engine.idle();
   expect(await budgetHolds(context.db, job)).toBe("jobLimit");
-  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, job)))[0]!.pendingAction).toMatchObject({ paused: "jobLimit" });
+  expect(await context.db.select({ pendingAction: stepRuns.pendingAction }).from(stepRuns).where(eq(stepRuns.id, job))).toMatchObject([
+    { pendingAction: { paused: "jobLimit" } },
+  ]);
 });

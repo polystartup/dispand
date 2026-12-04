@@ -2282,7 +2282,7 @@ export class Engine {
       .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, workspaceId: runs.workspaceId, mark: stepRuns.pendingAction })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(workspaceId ? eq(runs.workspaceId, workspaceId) : undefined, limitHeldStep, eq(stepRuns.working, false), isNull(stepRuns.queuedAt)));
+      .where(and(workspaceId ? eq(runs.workspaceId, workspaceId) : undefined, limitHeldStep));
     let resumed = 0;
     const advanced = new Set<string>();
     // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
