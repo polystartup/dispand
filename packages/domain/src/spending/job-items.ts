@@ -132,9 +132,12 @@ async function manages(db: Db | Tx, workspaceId: string, userId: string | null):
 
 /**
  * Whom a source's item goes to: its Job's person when they manage the workspace, else whoever last
- * set the limit that holds it while they manage, else the organization's owner.
+ * set the limit that holds it while they manage, else the organization's owner. A workflow run's
+ * item goes to its starter alone, the one person who may read it.
  */
 async function recipient(db: Db | Tx, workspaceId: string, m: Member): Promise<string | null> {
+  // A workflow run is its starter's alone: its item is theirs, whatever their role.
+  if (m.source.kind === "workflowRun") return m.personId;
   if (await manages(db, workspaceId, m.personId)) return m.personId;
   const s = await stepOf(db, m.stepId);
   const owner = s ? await limitOwner(db, workspaceId, s) : null;
@@ -170,13 +173,13 @@ const itemRow = (workspaceId: string, id: string, action: "question.asked" | "qu
 /**
  * Brings a workspace's limit-per-Job items in line with who is on them now (`members`): a source with
  * Jobs and no open item opens one, pushed once (`push/sender.ts`); an open item with none left closes,
- * as `answer` by `by` when an answer just let its last Jobs go, else as released. Each source in a
+ * as `answer` by `by` when it is the one just answered (`answered`), else as released. Each source in a
  * transaction of its own, which locks its one row. How many items opened or closed.
  */
 export async function reconcileJobLimits(
   db: Db,
   workspaceId: string,
-  { now = new Date(), answer, by }: { now?: Date; answer?: NoticeAnswer; by?: AnsweredBy } = {},
+  { now = new Date(), answer, by, answered }: { now?: Date; answer?: NoticeAnswer; by?: AnsweredBy; answered?: string } = {},
 ): Promise<number> {
   const all = await members(db, workspaceId, now);
   const bySource = new Map<string, Member[]>();
@@ -214,8 +217,10 @@ export async function reconcileJobLimits(
   for (const q of await pendingItems(db, workspaceId)) {
     const p = q.payload as JobLimitPayload;
     if (bySource.has(keyOf(p.source))) continue;
-    const closing: NoticeAnswer = answer ?? { kind: "notice", action: "released" };
-    const who: AnsweredBy = answer && by ? by : { type: "nobody" };
+    // The item just answered closes as that answer, by its answerer; any other as released, by nobody.
+    const mine = q.id === answered && answer && by;
+    const closing: NoticeAnswer = mine ? answer : { kind: "notice", action: "released" };
+    const who: AnsweredBy = mine ? by : { type: "nobody" };
     const closed = await db.transaction(async (tx) => {
       await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
       const [done] = await tx

@@ -14,6 +14,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
+import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
@@ -452,10 +453,14 @@ const letGoOn = managerProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     const q = await jobLimitItem(context, input.questionId);
+    // A workflow run's limit is its run's, for all its agent steps: raising one step's alone needs the agent's limit raised in settings.
+    if ((q.payload as JobLimitPayload).source.kind === "workflowRun") throw new ORPCError("BAD_REQUEST", message("inbox.jobLimit.workflowRun"));
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
-    const ids = await answerable(context.db, workspaceId, q, input.runIds, readable);
-    if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
+      // Read again in the write: only the shown Jobs a limit per Job still holds now.
+      ids = await answerable(tx, workspaceId, q, input.runIds, readable);
+      if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
       await tx.update(runs).set({ jobLimitCents: input.cents }).where(inArray(runs.id, ids));
       await recordAudit(tx, {
         workspaceId,
@@ -471,6 +476,7 @@ const letGoOn = managerProcedure
     await reconcileJobLimits(context.db, workspaceId, {
       answer: { kind: "notice", action: "let-go-on", cents: input.cents },
       by: { type: "user", userId: context.actorId },
+      answered: q.id,
     });
     context.engine.questionChanged(workspaceId);
     return { jobs: ids.length };
@@ -478,10 +484,10 @@ const letGoOn = managerProcedure
 
 /**
  * "Stop these 3 Jobs", once confirmed: of the Jobs its limit-per-Job item showed, those a limit per
- * Job still holds and the caller may read, checked again under their locks. Its addressee's, while
- * they manage the workspace, with `budget.jobLimitAnswered`.
+ * Job still holds and the caller may read, checked again under their locks. Its addressee's (a
+ * manager, or a workflow run's starter stopping their own run), with `budget.jobLimitAnswered`.
  */
-const stopJobLimit = managerProcedure
+const stopJobLimit = memberProcedure
   .use(notJob)
   .input(z.object({ questionId: z.string(), runIds: JobIds }))
   .handler(async ({ input, context }) => {
@@ -504,7 +510,11 @@ const stopJobLimit = managerProcedure
       return done;
     });
     context.engine.settled(out);
-    await reconcileJobLimits(context.db, workspaceId, { answer: { kind: "notice", action: "stopped" }, by: { type: "user", userId: context.actorId } });
+    await reconcileJobLimits(context.db, workspaceId, {
+      answer: { kind: "notice", action: "stopped" },
+      by: { type: "user", userId: context.actorId },
+      answered: q.id,
+    });
     context.engine.questionChanged(workspaceId);
     return { jobs: stopped.length };
   });

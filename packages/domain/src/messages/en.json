@@ -914,6 +914,7 @@
   },
   "inbox": {
     "jobLimit": {
+      "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised in Settings › Spending.",
       "push_one": "Jobs of {{agent}} reached their limit per Job.",
       "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all."
     },

@@ -190,14 +190,24 @@ test("job limit item › after its trigger is deleted, the item stays and its li
   expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_a", limitCents: 300 }] } });
 });
 
-test("job limit item › a workflow's agent step at its limit opens an Approval whose source is its workflow run", async () => {
+test("job limit item › a workflow's agent step at its limit opens an Approval whose source is its workflow run, its starter's alone", async () => {
   const context = await ownerContext();
+  const mia = await personContext(context, "mia", "member");
   const { job } = await clerk(context);
-  await job("run_flow", 5);
+  await job("run_flow", 5, { ownerId: "mia" });
   await context.db.update(runs).set({ source: "workflow" }).where(eq(runs.id, "run_flow"));
   await reconcileJobLimits(context.db, context.workspaceId);
-  const [item] = await items(context);
-  expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } } });
+  const [item] = await items(mia);
+  expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } }, jobLimit: { jobs: [{ runId: "run_flow" }] } });
+  // Nobody else is told of it, and it never moves to someone who couldn't read it.
+  expect(await items(context)).toEqual([]);
+  await reconcileJobLimits(context.db, context.workspaceId);
+  expect(await items(context)).toEqual([]);
+  // Its limit is its run's, for every agent step: only the agent's limit, raised in settings, lets one step go.
+  await context.db.update(questions).set({ addresseeId: context.ownerId, ownerId: context.ownerId }).where(eq(questions.id, item!.id));
+  await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_flow"], cents: 1000 }, { context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
 });
 
 test("job limit item › a former manager can't answer it, and it moves to the owner even while the limit's last setter manages", async () => {

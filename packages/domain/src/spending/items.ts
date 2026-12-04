@@ -690,6 +690,8 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
       });
       continue;
     }
+    // A workflow run's limit-per-Job item stays with its starter, the one person who may read it.
+    if (q.payload.notice === "jobLimit" && q.payload.source.kind === "workflowRun") continue;
     // A limit-per-Job item goes to the organization's owner, even while its limit's last setter manages.
     const to = q.payload.notice === "jobLimit" ? await ownerOf(db, workspaceId) : await budgetRecipient(db, workspaceId, subject);
     if (!to || to === q.addresseeId) continue;
