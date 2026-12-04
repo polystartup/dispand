@@ -375,7 +375,7 @@ const answered = (workspaceId: string, subject: Subject, period: BudgetPeriod, u
 });
 
 /** `subject`'s budget in force now: none once removed (a workspace's, an agent's or a trigger's). */
-async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subject, now = new Date()): Promise<Budget | null> {
+export async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subject, now = new Date()): Promise<Budget | null> {
   if (subject.scope === "agent") return (await agentLimitsOf(db, workspaceId, subject.agentId)).budget;
   if (subject.scope === "trigger") return (await triggerLimitsOf(db, workspaceId, subject.triggerId, now)).budget;
   const limits = await limitsOf(db, workspaceId);
