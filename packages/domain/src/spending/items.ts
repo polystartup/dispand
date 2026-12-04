@@ -595,6 +595,9 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
     const end = row?.end ?? new Date(p.end);
     if (end <= now) {
       const reset = await db.transaction(async (tx) => {
+        // Read again under its row's lock: a change of time zone may have moved its end meanwhile.
+        const [locked] = await tx.select({ end: spending.periodEnd }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
+        if (locked?.end && locked.end > now) return false;
         if (!(await close(tx, q.id, { kind: "notice", action: "reset" }, { type: "nobody" }, end))) return false;
         await recordAudit(tx, closedBy(workspaceId, q.id, p, "reset", { type: "nobody" }));
         return true;
