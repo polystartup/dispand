@@ -29,7 +29,7 @@ jobs:
     services:
       postgres:
         # The image deploy/compose.yaml pins, initialized as there (Dependabot updates that file only).
-        image: postgres:18@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dispand
           POSTGRES_PASSWORD: dispand # a throwaway server only this job reaches
@@ -66,7 +66,7 @@ jobs:
     services:
       postgres:
         # The image of the tests above.
-        image: postgres:18@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dispand
           POSTGRES_PASSWORD: dispand # a throwaway server only this job reaches
