@@ -962,4 +962,5 @@ export const NOT_TOOLS: string[] = [
   "spending.setJobLimit",
   "spending.setTimeZone",
   "spending.setPrice",
+  "spending.topUp",
 ];

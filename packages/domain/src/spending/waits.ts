@@ -1,4 +1,4 @@
-import { and, countDistinct, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, countDistinct, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -28,7 +28,12 @@ export type Waiting = {
  * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a person's
  * Stem's, as the steps' marks name it), else every budget's.
  */
-export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclude<HeldBy, { scope: "job" }>, readable?: SQL): Promise<Waiting> {
+export async function waitingCounts(
+  db: Db | Tx,
+  workspaceId: string,
+  by?: Exclude<HeldBy, { scope: "job" }>,
+  reader?: { id: string; readable: SQL | undefined },
+): Promise<Waiting> {
   const held = await db
     .select({
       runId: runs.id,
@@ -44,7 +49,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclu
         inArray(runs.status, ACTIVE_RUN),
         by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
         // Only the runs a person may read, when they read the counts: another person's workflow runs and chats are theirs alone.
-        readable,
+        reader?.readable,
       ),
     );
   const of = (kind: (h: (typeof held)[number]) => boolean) => new Set(held.filter(kind).map((h) => h.runId)).size;
@@ -55,6 +60,8 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: Exclu
     .where(
       and(
         eq(agents.workspaceId, workspaceId),
+        // Only the triggers a person may see, when they read the counts: another person's Assistant's are theirs alone.
+        reader ? or(isNull(agents.builtIn), eq(agents.ownerId, reader.id)) : undefined,
         // Only the triggers of the agent, the trigger, or the person's Stem's, whose budget it is.
         by?.scope === "agent"
           ? eq(agents.id, by.id!)

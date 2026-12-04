@@ -1,7 +1,7 @@
-import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
-import { agents, pushDeliveries, pushSubscriptions, questions, runs, user, workflows, workspaces } from "../db/schema.ts";
+import { agents, pushDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
 import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
@@ -68,8 +68,15 @@ type Options = {
   retryMs?: number;
 };
 
-/** What waits: a pending Inbox item (never a consult) whose addressee has a device made before it was asked, that it hasn't reached. */
-const waiting = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
+/**
+ * What may wait: a pending Inbox item (never a consult) whose addressee has a device made before it
+ * was asked, that it hasn't reached. Read across workspaces under SYSTEM, so by ids and kinds only.
+ */
+const unsent = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
+/** What waits, read in a workspace's scope: of the notices, only a reached budget's item is pushed. */
+const waiting = and(unsent, or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' = 'reached'`));
+/** An item's workspace: its run's, or, for a notice, its spending row's. */
+const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId})`);
 const reaching = and(eq(pushSubscriptions.ownerId, questions.addresseeId), gt(questions.createdAt, pushSubscriptions.createdAt));
 const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveries.subscriptionId, pushSubscriptions.id));
 
@@ -81,10 +88,11 @@ export function pushTargets(db: Db): Promise<Scope[]> {
       .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: sql<string>`${questions.addresseeId}` })
       .from(questions)
       .innerJoin(pushSubscriptions, reaching)
-      .innerJoin(runs, eq(runs.id, questions.runId))
-      .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+      .leftJoin(runs, eq(runs.id, questions.runId))
+      .leftJoin(spending, eq(spending.id, questions.spendingId))
+      .innerJoin(workspaces, ofItem)
       .leftJoin(pushDeliveries, reached)
-      .where(waiting),
+      .where(unsent),
   );
 }
 
@@ -96,6 +104,7 @@ function waitingItems(db: Db) {
       workspaceId: workspaces.id,
       itemId: questions.id,
       kind: questions.kind,
+      payload: questions.payload,
       route: questions.route,
       agentName: jobAgentNameSql,
       builtIn: agents.builtIn,
@@ -110,8 +119,9 @@ function waitingItems(db: Db) {
     .from(questions)
     .innerJoin(pushSubscriptions, reaching)
     .innerJoin(user, eq(user.id, questions.addresseeId))
-    .innerJoin(runs, eq(runs.id, questions.runId))
-    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .leftJoin(runs, eq(runs.id, questions.runId))
+    .leftJoin(spending, eq(spending.id, questions.spendingId))
+    .innerJoin(workspaces, ofItem)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
     .leftJoin(pushDeliveries, reached)
@@ -241,7 +251,15 @@ export class PushSender {
           const language = (newest.chosen ?? newest.language) as Language;
           const agent = newest.builtIn === "assistant" ? rendered(language, "agent.assistant.name") : (newest.agentName ?? newest.workflowName ?? "");
           const kind = newest.kind === "approval" ? "approval" : "question";
-          const payload: PushPayload = { text: rendered(language, `push.${kind}`, { agent, count: items.length }), count: items.length, itemId: newest.itemId };
+          // A reached budget's item: whose, by its agent's name then, never an amount.
+          const budget = newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "reached" ? newest.payload : null;
+          const text = budget
+            ? rendered(language, `inbox.budget.push.${budget.scope}`, {
+                agent: (budget.scope === "trigger" ? budget.agentName : budget.name) ?? "",
+                count: items.length,
+              })
+            : rendered(language, `push.${kind}`, { agent, count: items.length });
+          const payload: PushPayload = { text, count: items.length, itemId: newest.itemId };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];
           await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: newest.endpoint, keys }, JSON.stringify(payload), {
             vapidDetails: { subject: this.options.subject, ...vapid },

@@ -503,5 +503,25 @@
       "title": "This workspace has used 80% of its {{month}} budget",
       "text": "{{amount}} so far. At {{limit}}, all its metered work pauses until {{date}}."
     }
+  },
+  "budget": {
+    "title": {
+      "workspace": "This workspace reached its monthly budget",
+      "agent": { "day": "{{agent}} reached its daily budget", "month": "{{agent}} reached its monthly budget" },
+      "trigger": {
+        "day": "{{trigger}}, a trigger of {{agent}}, reached its daily budget",
+        "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
+      },
+      "stem": { "day": "Your Stem reached its daily budget", "month": "Your Stem reached its monthly budget" }
+    },
+    "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },
+    "goesOn": "Its work goes on {{reset}} under the same budget, whether or not anyone answers.",
+    "stemGoesOn": "Its work goes on {{reset}}.",
+    "wait": { "day": "Wait until midnight", "month": "Wait until {{date}}" },
+    "waited": { "day": "Waited until midnight", "month": "Waited until {{date}}" },
+    "toppedUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
+    "raised": { "day": "Raised to {{amount}} a day", "month": "Raised to {{amount}} a month" },
+    "removed": "Its budget was removed",
+    "wentOn": "Went on {{reset}} under the same budget"
   }
 }
