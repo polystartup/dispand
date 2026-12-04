@@ -1,12 +1,12 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
 import { tools as toolsTable } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
-import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { headerAad } from "./store.ts";
+import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
+import { headerAad, splitSecretUrl, urlAad } from "./store.ts";
 
 const traces = tracer("tools");
 const counts = meter("tools");
@@ -65,4 +65,44 @@ function opens(secrets: SecretBox, sealed: string, aad: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * At server start: a tool URL saved with secrets in it (its user name and password, a query
+ * parameter whose name says it holds one) is sealed, and shown as its template from then on, as a
+ * URL typed now is. Not a SQL migration: it needs the secret key. A URL sealed already, or holding
+ * none, is left as it is, so a later start changes nothing. Its headers still open: they are bound
+ * to its origin, which the template keeps. A failure is logged and doesn't stop the server.
+ */
+export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed: number }> {
+  return inSpan(traces, "tools.seal_urls", {}, errorKind, async (span) => {
+    let sealed = 0;
+    await eachScope(db, workspaceScopes, async () => {
+      const rows = await db
+        .select({ id: toolsTable.id, url: toolsTable.url })
+        .from(toolsTable)
+        .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
+      for (const row of rows) {
+        const split = splitSecretUrl(row.url!);
+        if (!split.secretUrl) continue;
+        try {
+          // Only while the tool still holds the URL read above, unsealed: another instance's change wins.
+          const updated = await db
+            .update(toolsTable)
+            .set({ url: split.url, urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)) })
+            .where(and(eq(toolsTable.id, row.id), eq(toolsTable.url, row.url!), isNull(toolsTable.urlSealed)))
+            .returning({ id: toolsTable.id });
+          sealed += updated.length;
+        } catch (err) {
+          logError("tools.seal_urls failed", err, { ref: row.id });
+        }
+      }
+    });
+    span.setAttribute("dispand.tools.urls_sealed", sealed);
+    if (sealed > 0) {
+      counts.counter("dispand.tools.urls_sealed").add(sealed);
+      emitLog("tools", "info", "tool URLs sealed", { "dispand.tools.urls_sealed": sealed });
+    }
+    return { sealed };
+  });
 }

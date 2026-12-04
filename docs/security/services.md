@@ -78,7 +78,10 @@
   caller writes permanent permissions independently. The obsolete session allowance column is
   removed; current permission policy is read at every call.
   A tool's headers go only to its URL, which must be `https://` when it has headers (plain
-  http only to loopback) and can't carry credentials itself. They are for the server they
+  http only to loopback) and can't carry a user name and password. A query parameter whose
+  name says it holds a secret is sealed with the URL, which is shown as its template
+  (`splitSecretUrl`); URLs saved with one in plain before are sealed once, at server start
+  (`sealToolUrls`). They are for the server they
   were entered for: changing a tool's origin (scheme, host, port) or its transport drops
   every saved header, and only those given with that change are kept, so the owner enters
   them again for the new address. The cryptography holds it too: a header's AAD also names

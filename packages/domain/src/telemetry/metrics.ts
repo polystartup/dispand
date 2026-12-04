@@ -76,6 +76,8 @@ export const METRICS = {
   "dispand.people.purged": [],
   // Tool headers sealed again with their tool's origin at server start (`tools/reseal.ts`).
   "dispand.tools.resealed": [],
+  // Tool URLs saved with their secrets in plain, sealed at start (`tools/reseal.ts`).
+  "dispand.tools.urls_sealed": [],
   // Stored secrets sealed again under the current key at server start (`secrets-reseal.ts`), by kind: ok, unopened (under neither key) or failed.
   "dispand.secrets.reseals": ["dispand.secret.kind", "dispand.result"],
   // A memory write (`memory/store.ts`): its scope, operation and result, never a path or a body.

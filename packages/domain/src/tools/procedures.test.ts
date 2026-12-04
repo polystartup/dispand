@@ -3,10 +3,10 @@ import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { agentTools, organizations, runners, tools, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { secretAad, SecretError } from "../secrets.ts";
-import { headerAad, insertTool, MAX_HEADERS, retarget, toolTarget } from "./store.ts";
-import { resealToolHeaders } from "./reseal.ts";
+import { headerAad, insertTool, MAX_HEADERS, retarget, splitSecretUrl, toolTarget } from "./store.ts";
+import { resealToolHeaders, sealToolUrls } from "./reseal.ts";
 import { startFakeMcp, type FakeAction, type FakeMcp } from "./test-server.ts";
 import { stored, storedSentence, storedText } from "../messages/index.ts";
 
@@ -461,10 +461,11 @@ test("each refinement of the tools inputs fires with its key, English for an age
   expect(await refused(call(router.tools.update, { id: "tool_x", headers: { "bad name": "v" } }, { context }))).toMatchObject({
     data: { key: "validation.invalid_key", values: { field: "headers.bad name" } },
   });
-  expect(await refused(call(router.tools.add, { ...base, url: "https://u:p@example.com/mcp" }, { context }))).toMatchObject({
-    message: "The URL can't carry credentials.",
-    data: { key: "tools.urlCredentials" },
-  });
+  for (const url of ["https://u:p@example.com/mcp", "https://example.com/mcp?api_key=abc"])
+    expect(await refused(call(router.tools.add, { ...base, url }, { context }))).toMatchObject({
+      message: "The URL can't carry credentials.",
+      data: { key: "tools.urlCredentials" },
+    });
   expect(
     await refused(call(router.tools.create, { kind: "runner", name: "A", runnerId: "r", runnerTool: "fetch", catalogId: "github" }, { context })),
   ).toMatchObject({ data: { key: "tools.notRunnerEntry" } });
@@ -500,4 +501,72 @@ test("the same tool name in two workspaces inserts", async () => {
   await insertTool(context.db, context.secrets, context.ownerId, "sibling", fields);
   await expect(insertTool(context.db, context.secrets, context.ownerId, "sibling", fields)).rejects.toMatchObject({ code: "CONFLICT" });
   expect((await context.db.select({ ws: tools.workspaceId }).from(tools)).map((t) => t.ws).sort()).toEqual([context.workspaceId, "sibling"].sort());
+});
+
+test("a token in a tool URL's query is sealed: every reader sees its template, and the tool calls the URL as typed", async () => {
+  const context = await ownerContext();
+  const member = await personContext(context, "mia", "member");
+  const server = await fake();
+  const typed = `${server.url}?api_key=abc123&mode=fast`;
+  const tool = await call(router.tools.create, { name: "Echo", url: typed, transport: "streamable-http", headers: {} }, { context });
+  const template = `${server.url}?api_key=\${api_key}&mode=fast`;
+  expect(tool).toMatchObject({ url: template, urlSet: true, actions: [{ name: "echo" }] });
+  for (const reader of [context, member]) {
+    expect((await call(router.tools.list, undefined, { context: reader }))[0]).toMatchObject({ url: template, urlSet: true });
+    expect(JSON.stringify(await call(router.tools.get, { id: tool.id }, { context: reader }))).not.toContain("abc123");
+  }
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(JSON.stringify(row)).not.toContain("abc123");
+  expect(toolTarget(row!, context.secrets)).toMatchObject({ url: typed, urlSecrets: ["abc123"] });
+});
+
+test("a tool's sealed URL is kept while its template comes back unchanged, and replaced by a new one", async () => {
+  const context = await ownerContext();
+  const server = await fake();
+  const tool = await call(router.tools.create, { name: "Echo", url: `${server.url}?token=one`, transport: "streamable-http", headers: {} }, { context });
+  const target = async () => toolTarget((await context.db.select().from(tools).where(eq(tools.id, tool.id)))[0]!, context.secrets).url;
+  // Renamed, its template sent back as it was shown: the sealed URL stays.
+  await call(router.tools.update, { id: tool.id, name: "Echo 2", url: tool.url! }, { context });
+  expect(await target()).toBe(`${server.url}?token=one`);
+  // Another token: sealed in its place.
+  expect(await call(router.tools.update, { id: tool.id, url: `${server.url}?token=two` }, { context })).toMatchObject({
+    url: `${server.url}?token=\${token}`,
+    urlSet: true,
+  });
+  expect(await target()).toBe(`${server.url}?token=two`);
+  // A URL holding none: shown as it is.
+  expect(await call(router.tools.update, { id: tool.id, url: `${server.url}?mode=fast` }, { context })).toMatchObject({
+    url: `${server.url}?mode=fast`,
+    urlSet: false,
+  });
+});
+
+test("at start, a tool URL saved with its secrets in plain is sealed once, and its headers still open", async () => {
+  const context = await ownerContext();
+  const server = await fake();
+  const tool = await call(
+    router.tools.create,
+    { name: "Echo", url: server.url, transport: "streamable-http", headers: { Authorization: SECRET } },
+    { context },
+  );
+  // As saved before tool URLs were sealed.
+  const typed = `${server.url}?access_token=abc123`;
+  await context.db.update(tools).set({ url: typed }).where(eq(tools.id, tool.id));
+  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 1 });
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(row).toMatchObject({ url: `${server.url}?access_token=\${access_token}` });
+  expect(JSON.stringify(row)).not.toContain("abc123");
+  expect(toolTarget(row!, context.secrets)).toMatchObject({ url: typed, headers: { authorization: SECRET } });
+  // Again: nothing left to seal.
+  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 0 });
+});
+
+test("a URL's secrets: its user name and password, and the query parameters whose names say they hold one", () => {
+  expect(splitSecretUrl("https://api.test/mcp?mode=fast")).toEqual({ url: "https://api.test/mcp?mode=fast" });
+  expect(splitSecretUrl("https://u:p%40ss@api.test/mcp?apiKey=k%2B1&x=1&Session=s#top")).toEqual({
+    url: "https://api.test/mcp?apiKey=${apiKey}&x=1&Session=${Session}#top",
+    secretUrl: { url: "https://u:p%40ss@api.test/mcp?apiKey=k%2B1&x=1&Session=s#top", secrets: ["u", "p@ss", "k+1", "s"] },
+  });
+  // A secret in the path isn't told apart: a header, or such a parameter, carries one.
+  expect(splitSecretUrl("https://api.test/mcp/abc123/sse")).toEqual({ url: "https://api.test/mcp/abc123/sse" });
 });

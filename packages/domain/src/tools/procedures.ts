@@ -43,6 +43,8 @@ import {
   askAgain,
   toolColumn,
   createTool,
+  splitSecretUrl,
+  urlAad,
 } from "./store.ts";
 
 const RunnerTool = z.object({
@@ -103,10 +105,8 @@ const add = managerProcedure
   .input(
     z.strictObject({
       name: Name,
-      url: Url.refine((u) => {
-        const parsed = URL.parse(u);
-        return parsed !== null && parsed.username === "" && parsed.password === "";
-      }, "tools.urlCredentials" satisfies MessageKey),
+      // An agent never handles a tool's credentials: no user name and password, nor a query parameter holding a secret.
+      url: Url.refine((u) => URL.canParse(u) && splitSecretUrl(u).secretUrl === undefined, "tools.urlCredentials" satisfies MessageKey),
       transport: z.enum(TRANSPORTS),
     }),
   )
@@ -300,7 +300,10 @@ const update = managerProcedure
       return updateRunnerTool(context, current, input);
     }
     if (input.runnerId !== undefined || input.runnerTool !== undefined) bad("tools.httpNoRunner");
-    const url = input.url ?? current.url!;
+    // Its template sent back unchanged keeps the sealed URL; a new URL typed with secrets is sealed, and shown as its template.
+    const kept = input.url === undefined || input.url === current.url;
+    const split = kept ? null : splitSecretUrl(input.url!);
+    const url = split?.url ?? current.url!;
     const transport = input.transport ?? current.transport!;
     // Headers are for the server they were entered for: at another origin, or over another
     // transport, the tool starts without them, and only those given with the change are kept.
@@ -314,10 +317,10 @@ const update = managerProcedure
       else delete headersSealed[name];
     }
     if (Object.keys(headersSealed).length > MAX_HEADERS) bad("tools.headersMax");
-    // A new URL replaces the secret one; the same template keeps it.
-    const urlSealed = url === current.url ? current.urlSealed : null;
+    const urlSealed = kept ? current.urlSealed : split!.secretUrl ? context.secrets.seal(JSON.stringify(split!.secretUrl), urlAad(current.id)) : null;
     if (oauth && urlSealed !== null) bad("tools.oauthNoSecretUrl");
-    checkTarget(urlSealed === null ? url : toolTarget(current, context.secrets).url, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
+    const target = kept ? (urlSealed === null ? url : toolTarget(current, context.secrets).url) : (split!.secretUrl?.url ?? url);
+    checkTarget(target, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
     const moved = url !== current.url || transport !== current.transport;
     // A sign-in is for the server it was made with: another server, or another way, starts over.
     const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
