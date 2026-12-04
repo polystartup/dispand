@@ -240,7 +240,11 @@
       "memory_add": "Add an entry to a memory: what later Jobs start from",
       "memory_update": "Rewrite an entry of a memory: what later Jobs start from",
       "fields_retype": "Change a field's type: a value the new type can't hold is cleared",
-      "agents_delete": "Delete an agent, with its triggers: its Jobs still going stop"
+      "agents_delete": "Delete an agent, with its triggers: its Jobs still going stop",
+      "spending_set_budget": "Change a budget",
+      "spending_set_job_limit": "Change a limit per Job",
+      "spending_set_price": "Change a model's price",
+      "spending_set_time_zone": "Change the budget time zone"
     },
     "labelsOf": {
       "tables_create": {
@@ -417,6 +421,50 @@
       "disabled": "Asks no person",
       "auto": "Every member of the workspace with a profile",
       "whitelist": "Only the people picked"
+    },
+    "spending": {
+      "budget": {
+        "workspace": "this workspace's budget",
+        "workspace_month": "this workspace's monthly budget",
+        "stem": "Stem's budget, for each person",
+        "stem_day": "Stem's daily budget, for each person",
+        "stem_month": "Stem's monthly budget, for each person",
+        "agent": "{{name}}'s budget",
+        "agent_day": "{{name}}'s daily budget",
+        "agent_month": "{{name}}'s monthly budget",
+        "trigger": "{{name}}'s budget",
+        "trigger_day": "{{name}}'s daily budget",
+        "trigger_month": "{{name}}'s monthly budget"
+      },
+      "jobLimit": {
+        "workspace": "this workspace's limit per Job",
+        "agent": "{{name}}'s limit per Job",
+        "trigger": "{{name}}'s limit per Job"
+      },
+      "amount_day": "{{amount}} a day",
+      "amount_month": "{{amount}} a month",
+      "none": "none",
+      "inherited": "inherited",
+      "raise": "Raise {{subject}} from {{before}} to {{after}}.",
+      "lower": "Lower {{subject}} from {{before}} to {{after}}.",
+      "set": "Set {{subject}} to {{after}} (now {{before}}).",
+      "remove": "Remove {{subject}} (now {{before}}).",
+      "inherit": "Remove {{subject}} (now {{before}}): its Jobs inherit theirs again.",
+      "price": "Set the price of {{model}} on {{harness}} to {{after}} (now {{before}}).",
+      "rates": "{{input}} in, {{output}} out, {{cacheRead}} cache read and {{cacheWrite}} cache write per million tokens",
+      "free": "nothing: this endpoint doesn't charge",
+      "listPrice": "the list price",
+      "timeZone": "Count the budgets' days and months in {{after}} (now {{before}}).",
+      "pausesJobs_one": "{{count}} running Job has already spent more: it pauses at its next model call.",
+      "pausesJobs_other": "{{count}} running Jobs have already spent more: they pause at their next model call.",
+      "pausesBudget": "It has spent {{spent}} this period: at {{after}}, its work pauses at once until {{date}}.",
+      "deletedBudget": "Its Jobs keep its {{budget}} budget until it resets, {{date}}.",
+      "deletedReached_one": "Its {{budget}} budget is reached: its {{count}} paused Job stays paused until {{date}}.",
+      "deletedReached_other": "Its {{budget}} budget is reached: its {{count}} paused Jobs stay paused until {{date}}.",
+      "deletedItems_one": "{{count}} item waiting for it goes with it.",
+      "deletedItems_other": "{{count}} items waiting for it go with it.",
+      "agentPaused_one": "Its {{count}} paused Job stops.",
+      "agentPaused_other": "Its {{count}} paused Jobs stop."
     }
   },
   "inbox": {

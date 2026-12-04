@@ -335,6 +335,120 @@ function Value({
   return <pre className="whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-mono text-[12.5px]">{JSON.stringify(value, null, 2)}</pre>;
 }
 
+type Budget = { period: "day" | "month"; cents: number } | null;
+type Price = { free: true } | { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+/** What a proposed lowering would pause now: running Jobs past a limit per Job, or a budget's work once its spend reaches it. */
+type Pauses = { jobs: number } | { spentMicros: number; resetsAt: string };
+
+/** Stem's proposals of what the workspace may spend: each is one line, the setting as it is now and as it becomes. */
+const SPENDING = new Set(["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"]);
+
+/**
+ * A change of what the workspace may spend, as one sentence with its before and after ("Raise Mail
+ * triage's daily budget from $10 to $20"), its subject named as the server read it when it was
+ * proposed, and what a lowering would pause.
+ */
+function SpendingLine({ item }: { item: Items[number] }) {
+  const { t } = useTranslation("questions");
+  // Keys known only at run time: i18next types its result as a detailed one, but it is the text.
+  const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
+  const format = useFormat();
+  const { change, before } = item.input as { change: Record<string, unknown>; before: unknown };
+  const shown = (item.shown ?? {}) as { name?: string; pauses?: Pauses };
+  const name = shown.name ?? String(change.agentId ?? change.triggerId ?? "");
+  const money = (cents: number) => format.money.limit(cents);
+  const budget = (b: NonNullable<Budget>) => say(`amount_${b.period}`, { amount: money(b.cents) });
+  const rates = (p: Price) =>
+    p === null
+      ? say("listPrice")
+      : "free" in p
+        ? say("free")
+        : say("rates", {
+            input: format.money.spend(p.input),
+            output: format.money.spend(p.output),
+            cacheRead: format.money.spend(p.cacheRead),
+            cacheWrite: format.money.spend(p.cacheWrite),
+          });
+  let line: string;
+  let after = "";
+  if (item.tool === "spending_set_budget") {
+    const scope = change.scope as "workspace" | "stem" | "agent" | "trigger";
+    const next: Budget =
+      scope === "workspace"
+        ? change.cents === null
+          ? null
+          : { period: "month", cents: change.cents as number }
+        : scope === "stem"
+          ? { period: change.period as "day" | "month", cents: change.cents as number }
+          : (change.budget as Budget);
+    const was = before as Budget;
+    const subject = (period?: "day" | "month") => say(`budget.${scope}${period ? `_${period}` : ""}`, { name });
+    if (!next) line = say("remove", { subject: subject(), before: was ? budget(was) : say("none") });
+    else if (was && was.period === next.period) {
+      line = say(next.cents >= was.cents ? "raise" : "lower", {
+        subject: subject(next.period),
+        before: money(was.cents),
+        after: money(next.cents),
+      });
+      after = money(next.cents);
+    } else {
+      line = say("set", { subject: subject(), after: budget(next), before: was ? budget(was) : say("none") });
+      after = budget(next);
+    }
+  } else if (item.tool === "spending_set_job_limit") {
+    const scope = change.scope as "workspace" | "agent" | "trigger";
+    const subject = say(`jobLimit.${scope}`, { name });
+    const next = change.cents as number | null;
+    const was = before as number | null;
+    if (next === null) line = say("inherit", { subject, before: was === null ? say("inherited") : money(was) });
+    else if (was === null) line = say("set", { subject, after: money(next), before: say("inherited") });
+    else line = say(next >= was ? "raise" : "lower", { subject, before: money(was), after: money(next) });
+  } else if (item.tool === "spending_set_price") {
+    line = say("price", { model: String(change.model), harness: name, after: rates(change.price as Price), before: rates(before as Price) });
+  } else {
+    line = say("timeZone", { after: String(change.timeZone), before: String(before) });
+  }
+  const pauses = shown.pauses;
+  return (
+    <div className="mt-1 text-[13px]">
+      <p className="font-medium">{line}</p>
+      {pauses && "jobs" in pauses && <p className="mt-1 text-danger">{say("pausesJobs", { count: pauses.jobs })}</p>}
+      {pauses && "spentMicros" in pauses && (
+        <p className="mt-1 text-danger">
+          {say("pausesBudget", { spent: format.money.spend(pauses.spentMicros), after, date: format.dateTime(pauses.resetsAt) })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What deleting a trigger or an agent does to the work a budget holds, as the server read it when it was proposed. */
+function DeletionHolds({ item }: { item: Items[number] }) {
+  const { t } = useTranslation("questions");
+  const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
+  const format = useFormat();
+  const shown = (item.shown ?? {}) as {
+    budget?: { period: "day" | "month"; cents: number; reached: boolean; resetsAt: string; jobs?: number; items?: number };
+    pausedJobs?: number;
+  };
+  const lines: string[] = [];
+  const b = shown.budget;
+  if (item.tool === "triggers_delete" && b) {
+    const values = { budget: say(`amount_${b.period}`, { amount: format.money.limit(b.cents) }), date: format.dateTime(b.resetsAt) };
+    if (!b.reached) lines.push(say("deletedBudget", values));
+    else {
+      lines.push(say("deletedReached", { ...values, count: b.jobs ?? 0 }));
+      if (b.items) lines.push(say("deletedItems", { count: b.items }));
+    }
+  }
+  if (item.tool === "agents_delete" && shown.pausedJobs) lines.push(say("agentPaused", { count: shown.pausedJobs }));
+  return lines.map((line, i) => (
+    <p key={i} className="mt-1 text-[13px] font-medium text-danger">
+      {line}
+    </p>
+  ));
+}
+
 /** The writes of a proposal, each whole: what the owner approves, read from the server and not from the agent's words. */
 export function ProposalItems({ proposal }: { proposal: ProposalView }) {
   const { t } = useTranslation("questions");
@@ -360,9 +474,10 @@ export function ProposalItems({ proposal }: { proposal: ProposalView }) {
                 </span>
               )}
             </p>
-            <Sentence item={item} items={proposal.items} names={proposal.names} />
+            {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={proposal.names} />}
+            {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
             {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
-            {item.tool === "plugins_install" ? (
+            {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
               <PluginInstallItem input={item.input as never} shown={item.shown as never} />
             ) : (
               <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">

@@ -240,7 +240,11 @@
       "memory_add": "Ajouter une entrée à une mémoire : ce dont partent les Jobs suivants",
       "memory_update": "Réécrire une entrée d’une mémoire : ce dont partent les Jobs suivants",
       "fields_retype": "Changer le type d’un champ : une valeur que le nouveau type ne peut pas contenir est effacée",
-      "agents_delete": "Supprimer un agent, avec ses déclencheurs : ses Jobs en cours s’arrêtent"
+      "agents_delete": "Supprimer un agent, avec ses déclencheurs : ses Jobs en cours s’arrêtent",
+      "spending_set_budget": "Modifier un budget",
+      "spending_set_job_limit": "Modifier une limite par Job",
+      "spending_set_price": "Modifier le prix d’un modèle",
+      "spending_set_time_zone": "Modifier le fuseau horaire des budgets"
     },
     "labelsOf": {
       "tables_create": {
@@ -417,6 +421,50 @@
       "disabled": "Ne sollicite personne",
       "auto": "Tout membre de l’espace de travail avec un profil",
       "whitelist": "Seulement les personnes choisies"
+    },
+    "spending": {
+      "budget": {
+        "workspace": "le budget de cet espace de travail",
+        "workspace_month": "le budget mensuel de cet espace de travail",
+        "stem": "le budget de Stem, pour chaque personne",
+        "stem_day": "le budget quotidien de Stem, pour chaque personne",
+        "stem_month": "le budget mensuel de Stem, pour chaque personne",
+        "agent": "le budget de {{name}}",
+        "agent_day": "le budget quotidien de {{name}}",
+        "agent_month": "le budget mensuel de {{name}}",
+        "trigger": "le budget de {{name}}",
+        "trigger_day": "le budget quotidien de {{name}}",
+        "trigger_month": "le budget mensuel de {{name}}"
+      },
+      "jobLimit": {
+        "workspace": "la limite par Job de cet espace de travail",
+        "agent": "la limite par Job de {{name}}",
+        "trigger": "la limite par Job de {{name}}"
+      },
+      "amount_day": "{{amount}} par jour",
+      "amount_month": "{{amount}} par mois",
+      "none": "aucun",
+      "inherited": "héritée",
+      "raise": "Relever {{subject}} de {{before}} à {{after}}.",
+      "lower": "Abaisser {{subject}} de {{before}} à {{after}}.",
+      "set": "Fixer {{subject}} à {{after}} (actuellement : {{before}}).",
+      "remove": "Supprimer {{subject}} (actuellement : {{before}}).",
+      "inherit": "Supprimer {{subject}} (actuellement : {{before}}) : ses Jobs héritent à nouveau de la leur.",
+      "price": "Fixer le prix de {{model}} sur {{harness}} à {{after}} (actuellement : {{before}}).",
+      "rates": "{{input}} en entrée, {{output}} en sortie, {{cacheRead}} en lecture de cache et {{cacheWrite}} en écriture de cache par million de tokens",
+      "free": "rien : ce point d’accès ne facture pas",
+      "listPrice": "le prix catalogue",
+      "timeZone": "Compter les jours et les mois des budgets dans le fuseau {{after}} (actuellement : {{before}}).",
+      "pausesJobs_one": "{{count}} Job en cours a déjà dépensé davantage : il se met en pause à son prochain appel de modèle.",
+      "pausesJobs_other": "{{count}} Jobs en cours ont déjà dépensé davantage : ils se mettent en pause à leur prochain appel de modèle.",
+      "pausesBudget": "Il a dépensé {{spent}} sur cette période : à {{after}}, son travail se met aussitôt en pause jusqu’au {{date}}.",
+      "deletedBudget": "Ses Jobs gardent son budget de {{budget}} jusqu’à sa remise à zéro, le {{date}}.",
+      "deletedReached_one": "Son budget de {{budget}} est atteint : son Job en pause ({{count}}) le reste jusqu’au {{date}}.",
+      "deletedReached_other": "Son budget de {{budget}} est atteint : ses {{count}} Jobs en pause le restent jusqu’au {{date}}.",
+      "deletedItems_one": "{{count}} élément qui l’attend disparaît avec lui.",
+      "deletedItems_other": "{{count}} éléments qui l’attendent disparaissent avec lui.",
+      "agentPaused_one": "Son Job en pause ({{count}}) s’arrête.",
+      "agentPaused_other": "Ses {{count}} Jobs en pause s’arrêtent."
     }
   },
   "inbox": {
