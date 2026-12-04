@@ -4,6 +4,7 @@
   "counted": "Estimé d’après le prix de chaque modèle. La facture de votre fournisseur peut différer.",
   "subscriptionUse": "L’usage d’abonnement est ce que coûteraient au prix public les appels passés par l’abonnement Claude ou ChatGPT d’un runner. Il n’est pas facturé : les budgets le comptent pour qu’un travail qui s’emballe n’épuise pas l’abonnement.",
   "failed": "Impossible de charger ce que dépense cet espace de travail.",
+  "partFailed": "Impossible de charger toute cette page. Rechargez-la pour réessayer.",
   "zoned": "{{date}} ({{zone}})",
   "month": {
     "nothing": "Rien de dépensé ce mois-ci.",

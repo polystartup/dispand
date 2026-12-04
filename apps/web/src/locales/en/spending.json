@@ -4,6 +4,7 @@
   "counted": "Estimated from each model's price. Your provider's bill may differ.",
   "subscriptionUse": "Subscription use is what calls through a runner's Claude or ChatGPT subscription would cost at list prices. It isn't charged: budgets count it so runaway work can't use up the subscription.",
   "failed": "Couldn't load what this workspace spends.",
+  "partFailed": "Couldn't load all of this page. Reload it to try again.",
   "zoned": "{{date}} ({{zone}})",
   "month": {
     "nothing": "Nothing spent yet this month.",

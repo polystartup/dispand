@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** A cell of the Spending page's tables: a long name or model wraps within the page's width on a phone. */
+/** A cell of the Spending page's tables: a long name or model wraps; a table still too wide for a phone scrolls in its own box. */
 export const cell = "border-b border-line px-3 py-2 text-left align-top [overflow-wrap:anywhere]";
 
 /** A section of the Spending page, named by its heading. */
@@ -28,17 +28,19 @@ export function SpendingTable({
   children: ReactNode;
 }) {
   return (
-    <table aria-label={label} aria-labelledby={labelledBy} className="w-full border-separate border-spacing-0 text-[14px]">
-      <thead>
-        <tr>
-          {head.map((h) => (
-            <th key={typeof h === "string" ? h : h.hidden} scope="col" className={`${cell} text-[13px] font-medium text-muted`}>
-              {typeof h === "string" ? h : <span className="sr-only">{h.hidden}</span>}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table aria-label={label} aria-labelledby={labelledBy} className="w-full border-separate border-spacing-0 text-[14px]">
+        <thead>
+          <tr>
+            {head.map((h) => (
+              <th key={typeof h === "string" ? h : h.hidden} scope="col" className={`${cell} text-[13px] font-medium text-muted`}>
+                {typeof h === "string" ? h : <span className="sr-only">{h.hidden}</span>}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
   );
 }

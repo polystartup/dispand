@@ -32,6 +32,11 @@ function Spending() {
         <div className="space-y-6">
           {manages && !spending.data.timeZoneSet && <TimeZoneAsk />}
           <ThisMonth spending={spending.data} />
+          {((month.error && !month.data) || (prices.error && !prices.data)) && (
+            <p role="alert" className="text-[14px] text-danger">
+              {t("partFailed")}
+            </p>
+          )}
           {month.data && (
             <>
               <ByAgent month={month.data} />

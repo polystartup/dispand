@@ -41,62 +41,64 @@ export function Prices({ prices, manages }: { prices: Harness[]; manages: boolea
         {prices.map((harness) => (
           <div key={harness.id}>
             <h3 className="mb-1 text-[15px] font-medium">{harness.name}</h3>
-            <table aria-label={t("prices.of", { harness: harness.name })} className="w-full border-separate border-spacing-0 text-[14px]">
-              <thead>
-                <tr>
-                  {[t("prices.model"), ...RATES.map((r) => t(`harnesses:cloud.rate.${r}`))].map((h) => (
-                    <th key={h} scope="col" className={`${cell} text-[13px] font-medium text-muted`}>
-                      {h}
-                    </th>
-                  ))}
-                  {manages && (
-                    <th scope="col" className={cell}>
-                      <span className="sr-only">{t("budgets.change")}</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {harness.models.map((m) => (
-                  <tr key={m.model}>
-                    <th scope="row" className={`${cell} font-normal`}>
-                      {m.model}
-                      {m.notSet && (
-                        <span className="block text-[12px] text-muted">
-                          {t("harnesses:cloud.priceNotSet", { input: rate(m.rates.input), output: rate(m.rates.output) })}
-                        </span>
-                      )}
-                    </th>
-                    {m.free ? (
-                      <td colSpan={RATES.length} className={cell}>
-                        {t("harnesses:cloud.priceFree")}
-                      </td>
-                    ) : (
-                      RATES.map((r) => (
-                        <td key={r} className={cell}>
-                          {m.notSet ? "—" : rate(m.rates[r])}
-                        </td>
-                      ))
-                    )}
+            <div className="overflow-x-auto">
+              <table aria-label={t("prices.of", { harness: harness.name })} className="w-full border-separate border-spacing-0 text-[14px]">
+                <thead>
+                  <tr>
+                    {[t("prices.model"), ...RATES.map((r) => t(`harnesses:cloud.rate.${r}`))].map((h) => (
+                      <th key={h} scope="col" className={`${cell} text-[13px] font-medium text-muted`}>
+                        {h}
+                      </th>
+                    ))}
                     {manages && (
-                      <td className={cell}>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={t(m.notSet ? "prices.setOf" : "prices.editOf", { model: m.model, harness: harness.name })}
-                          onClick={(e) => {
-                            opener.current = e.currentTarget;
-                            setEditing({ harness, price: m });
-                          }}
-                        >
-                          {t(m.notSet ? "prices.set" : "prices.edit")}
-                        </Button>
-                      </td>
+                      <th scope="col" className={cell}>
+                        <span className="sr-only">{t("budgets.change")}</span>
+                      </th>
                     )}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {harness.models.map((m) => (
+                    <tr key={m.model}>
+                      <th scope="row" className={`${cell} font-normal`}>
+                        {m.model}
+                        {m.notSet && (
+                          <span className="block text-[12px] text-muted">
+                            {t("harnesses:cloud.priceNotSet", { input: rate(m.rates.input), output: rate(m.rates.output) })}
+                          </span>
+                        )}
+                      </th>
+                      {m.free ? (
+                        <td colSpan={RATES.length} className={cell}>
+                          {t("harnesses:cloud.priceFree")}
+                        </td>
+                      ) : (
+                        RATES.map((r) => (
+                          <td key={r} className={cell}>
+                            {m.notSet ? "—" : rate(m.rates[r])}
+                          </td>
+                        ))
+                      )}
+                      {manages && (
+                        <td className={cell}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={t(m.notSet ? "prices.setOf" : "prices.editOf", { model: m.model, harness: harness.name })}
+                            onClick={(e) => {
+                              opener.current = e.currentTarget;
+                              setEditing({ harness, price: m });
+                            }}
+                          >
+                            {t(m.notSet ? "prices.set" : "prices.edit")}
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         ))}
       </div>

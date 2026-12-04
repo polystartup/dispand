@@ -592,3 +592,19 @@ test("Spending tables › a manager sets a model's own prices, says an endpoint 
   await vi.waitFor(() => expect(fake.spending.setPrice).toHaveBeenCalledTimes(2));
   expect(fake.spending.setPrice.mock.calls[1]![0]).toEqual({ harnessId: "h_local", model: "local-model", price: null });
 });
+
+test("Spending tables › a failed read of the month or the prices is said, and the rest of the page stays", async () => {
+  fake.spending.workspace.mockResolvedValue(spendingOf());
+  fake.spending.month.mockRejectedValue(new Error("down"));
+  fake.spending.prices.mockResolvedValue([]);
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load all of this page. Reload it to try again.");
+  expect(screen.getByRole("heading", { name: "This workspace" })).toBeTruthy();
+});
