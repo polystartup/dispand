@@ -85,7 +85,7 @@ export type ReachedPayload = {
    * Opened again after its item closed, because a person's own chat or button Job paused at it
    * since (`kind`, `since`): once per person and period, kept by `for`, which no reader is shown.
    */
-  reopened?: { kind?: "chat" | "job"; since?: string; for?: string };
+  reopened?: { kind: "chat" | "job"; since: string; for?: string };
 };
 
 /**
@@ -111,10 +111,7 @@ export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notic
 export function noticeView(q: NoticeRow) {
   const { id, status, payload, answer, createdAt, answeredAt, answeredBy } = q;
   let notice: NoticePayload = payload;
-  if (payload.notice === "reached" && payload.reopened) {
-    const { reopened, ...rest } = payload;
-    notice = reopened.kind && reopened.since ? { ...rest, reopened: { kind: reopened.kind, since: reopened.since } } : rest;
-  }
+  if (payload.notice === "reached" && payload.reopened) notice = { ...payload, reopened: { kind: payload.reopened.kind, since: payload.reopened.since } };
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy };
 }
 
@@ -593,10 +590,6 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
   return closed;
 }
 
-/** `p` without the line saying what reopened it, but with its key for once per person. */
-const hideReopened = (p: NoticePayload): NoticePayload =>
-  p.notice === "reached" && p.reopened ? { ...p, reopened: p.reopened.for ? { for: p.reopened.for } : {} } : p;
-
 /**
  * A pending notice of the workspace whose addressee lost the role it reached them by (a person's
  * Stem's: no longer in the workspace; any other: no longer managing it) goes to whoever it goes to
@@ -608,13 +601,28 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
   for (const q of (await pendingOf(db, workspaceId)).filter(isNotice)) {
     const subject = await subjectOf(db, q);
     if (q.addresseeId && (await mayAnswer(db, workspaceId, subject, q.addresseeId))) continue;
+    // One opened again for a person's own work never moves: whoever it would go to may not read that
+    // work. It closes as waited, by nobody, as it would at its reset; its key for once per person stays.
+    if (q.payload.notice === "reached" && q.payload.reopened) {
+      await db.transaction(async (tx) => {
+        if (!(await close(tx, q.id, { kind: "notice", action: "waited" }, { type: "nobody" }))) return;
+        await recordAudit(tx, {
+          workspaceId,
+          ownerId: null,
+          actor: { type: "scheduler" },
+          action: "question.answered",
+          resource: { type: "question", id: q.id },
+          details: { questionKind: "notice", decision: "waited", answeredBy: "nobody" },
+        });
+      });
+      continue;
+    }
     const to = await budgetRecipient(db, workspaceId, subject);
     if (!to || to === q.addresseeId) continue;
     await db.transaction(async (tx) => {
-      // What reopened it stays with whom it was told to, as the new addressee may not read that work; its key for once per person stays.
       const [done] = await tx
         .update(questions)
-        .set({ addresseeId: to, ownerId: to, payload: hideReopened(q.payload) })
+        .set({ addresseeId: to, ownerId: to })
         .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
         .returning({ id: questions.id });
       if (!done) return;

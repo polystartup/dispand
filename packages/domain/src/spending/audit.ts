@@ -120,7 +120,8 @@ export async function recordReached(
   if (!noRoom(state, needMicros ?? 0)) return false;
   const [claimed] = await tx
     .update(spending)
-    .set({ reachedAt: sql`now()` })
+    // At the instant its period was chosen by, so it reads as within that period.
+    .set({ reachedAt: now })
     .where(and(eq(spending.id, state.id!), isNull(spending.reachedAt)))
     .returning({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd, reachedAt: spending.reachedAt });
   const [row] = claimed

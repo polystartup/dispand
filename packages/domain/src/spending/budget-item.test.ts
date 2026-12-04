@@ -548,7 +548,7 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(2);
 });
 
-test("an item moved to another recipient drops its reopened line: they may not read that work", async () => {
+test("an item opened again for a person's own work never moves: its addressee gone, it closes as waited, and tells no one else", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context: pat });
@@ -557,27 +557,34 @@ test("an item moved to another recipient drops its reopened line: they may not r
   await reach(owner, workspaceBudget(1000));
   const [first] = await reachedItems(pat);
   await call(router.questions.acknowledge, { questionId: first!.id }, { context: pat });
-  await owner.db
-    .insert(runs)
-    .values({ id: "chat_pat", workspaceId: owner.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: agent.id, status: "running" });
-  await owner.db.insert(stepRuns).values({ id: "step_chat_pat", runId: "chat_pat", nodeId: "job", status: "running", start: { interactive: true } as never });
+  const chat = async (id: string) => {
+    await owner.db
+      .insert(runs)
+      .values({ id, workspaceId: owner.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: agent.id, status: "running" });
+    await owner.db.insert(stepRuns).values({ id: `step_${id}`, runId: id, nodeId: "job", status: "running", start: { interactive: true } as never });
+  };
+  await chat("chat_pat");
   await reachFor(owner, workspaceBudget(1000), "chat_pat");
-  expect((await reachedItems(pat))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "chat" } } });
+  const [reopened] = await reachedItems(pat);
+  expect(reopened).toMatchObject({ status: "pending", notice: { reopened: { kind: "chat" } } });
+  // The period's figures as first told: its first reach, and no cost of the chat's next call.
+  expect(reopened!.notice).toMatchObject({ reachedAt: (first!.notice as { reachedAt: string }).reachedAt, amounts: { reserveMicros: null } });
 
   await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
-  const [moved] = await reachedItems(owner);
-  expect(moved).toMatchObject({ status: "pending" });
-  expect(moved!.notice).not.toHaveProperty("reopened");
-  // Nothing of the chat that reopened it: the period's first reach, and no next call's cost.
-  expect(moved!.notice).toMatchObject({ reachedAt: (first!.notice as { reachedAt: string }).reachedAt, amounts: { reserveMicros: null } });
+  expect(await reachedItems(owner)).toEqual([]);
+  const [closed] = await owner.db
+    .select({ status: questions.status, answer: questions.answer, by: questions.answeredBy })
+    .from(questions)
+    .where(eq(questions.id, reopened!.id));
+  expect(closed).toEqual({ status: "answered", answer: { kind: "notice", action: "waited" }, by: { type: "nobody" } });
+  expect(
+    await owner.db
+      .select({ id: audit.id })
+      .from(audit)
+      .where(and(eq(audit.action, "question.rerouted"), eq(audit.resourceId, reopened!.id))),
+  ).toEqual([]);
   // Still once per person: Pat's next chat this period opens nothing more.
-  await call(router.questions.acknowledge, { questionId: moved!.id }, { context: owner });
-  await owner.db
-    .insert(runs)
-    .values({ id: "chat_pat_2", workspaceId: owner.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: agent.id, status: "running" });
-  await owner.db
-    .insert(stepRuns)
-    .values({ id: "step_chat_pat_2", runId: "chat_pat_2", nodeId: "job", status: "running", start: { interactive: true } as never });
+  await chat("chat_pat_2");
   await reachFor(owner, workspaceBudget(1000), "chat_pat_2");
-  expect(await reachedItems(owner)).toHaveLength(1);
+  expect(await reachedItems(owner)).toEqual([]);
 });
