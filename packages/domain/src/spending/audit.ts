@@ -159,7 +159,7 @@ export async function recordReached(
     };
   };
   if (!claimed) {
-    if (runId) await reopenFor(tx, workspaceId, b, await reach(), runId, now);
+    if (runId) await reopenFor(tx, workspaceId, b, await reach(), { runId, now });
     return false;
   }
   const told = await reach();
@@ -195,7 +195,7 @@ export async function recordReached(
     .counter("dispand.spending.reached", { description: "Budgets reached: once per period, and again once a top-up or a raise let its item go" })
     .add(1, { "dispand.spending.scope": b.scope });
   emitLog("spending", "info", "budget reached", { "dispand.spending.scope": b.scope });
-  await openReached(tx, workspaceId, b, told, now);
+  await openReached(tx, workspaceId, b, told, { now });
   return true;
 }
 

@@ -64,10 +64,11 @@ async function reader(context: InitialContext & Admitted) {
 /** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
 async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
   const at = { workspaceId: context.access.workspaceId, by: context.actorId };
+  let closed = 0;
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
     // The items of a budget raised or removed close with this write, letting their period be told reached again.
-    await closeRelieved(tx, at.workspaceId, now(context));
+    closed = await closeRelieved(tx, at.workspaceId, now(context));
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
@@ -77,6 +78,8 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
   });
+  // Its items closed with it: the streams count again.
+  if (closed > 0) context.engine.questionChanged(at.workspaceId);
   await release();
 }
 
@@ -282,7 +285,7 @@ const topUp = managerProcedure
     const release = await context.db.transaction(async (tx) => {
       // A trigger's budget outlives its trigger's name: its row is found by id.
       const subject = input.subject.scope === "trigger" ? { ...input.subject, name: null } : input.subject;
-      const done = await topUpBudget(tx, at, subject, input.cents, now(context), input.questionId);
+      const done = await topUpBudget(tx, at, subject, input.cents, { now: now(context), ...(input.questionId ? { questionId: input.questionId } : {}) });
       if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
       if (done === "notPending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");

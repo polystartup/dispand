@@ -21,6 +21,7 @@ import { orgOwner } from "../engine/routing.ts";
 import type { StoredQuestion } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
+import { readableRun } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
@@ -452,8 +453,7 @@ export async function openReached(
   workspaceId: string,
   b: Applying,
   r: Reach,
-  now = new Date(),
-  reopened?: ReachedPayload["reopened"],
+  { now = new Date(), reopened }: { now?: Date; reopened?: ReachedPayload["reopened"] } = {},
 ): Promise<string | null> {
   if ((await itemsOn(tx, r.spendingId)).some((i) => i.status === "pending")) return null;
   if (await muted(tx, workspaceId, b, now)) return null;
@@ -491,24 +491,38 @@ export async function openReached(
  * (waited, but not muted). Once per person and period, with `question.asked`. None for a person's
  * Stem's budget, whose item is that person's own, nor while an item is pending or if none ever opened.
  */
-export async function reopenFor(tx: Tx, workspaceId: string, b: Applying, r: Reach, runId: string, now = new Date()): Promise<string | null> {
+export async function reopenFor(
+  tx: Tx,
+  workspaceId: string,
+  b: Applying,
+  r: Reach,
+  { runId, now = new Date() }: { runId: string; now?: Date },
+): Promise<string | null> {
   if (b.scope === "stem") return null;
   const items = await itemsOn(tx, r.spendingId);
   if (items.length === 0 || items.some((i) => i.status === "pending")) return null;
+  const to = await budgetRecipient(tx, workspaceId, b);
+  if (!to) return null;
+  // Only work its recipient may read: another person's Assistant chats stay theirs.
   const [run] = await tx
-    .select({ ownerId: runs.ownerId, cause: sql<string | null>`${runs.cause}->>'kind'` })
+    .select({
+      ownerId: runs.ownerId,
+      cause: sql<string | null>`${runs.cause}->>'kind'`,
+      chat: sql<boolean>`coalesce(${runs.def}->'trigger'->'field'->>'type' = 'chat', false)`,
+    })
     .from(runs)
-    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId)));
+    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), readableRun({ db: tx, ownerId: to })));
   const [chat] = await tx
     .select({ id: stepRuns.id })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), sql`coalesce((${stepRuns.start}->>'interactive')::boolean, false)`))
     .limit(1);
-  const kind = chat ? "chat" : run?.cause === "user" ? "job" : null;
+  // A chat before its start too: its Job's chat trigger.
+  const kind = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
   if (!run?.ownerId || !kind) return null;
   const person = run.ownerId;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
-  const id = await openReached(tx, workspaceId, b, r, now, { kind, since: now.toISOString(), for: person });
+  const id = await openReached(tx, workspaceId, b, r, { now, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
   await recordAudit(tx, {
     workspaceId,
@@ -549,6 +563,8 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
       .from(spendingLimits)
       .where(and(eq(spendingLimits.workspaceId, workspaceId), limitOf(subject)));
     const by: AnsweredBy = limit?.setBy ? { type: "user", userId: limit.setBy } : { type: "nobody" };
+    // Its period's row first, as a top-up takes it before the item.
+    await db.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
     if (!(await close(db, q.id, { kind: "notice", action: "raised", budget }, by))) continue;
     await rearm(db, q.spendingId!);
     closed++;
@@ -630,8 +646,7 @@ export async function topUp(
   at: { workspaceId: string; by: string },
   subject: Exclude<Subject, { scope: "stem" }>,
   cents: number,
-  now = new Date(),
-  questionId?: string,
+  { now = new Date(), questionId }: { now?: Date; questionId?: string } = {},
 ): Promise<"done" | "noBudget" | "notPending"> {
   const budget = await budgetOf(tx, at.workspaceId, subject);
   if (!budget) return "noBudget";
@@ -656,6 +671,8 @@ export async function topUp(
  * `none` when there is no such item to them, `notMutable` for any other notice.
  */
 export async function muteNotice(tx: Tx, workspaceId: string, questionId: string, userId: string, now = new Date()): Promise<"done" | "none" | "notMutable"> {
+  // The budget time zone's lock before the item's, as a change of zone takes them.
+  const zone = await lockedZone(tx, workspaceId);
   const [q] = (await pendingOf(tx, workspaceId, undefined, and(eq(questions.id, questionId), eq(questions.addresseeId, userId))).for("update")).filter(
     isNotice,
   );
@@ -664,7 +681,7 @@ export async function muteNotice(tx: Tx, workspaceId: string, questionId: string
   if (p.notice !== "reached" || (p.scope !== "agent" && p.scope !== "trigger")) return "notMutable";
   const subject = await subjectOf(tx, q);
   if (!(await mayAnswer(tx, workspaceId, subject, userId))) return "none";
-  const { end } = await periodOf(tx, "month", await lockedZone(tx, workspaceId), now);
+  const { end } = await periodOf(tx, "month", zone, now);
   await close(tx, q.id, { kind: "notice", action: "muted", until: end.toISOString() }, { type: "user", userId });
   await recordAudit(tx, answered(workspaceId, subject, p.period, userId, { answer: "muted" }));
   return "done";

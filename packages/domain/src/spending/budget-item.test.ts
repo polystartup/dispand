@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, organizations, pollItems, questions, runs, spending, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
+import { sweepAudit } from "../audit/sweep.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -461,8 +462,12 @@ test("a muted item closes as waited, writes budget.answered as muted, and its bu
   expect(await reachedItems(context)).toHaveLength(1);
   await sender.flush();
   expect(sent).toHaveLength(1);
-  // Once its month has ended, a reach opens its item again.
+  // Kept while it mutes, however short the Audit's period: the sweep leaves its row and item.
   const until = new Date((muted!.answer as { until: string }).until);
+  await context.db.update(organizations).set({ auditRetentionDays: 1 });
+  await sweepAudit(context.db, new Date(until.getTime() - 1000));
+  expect(await context.db.select({ id: questions.id }).from(questions).where(eq(questions.id, item!.id))).toHaveLength(1);
+  // Once its month has ended, a reach opens its item again.
   await context.db.transaction((tx) => recordReached(tx, context.workspaceId, agentBudget(200), 9_000_000, { now: new Date(until.getTime() + 1000) }));
   expect(await reachedItems(context)).toHaveLength(2);
 });
@@ -485,16 +490,17 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   const { sent, sender } = await device(context);
   await personContext(context, "pat", "member");
   await personContext(context, "mia", "member");
+  await personContext(context, "zoe", "member");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
   const { agent, spend } = await spender(context);
-  const run = async (id: string, ownerId: string, chat: boolean) => {
+  const run = async (id: string, ownerId: string, chat: boolean, agentId = agent.id) => {
     await context.db.insert(runs).values({
       id,
       workspaceId: context.workspaceId,
       ownerId,
       source: "agent",
       version: 1,
-      agentId: agent.id,
+      agentId,
       status: "running",
       ...(chat ? {} : { cause: { kind: "user", depth: 0 } }),
     });
@@ -528,6 +534,20 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   items = await reachedItems(context);
   expect(items.map((i) => i.notice.notice === "reached" && i.notice.reopened?.kind)).toEqual(["job", "chat", undefined]);
   await sender.flush();
+  // Zoe's own Assistant chat stays hers: it opens nothing for whoever the item goes to.
+  await call(router.questions.acknowledge, { questionId: items[0]!.id }, { context });
+  await context.db.insert(agents).values({
+    id: "stem_zoe",
+    workspaceId: context.workspaceId,
+    ownerId: "mia",
+    name: "Stem",
+    harnessId: agent.harnessId,
+    systemPrompt: "",
+    builtIn: "assistant",
+  });
+  await run("stem_chat_zoe", "zoe", true, "stem_zoe");
+  await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
+  expect(await reachedItems(context)).toHaveLength(3);
   await sender.flush();
   expect(sent).toHaveLength(3);
   expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(2);
