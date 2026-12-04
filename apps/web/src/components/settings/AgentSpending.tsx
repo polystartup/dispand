@@ -12,12 +12,12 @@ import { SpendAmount, useResetDate } from "../spending/ThisMonth.tsx";
 
 type AgentRead = Awaited<ReturnType<typeof api.spending.agent>>;
 /** An agent's or a trigger's limits, as `spending.agent` and `spending.trigger` read them: a trigger's limit per Job inherits its agent's. */
-type Read = Omit<AgentRead, "jobLimit"> & { jobLimit: (NonNullable<AgentRead["jobLimit"]> & { agentCents?: number | null }) | null };
+type Read = Omit<AgentRead, "jobLimit"> & { jobLimit: (NonNullable<AgentRead["jobLimit"]> & { agentCents?: number | null }) | null; stem?: boolean };
 type Period = "day" | "month";
 type Other = Read["others"][number];
 
-/** Whose limits: an agent's, or one of its triggers' (a chat has no limit per Job; a schedule waits, then fires once). */
-export type SpendingSubject = { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; chat: boolean; schedule: boolean };
+/** Whose limits: an agent's, or one of its triggers' (a schedule waits, then fires once). */
+export type SpendingSubject = { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; schedule: boolean };
 
 const idOf = (s: SpendingSubject) => (s.scope === "agent" ? s.agentId : s.triggerId);
 
@@ -38,7 +38,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   const read = useQuery<Read>(
     subject.scope === "agent"
       ? orpc.spending.agent.queryOptions({ input: { agentId: subject.agentId } })
-      : (orpc.spending.trigger.queryOptions({ input: { triggerId: subject.triggerId } }) as unknown as ReturnType<typeof orpc.spending.agent.queryOptions>),
+      : orpc.spending.trigger.queryOptions({ input: { triggerId: subject.triggerId } }),
   );
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
@@ -51,8 +51,8 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
     );
   if (!read.data) return null;
   // A person's own Stem has Stem's budget for each person, set on Settings › Spending.
-  // Only Stem's work has no limit per Job, but a chat's.
-  const stem = read.data.jobLimit === null && !(subject.scope === "trigger" && subject.chat);
+  // A person's own Stem: the trigger read says so; an agent's read has no limit per Job only for Stem.
+  const stem = read.data.stem ?? read.data.jobLimit === null;
   return (
     <fieldset className="space-y-3">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("spending.title")}</legend>
@@ -213,7 +213,8 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
     },
     onMutate: () => onSaved(false),
     onSuccess: () => onSaved(true),
-    onSettled: () => client.invalidateQueries({ queryKey: orpc.spending.key() }),
+    // Its limits, and the trigger list's "Waiting for a budget".
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: orpc.spending.key() }), client.invalidateQueries({ queryKey: orpc.triggers.key() })]),
   });
   // Lowered below what it spent this period: its work pauses as soon as it is saved, and no item goes out.
   const spent = read.budget ? read.budget.spend.estimatedMicros + read.budget.spend.subscriptionMicros : 0;

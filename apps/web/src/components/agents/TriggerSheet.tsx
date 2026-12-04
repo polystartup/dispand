@@ -195,7 +195,6 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
               subject={{
                 scope: "trigger",
                 triggerId: trigger.id,
-                chat: trigger.config.kind === "manual" && trigger.config.placement === "chat",
                 schedule: trigger.config.kind === "schedule",
               }}
               name={trigger.name}
@@ -224,17 +223,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                   <span className="block text-[12px] text-faint">{t("sheet.oneAtATimePoll")}</span>
                 </span>
               </label>
-              {trigger && (
-                <label className="flex items-center justify-between gap-3 text-[14px]">
-                  {t("sheet.enabled")}
-                  <Switch
-                    aria-label={t("sheet.enabled")}
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                    className="size-4 accent-[var(--color-accent)]"
-                  />
-                </label>
-              )}
+              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
@@ -258,17 +247,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                   <span className="block text-[12px] text-faint">{t("sheet.oneAtATimeChange")}</span>
                 </span>
               </label>
-              {trigger && (
-                <label className="flex items-center justify-between gap-3 text-[14px]">
-                  {t("sheet.enabled")}
-                  <Switch
-                    aria-label={t("sheet.enabled")}
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                    className="size-4 accent-[var(--color-accent)]"
-                  />
-                </label>
-              )}
+              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "schedule" ? (
             <>
@@ -298,17 +277,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
               </label>
             </>
           ) : (
-            trigger && (
-              <label className="flex items-center justify-between gap-3 text-[14px]">
-                {t("sheet.enabled")}
-                <Switch
-                  aria-label={t("sheet.enabled")}
-                  checked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
-                  className="size-4 accent-[var(--color-accent)]"
-                />
-              </label>
-            )
+            trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
           {error && (
             <p role="alert" className="text-[13px] text-danger">
@@ -328,5 +297,16 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
         </form>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Whether the trigger is on: off, it starts no Job. */
+function Enabled({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
+  const { t } = useTranslation("agents");
+  return (
+    <label className="flex items-center justify-between gap-3 text-[14px]">
+      {t("sheet.enabled")}
+      <Switch aria-label={t("sheet.enabled")} checked={enabled} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
+    </label>
   );
 }

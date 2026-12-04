@@ -422,6 +422,8 @@ export async function triggerSpending(db: Db | Tx, workspaceId: string, reader: 
   const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   const chat = trigger.config.kind === "manual" && trigger.config.placement === "chat";
   return {
+    /** A person's own Stem's trigger: only Stem's budget for each person holds its work. */
+    stem: !!trigger.builtIn,
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
     jobLimit:
       own && (!chat || own.jobLimitCents !== null)

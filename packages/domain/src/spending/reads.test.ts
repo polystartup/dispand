@@ -392,6 +392,7 @@ test("a trigger's sheet reads its budget, its limit per Job, own or inherited, a
   const sheet = (triggerId: string) => call(router.spending.trigger, { triggerId }, { context: lea });
   const none = { estimatedMicros: 0, subscriptionMicros: 0 };
   expect(await sheet(mail)).toEqual({
+    stem: false,
     budget: {
       cents: 100,
       period: "day",
@@ -421,7 +422,7 @@ test("a trigger's sheet reads its budget, its limit per Job, own or inherited, a
   // Reached, it says what it holds; a chat has no limit per Job, and a trigger with no budget of its own none.
   await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 0 } }, { context: owner });
   expect((await sheet(mail)).budget).toMatchObject({ reached: true, waiting: { jobs: 0, chats: 0, pollItems: 0 } });
-  expect(await sheet(chat)).toMatchObject({ budget: null, jobLimit: null });
+  expect(await sheet(chat)).toMatchObject({ stem: false, budget: null, jobLimit: null });
   // The agent's page names its triggers' budgets among the other limits on its work.
   expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context: lea })).others).toMatchObject([
     { scope: "workspace" },
@@ -432,7 +433,7 @@ test("a trigger's sheet reads its budget, its limit per Job, own or inherited, a
     { id: "trg_lea", agentId: "stem_lea", kind: "manual", name: "Chat", config: { kind: "manual", placement: "chat" } },
     { id: "trg_mia", agentId: "stem_mia", kind: "manual", name: "Chat", config: { kind: "manual", placement: "chat" } },
   ]);
-  expect(await sheet("trg_lea")).toMatchObject({ budget: { cents: 500, period: "day" }, jobLimit: null });
+  expect(await sheet("trg_lea")).toMatchObject({ stem: true, budget: { cents: 500, period: "day" }, jobLimit: null });
   for (const id of ["trg_mia", "trg_missing"]) await expect(sheet(id)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
 });
 

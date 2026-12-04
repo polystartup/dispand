@@ -27,7 +27,7 @@ beforeEach(() => {
 
 /** A trigger's limits as `spending.trigger` reads them: no budget, the agent's limit per Job, no other limit. */
 function spendingRead(over: Record<string, unknown> = {}) {
-  return { budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [], ...over } as never;
+  return { stem: false, budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [], ...over } as never;
 }
 
 function mount(trigger?: unknown) {
@@ -442,7 +442,7 @@ test("TriggerSheet › no limit per Job on a chat, and no fields on the reader's
     resetsAt: new Date(2026, 11, 5),
     waiting: null,
   };
-  fake.spending.trigger.mockResolvedValue(spendingRead({ budget: stem, jobLimit: null }));
+  fake.spending.trigger.mockResolvedValue(spendingRead({ stem: true, budget: stem, jobLimit: null }));
   mount(triggerRow({ id: "trigger_stem", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } as never }));
   const section = await screen.findByRole("group", { name: "Spending" });
   expect(section.textContent).toContain("Stem's budget, for each person");

@@ -44,7 +44,7 @@ export function PollTriggerPanel({
   onChange: (config: PollForm) => void;
   onRateCap: (cap: number) => void;
 }) {
-  const { t, i18n } = useTranslation("agents");
+  const { t } = useTranslation("agents");
   const format = useFormat();
   const stored = useStored();
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
@@ -65,11 +65,7 @@ export function PollTriggerPanel({
         return p.status;
     }
   };
-  const itemText = (i: PollItem): string => {
-    const status = i18n.exists(`agents:poll.item.${i.status}`) ? t(`poll.item.${i.status}` as never) : i.status;
-    if (i.status === "deferred" && waitsForBudget(i.message)) return budgetWait ?? stored(i.message) ?? status;
-    return i.message && i.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(i.message) }) : status;
-  };
+  const itemText = useItemText(budgetWait);
   // The agent's own tools, chosen or through its skills: a poll reads no more than its agent may.
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const actions = useQuery({ ...orpc.tools.pollable.queryOptions({ input: { id: config.toolId } }), enabled: !!config.toolId });
@@ -198,4 +194,15 @@ export function PollTriggerPanel({
       )}
     </>
   );
+}
+
+/** What a polled item did: its status, with its message; one waiting for a budget names whose (`budgetWait`). */
+function useItemText(budgetWait: string | null) {
+  const { t, i18n } = useTranslation("agents");
+  const stored = useStored();
+  return (i: PollItem): string => {
+    const status = i18n.exists(`agents:poll.item.${i.status}`) ? t(`poll.item.${i.status}` as never) : i.status;
+    if (i.status === "deferred" && waitsForBudget(i.message)) return budgetWait ?? stored(i.message) ?? status;
+    return i.message && i.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(i.message) }) : status;
+  };
 }
