@@ -5,9 +5,11 @@ import { agents, audit, modelPrices, runs, spendingLimits, stepRuns } from "../d
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { heldScopes } from "../engine/discovery.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
 import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed, sameBy } from "./audit.ts";
 import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
@@ -348,5 +350,59 @@ test("scopes › a step still held when its budget's period begins again is told
   }
   expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
     "workspace",
+  ]);
+});
+
+test("scopes › a step that ends while held keeps no hold mark: the release sweep looks at it no more", async () => {
+  const { context, harness } = await workspace();
+  const stem = await stemOf(context, harness.id, context.ownerId);
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context });
+  // Its first call can't fit in $0.01 a day: it is held before any call, on the context's engine.
+  const { runId } = await jobIdentity(context, stem);
+  const { engine } = context;
+  // The Job's own step: it has its trigger's too, in no set order.
+  const step = async () => {
+    const [own] = await engine.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
+    if (!own) throw new Error("no Job step");
+    return own;
+  };
+  await vi.waitFor(async () => expect((await step()).pendingAction?.paused).toBe("budget"));
+  await engine.stopRun(runId);
+  await engine.idle();
+  const ended = await step();
+  expect(["succeeded", "failed"]).toContain(ended.status);
+  expect(ended.pendingAction?.paused).toBeUndefined();
+  expect(ended.pendingAction?.by).toBeUndefined();
+  expect(await heldScopes(engine.db)).toEqual([]);
+  // A mark an ended step kept anyway (one ended before this, or never ended in a failed run) puts no workspace in the sweep.
+  await engine.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "deliver", paused: "budget" } })
+    .where(eq(stepRuns.id, ended.id));
+  expect(await heldScopes(engine.db)).toEqual([]);
+});
+
+test("scopes › a step a budget held is not let go while its Job is past a limit per Job lowered meanwhile", async () => {
+  const { context, harness, a } = await workspace();
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  const job = await step(context, harness.id, "job", { agentId: a });
+  // $2 spent, then held at the workspace's $0.01 budget.
+  await bill(context, harness, job, 2_000_000);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1 }, { context: { ...context, engine } });
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget", need: 1_000, by: { scope: "workspace", period: "month" } } })
+    .where(eq(stepRuns.id, job));
+  // The limit per Job lowered below what its Job spent, then the budget raised: still held, now at its limit per Job.
+  await context.db.insert(spendingLimits).values({ id: "lim_job", workspaceId: context.workspaceId, kind: "jobLimit", scope: "workspace", amountCents: 100 });
+  await call(router.spending.setBudget, { scope: "workspace", cents: 100_000 }, { context: { ...context, engine } });
+  await engine.idle();
+  expect(await budgetHolds(context.db, job)).toBe("jobLimit");
+  expect(await context.db.select({ pendingAction: stepRuns.pendingAction }).from(stepRuns).where(eq(stepRuns.id, job))).toMatchObject([
+    { pendingAction: { paused: "jobLimit" } },
   ]);
 });

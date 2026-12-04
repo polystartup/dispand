@@ -45,6 +45,7 @@ import {
   eventFireWithin,
   eventWithin,
   eventScopes,
+  heldScopes,
   notPaused,
   pollItemWithin,
   pollScopes,
@@ -58,7 +59,7 @@ import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockRoot } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
-import { heldScopes, staleReservationScopes, triggerHold } from "../spending/holds.ts";
+import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
 import { releaseStaleReservations } from "../spending/reservations.ts";
 import { WAITING_FOR_BUDGET } from "../spending/waits.ts";
 

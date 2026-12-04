@@ -15,7 +15,7 @@ import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
 import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
-import { defOf, expectRunLocked, release } from "./step-rows.ts";
+import { defOf, expectRunLocked, noHold, release } from "./step-rows.ts";
 import { continuationNode, type Out, runView, type StepRow, stepView } from "./views.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
@@ -28,6 +28,7 @@ export const OPEN_STEP: StepStatus[] = ["pending", "running", "waiting"];
 
 /** No turn under way, none to interrupt, no input a turn start would confirm. */
 const NO_TURN = { turnId: null, interruptible: false, interruptAfterPosition: null, codexInputId: null };
+
 /** Nothing of the former session carries over: its start, its events and its slot are the new one's to get. */
 const NEW_SESSION = {
   ...NO_TURN,
@@ -231,7 +232,7 @@ export async function endStep(
   expectRunLocked(tx, step.runId);
   const [row] = await tx
     .update(stepRuns)
-    .set({ ...NO_TURN, ...end, turnStatus: "idle", finishedAt: new Date() })
+    .set({ ...NO_TURN, ...end, turnStatus: "idle", finishedAt: new Date(), pendingAction: noHold })
     .where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, OPEN_STEP)))
     .returning();
   if (row) out.push({ type: "step", step: stepView(row) });
