@@ -11,6 +11,7 @@ import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
+import { itemReads } from "../spending/item-reads.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
@@ -278,7 +279,13 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
         : p.scope === "workspace"
           ? { scope: "workspace" as const, period: p.period }
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
-    out.push({ ...noticeView(q), ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}) });
+    const reads = await itemReads(context.db, context.access.workspaceId, context.actorId, q);
+    out.push({
+      ...noticeView(q),
+      ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
+      // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
+      ...(reads ?? {}),
+    });
   }
   return out;
 });
