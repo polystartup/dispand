@@ -168,6 +168,11 @@ test("a raise anywhere closes the item as raised by its setter; the reset closes
   const end = (open.notice as { end: string }).end;
   expect(await closeRelieved(context.db, context.workspaceId, new Date(new Date(end).getTime() + 1000))).toBe(1);
   expect(await byWorkspace!()).toMatchObject({ status: "answered", answer: { kind: "notice", action: "reset" }, answeredBy: { type: "nobody" } });
+  // Each closing is in the Audit, naming no content.
+  expect((await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.answered"))).map((r) => r.details)).toEqual([
+    { questionKind: "notice", decision: "raised", answeredBy: "person" },
+    { questionKind: "notice", decision: "reset", answeredBy: "nobody" },
+  ]);
 });
 
 test("a Stem's item reaches only its person, names its period, tells no amount and offers no top-up", async () => {
