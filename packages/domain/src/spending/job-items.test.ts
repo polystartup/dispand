@@ -16,7 +16,8 @@ const tools: ToolCaller = {
   call: async () => ({ text: "ok", isError: false }),
 };
 /** A model call of 100,000 input tokens that asks for one more tool call. */
-const paid: Script = () => ({ toolCalls: [{ id: `c_${Math.random()}`, name: "Tool", args: {} }], usage: { input: 100_000, output: 0 } });
+let calls = 0;
+const paid: Script = () => ({ toolCalls: [{ id: `c_${++calls}`, name: "Tool", args: {} }], usage: { input: 100_000, output: 0 } });
 
 /** An agent "Invoice clerk" on a priced cloud harness, and a way to add its Jobs. */
 async function clerk(context: Owner) {
