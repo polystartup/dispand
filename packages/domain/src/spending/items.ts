@@ -370,7 +370,8 @@ const answered = (workspaceId: string, subject: Subject, period: BudgetPeriod, u
   agentId: subject.scope === "agent" ? subject.agentId : null,
   action: "budget.answered",
   resource: { type: "budget" },
-  details: { scope: subject.scope, period, ...details },
+  // A trigger's budget is named by its trigger, as its other Audit rows name it.
+  details: { scope: subject.scope, ...(subject.scope === "trigger" ? { triggerId: subject.triggerId } : {}), period, ...details },
 });
 
 /** `subject`'s budget in force now: none once removed (a workspace's, an agent's or a trigger's). */

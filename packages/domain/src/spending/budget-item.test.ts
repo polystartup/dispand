@@ -285,6 +285,9 @@ test("a trigger's budget opens its item, named by the trigger and its agent, and
   // Its top-up, for this period only, closes it.
   await call(router.spending.topUp, { subject: { scope: "trigger", triggerId: "trg_mail" }, cents: 200 }, { context });
   expect((await notices(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "topped-up", cents: 200 } });
+  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.answered"))).toEqual([
+    { details: { scope: "trigger", triggerId: "trg_mail", period: "day", topUp: 200, answer: "topped-up" } },
+  ]);
 
   // A trigger's budget a person sets at or below what it spent pauses its work without an item: they decided it.
   await call(router.spending.setBudget, { scope: "trigger", triggerId: "trg_mail", budget: { period: "month", cents: 0 } }, { context });
