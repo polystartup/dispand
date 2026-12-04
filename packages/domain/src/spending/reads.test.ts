@@ -514,6 +514,7 @@ test("a Job's cost by kind and its limit, and another person's Stem's Job isn't 
     subscription: null,
     paused: null,
     holds: [],
+    held: [],
     timeZone: "UTC",
   });
   // The limit the gate reads: its agent's own; a chat has none.
@@ -540,6 +541,7 @@ test("a Job's cost by kind and its limit, and another person's Stem's Job isn't 
     subscription: null,
     paused: null,
     holds: [],
+    held: [],
     timeZone: "UTC",
   });
   await expect(call(router.spending.job, { runId: "run_stem" }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });

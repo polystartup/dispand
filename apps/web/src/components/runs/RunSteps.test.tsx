@@ -307,3 +307,54 @@ test("a step's amount by kind comes before its tokens, with its size estimate, a
   expect(screen.getByText("$0.19 · $0.10 estimated, $0.09 subscription use")).toBeTruthy();
   expect(screen.queryByText(/It isn't charged/)).toBeNull();
 });
+
+test("a workflow run's paused step says each limit holding it and when it goes on, read at use", () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const held = new Map([
+    [
+      "s0",
+      [
+        {
+          scope: "agent" as const,
+          period: "day" as const,
+          name: "Writer",
+          cents: 1_000,
+          resetsAt: new Date(2026, 10, 30),
+          never: false,
+          told: null,
+          id: null,
+          waiting: null,
+        },
+        {
+          scope: "trigger" as const,
+          period: "month" as const,
+          name: "New mail",
+          cents: 4_000,
+          resetsAt: new Date(2026, 11, 1),
+          never: false,
+          told: null,
+          id: null,
+          waiting: null,
+        },
+      ],
+    ],
+  ]);
+  const paused = row("s0", "n_wrap", 0, { status: "running", finishedAt: null, paused: "budget", pausedBy: { scope: "agent", period: "day", name: "Writer" } });
+  const { rerender } = render(
+    <RunSteps
+      state={{ ...snapshot([paused]), run: { source: "workflow" } } as never}
+      def={workflow()}
+      agentNames={new Map()}
+      held={held}
+      zone={zone}
+      manages
+    />,
+  );
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe(
+    "Paused: Writer reached its daily budget ($10).Paused: its trigger New mail reached its monthly budget ($40).It goes on from December 1, or as soon as a manager lets the budget spend more.",
+  );
+  // A Job's step leaves it to the page's header.
+  rerender(<RunSteps state={{ ...snapshot([paused]), run: { source: "agent" } } as never} def={workflow()} agentNames={new Map()} held={held} zone={zone} />);
+  expect(screen.queryByRole("status")).toBeNull();
+});

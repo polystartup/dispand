@@ -98,8 +98,29 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   // Two steps held by the same budgets: each told once.
   await job(owner, "run_held", harnessId, [{ pendingAction: atBudget }, { pendingAction: atBudget }]);
   expect((await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds).toEqual([
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: month.end, never: false, told: null },
-    { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end, never: false, told: null },
+    {
+      scope: "workspace",
+      period: "month",
+      name: null,
+      cents: 5_000,
+      resetsAt: month.end,
+      never: false,
+      told: null,
+      id: null,
+      // Its steps' marks name no budget: the workspace's holds them.
+      waiting: { jobs: 1, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
+    },
+    {
+      scope: "agent",
+      period: "day",
+      name: "Writer",
+      cents: 1,
+      resetsAt: day.end,
+      never: false,
+      told: null,
+      id: "agent_writer",
+      waiting: { jobs: 0, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
+    },
   ]);
   // Writer's day reached its Inbox item, to the owner: told, then waiting.
   const [owner$] = await owner.db.select({ name: user.name }).from(user).where(eq(user.id, owner.ownerId));
@@ -117,13 +138,19 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   expect(await told()).toEqual([null, { name: owner$!.name, waited: false }]);
   await owner.db
     .update(questions)
-    .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never })
+    .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never, answeredBy: { type: "user", userId: owner.ownerId } })
     .where(eq(questions.id, "q_reached"));
   expect(await told()).toEqual([null, { name: owner$!.name, waited: true }]);
   // A next call bigger than Writer's whole day: no reset lets it go.
   // Its two steps' next calls differ: Writer's day is told once, as never fitting.
   await job(owner, "run_never", harnessId, [{ pendingAction: atBudget }, { pendingAction: { ...atBudget, need: 20_000 } }]);
   expect((await call(router.spending.job, { runId: "run_never" }, { context: owner })).holds.map((h) => "never" in h && h.never)).toEqual([false, true]);
+  // Each step keeps its own: only the second one's next call can't fit Writer's day.
+  const steps = (await call(router.spending.job, { runId: "run_never" }, { context: owner })).held;
+  expect(steps.map((s) => [s.stepRunId, s.holds.map((h) => "never" in h && h.never)])).toEqual([
+    ["run_never_1", [false, false]],
+    ["run_never_2", [false, true]],
+  ]);
   // At its limit per Job ($5 by default) once it spent it.
   await job(owner, "run_limit", harnessId, [{ pendingAction: { kind: "deliver", paused: "jobLimit", need: 10_000 } }]);
   await owner.db.insert(spendingCalls).values(call$(owner, { id: "c_limit", runId: "run_limit", stepRunId: "run_limit_1", costMicros: 5_000_000 }));

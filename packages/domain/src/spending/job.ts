@@ -1,13 +1,15 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { questions, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
+import { roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { pausedFor } from "../engine/views.ts";
 import { heldBy } from "./holds.ts";
+import { toldOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
 import { jobCost } from "./reads.ts";
 import { jobLimitOf } from "./reservations.ts";
 import { type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
 import { agentNameOf, exceeds } from "./scopes.ts";
+import { type Waiting, waitingCounts } from "./waits.ts";
 
 // What a Job's page and the lists show of its spend and its pauses, for a reader who may open it:
 // its spend by kind and by step, whose personal subscription it ran on, and each limit holding it
@@ -30,6 +32,9 @@ export type JobHold =
       never: boolean;
       /** Whom its Inbox item went to (a person's Stem's goes to its person: none told here), and whether they chose to wait. */
       told: { name: string | null; waited: boolean } | null;
+      /** The agent's or trigger's id, for a top-up; and what the budget holds, as counts of the work the reader may read. */
+      id: string | null;
+      waiting: Waiting | null;
     }
   | { scope: "jobLimit"; cents: number };
 
@@ -94,30 +99,57 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   const [subscriber] = actorId && actorId !== reader.id ? await db.select({ name: user.name }).from(user).where(eq(user.id, actorId)) : [];
   const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
   const holds: JobHold[] = [];
-  // One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit.
-  const add = (h: JobHold) => {
-    const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
-    if (!same) holds.push(h);
-    else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") same.never ||= h.never;
+  // Each paused step's own limits, for its line on a workflow run's page.
+  const held: { stepRunId: string; holds: JobHold[] }[] = [];
+  // What each budget holds, read once whatever number of its steps it holds.
+  const counted = new Map<string, Promise<Waiting>>();
+  const waiting = (by: Parameters<typeof waitingCounts>[2] & object) => {
+    const key = JSON.stringify(by);
+    if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader));
+    return counted.get(key)!;
+  };
+  // Whom a budget's item went to, and whether they chose to wait (`toldOf`).
+  const told = async (by: Parameters<typeof toldOf>[2]) => {
+    const item = await toldOf(db, workspaceId, by, now);
+    return item && { name: item.name, waited: item.answer?.action === "waited" };
   };
   for (const s of steps) {
     const paused = pausedFor(s);
     if (paused !== "budget" && paused !== "jobLimit") continue;
-    const held = await heldBy(db, s.id, now);
-    if (held?.hold === "jobLimit") {
+    const own: JobHold[] = [];
+    const by = await heldBy(db, s.id, now);
+    if (by?.hold === "jobLimit") {
       const limit = await jobLimitOf(db, s.id);
-      if (limit) add({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });
-    } else if (held)
-      for (const b of held.by)
-        add({
+      if (limit) own.push({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });
+    } else if (by)
+      for (const b of by.by)
+        own.push({
           scope: b.scope,
           period: b.budget.period,
           name: (await agentNameOf(db, b)).name ?? null,
           cents: b.budget.cents,
           resetsAt: b.state.end,
-          never: exceeds(b, held.need),
-          told: b.scope === "stem" || !b.state.id ? null : await toldOf(db, b.state.id),
+          never: exceeds(b, by.need),
+          told:
+            b.scope === "stem"
+              ? null
+              : await told({
+                  scope: b.scope,
+                  ...(b.scope === "workspace" ? {} : { id: b.scope === "agent" ? b.agentId : b.triggerId }),
+                  period: b.budget.period,
+                }),
+          id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : null,
+          waiting:
+            b.scope === "stem"
+              ? null
+              : await waiting({
+                  scope: b.scope,
+                  ...(b.scope === "agent" ? { id: b.agentId } : b.scope === "trigger" ? { id: b.triggerId } : {}),
+                  period: b.budget.period,
+                }),
         });
+    if (own.length) held.push({ stepRunId: s.id, holds: own });
+    for (const h of own) addHold(holds, h);
   }
   const marks = (await runMarks(db, [runId])).get(runId)!;
   return {
@@ -126,17 +158,14 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     subscription,
     paused: marks.paused,
     holds,
+    held,
     timeZone: (await limitsOf(db, workspaceId)).timeZone,
   };
 }
 
-/** The reached item of a budget's period (`spending/items.ts`): whom it went to, by name, and whether they chose to wait. */
-async function toldOf(db: Db | Tx, spendingId: string) {
-  const [item] = await db
-    .select({ name: user.name, answer: questions.answer })
-    .from(questions)
-    .leftJoin(user, eq(user.id, questions.addresseeId))
-    .where(and(eq(questions.kind, "notice"), eq(questions.spendingId, spendingId), sql`${questions.payload}->>'notice' = 'reached'`));
-  if (!item) return null;
-  return { name: item.name, waited: (item.answer as { action?: string } | null)?.action === "waited" };
+/** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit. */
+function addHold(holds: JobHold[], h: JobHold) {
+  const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
+  if (!same) holds.push({ ...h });
+  else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") same.never ||= h.never;
 }

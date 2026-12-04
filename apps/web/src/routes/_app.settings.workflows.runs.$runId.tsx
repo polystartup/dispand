@@ -54,6 +54,7 @@ function RunPage() {
     refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
   });
   const { current } = useWorkspaces();
+  const manages = current !== undefined && current.role !== "member";
 
   if (check.error)
     return (
@@ -116,7 +117,7 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
-        {spending.data && <JobSpend spending={spending.data} manages={current !== undefined && current.role !== "member"} />}
+        {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
@@ -141,6 +142,9 @@ function RunPage() {
         agentNames={agentNames}
         peopleNames={peopleNames}
         spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
+        held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
+        zone={spending.data?.timeZone}
+        manages={manages}
       />
       {canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
     </>

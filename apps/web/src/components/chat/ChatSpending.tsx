@@ -1,0 +1,146 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
+import { POLL_MS } from "../../lib/run-watch.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
+import { type Hold, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
+import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
+import { Button } from "../ui/button.tsx";
+
+/**
+ * Under a paused chat's last message: why its reply waits and when it comes, announced as a polite
+ * status, in a manager's or a member's words. Then the conversation's own estimate, with no prompt
+ * or warning: "This conversation: about $3.20". Both read `spending.job`, which answers only for a
+ * chat the reader may open; a chat it can't read shows neither.
+ */
+export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: string; chatStepId: string | undefined; paused: boolean; messages: number }) {
+  const { t } = useTranslation(["chat", "spending"]);
+  const format = useFormat();
+  const holdLines = useHoldLines();
+  const goesOn = useGoesOn();
+  const { current } = useWorkspaces();
+  const manages = current !== undefined && current.role !== "member";
+  const read = useQuery({
+    ...orpc.spending.job.queryOptions({ input: { runId } }),
+    retry: false,
+    // Followed while it is paused; else read again when a message lands or the pause changes.
+    refetchInterval: (q) => (paused && !q.state.error ? POLL_MS : false),
+  });
+  const { refetch } = read;
+  useEffect(() => {
+    void refetch();
+  }, [refetch, messages, paused]);
+  if (!read.data) return null;
+  const { spend, held, timeZone } = read.data;
+  // The chat step's own limits: another step's, or a pause for another reason, aren't its reply's.
+  const holds = held.find((h) => h.stepRunId === chatStepId)?.holds ?? [];
+  const hold = paused && holds.length > 0 ? holdLines(holds, timeZone) : null;
+  const total = spend.estimatedMicros + spend.subscriptionMicros;
+  const amount = format.money.spend(total);
+  return (
+    <>
+      {hold && (
+        <div role="status" className="mt-3 rounded-xl bg-hover px-4 py-3 text-[14px] text-fg">
+          {hold.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          <p className="mt-1">
+            {t("budgetPaused.kept")}
+            {hold.goesOn?.reset && <> {goesOn(NOTICE, hold.goesOn, manages)}</>}
+          </p>
+        </div>
+      )}
+      {hold && manages && topUpOf(holds) && <TopUp hold={topUpOf(holds)!} onDone={() => void refetch()} />}
+      {/* Inside the thread's polite region, the estimate isn't read out at each turn. */}
+      <div aria-live="off">
+        {total > 0 && (
+          <p className="mt-3 px-1 text-[12px] text-faint">
+            {spend.subscriptionMicros === 0
+              ? t("estimate.estimated", { amount })
+              : spend.estimatedMicros === 0
+                ? t("estimate.subscription", { amount })
+                : t("estimate.both", {
+                    amount,
+                    split: t("spending:month.split", {
+                      estimated: format.money.spend(spend.estimatedMicros),
+                      subscription: format.money.spend(spend.subscriptionMicros),
+                    }),
+                  })}
+          </p>
+        )}
+        {spend.subscriptionMicros > 0 && <p className="mt-1 px-1 text-[12px] text-faint">{t("spending:subscriptionUse")}</p>}
+      </div>
+    </>
+  );
+}
+
+type Budget = Extract<Hold, { period: string }>;
+
+/** The notice's goes-on words (`useGoesOn`). */
+const NOTICE = "chat:budgetPaused";
+
+/** The budget a manager tops up from the chat: of those holding it, the one that resets last; none for a person's Stem's, which only resets. */
+function topUpOf(holds: Hold[]): Budget | null {
+  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && h.scope !== "stem" && !h.never);
+  return budgets.reduce<Budget | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
+}
+
+/**
+ * A manager lets the budget holding the chat spend more, this period only (`spending.topUp`),
+ * prefilled with a quarter of its amount rounded up to a dollar, naming what else it lets go on.
+ */
+function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
+  const { t, i18n } = useTranslation(["chat", "questions"]);
+  const format = useFormat();
+  const id = useId();
+  const [text, setText] = useState(() => amountText(Math.ceil(hold.cents / 4 / 100) * 100 || 100, i18n.language));
+  const cents = parseCents(text);
+  const top = useMutation({
+    mutationFn: () =>
+      api.spending.topUp({
+        subject:
+          hold.scope === "workspace"
+            ? { scope: "workspace" }
+            : hold.scope === "agent"
+              ? { scope: "agent", agentId: hold.id! }
+              : { scope: "trigger", triggerId: hold.id! },
+        cents: cents!,
+      }),
+    onSuccess: onDone,
+  });
+  // What else goes on, in the budget item's counts: this chat aside.
+  const w = hold.waiting && { ...hold.waiting, chats: hold.waiting.chats - 1 };
+  const parts = w
+    ? (["jobs", "chats", "consults", "workflowRuns", "pollItems", "tableChanges"] as const)
+        .filter((k) => w[k] > 0)
+        .map((k) => t(`questions:budget.count.${k}`, { count: w[k] }))
+    : [];
+  const list = format.list(parts);
+  const amount = cents === null ? "" : format.money.limit(cents);
+  return (
+    <form
+      className="mt-2 flex flex-col gap-2 rounded-xl bg-hover px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (cents) top.mutate();
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <label htmlFor={id} className="text-[13px] font-medium">
+          {t(`questions:budget.topUpLabel.${hold.period}`)}
+        </label>
+        <MoneyInput id={id} value={text} onChange={setText} aria-invalid={cents === null || cents === 0} />
+      </div>
+      <Button type="submit" className="w-full sm:w-auto" disabled={!cents || top.isPending}>
+        {parts.length ? t(`topUp.releases_${hold.period}`, { amount, list }) : t(`questions:budget.topUp.${hold.period}`, { amount })}
+      </Button>
+      {top.error && (
+        <p role="alert" className="w-full text-[13px] text-danger">
+          {t("questions:budget.topUpFailed")}
+        </p>
+      )}
+    </form>
+  );
+}
