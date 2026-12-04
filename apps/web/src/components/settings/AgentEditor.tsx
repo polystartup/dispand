@@ -18,6 +18,7 @@ import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
 import { ToolAsk } from "./ToolAsk.tsx";
 import { CliRules } from "./CliRules.tsx";
 import { NativePlugins } from "./NativePlugins.tsx";
+import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
 import { SelfLearning } from "./SelfLearning.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
@@ -343,6 +344,7 @@ export function AgentEditor({
           onChange={setRights}
           {...(assistant ? { locked: t("editor.rightsLocked", { assistant: assistantName }) } : {})}
         />
+        {agent && <AgentSpending agentId={agent.id} name={assistant ? assistantName : agent.name} />}
         <SelfLearning targets={selfLearning} onChange={setSelfLearning} />
         <ConsultList
           {...(agent ? { agentId: agent.id } : {})}
