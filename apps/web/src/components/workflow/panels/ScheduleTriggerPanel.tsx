@@ -9,6 +9,7 @@ import { useFormat } from "../../../lib/format.ts";
 import { cn } from "@/lib/utils";
 import { FormField } from "../../settings/parts.tsx";
 import { selectClass } from "../../data/NewFieldPopover.tsx";
+import { Switch } from "@/components/ui/switch";
 
 /** One fire of the schedule, as `workflows.get` gives it. */
 export type ScheduleFire = { scheduledFor: Date; status: "started" | "skipped-overlap" | "refused"; runId: string | null; message: string | null };
@@ -74,7 +75,7 @@ export function ScheduleTriggerPanel({
   field,
   schedule,
   fires,
-  now = new Date(),
+  now,
   onChange,
   onPause,
   runLink = (runId, children) => <a href={`/settings/workflows/runs/${runId}`}>{children}</a>,
@@ -97,6 +98,8 @@ export function ScheduleTriggerPanel({
   // What is typed, kept while it can't be saved.
   const [cron, setCron] = useState(field.cron);
   const [timezone, setTimezone] = useState(field.timezone);
+  // The next runs count from when the panel opened: reading the clock while rendering isn't pure.
+  const [opened] = useState(() => new Date());
   const text = useText();
   const cronIssue = kind === "custom" ? cronProblem(cron, field.timezone) : null;
   const tzIssue = knownTimezone(timezone) ? null : say("workflows.schedule.unknownTimezone");
@@ -115,7 +118,7 @@ export function ScheduleTriggerPanel({
   }
 
   const shown = kind !== "custom" && preset?.kind === kind ? preset : null;
-  const next = cronProblem(field.cron, field.timezone) === null ? nextFires(field.cron, field.timezone, now, 3) : [];
+  const next = cronProblem(field.cron, field.timezone) === null ? nextFires(field.cron, field.timezone, now ?? opened, 3) : [];
 
   return (
     <>
@@ -244,9 +247,7 @@ export function ScheduleTriggerPanel({
           {t("schedule.paused")}
           {!schedule && <span className="block text-[12px] text-faint">{t("schedule.pausedHint")}</span>}
         </span>
-        <input
-          type="checkbox"
-          role="switch"
+        <Switch
           aria-label={t("schedule.paused")}
           disabled={!schedule}
           checked={schedule ? !schedule.enabled : false}

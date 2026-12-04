@@ -1,4 +1,3 @@
-/* global self */
 // Dispand's service worker: shows the Web Push the server sends for new Inbox items
 // (`packages/domain/src/push/sender.ts`). The payload is `{ text, count, itemId }`: a sentence
 // naming the agent and the item's kind, already in the person's language, and the newest item's id.

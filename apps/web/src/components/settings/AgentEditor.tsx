@@ -24,6 +24,7 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 import { BannerSlot, Empty, FormField, NextStep } from "./parts.tsx";
+import { Switch } from "@/components/ui/switch";
 
 const LEFT_OUT_KINDS = ["skills", "runnerTools"] as const;
 
@@ -360,9 +361,7 @@ export function AgentEditor({
               {t("preferAgents.label")}
               <span className="block text-[12px] text-faint">{t("preferAgents.text")}</span>
             </span>
-            <input
-              type="checkbox"
-              role="switch"
+            <Switch
               aria-label={t("preferAgents.label")}
               checked={preferAgents}
               onChange={(e) => setPreferAgents(e.target.checked)}

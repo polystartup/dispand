@@ -24,15 +24,15 @@ export function client(base: string, ip: string, cookie = "", timing?: Timing): 
     headers: { origin: base, "x-real-ip": ip, ...(cookie ? { cookie } : {}) },
     plugins: [new SimpleCsrfProtectionLinkPlugin()],
     interceptors: [
-      async ({ next, path }) => {
+      async (call) => {
         const begun = performance.now();
         let ok = false;
         try {
-          const out = await next();
+          const out = await call.next();
           ok = true;
           return out;
         } finally {
-          timing?.(path.join("/"), performance.now() - begun, ok);
+          timing?.(call.path.join("/"), performance.now() - begun, ok);
         }
       },
     ],

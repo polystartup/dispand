@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Switch } from "@/components/ui/switch";
 
 export type AskAction = { name: string; description: string; readOnly: boolean; permission: "run" | "ask" | "off" };
 
@@ -49,9 +50,7 @@ export function ToolAsk({
             {a.permission !== "off" && (
               <label className="flex shrink-0 items-center gap-2 text-[12px] text-muted">
                 {t("toolAsk.ask")}
-                <input
-                  type="checkbox"
-                  role="switch"
+                <Switch
                   aria-label={t("toolAsk.askLabel", { tool, action: a.name })}
                   disabled={busy}
                   checked={a.permission === "ask"}
