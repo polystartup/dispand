@@ -20,9 +20,9 @@ export function ByAgent({ month }: { month: MonthReads }) {
   const [open, setOpen] = useState<string[]>([]);
   const { byAgent, stem } = month;
   const stemRow = stem.total
-    ? { label: t("byAgent.stem", { count: stem.people }), spend: stem.total }
+    ? { key: "stem", label: t("byAgent.stem", { count: stem.people }), spend: stem.total }
     : stem.own
-      ? { label: t("byAgent.ownStem"), spend: stem.own }
+      ? { key: "stem", label: t("byAgent.ownStem"), spend: stem.own }
       : null;
   if (byAgent.length === 0 && !stemRow) return null;
   const row = (key: string, label: ReactNode, spend: Spend, nested = false) => (
@@ -62,7 +62,7 @@ export function ByAgent({ month }: { month: MonthReads }) {
             </Fragment>
           );
         })}
-        {stemRow && row("stem", stemRow.label, stemRow.spend)}
+        {stemRow && row(stemRow.key, stemRow.label, stemRow.spend)}
       </SpendingTable>
     </SpendingSection>
   );
@@ -78,11 +78,12 @@ export function ByModel({ byModel, prices }: { byModel: MonthReads["byModel"]; p
   const format = useFormat();
   if (byModel.length === 0) return null;
   const tokens = (n: number) => format.number(n, { notation: "compact", maximumFractionDigits: 1 });
-  // The rates an unpriced model counts at, from its harness's prices; a CLI harness's has none to tell.
+  // The rates an unpriced model counts at, from its harness's prices while it is still unpriced; a CLI
+  // harness's model, or one priced since its calls were counted, has no rates to tell here.
   const notSet = (harnessId: string | null, model: string) => {
-    const rates = prices.find((h) => h.id === harnessId)?.models.find((m) => m.model === model)?.rates;
-    return rates
-      ? t("byModel.notSet", { input: rateText(rates.input, i18n.language), output: rateText(rates.output, i18n.language) })
+    const price = prices.find((h) => h.id === harnessId)?.models.find((m) => m.model === model);
+    return price?.notSet
+      ? t("byModel.notSet", { input: rateText(price.rates.input, i18n.language), output: rateText(price.rates.output, i18n.language) })
       : t("byModel.notSetDearest");
   };
   return (

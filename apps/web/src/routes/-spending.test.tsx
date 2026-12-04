@@ -12,8 +12,8 @@ vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
-  Link: ({ children, to, params, search: _search, ...props }: { children: React.ReactNode; to: string; params?: { id: string }; search?: unknown }) => (
-    <a href={params ? to.replace("$id", params.id) : to} {...props}>
+  Link: ({ children, to, params, "aria-label": label }: { children: React.ReactNode; to: string; params?: { id: string }; "aria-label"?: string }) => (
+    <a href={params ? to.replace("$id", params.id) : to} aria-label={label}>
       {children}
     </a>
   ),
@@ -59,7 +59,8 @@ const spendingOf = (over: Partial<Spending> = {}, month: Partial<Spending["month
 
 const NONE = { estimatedMicros: 0, subscriptionMicros: 0 };
 const dayEnd = new Date("2026-12-05T00:00:00Z");
-const monthEnd = new Date("2027-01-01T00:00:00Z");
+// Late enough in the day to be January 1 in any test host's time zone, as the reset words name it there.
+const monthEnd = new Date("2027-01-01T10:00:00Z");
 
 /** The workspace's budget row: $50 this month, nothing spent. */
 const workspaceRow = {
@@ -572,6 +573,8 @@ test("Spending tables › a manager sets a model's own prices, says an endpoint 
     await user.type(within(dialog).getByRole("textbox", { name }), value);
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Back to the button that opened it.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set the prices of claude-x-preview on Anthropic" }));
   expect(fake.spending.setPrice.mock.calls[0]![0]).toEqual({
     harnessId: "h_anthropic",
     model: "claude-x-preview",

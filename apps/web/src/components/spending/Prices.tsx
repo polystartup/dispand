@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -31,6 +31,8 @@ export function rateText(micros: number, language: string) {
 export function Prices({ prices, manages }: { prices: Harness[]; manages: boolean }) {
   const { t, i18n } = useTranslation(["spending", "harnesses"]);
   const [editing, setEditing] = useState<{ harness: Harness; price: SavedPrice } | null>(null);
+  // The button that opened the editor, which gets the focus back when it closes.
+  const opener = useRef<HTMLButtonElement | null>(null);
   if (prices.length === 0) return null;
   const rate = (micros: number) => rateText(micros, i18n.language);
   return (
@@ -82,7 +84,10 @@ export function Prices({ prices, manages }: { prices: Harness[]; manages: boolea
                           variant="outline"
                           size="sm"
                           aria-label={t(m.notSet ? "prices.setOf" : "prices.editOf", { model: m.model, harness: harness.name })}
-                          onClick={() => setEditing({ harness, price: m })}
+                          onClick={(e) => {
+                            opener.current = e.currentTarget;
+                            setEditing({ harness, price: m });
+                          }}
                         >
                           {t(m.notSet ? "prices.set" : "prices.edit")}
                         </Button>
@@ -97,14 +102,22 @@ export function Prices({ prices, manages }: { prices: Harness[]; manages: boolea
       </div>
       <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
         {/* Made afresh for each model, from its saved price. */}
-        {editing && <PriceEditor key={`${editing.harness.id}/${editing.price.model}`} {...editing} onDone={() => setEditing(null)} />}
+        {editing && (
+          <PriceEditor
+            key={`${editing.harness.id}/${editing.price.model}`}
+            {...editing}
+            // Closes this editor only: a save that ends once another model's editor is open leaves that one.
+            onDone={() => setEditing((open) => (open === editing ? null : open))}
+            onClosed={() => opener.current?.focus()}
+          />
+        )}
       </Dialog>
     </SpendingSection>
   );
 }
 
 /** A model's prices on its harness: the list's (taken back once it had its own), its own four rates, or, on an OpenAI-compatible endpoint, none. */
-function PriceEditor({ harness, price, onDone }: { harness: Harness; price: SavedPrice; onDone: () => void }) {
+function PriceEditor({ harness, price, onDone, onClosed }: { harness: Harness; price: SavedPrice; onDone: () => void; onClosed: () => void }) {
   const { t, i18n } = useTranslation(["spending", "harnesses"]);
   const [choice, setChoice] = useState<PriceChoice>(() => choiceOf(price, i18n.language));
   const [attempted, setAttempted] = useState(false);
@@ -124,7 +137,13 @@ function PriceEditor({ harness, price, onDone }: { harness: Harness; price: Save
   ] as const;
   const title = t("harnesses:cloud.prices", { model: price.model });
   return (
-    <DialogContent aria-describedby={undefined}>
+    <DialogContent
+      aria-describedby={undefined}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        onClosed();
+      }}
+    >
       <DialogTitle>{title}</DialogTitle>
       <form
         className="space-y-4"
