@@ -18,7 +18,7 @@ const list = managerProcedure.input(AuditFilter.extend({ cursor: z.string().max(
   const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
   try {
     const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
-    return await listAudit(context.db, context.actorId, context.access.workspaceId, filter, cursor, tables, sees);
+    return await listAudit(context.db, { id: context.actorId, sees }, context.access.workspaceId, filter, cursor, tables);
   } catch (err) {
     if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
     throw err;

@@ -67,14 +67,14 @@ function decode(cursor: string): z.infer<typeof Cursor> {
  */
 export async function listAudit(
   db: Db | Tx,
-  viewerId: string,
+  /** Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job. */
+  viewer: string | { id: string; sees: string },
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
   tables: TableScope = "all",
-  /** Whose private prices the reader sees (`privateViewer`): the person, or no one for a shared Job. */
-  sees = viewerId,
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
+  const { id: viewerId, sees } = typeof viewer === "string" ? { id: viewer, sees: viewer } : viewer;
   const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables)];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
