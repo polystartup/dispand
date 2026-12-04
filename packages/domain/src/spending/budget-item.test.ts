@@ -615,3 +615,14 @@ test("a Stem's item its reset closes is told in the Audit by the stem actor, nam
   ).toEqual([{ actor: { type: "stem" }, ownerId: null, resourceId: null, details: { scope: "stem", period: "day", answer: "reset" } }]);
   expect(await owner.db.select({ id: audit.id }).from(audit).where(eq(audit.action, "question.answered"))).toEqual([]);
 });
+
+test("a raise still at or below the spend closes the item and opens no other: its pause is its setter's decision", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(2);
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } });
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 150 } }, { context });
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 150, period: "day" } });
+  expect((await reachedItems(context)).map((i) => [i.status, i.answer?.action ?? null])).toEqual([["answered", "raised"]]);
+});

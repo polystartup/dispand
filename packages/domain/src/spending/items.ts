@@ -584,15 +584,13 @@ const closedBy = (workspaceId: string, id: string, p: ReachedPayload, decision: 
  * person: their budget removed, raised past what it was at the reach, or set to another period kind,
  * by whoever set it, which lets its period be told reached again (`rearm`). A top-up closes its own
  * (`topUp`). Anything else (a Job stopped, a price changed) leaves the item until its reset. Run in
- * the transaction of a budget's change (`spending.setBudget`), after it (`Engine.budgetChanged`) and
- * as the Inbox is read.
+ * a budget's change's release, before what it still holds is told again (`Engine.budgetChanged`),
+ * and as the Inbox is read.
  */
 export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new Date()): Promise<number> {
   let closed = 0;
-  // Their spending rows locked in the gate's order (the workspace's, then agents', triggers', Stems'),
-  // as a call being recorded locks them, in a budget's write that may lock several.
-  const rank = (q: NoticeRow) => ["workspace", "agent", "trigger", "stem"].indexOf((q.payload as ReachedPayload).scope);
-  for (const q of (await pendingOf(db, workspaceId, "reached")).filter(isNotice).sort((a, b) => rank(a) - rank(b))) {
+  // Each in a transaction of its own, which locks its one spending row.
+  for (const q of (await pendingOf(db, workspaceId, "reached")).filter(isNotice)) {
     const p = q.payload as ReachedPayload;
     const [row] = await db.select({ end: spending.periodEnd }).from(spending).where(eq(spending.id, q.spendingId!));
     const end = row?.end ?? new Date(p.end);
@@ -620,9 +618,14 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
     // Closed and its period let go together, its period's row taken first, as a top-up takes it:
     // a reach told meanwhile waits for both, and finds the period to tell.
     const done = await db.transaction(async (tx) => {
-      await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
+      const [row] = await tx
+        .select({ settled: spending.settledMicros, topUp: spending.topUpCents })
+        .from(spending)
+        .where(eq(spending.id, q.spendingId!))
+        .for("update");
       if (!(await close(tx, q.id, { kind: "notice", action: "raised", budget }, by))) return false;
-      await rearm(tx, q.spendingId!);
+      // Its period told again only once the budget leaves room: one set at or below its spend is a person's decision (`claimDecided`).
+      if (!budget || !row || row.settled < (budget.cents + row.topUp) * MICROS_PER_CENT) await rearm(tx, q.spendingId!);
       await recordAudit(tx, closedBy(workspaceId, q.id, p, budget ? "raised" : "removed", by));
       return true;
     });
