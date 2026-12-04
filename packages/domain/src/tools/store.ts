@@ -238,7 +238,11 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
   // A catalog entry's sign-in asks for its own scopes, not every one the server supports.
   const entry = row.auth === "oauth" ? catalogEntry(row.catalogId) : undefined;
   const request = entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth } : {};
-  if (row.urlSealed === null) return { url: row.url, transport: row.transport, headers, ...request };
+  if (row.urlSealed === null) {
+    // Checked at use: one still holding a secret in plain (not sealed yet) has it redacted from what the server sends back.
+    const plain = splitSecretUrl(row.url).secretUrl;
+    return { url: row.url, transport: row.transport, headers, ...(plain ? { urlSecrets: plain.secrets } : {}), ...request };
+  }
   const secret = JSON.parse(secrets.open(row.urlSealed, urlAad(row.id))) as { url: string; secrets: string[] };
   // A URL holding secrets goes only where a new one may (`https`, or this machine): one sealed at start from before fails closed.
   checkTarget(secret.url, true);
