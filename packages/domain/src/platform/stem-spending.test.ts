@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { audit, harnesses, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { limitsOf } from "../spending/limits.ts";
@@ -183,4 +183,24 @@ test("stem proposals › a trigger deletion names its budget and held work", asy
     { tool: "triggers_delete", shown: { budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
     { tool: "agents_delete", shown: { pausedJobs: 1 } },
   ]);
+});
+
+test("stem proposals › a price applies only to the endpoint its person approved it for", async () => {
+  const s = await setup();
+  const endpoint = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", apiKey: "sk-test", model: "m-small", systemPrompt: "" } as never,
+    { context: s.owner },
+  );
+  const free = { tool: "spending_set_price", input: { change: { harnessId: endpoint.id, model: "m-small", price: { free: true } }, before: null } };
+  const id = await s.approved(s.stem, [free]);
+  const view = await proposalView(s.owner.db, "mia", id);
+  expect(view!.items[0]!.shown).toMatchObject({ name: "Local", endpoint: expect.any(String) });
+  // Pointed elsewhere before it applies: the price isn't the one approved.
+  await s.owner.db.update(harnesses).set({ baseUrl: "https://elsewhere.test/v1" }).where(eq(harnesses.id, endpoint.id));
+  expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: false, error: expect.stringMatching(/changed since/) });
+  expect((await s.sets()).filter((r) => (r.details as { via?: string }).via)).toEqual([]);
+  // Approved for the endpoint as it is, it applies.
+  await s.approved(s.stem, [free]);
+  expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: true });
 });

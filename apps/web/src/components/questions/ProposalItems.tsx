@@ -357,18 +357,16 @@ function SpendingLine({ item }: { item: Items[number] }) {
   const shown = (item.shown ?? {}) as { name?: string; pauses?: Pauses };
   const name = shown.name ?? String(change.agentId ?? change.triggerId ?? "");
   const money = (cents: number) => format.money.limit(cents);
+  // A rate in millionths of a dollar per million tokens, exact to the millionth, as the price form shows it.
+  const rate = (micros: number) =>
+    format.number(micros / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: micros % 1_000_000 ? 2 : 0, maximumFractionDigits: 6 });
   const budget = (b: NonNullable<Budget>) => say(`amount_${b.period}`, { amount: money(b.cents) });
   const rates = (p: Price) =>
     p === null
       ? say("listPrice")
       : "free" in p
         ? say("free")
-        : say("rates", {
-            input: format.money.spend(p.input),
-            output: format.money.spend(p.output),
-            cacheRead: format.money.spend(p.cacheRead),
-            cacheWrite: format.money.spend(p.cacheWrite),
-          });
+        : say("rates", { input: rate(p.input), output: rate(p.output), cacheRead: rate(p.cacheRead), cacheWrite: rate(p.cacheWrite) });
   let line: string;
   let after = "";
   if (item.tool === "spending_set_budget") {

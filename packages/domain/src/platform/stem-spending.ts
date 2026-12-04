@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses } from "../db/schema.ts";
+import { canonicalHash } from "./approvals.ts";
 import { isTheirStem } from "../rpc/context.ts";
 import { jobsPast } from "../spending/past.ts";
 import {
@@ -37,6 +38,7 @@ import type { PlatformTool } from "./tools.ts";
 
 const NOT_MANAGER = "Only a person who manages the workspace changes what it may spend, and your person doesn't now: tell them who does.";
 const NOT_THEIRS = "Only an item your own person approved applies: propose it, and ask them with request_approval.";
+const MOVED_ENDPOINT = "The harness's provider or address changed since your person approved this price: propose it again.";
 
 /** A Settings › Spending change, with `before`, the setting as it is now (as `propose` says if it isn't). */
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
@@ -119,19 +121,22 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
     made = err.change;
   }
   if (canonical(made.before) !== canonical(input.before)) return moved(made.before);
-  const named =
-    "agentName" in made
-      ? made.agentName
-      : "triggerName" in made
-        ? made.triggerName
-        : made.setting === "price"
-          ? await harnessName(app.db, made.harnessId)
-          : null;
+  if (made.setting === "price") return { ...(await endpointOf(app.db, made.harnessId)) };
+  const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : null;
   const pauses = await pausesOf(app.db, job, made);
   return { ...(named ? { name: named } : {}), ...(pauses ? { pauses } : {}) };
 }
 
-const harnessName = async (db: Db, id: string) => (await db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, id)))[0]?.name ?? null;
+/**
+ * A harness's name, and its provider and address as one opaque hash: a price applies only to the
+ * endpoint its person approved it for, whatever the harness is pointed at by then. Shared-locked in
+ * `tx`, so a change of its address waits for the price, and drops it.
+ */
+async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
+  const query = db.select({ name: harnesses.name, kind: harnesses.kind, baseUrl: harnesses.baseUrl }).from(harnesses).where(eq(harnesses.id, harnessId));
+  const [row] = lock ? await query.for("share") : await query;
+  return row ? { name: row.name, endpoint: canonicalHash({ kind: row.kind, baseUrl: row.baseUrl }) } : null;
+}
 
 /** What a lowered limit would pause now: the running Jobs past a limit per Job, or a budget's work once its spend reaches it. */
 async function pausesOf(db: Db, job: JobIdentity, made: Change): Promise<{ jobs: number } | { spentMicros: number; resetsAt: Date } | null> {
@@ -174,7 +179,14 @@ async function pausesOf(db: Db, job: JobIdentity, made: Change): Promise<{ jobs:
  * is still its `before`, checked in the write's transaction, which a refusal undoes. Its `budget.set`
  * says their Stem applied it, and names neither the Stem's chat nor the proposal.
  */
-async function applied(app: PlatformApp, job: JobIdentity, name: Name, input: Input, approvedBy: string | undefined): Promise<ToolResult> {
+async function applied(
+  app: PlatformApp,
+  job: JobIdentity,
+  name: Name,
+  input: Input,
+  approved: { by: string | undefined; shown: unknown } | undefined,
+): Promise<ToolResult> {
+  const approvedBy = approved?.by;
   if (!approvedBy || !(await isTheirStem(app.db, job.runId, approvedBy))) return { ok: false, error: NOT_THEIRS };
   const place = await placeOfRun(app.db, job.runId);
   const change = await KINDS[name].write(
@@ -184,6 +196,11 @@ async function applied(app: PlatformApp, job: JobIdentity, name: Name, input: In
       check: async (tx, made) => {
         if (!(await manages(tx, place, approvedBy))) throw refused(NOT_MANAGER);
         if (canonical(made.before) !== canonical(input.before)) throw refused(moved(made.before));
+        if (
+          made.setting === "price" &&
+          (await endpointOf(tx, made.harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint
+        )
+          throw refused(MOVED_ENDPOINT);
       },
     },
     input.change,
@@ -206,5 +223,5 @@ export const STEM_SPENDING: PlatformTool[] = (Object.keys(KINDS) as Name[]).map(
   grant: true,
   spending: true,
   shown: (app, job, input) => shown(app, job, name, input as Input),
-  run: (app, job, input, _rights, approvedBy) => applied(app, job, name, input as Input, approvedBy),
+  run: (app, job, input, _rights, approved) => applied(app, job, name, input as Input, approved),
 }));

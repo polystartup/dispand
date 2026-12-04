@@ -120,8 +120,8 @@ async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
     resourceId,
     result: parsed.result,
     details: cutDetails(details),
-    // A Job's rows share its trace: a Stem's row would lead back to its Job.
-    traceId: stem ? null : (currentTraceId() ?? null),
+    // A Job's rows share its trace: a Stem's row, or a change its Stem applied for its person, would lead back to its Job.
+    traceId: stem || parsed.details.via === "stem" ? null : (currentTraceId() ?? null),
   });
 }
 

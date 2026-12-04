@@ -377,7 +377,13 @@ export async function createProposal(
 }
 
 /** An item of a proposal, by its index. */
-export type ItemAt = { proposalId: string; index: number; toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[] };
+/** `shown`: what the person read of the item when they approved it (`PlatformTool.shown`). */
+export type ItemAt = {
+  proposalId: string;
+  index: number;
+  toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
+  shown?: unknown;
+};
 
 /**
  * Uses up one approved write of the Job: an item of one of its approved proposals (or the one
@@ -417,11 +423,12 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
       // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
       const items = proposal.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
       await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-      const permissions = proposal.items[index]!.toolPermissions;
+      const { toolPermissions: permissions, shown } = proposal.items[index]!;
       return {
         proposalId: proposal.id,
         index,
         ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
+        ...(shown !== undefined ? { shown } : {}),
       };
     }
     return null;

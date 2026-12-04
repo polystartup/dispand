@@ -76,9 +76,9 @@ export type PlatformTool = {
   shown?(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown>;
   /**
    * A tool that works for the Job itself, not as its owner: no procedure of the router, run here
-   * instead. `approvedBy`: who approved the proposal item it makes, for a grant.
+   * instead. `approved`: the proposal item it makes, for a grant: who approved it, and what they read of it.
    */
-  run?(app: PlatformApp, job: JobIdentity, input: unknown, rights: Rights, approvedBy?: string): Promise<ToolResult>;
+  run?(app: PlatformApp, job: JobIdentity, input: unknown, rights: Rights, approved?: { by: string | undefined; shown: unknown }): Promise<ToolResult>;
   /**
    * A change of what the workspace may spend (a budget, a limit per Job, a price, the time zone, the
    * checkpoint): a proposal lists these first, so none is lost among the rest.

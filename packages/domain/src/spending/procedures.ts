@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { BUDGET_PERIODS } from "../db/schema.ts";
 import { CloudFields } from "../harnesses/model.ts";
@@ -67,10 +68,15 @@ export type Writer = Pick<InitialContext, "db" | "engine"> & { at: Setter; check
 /** A person's own session. */
 const person = (context: InitialContext & Admitted): Writer => ({ ...context, at: { workspaceId: context.access.workspaceId, by: context.actorId } });
 
-/** Runs `write` in a transaction, then lets go on what the budgets no longer hold, and counts the change. */
+/**
+ * Runs `write` in a transaction, then lets go on what the budgets no longer hold, and counts the
+ * change. The workspace's spending writes go one at a time, so each reads its "before" after the
+ * last one committed: a Stem's change checks it against what its person approved.
+ */
 async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change>): Promise<Change> {
   let made: Change | undefined;
   const release = await w.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:spending-settings:${w.at.workspaceId}`}))`);
     const change = await write(tx, w.at);
     await w.check?.(tx, change);
     made = change;

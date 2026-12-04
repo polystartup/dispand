@@ -175,7 +175,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (!taken && at) return refuse("item-used", ITEM_USED);
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     if (tool.run) {
-      const result = await tool.run(app, job, parsed.data, rights, taken ? await approverOf(app.db, taken.proposalId) : undefined);
+      const result = await tool.run(app, job, parsed.data, rights, taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined);
       seen.details = tool.details?.(parsed.data);
       if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
       return done(result);
