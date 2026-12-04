@@ -36,19 +36,24 @@ count and the newest item's id ([services.md](services.md)).
 ## Transport
 
 - **The app terminates no TLS.** It serves plain HTTP on port 3000 behind the operator's reverse
-  proxy ([browser.md](browser.md)), so the proxy's TLS library decides whether browsers and runners
-  get the hybrid post-quantum key exchange X25519MLKEM768 (`deploy/README.md` says which proxies
-  offer it). Traffic recorded now, to be decrypted once a quantum computer can, stays safe only
-  where both ends agreed on that exchange; a client that doesn't offer it gets a classical one.
+  proxy ([browser.md](browser.md)), so the proxy's TLS library, with each browser's and runner's,
+  decides the key exchange. A connection is protected by the hybrid post-quantum exchange
+  X25519MLKEM768 only if that group is actually negotiated: both ends supporting it isn't enough,
+  as the server selects the group among those the client offers, and may select classical X25519
+  ([OpenSSL's group selection](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/)).
+  `deploy/README.md` says how to set up the proxy and check what it negotiates. Traffic recorded
+  now, to be decrypted once a quantum computer can, stays safe only on connections that negotiated
+  it.
 - **The connections the app's and the runner's Node code open use Node's TLS defaults**: that code
   sets no TLS option. Node 26 as the images ship it (with OpenSSL 3.5) offers X25519MLKEM768 first,
-  so each model provider, tool server, push service or Dispand server that accepts it gets it; a
-  Node build linked to an older system OpenSSL offers classical exchanges only. The programs they
-  start use their own TLS stacks: git, which the app runs to fetch plugin marketplaces and plugins,
-  and the CLIs a runner starts (Claude Code, Codex). The shell installers ask curl for https and
-  TLS 1.2 or later. PostgreSQL is reached over TLS only when the driver's settings ask for it
-  (`sslmode` in `DATABASE_URL`, or `PGSSLMODE`): the reference Compose project keeps the database
-  on its internal network, without TLS.
+  so a connection to a model provider, tool server, push service or Dispand server negotiates it
+  when that server selects it; a server can still select classical X25519. A Node build linked to
+  an older system OpenSSL offers classical exchanges only. The programs they start use their own
+  TLS stacks: git, which the app runs to fetch plugin marketplaces and plugins, and the CLIs a
+  runner starts (Claude Code, Codex). The shell installers ask curl for https and TLS 1.2 or later.
+  PostgreSQL is reached over TLS only when the driver's settings ask for it (`sslmode` in
+  `DATABASE_URL`, or `PGSSLMODE`): the reference Compose project keeps the database on its internal
+  network, without TLS.
 
 ## Post-quantum readiness
 
@@ -66,8 +71,9 @@ count and the newest item's id ([services.md](services.md)).
   it is its limits, not cryptographic strength: about 40 bits to guess within the 15 minutes before
   it expires, and it works once. Its SHA-256 digest keeps it out of the database in the clear, but
   adds nothing against someone who reads that digest: 40 bits are quickly searched offline.
-- TLS key exchange is hybrid post-quantum wherever both ends offer it (above). Post-quantum server
-  authentication needs post-quantum certificates, which depend on certificate authorities and
-  browsers: the reverse proxy takes them up when they exist, and Dispand's code doesn't change.
+- A TLS connection is hybrid post-quantum only where X25519MLKEM768 is actually negotiated, not
+  wherever both ends support it (above). Post-quantum server authentication needs post-quantum
+  certificates, which depend on certificate authorities and browsers: the reverse proxy takes them
+  up when they exist, and Dispand's code doesn't change.
 - Web Push stays on P-256 until its standard defines a post-quantum variant, which we'll adopt.
   Until then, a recorded push gives away at most the sentence, count and id it carries.

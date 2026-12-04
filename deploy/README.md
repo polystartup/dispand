@@ -256,11 +256,14 @@ the same SQL with its data directory opened exclusively by the administrator.
 The app listens on port 3000 over plain HTTP. Put a reverse proxy in front of it that:
 
 - terminates TLS for `DISPAND_HOST` and forwards to port 3000;
-- uses TLS 1.3 with the hybrid post-quantum key exchange X25519MLKEM768, which TLS libraries offer
-  and prefer by default from OpenSSL 3.5 and Go 1.24 on (current Caddy releases, or nginx and
+- uses TLS 1.3 and offers and prefers the hybrid post-quantum key exchange X25519MLKEM768, as TLS
+  libraries do by default from OpenSSL 3.5 and Go 1.24 on (current Caddy releases, or nginx and
   HAProxy built against OpenSSL 3.5 or later, left at their default groups), keeps TLS 1.2 only as
   a fallback for older clients (it has no post-quantum exchange) and nothing older, and sends
-  `Strict-Transport-Security` ([the cryptography Dispand uses](../docs/security/cryptography.md));
+  `Strict-Transport-Security`. A connection is protected by the hybrid exchange only when it
+  actually negotiates it, which also takes a client that offers it: `openssl s_client -connect
+  <DISPAND_HOST>:443` (OpenSSL 3.5 or later) prints the group it negotiated
+  ([the cryptography Dispand uses](../docs/security/cryptography.md));
 - sets `X-Real-IP` to the client address it saw, overwriting any value the client sent: the app
   reads that header alone for its sign-in rate limit;
 - supports WebSockets on `/runner/ws`, where runners connect, and passes their `Authorization`
