@@ -553,7 +553,11 @@ export async function reopenFor(
   return id;
 }
 
-/** `question.answered` for an item its budget let go: its reset, or a raise or a removal by whoever set it. */
+/**
+ * `question.answered` for an item its budget let go: its reset, or a raise or a removal by whoever
+ * set it. None for a person's Stem's item, which names no one in the Audit: its `budget.resumed`
+ * tells that its work went on.
+ */
 const closedBy = (workspaceId: string, id: string, decision: "reset" | "raised" | "removed", by: AnsweredBy): AuditEntry => ({
   workspaceId,
   ownerId: null,
@@ -582,7 +586,7 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
     if (end <= now) {
       const reset = await db.transaction(async (tx) => {
         if (!(await close(tx, q.id, { kind: "notice", action: "reset" }, { type: "nobody" }, end))) return false;
-        await recordAudit(tx, closedBy(workspaceId, q.id, "reset", { type: "nobody" }));
+        if (p.scope !== "stem") await recordAudit(tx, closedBy(workspaceId, q.id, "reset", { type: "nobody" }));
         return true;
       });
       if (reset) closed++;
@@ -603,7 +607,7 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
       await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
       if (!(await close(tx, q.id, { kind: "notice", action: "raised", budget }, by))) return false;
       await rearm(tx, q.spendingId!);
-      await recordAudit(tx, closedBy(workspaceId, q.id, budget ? "raised" : "removed", by));
+      if (p.scope !== "stem") await recordAudit(tx, closedBy(workspaceId, q.id, budget ? "raised" : "removed", by));
       return true;
     });
     if (done) closed++;
