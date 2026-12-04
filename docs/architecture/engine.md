@@ -150,10 +150,10 @@
   never waiting for a poll's walk (poll triggers, below). Each tick is one transaction: it claims up to 20 due enabled rows
   `FOR UPDATE SKIP LOCKED`, takes the latest fire in `(last_checked_at, now]` (missed fires
   coalesce into one), and records it in `schedule_fires`, unique on `(workflow_id,
-  scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of the workflow is
+scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of the workflow is
   going, `refused` with `validateWorkflow`'s issue, otherwise `started`, with the run and its
   steps created in the same transaction (`Engine.createRun`, with `runs.trigger` `{ type:
-  "schedule", scheduledFor }`). Each fire has its own savepoint: one that fails leaves its
+"schedule", scheduledFor }`). Each fire has its own savepoint: one that fails leaves its
   schedule due, and the next tick tries the same time again; otherwise `next_fire_at` moves past
   now. A row keeps the `next_fire_at` it was stored with: one stored by cron-parser, before
   croner read schedules, waits for that time, which differs from croner's only on a DST change
@@ -262,7 +262,7 @@
   (`PrimitiveTriggerPanel`) picks a primitive table (`tables.list` gives `primitive`), the
   changes, for a changed row any field or some, the hour's cap, and lists the latest events
   with what each did. A `poll` trigger (`{ toolId, action, arguments, itemsPath, idPath,
-  interval }`, interval in seconds, 60 to a day, default 300; migration 0045) makes a tool's
+interval }`, interval in seconds, 60 to a day, default 300; migration 0045) makes a tool's
   list or search action an event source. Creating or changing one, while it is on, checks
   `pollProblem` (`tools/pollable.ts`): the tool is the owner's, its agent has it, the action is
   `isPollable`. Its `next_fire_at` is when it is due (now when it is made, changed or turned on
@@ -306,7 +306,7 @@
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end
   (`continueRun`, retried every tick until it succeeds), and `Scheduler.stop` waits for the walks
   under way and for their Jobs to go on. A second transaction per page, the trigger locked `FOR NO KEY
-  UPDATE`, records nothing when the trigger was turned off or changed meanwhile, else inserts
+UPDATE`, records nothing when the trigger was turned off or changed meanwhile, else inserts
   each item into `poll_items` once (unique on `(trigger_id, item_id)`, with its content as JSON,
   its `first_seen` the claim's time, or its walk's start): the baseline poll as `baseline`, starting nothing, later
   ones as `deferred` (`refused` past 256 KiB), then, `pollProblem` checked again, starts a Job
@@ -376,8 +376,7 @@
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
   (`lockRoot`, before the trigger's and the agent's share locks), counts the Job in `jobs`, and
-  when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default
-  100) pauses the root and asks one Approval: a `permission` question with no session, its
+  when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default 100) pauses the root and asks one Approval: a `permission` question with no session, its
   `root_id` set and `toolName` `checkpoint` (its input: what the root is, the Jobs made, the
   agents involved and since when), on the Job that reached it, or, for a chat message, in the chat.
   A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvent`); a person's
@@ -409,14 +408,129 @@
   `CloudRunner.recover` runs no turn of a paused root: reported not live, it is held to resume.
   The Inbox and the chat show it as a checkpoint (`QuestionForm`'s `Checkpoint`, told apart by the
   question's `rootId`, never by its tool name): the root, its Jobs, the agents and since when, with
-  "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on the
-  Harnesses page (`CheckpointSetting`: `workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
-  100,000) and by an agent through an approved proposal (`workspace_set_checkpoint`, a grant;
-  `workspace_checkpoint` reads it); each root's next Job is counted against it as it is then.
+  "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on
+  Settings › Spending, in This workspace (`workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
+  100,000) and by a person's Stem alone, through a proposal that person approved
+  (`workspace_set_checkpoint`, a grant whose item names the checkpoint it changes from, compared in
+  the write: [Agents](../security/agents.md); `workspace_checkpoint` reads it); each root's next
+  Job is counted against it as it is then.
   Migration 0044 gives every existing Job the root its chain counted it against. Telemetry:
   `dispand.checkpoints.reached`, `dispand.checkpoints.answered` (by `dispand.checkpoint.answer`:
   `approve`, `dont-ask`, `decline`), the `dispand.roots.paused` gauge, an `engine.checkpoint`
   span event (root id, kind and Jobs counted) and `engine.slot` events with action `hold`.
+- **Budgets:** a workspace's monthly budget (`spending/limits.ts`, $50 until a person sets or
+  removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
+  read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
+  Each call also moves its agent's day and month rows (`spending.period`), or, for a person's Stem,
+  that person's, kept whether or not a budget is set; its ledger row names the step's agent (a
+  workflow run's node names it) and keeps `stem` once the person is gone. The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
+  hand-over, a wake, a chat message and a delivery. Before each model call, a cloud session reserves
+  the call's worst case (`Engine.reserveCall`, `spending/reservations.ts`): its estimated input with a
+  quarter more at the dearest of the input and cache rates, plus its output cap (`outputCap`: the
+  harness's, else Anthropic's 64,000 or the answer room `contextBudget` keeps, sent with every call)
+  at the output rate; nothing on an endpoint that doesn't charge. Reservations are rows on the month's
+  spending row, summed at use under its lock, so calls of several processes reserve in turn; each
+  settles to the call's real cost as it is recorded, or is given back as its call ends. A call that
+  only other calls' reservations keep out waits a second, or until a call of its process ends, and is
+  made again from the session's loop (its harness read again). One whose worst case doesn't fit after
+  the settled spend is held: its turn stops before it, gives its slot back and keeps its transcript.
+  A process that takes over a session gives back that step's reservations; the scheduler's tick gives
+  back those older than an hour. A call can still pass what it reserved: its input is estimated, and
+  a server that refuses a default cap is asked again without it (one past the model's own most, so
+  the answer stays within it; one that refuses the field outright has no other bound). It then passes
+  the limit by that difference only. A call whose prompt and default cap together pass the model's
+  context is asked once more without the cap, for that call only: what it may write is then less
+  than the cap. A step on its person's own subscription costs nothing and is
+  never held, nor is a step with no harness.
+- **Agent and Stem budgets:** an agent's budget (per day or month; none until a person sets one)
+  holds its Jobs, chats, the consults it answers and the workflow steps naming it; Stem's budget for
+  each person ($5 a day until a manager changes it) holds that person's Stem's work alone. Read with
+  the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
+  row, then the agent's, the trigger's, the Stem's), each call reserves on every row in force and is
+  held by the first with no room; a held step goes on once none holds it, at the latest of their
+  resets, and its mark names whose budget held it (`by`), for its words and its counts
+  (`waitingCounts`). A call that needs more than that budget's whole amount is never let past it
+  (no cap is lowered for it): its mark says so (`never`), and its words promise no reset, only that
+  it goes on once the budget is raised. A person who manages the workspace sets an agent's or a
+  trigger's budget and its limit per Job (`spending.setBudget` and `spending.setJobLimit` with
+  `scope: agent` or `trigger`; none, or inherited, deletes its row). A Stem's agent and triggers take
+  no budget or limit per Job of their own: the writes refuse them, and rows set on them are not read.
+  A Chat trigger takes no new limit per Job (a chat has none); one set while it was a button holds
+  the Jobs it made then, and can be taken back. A trigger is share-locked while its limits are
+  written, so its deletion keeps what was set.
+- **Trigger budgets:** a trigger's budget holds the Jobs made from it, which keep the trigger they
+  were made from and its name then (`runs.job_trigger_id`, `job_trigger_name`, no key), so a deleted
+  trigger's Jobs still count toward it in the ledger. Deleting a trigger keeps its budget holding them
+  until the end of the period it was deleted in (`spending/kept.ts`: its row keeps the trigger's name
+  and `ends_at`, which a time-zone change moves), and writes its limit per Job onto its running Jobs
+  (`runs.job_limit_cents`). Deleting an agent stops its Jobs and drops its and its triggers' budgets;
+  its spend stays.
+- **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
+  its own (kept from a deleted trigger), else its trigger's, its agent's, the workspace's ($5 until a person sets it); chats, a person's Stem's
+  Jobs and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
+  the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
+  Lowered, it holds a running Job at its next call; `spending.pastJobLimit` (`jobsPast`) tells the
+  form beforehand how many running Jobs have already spent the new amount.
+- **Holding and releasing:** `hold` marks a step a limit holds (`pending_action.paused`, `budget` or
+  `jobLimit`, with its next call's worst case as `need`), told once (`job.paused`; for the budget, the
+  period's spending row's `reached_at`, claimed once, with `budget.reached`, each written once the
+  hold commits, in a transaction of its own, so no spending row is locked before the step and
+  harness locks its caller may still take; for the limit per Job,
+  `budget.jobLimitReached`, which a workflow run's step writes no more than `job.paused`). A held step
+  is compared with its own next call only, priced at each check from what it sends (`call`: its
+  estimated input, output cap and model), so a model priced meanwhile lets it go: another step's call
+  never holds it, a new step meets the gate with its own. The budget counts as reached, for those who
+  read it, once its settled spend leaves no room for the smallest call it holds. The limit never
+  fails, stops or drops work: held runs stay running. It goes on at the month's reset
+  (`releaseBudgets`, from the scheduler's tick in each workspace with held work) or at once when a
+  limit is raised, removed or topped up (`budgetChanged(tx, workspaceId)`, whose returned release runs
+  once the write commits): each held step wakes (`wake` asks the limits again, and clears the mark as
+  the step takes a slot or queues), one not started yet starts as its run advances, and a turn held
+  mid-way goes on in the same turn. A provider's own limit (a 429) stays a failure. Telemetry:
+  `dispand.spending.pauses`, `dispand.spending.reached`, `dispand.spending.resumed`,
+  `dispand.spending.waits`, `dispand.spending.stale_reservations`.
+  A spent month holds an agent's triggers' new Jobs too (`triggerHold`), as it holds their start: a poll's
+  items and a table trigger's changes wait as past the rate cap (`Scheduler.room` gives none), each
+  saying so (`spending.waitingForBudget` in its message, cleared once the budget lets it go), and a
+  schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
+  `budgetChanged` brings the workspace's schedules back at once. A button's or a person's start
+  still makes its Job, held at its start, and so does a consult, whose asker waits.
+  `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
+  runs, waiting items and changes), naming none.
+- **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
+  so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
+  Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for
+  Claude Code, OpenAI's for Codex, a model they don't list at its provider's dearest rates, flagged)
+  and recorded in the ledger in the period it arrives in, by the server's clock
+  (`spending/cli.ts`): a plan login's as subscription use, an estimate (a cut Codex response) flagged,
+  a step on its person's own subscription at $0, moving no budget and never held. Once a report or a
+  turn start is committed, its step's limits are asked in a transaction of their own, on the totals
+  every session's reports moved (`enforceCli`; a replay of the event asks them again, recording
+  nothing twice): with no room left for anything more under its limit per Job or its workspace's
+  budget, by what was settled (`callHeld` with 1 µ$, the question every release asks too, so a step
+  released is one it wouldn't hold again; a cloud call's reservation holds no CLI session, which
+  reserves nothing itself, so CLI sessions may spend the room the cloud calls in flight reserved, and
+  the period end above its budget by up to what those calls cost once they settle), the step is held
+  (`holdCli`: `paused` with `need` 1) and its session told (`session.interrupt` with `hold`). While
+  held, each report, turn start or reconnect tells it again (a runner may have missed it), and marks
+  it at its Job's limit once that is spent too, so a raised budget doesn't let it go. The session cuts
+  its turns and says so with a `held` turn-end once nothing of it runs (a subagent's last calls reported): it is stopped then, never mid-call (a
+  held runner ends it quietly), and its transcript resumes in a new turn once the limit lets it
+  (`resumeAfterSession`: `retired`, then `resume`, which asks the limits again). A release before that
+  end (`wake`) clears its mark once, under its run's lock, unless a limit holds it again, and tells
+  the session to end: a held runner ends it quietly, and one whose CLI already exited answers with its
+  end. A Codex subagent still draining then ends with it, and its last calls go uncounted. A
+  reconnect tells a released session to end, a held one to hold. A held session's
+  error fails nothing. A chat message, a steer the hold cut or a Codex input it may not have read goes
+  again in the resume's prompt (`heldInputsBack`, at its held turn-end and again at its end, which may
+  come without one: its CLI exited, a release or a reconnect stopped it); one it ran is in its
+  transcript as well, so the agent may see it twice. A turn its CLI
+  started by itself after the hold (a background agent ending) is cut as it starts and ends held
+  again. A CLI killed without a clean exit restores older totals when it resumes, so its first calls
+  then go uncounted (the runner subtracts what it reported). A report that sums several calls (a
+  Claude Code turn's subagent calls, which come only in its totals) is priced as one call, so past a
+  model's long-context threshold it is counted at the long rates: an over-count we accept for now.
+  Telemetry: `dispand.spending.cli_holds`, `engine.cli` span events.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a
   step run with `working` set (`engine/slots.ts`). `Engine.openSession` takes one before it

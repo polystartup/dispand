@@ -3,6 +3,9 @@
     "invitationNotFound": "Invitation indisponible.",
     "membershipNotFound": "Espace de travail ou adhésion introuvable.",
     "managerOnly": "Seul un responsable de cet espace de travail peut faire cela.",
+    "stemOnly": "Seul le Stem d’une personne peut faire cela, comme cette personne l’a approuvé.",
+    "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
+    "checkpointMoved": "Le point de contrôle vaut maintenant {{checkpoint}}, pas la valeur que la proposition modifie : proposez à nouveau.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
     "otherOrganization": "Cette personne appartient aussi à une autre organisation."
   },
@@ -617,7 +620,8 @@
       "needsBaseUrl": "Un fournisseur compatible OpenAI a besoin d’une URL de base.",
       "needsKey": "Une clé d’API est requise.",
       "keyHttps": "Une clé n’est envoyée qu’à une URL de base en https://.",
-      "temperature": "La température ne concerne que les fournisseurs compatibles OpenAI."
+      "temperature": "La température ne concerne que les fournisseurs compatibles OpenAI.",
+      "free": "Seul un fournisseur compatible OpenAI peut être déclaré gratuit."
     },
     "models": {
       "unreachable": "Impossible de joindre {{host}}.",
@@ -706,7 +710,12 @@
     "groupByRunner": "Regroupez les cibles de l’installation native par runner.",
     "noNativeSource": "Ce plugin n’a pas de source Git HTTPS prise en charge pour l’installation native.",
     "wholePlugin": "Installez ou supprimez le plugin natif en entier plutôt que d’en copier les compétences séparément.",
-    "refreshInventory": "Actualisez l’inventaire natif avant de modifier les plugins : le runner n’a pas pu vérifier ses liaisons gérées."
+    "refreshInventory": "Actualisez l’inventaire natif avant de modifier les plugins : le runner n’a pas pu vérifier ses liaisons gérées.",
+    "move": {
+      "sameRunner": "Choisissez un autre runner vers lequel déplacer.",
+      "targetUnseen": "{{runner}} ne s’est pas encore connecté : appairez-le, puis déplacez vers lui.",
+      "enrolled": "Un abonnement personnel est inscrit sur ce runner. Son abonné y met fin d’abord, puis l’inscrit à nouveau sur l’autre runner."
+    }
   },
   "pages": {
     "notFound": "Cette page n’existe pas.",
@@ -894,5 +903,11 @@
       "serversNotObject": "Son mcpServers n’est pas un objet : aucun serveur MCP n’est lu",
       "field": "Il a un champ que mcp.json n’accepte pas : aucun serveur MCP n’est lu"
     }
+  },
+  "spending": {
+    "chatTrigger": "Une discussion n’a pas de limite par Job : donnez plutôt un budget à ce déclencheur.",
+    "stemAgent": "Stem n’a ni budget ni limite par Job à lui : changez plutôt le budget de Stem par personne.",
+    "stemTrigger": "Les déclencheurs de Stem n’ont ni budget ni limite par Job à eux : changez plutôt le budget de Stem par personne.",
+    "waitingForBudget": "En attente : l’espace de travail a atteint son budget mensuel"
   }
 }

@@ -19,7 +19,14 @@
   it acts for (who started it by hand, or its Assistant's person) or the person who approved the
   proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
   Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
-  an approved proposal. The calls of the bundles ask the
+  an approved proposal. We decided one of them, the checkpoint, is changed by no agent but a
+  person's Stem: `workspace_set_checkpoint` is offered to the built-in Assistant alone (its
+  `assistant` right, read from its agent at each call), and the write itself
+  (`personOrTheirStem`, `rpc/context.ts`) admits a Job only as the Assistant of the person who
+  approved the item it makes, whoever else stands behind it, while that person manages the
+  workspace. The item names the checkpoint it changes from, checked against the checkpoint when it
+  is proposed and compared again in the write, so the person approves the before they read and an
+  item whose before has moved applies nothing. The calls of the bundles ask the
   owner no question: the bundles are the permission. `configure` changes fields, not the rows
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
@@ -141,7 +148,7 @@
   as a restricted session (protocol 26; on Codex, protocol 29), on Claude Code or Codex: the runner itself gives it no skill, memory or consult, no MCP
   server but the Job's own, and no way to the shell, files or network, whatever the start holds. On Claude Code: no
   built-in tool (nor the CLI's server-side advisor, switched off in its environment) and none of the user's settings. On
-  Codex (checked with 0.171.0 on what the model is sent, `codex/restricted-tools.test.ts`): every native tool a switch
+  Codex (checked with 0.172.0 on what the model is sent, `codex/restricted-tools.test.ts`): every native tool a switch
   removes is off (shell, view_image, web search, image generation, browser and computer use, apps and plugins, subagents,
   goals, sleep, asking the person), as are hooks, memories, the skills catalog and every MCP server of the user's config;
   its turns get no execution environment, under a read-only profile with no network. What the model keeps is code
@@ -219,6 +226,10 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
+- **No agent changes what the workspace may spend.** Its monthly budget, its limit per Job, Stem's
+  budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written only by a person who manages the
+  workspace, from their own session: every write of `spending/procedures.ts` refuses a Job
+  (`notJob`), even one whose person manages it, and no tool or proposal makes one.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
   deleting a trigger (what starts an agent's Jobs, and what the agent is told then) are in the registry with the same mark as
@@ -476,7 +487,8 @@ transcript can take it), and a personal step, whose credential stays bound to it
 runner until its owner continues it and its credential is chosen again. So moving a harness
 doesn't by itself keep a chat off the old runner: revoking that runner does. When an open chat
 moves (its session lost, or replaced by a skill), its Job token is rotated in the same
-transaction, so the runner it left holds no token that still works.
+transaction, so the runner it left holds no token that still works; so is a Job's whose start a
+moved harness's old runner never got (`followUnseen`).
 
 A person may explicitly invoke an installed skill from the Assistant composer. Its
 skill id is resolved server-side, within the workspace, and extends only that conversation's snapshot (`invokedSkills`)

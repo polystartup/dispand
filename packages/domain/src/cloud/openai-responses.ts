@@ -10,43 +10,70 @@ import {
   type ClientHarness,
   type ModelClient,
   type ModelTurn,
+  type Usage,
 } from "./model-client.ts";
+import { capRefused, outputCap, promptTooLong } from "./models.ts";
+
+// The servers that refused a default output cap, by base URL and model: asked without it from then on, as a client is made per call.
+const refusesCap = new Set<string>();
 
 // Responses API, stateless: `store: false`, so every turn sends the whole history, and the
 // output items (reasoning items carry their `encrypted_content` when nothing is stored) go
 // back unchanged as input.
 export function createResponsesClient(h: ClientHarness, deps: ClientDeps): ModelClient {
   const client = openAIClient(h, h.baseUrl ?? "https://api.openai.com/v1", deps);
+  const server = JSON.stringify([h.baseUrl ?? "", h.model]);
+  // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
+  const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText }) {
-      const stream = await client.responses.create(
-        {
-          model: h.model,
-          ...(system ? { instructions: system } : {}),
-          input: toInput(items),
-          store: false,
-          stream: true,
-          ...(tools.length > 0
-            ? {
-                tools: tools.map((t) => ({
-                  type: "function" as const,
-                  name: t.name,
-                  description: t.description,
-                  parameters: t.inputSchema,
-                  strict: strictCompatible(t.inputSchema),
-                })),
-              }
-            : {}),
-          ...(h.maxTokens ? { max_output_tokens: h.maxTokens } : {}),
-          ...(h.effort ? { reasoning: { effort: h.effort } } : {}),
-        },
-        { signal },
-      );
+    async turn({ system, items, tools, signal, onText, onUsage }) {
+      const create = (withCap: boolean) =>
+        client.responses.create(
+          {
+            model: h.model,
+            ...(system ? { instructions: system } : {}),
+            input: toInput(items),
+            store: false,
+            stream: true,
+            ...(tools.length > 0
+              ? {
+                  tools: tools.map((t) => ({
+                    type: "function" as const,
+                    name: t.name,
+                    description: t.description,
+                    parameters: t.inputSchema,
+                    strict: strictCompatible(t.inputSchema),
+                  })),
+                }
+              : {}),
+            ...(withCap ? { max_output_tokens: cap } : {}),
+            ...(h.effort ? { reasoning: { effort: h.effort } } : {}),
+          },
+          { signal },
+        );
+      // A default cap past the model's own most: asked again without it, and from then on, the model's
+      // own most keeping the answer within what was reserved; a harness's own stays.
+      const withCap = cap !== undefined && !(refusesCap.has(server) && !h.maxTokens);
+      const stream = await create(withCap).catch((err: unknown) => {
+        if (!withCap || h.maxTokens || !(err instanceof OpenAI.APIError)) throw err;
+        // A prompt too long: asked once more without the default cap, for this call only. Prompt and
+        // cap together passed the model's context, so what it may write is less than the cap.
+        if (promptTooLong(err)) return create(false);
+        if (!capRefused(err)) throw err;
+        refusesCap.add(server);
+        return create(false);
+      });
       let final: OpenAI.Responses.Response | undefined;
       for await (const event of stream) {
         if (event.type === "response.output_text.delta") onText(event.delta);
-        else if (event.type === "response.completed" || event.type === "response.incomplete") final = event.response;
-        else if (event.type === "response.failed") throw new Error(`The model failed (${event.response.error?.code ?? "unknown"})`);
+        else if (event.type === "response.completed" || event.type === "response.incomplete") {
+          final = event.response;
+          if (final.usage) onUsage?.(usageOf(final.usage));
+        } else if (event.type === "response.failed") {
+          // Billed for what it counted before it failed.
+          if (event.response.usage) onUsage?.(usageOf(event.response.usage));
+          throw new Error(`The model failed (${event.response.error?.code ?? "unknown"})`);
+        }
       }
       signal.throwIfAborted();
       if (!final) throw new Error("The model's stream ended before the response did");
@@ -115,14 +142,10 @@ function toTurn(response: OpenAI.Responses.Response): ModelTurn {
     toolCalls,
     raw: output,
     stop,
-    ...(response.usage
-      ? {
-          usage: {
-            input: response.usage.input_tokens,
-            output: response.usage.output_tokens,
-            cacheRead: response.usage.input_tokens_details?.cached_tokens ?? 0,
-          },
-        }
-      : {}),
+    ...(response.usage ? { usage: usageOf(response.usage) } : {}),
   };
+}
+
+function usageOf(u: OpenAI.Responses.ResponseUsage): Usage {
+  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.input_tokens_details?.cached_tokens ?? 0 };
 }

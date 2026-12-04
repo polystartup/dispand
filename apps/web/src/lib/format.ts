@@ -16,6 +16,11 @@ export function formatters(language: string) {
     time: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { timeStyle: "short" }) =>
       new Intl.DateTimeFormat(language, options).format(new Date(date)),
     number: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language, options).format(value),
+    /** US dollars, with cents only when the amount has some ("$10", "10 $US"), or always (`cents`). */
+    usd: (dollars: number, cents = false) =>
+      new Intl.NumberFormat(language, { style: "currency", currency: "USD", minimumFractionDigits: cents || !Number.isInteger(dollars) ? 2 : 0 }).format(
+        dollars,
+      ),
     /** Names joined as the language writes a list: "A, B and C". */
     list: (items: string[]) => new Intl.ListFormat(language, { type: "conjunction" }).format(items),
     /** Names joined as the language writes a choice: "A, B or C". */
@@ -39,5 +44,13 @@ export function useFormat() {
     if (s >= 60) return t("duration.minutes", { minutes: format.number(Math.floor(s / 60)), seconds: format.number(s % 60) });
     return t("duration.seconds", { seconds: format.number(s) });
   };
-  return { ...format, size, duration };
+  /**
+   * Money: a limit, in cents, without cents when whole ("$10"); spend, in millionths of a dollar,
+   * always with cents ("$152.66"), and "less than $0.01" below a cent.
+   */
+  const money = {
+    limit: (cents: number) => format.usd(cents / 100),
+    spend: (micros: number) => (micros > 0 && micros < 10_000 ? t("money.underCent", { amount: format.usd(0.01) }) : format.usd(micros / 1_000_000, true)),
+  };
+  return { ...format, size, duration, money };
 }

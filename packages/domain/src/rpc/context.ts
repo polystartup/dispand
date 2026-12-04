@@ -46,6 +46,8 @@ export type InitialContext = {
   tools: ToolConnector;
   /** Where a trace is opened, with `{traceId}` in it (`DISPAND_TRACE_URL`): the Audit page links trace ids there. */
   traceUrl?: string;
+  /** The commit this server was built from (`DISPAND_COMMIT`), if its build recorded one: names the runner image Settings gives (`runners/image.ts`). */
+  commit?: string;
   /** The clock schedules are computed from (tests set it); the system clock when absent. */
   now?: () => Date;
   /** How often an idle stream asks the install again about its organization (tests set it); `ORGANIZATION_RECHECK_MS` when absent. */
@@ -381,6 +383,26 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
  */
 export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
   if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  return next();
+});
+
+/**
+ * A person, or their own Stem making an item of a proposal they approved: we decided Stem is the
+ * one agent that may change such a setting, and only as its person approved it. A Job passes only
+ * when its agent is the built-in Assistant of the person who approved the item it makes
+ * (`approvedBy`, which only `callPlatformTool` sets, once it took that item), whoever else stands
+ * behind it. It comes after `manager`, which read that person's role at this call.
+ */
+export const personOrTheirStem = os.$context<InitialContext>().middleware(async ({ context, next }) => {
+  if (context.job) {
+    const [agent] = await context.db
+      .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
+      .from(runs)
+      .innerJoin(agents, eq(agents.id, runs.agentId))
+      .where(eq(runs.id, context.job.runId));
+    if (!context.approvedBy || agent?.builtIn !== "assistant" || agent.ownerId !== context.approvedBy)
+      throw new ORPCError("FORBIDDEN", message("workspace.stemOnly"));
+  }
   return next();
 });
 

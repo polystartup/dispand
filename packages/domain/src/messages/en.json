@@ -3,6 +3,9 @@
     "invitationNotFound": "Invitation unavailable.",
     "membershipNotFound": "Workspace or membership not found.",
     "managerOnly": "Only a manager of this workspace can do this.",
+    "stemOnly": "Only a person's Stem can do this, as that person approved it.",
+    "checkpointBefore": "Give before: the checkpoint now (workspace_checkpoint).",
+    "checkpointMoved": "The checkpoint is {{checkpoint}} now, not what the proposal changes it from: propose again.",
     "selfHostedLimit": "Self-hosted version is restricted to one workspace",
     "otherOrganization": "This person belongs to another organization too."
   },
@@ -617,7 +620,8 @@
       "needsBaseUrl": "An OpenAI-compatible provider needs a base URL.",
       "needsKey": "An API key is required.",
       "keyHttps": "A key is only sent to an https:// base URL.",
-      "temperature": "Temperature is only for OpenAI-compatible providers."
+      "temperature": "Temperature is only for OpenAI-compatible providers.",
+      "free": "Only an OpenAI-compatible provider can be marked as not charging."
     },
     "models": {
       "unreachable": "Couldn't reach {{host}}.",
@@ -706,7 +710,12 @@
     "groupByRunner": "Group native installation targets by runner.",
     "noNativeSource": "This plugin has no supported HTTPS Git source for native installation.",
     "wholePlugin": "Install or remove the whole native plugin instead of copying its skills separately.",
-    "refreshInventory": "Refresh native inventory before changing plugins; the runner could not verify its managed bindings."
+    "refreshInventory": "Refresh native inventory before changing plugins; the runner could not verify its managed bindings.",
+    "move": {
+      "sameRunner": "Pick another runner to move to.",
+      "targetUnseen": "{{runner}} hasn't connected yet: pair it, then move to it.",
+      "enrolled": "A personal subscription is enrolled on this runner. Its subscriber ends it first, then enrolls again on the other runner."
+    }
   },
   "pages": {
     "notFound": "This page doesn't exist.",
@@ -894,5 +903,11 @@
       "serversNotObject": "Its mcpServers isn't an object: no MCP server is read",
       "field": "It has a field mcp.json doesn't take: no MCP server is read"
     }
+  },
+  "spending": {
+    "chatTrigger": "A chat has no limit per Job: give this trigger a budget instead.",
+    "stemAgent": "Stem has no budget or limit per Job of its own: change Stem's budget for each person instead.",
+    "stemTrigger": "Stem's triggers have no budget or limit per Job of their own: change Stem's budget for each person instead.",
+    "waitingForBudget": "Waiting: the workspace reached its monthly budget"
   }
 }

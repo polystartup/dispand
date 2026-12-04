@@ -4,13 +4,28 @@ import viteReact from "@vitejs/plugin-react";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { runnerHub } from "./vite-plugin-hub.ts";
 
 // The web shell this build fills its places with (`src/shell/contract.ts`): a path relative to
 // this folder, or absolute. Without it, `#web-shell` is `package.json`'s, no shell.
 const shell = process.env.DISPAND_WEB_SHELL ? resolve(import.meta.dirname, process.env.DISPAND_WEB_SHELL) : null;
 if (shell && !existsSync(shell)) throw new Error(`DISPAND_WEB_SHELL names no file: ${shell}`);
+// The commit this build is made from (the image workflows and other packs give it), for the runner
+// image built from the same commit (`src/server/build-id.ts`). Without it, Settings names `latest`.
+const commit = process.env.DISPAND_COMMIT ?? "";
+if (commit && !/^[0-9a-f]{40}$/.test(commit)) throw new Error("DISPAND_COMMIT must be a full commit hash (40 hex characters)");
+
+// The router's code splitting has route files import `lazyRouteComponent` from the router: they get
+// `src/lib/lazy-route.ts`'s, which doesn't reload a page being left, and the rest of the router through it.
+const lazyRoute: Plugin = {
+  name: "dispand-lazy-route",
+  enforce: "pre",
+  resolveId: (source, importer) =>
+    source === "@tanstack/react-router" && importer?.startsWith(resolve(import.meta.dirname, "src/routes") + "/")
+      ? resolve(import.meta.dirname, "src/lib/lazy-route.ts")
+      : null,
+};
 
 export default defineConfig(({ command }) => ({
   server: { port: 3000 },
@@ -28,6 +43,8 @@ export default defineConfig(({ command }) => ({
   // the workspace's subpaths, which resolve to `.ts` sources.)
   ...(command === "build" && { environments: { ssr: { build: { rolldownOptions: { external: [/^@dispand\/domain(\/(?!.*\.json$)|$)/] } } } } }),
   // Names the build for the server to send (`src/server/build-id.ts`): open tabs compare it with the one that served them.
-  ...(command === "build" && { define: { "import.meta.env.DISPAND_BUILD_ID": JSON.stringify(randomUUID()) } }),
-  plugins: [tailwindcss(), tanstackStart(), viteReact(), runnerHub()],
+  ...(command === "build" && {
+    define: { "import.meta.env.DISPAND_BUILD_ID": JSON.stringify(randomUUID()), "import.meta.env.DISPAND_COMMIT": JSON.stringify(commit) },
+  }),
+  plugins: [lazyRoute, tailwindcss(), tanstackStart(), viteReact(), runnerHub()],
 }));

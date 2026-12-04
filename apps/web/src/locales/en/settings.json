@@ -6,8 +6,22 @@
     "outdated": "Needs an update"
   },
   "outdatedRunner": {
-    "text": "The runner {{name}} needs an update before it can connect. Run this on its machine (its pairing and settings are kept):",
+    "text": "The runner {{name}} needs an update before it can connect. Its pairing and settings are kept.",
+    "ahead": "The runner {{name}} is newer than this Dispand and can't connect: run the version built for this Dispand, or update Dispand. Its pairing and settings are kept.",
+    "image": "Run the runner image built for this Dispand, <0>{{image}}</0>, on its machine:",
+    "imageIfContainer": "If it runs in a container, run the runner image built for this Dispand, <0>{{image}}</0>, on its machine:",
+    "compose": "With Docker Compose, in the folder of its compose.yaml:",
+    "composeCommand": "Docker Compose update command for {{name}}",
+    "vm": "On a machine set up by cloud-init.sh (any cloud, AWS, Azure, the VM images):",
+    "vmCommand": "cloud-init.sh update command for {{name}}",
+    "others": "How other setups update",
+    "bare": "If it was installed with install.sh, run this on its machine:",
     "command": "Update command for {{name}}"
+  },
+  "runnerCommand": {
+    "container": "In a container:",
+    "bare": "Installed with install.sh:",
+    "compose": "Drop sudo where your user runs Docker itself (Docker Compose, rootless Docker, Docker Desktop). Set up with Docker Compose before its container was named dispand-runner? In its folder, run <0>docker compose exec runner dispand-runner …</0> instead."
   },
   "memory": {
     "title": "Memory",

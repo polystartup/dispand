@@ -27,7 +27,7 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
+import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
@@ -45,6 +45,7 @@ import {
   eventFireWithin,
   eventWithin,
   eventScopes,
+  heldScopes,
   notPaused,
   pollItemWithin,
   pollScopes,
@@ -58,6 +59,9 @@ import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockRoot } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
+import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
+import { releaseStaleReservations } from "../spending/reservations.ts";
+import { WAITING_FOR_BUDGET } from "../spending/waits.ts";
 
 /** The scopes, each workspace once. */
 const unique = (scopes: Scope[]) => [...new Map(scopes.map((s) => [s.workspaceId, s])).values()];
@@ -334,6 +338,16 @@ export class Scheduler {
     // What the organization gate held goes on once allowed again (nothing without a gate), before
     // new work takes the free places; its failure leaves the claims below to go on.
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
+    // Reservations whose process died before their call settled are given back, then what a budget
+    // held goes on once none holds it (a period reset), in each workspace with some.
+    await eachScope(
+      this.db,
+      (db) => staleReservationScopes(db, now),
+      async () => void (await releaseStaleReservations(this.db, now)),
+    ).catch((err: unknown) => logError("spending.releaseStaleReservations failed", err));
+    await eachScope(this.db, heldScopes, async () => void (await this.engine.releaseBudgets())).catch((err: unknown) =>
+      logError("engine.releaseBudgets failed", err),
+    );
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];
@@ -450,6 +464,13 @@ export class Scheduler {
         .for("update", { skipLocked: true });
       for (const t of dueTriggers) {
         if (t.config.kind !== "schedule" || !t.lastCheckedAt) continue;
+        // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
+        const held = await triggerHold(tx, t, now);
+        if (held) {
+          await tx.update(triggers).set({ nextFireAt: held.until }).where(eq(triggers.id, t.id));
+          spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
+          continue;
+        }
         const times = dueTimes(t.config.cron, t.config.timezone, t.lastCheckedAt, now);
         if (!times) {
           await tx
@@ -602,10 +623,15 @@ export class Scheduler {
             // they are now: a poll may have waited for others of its runner's tool meanwhile.
             const [trigger] = await this.db.select().from(triggers).where(eq(triggers.id, c.trigger.id));
             const [tool] = await this.db.select().from(tools).where(eq(tools.id, toolId));
+            // The tool re-pointed since the claim (moved to another runner, `runners.move`): its cursor and
+            // watermark were its former server's, and never go to the new one.
+            const repointed = !!tool && (tool.runnerId !== c.tool.runnerId || tool.permissionRevision !== c.tool.permissionRevision);
             const problem =
               !trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config)
                 ? "The trigger changed before its poll"
-                : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool && signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null));
+                : repointed
+                  ? stored("engine.poll.changed")
+                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool && signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null));
             if (problem || !tool) {
               result = "skipped";
               await this.db
@@ -621,7 +647,7 @@ export class Scheduler {
             const more = called.ok && called.hasMore;
             const last = !("token" in next) || next.token === null || pages >= MAX_WALK_PAGES;
             const page = await this.db.transaction((tx) =>
-              this.recordPoll(tx, c, items, "token" in next ? next.token : null, { last, more, pages, totals }, now),
+              this.recordPoll(tx, c, items, "token" in next ? next.token : null, { last, more, pages, totals, tool: c.tool }, now),
             );
             result = page.status;
             runIds.push(...page.runIds);
@@ -676,7 +702,13 @@ export class Scheduler {
     c: Claimed,
     polled: ReturnType<typeof itemsOf>,
     token: string | null,
-    walk: { last: boolean; more: boolean; pages: number; totals: { found: number; fresh: number } },
+    walk: {
+      last: boolean;
+      more: boolean;
+      pages: number;
+      totals: { found: number; fresh: number };
+      tool: Pick<typeof tools.$inferSelect, "id" | "runnerId" | "permissionRevision">;
+    },
     now: Date,
   ): Promise<Page> {
     const finish = async (
@@ -692,7 +724,11 @@ export class Scheduler {
       return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next };
     };
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, c.trigger.id)).for("no key update");
-    if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config))
+    // The tool as it was called: one moved to another runner since (`runners.move`), or otherwise
+    // re-pointed, read its items from a server that isn't the one its state now belongs to.
+    const [tool] = await tx.select({ runnerId: tools.runnerId, permissionRevision: tools.permissionRevision }).from(tools).where(eq(tools.id, walk.tool.id));
+    const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
+    if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config) || repointed)
       return finish("skipped", { message: stored("engine.poll.changed") });
     if ("error" in polled) return finish("failed", { message: polled.error });
     const baseline = trigger.lastCheckedAt === null;
@@ -964,6 +1000,10 @@ export class Scheduler {
 
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
+    // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and say why.
+    const held = !!(await triggerHold(tx, trigger, now));
+    await this.markWaiting(tx, trigger, held);
+    if (held) return 0;
     const hourAgo = new Date(now.getTime() - HOUR_MS);
     const [recent] =
       trigger.kind === "poll"
@@ -983,6 +1023,18 @@ export class Scheduler {
       .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
       .limit(1);
     return active ? 0 : 1;
+  }
+
+  /**
+   * The trigger's waiting items (a poll's) or changes (any other's) say they wait for a budget while
+   * one holds it (`WAITING_FOR_BUDGET` in their message), and no longer once it lets them go.
+   */
+  private async markWaiting(tx: Tx, trigger: TriggerRow, held: boolean): Promise<void> {
+    const table = trigger.kind === "poll" ? pollItems : eventFires;
+    await tx
+      .update(table)
+      .set({ message: held ? WAITING_FOR_BUDGET : null })
+      .where(and(eq(table.triggerId, trigger.id), eq(table.status, "deferred"), held ? isNull(table.message) : eq(table.message, WAITING_FOR_BUDGET)));
   }
 
   /** One event's fire for one trigger, in its own span and savepoint; a failure leaves it deferred, for the next tick. */

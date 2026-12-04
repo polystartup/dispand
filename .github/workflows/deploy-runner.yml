@@ -3,7 +3,8 @@ name: Deploy runner
 # deploy/runner/cloud-init.sh, run on the job's VM with the supervisor image built from this
 # commit (tagged as the name the script runs, so it isn't pulled): gVisor is registered, the
 # supervisor waits for pairing with the Docker socket, a second run changes nothing, and it runs the
-# image it is given (DISPAND_RUNNER_IMAGE, or /etc/dispand-runner/image).
+# image it is given (DISPAND_RUNNER_IMAGE, or /etc/dispand-runner/image), waiting for one that isn't
+# published yet.
 on:
   pull_request:
     paths:
@@ -65,3 +66,12 @@ jobs:
             fi
             [ "$(image)" = "ghcr.io/polystartup/dispand-runner:sha-$given" ]
           done
+      # Dispand can name an image a few minutes before it is published: the script waits for it.
+      - name: It waits for an image that is published after it starts
+        run: |
+          docker rm -f dispand-runner
+          sudo env DISPAND_RUNNER_IMAGE=ghcr.io/polystartup/dispand-runner:sha-late deploy/runner/cloud-init.sh &
+          sleep 15
+          docker tag ghcr.io/polystartup/dispand-runner:latest ghcr.io/polystartup/dispand-runner:sha-late
+          wait "$!"
+          [ "$(docker inspect -f '{{.Config.Image}}' dispand-runner)" = "ghcr.io/polystartup/dispand-runner:sha-late" ]

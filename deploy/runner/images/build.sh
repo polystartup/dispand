@@ -12,8 +12,8 @@ trap 'rm -rf "$work"' EXIT
 
 base=https://cloud-images.ubuntu.com/releases/noble/release
 img=ubuntu-24.04-server-cloudimg-amd64.img
-curl -fsSL -o "$work/$img" "$base/$img"
-curl -fsSL -o "$work/SHA256SUMS" "$base/SHA256SUMS"
+curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$img" "$base/$img"
+curl -fsSL --proto '=https' --tlsv1.2 -o "$work/SHA256SUMS" "$base/SHA256SUMS"
 (cd "$work" && grep " \*$img\$" SHA256SUMS | sha256sum -c -)
 
 qemu-img convert -O qcow2 "$work/$img" "$work/runner.qcow2"

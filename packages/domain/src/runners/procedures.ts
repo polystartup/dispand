@@ -8,27 +8,50 @@ import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
+import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
 import { createRunner, revokeRunner } from "./pairing.ts";
+import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { workspacePlugin, workspaceSkills } from "./workspace-plugin.ts";
 import { message } from "../messages/index.ts";
 
 const Name = z.string().trim().min(1).max(100);
 
+/**
+ * How a manager sets up a machine before its runner exists: the command that pairs the container
+ * runner with this server there (it asks for the code, which never goes in a command line), and the
+ * runner image to run, built from this server's commit, with the commit of the setup files. The
+ * pairing code comes from `create`, once the machine is up: it expires 15 minutes after.
+ */
+function setupOf(context: { auth: Auth; commit?: string }) {
+  // `ref`: where the setup files are read, the same commit as the image, so neither moves with `main`.
+  return { pairCommand: pairCommand(context.auth.options.baseURL), image: runnerImage(context.commit), ref: context.commit ?? "main" };
+}
+
+const setup = managerProcedure.handler(({ context }) => setupOf(context));
+
+/** A new runner: its pairing code, only in this answer, to the manager who created it, with its setup (`setup`). */
 const create = managerProcedure.input(z.object({ name: Name })).handler(async ({ input, context }) => {
   const { runnerId, pairingCode } = await createRunner(context.db, context.actorId, input.name, context.access);
-  const server = context.auth.options.baseURL;
-  // The code goes in the environment, never in an argv another local user could read in `ps`.
-  const installCommand = `curl -fsSL ${server}/runner/install.sh | DISPAND_PAIRING_CODE=${pairingCode} sh -s -- --server ${server}`;
-  return { runnerId, pairingCode, installCommand };
+  return { runnerId, pairingCode, ...setupOf(context) };
 });
 
 /**
- * The workspace's live runners, each with its status as this process's hub sees it: online,
- * outdated (too old to connect, with the command that updates it) or offline, and the protocol it
- * last connected with or was refused for as too old (null if neither). Only the workspace's own runners are asked about.
+ * A runner's kind, from its stored row: the container runner reports `sandboxed` at each hello. A
+ * runner without it is the bare install only if its last hello was at this protocol (older ones
+ * never reported it); any other (never connected, or older) is of unknown kind, never taken as bare.
  */
-export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: Auth; access: { workspaceId: string } }) {
+export function runnerKind(row: { clis: { sandboxed?: boolean }; protocolVersion: number | null }): "container" | "bare" | "unknown" {
+  if (row.clis.sandboxed) return "container";
+  return row.protocolVersion === PROTOCOL_VERSION ? "bare" : "unknown";
+}
+
+/**
+ * The workspace's live runners, each with its status as this process's hub sees it: online,
+ * outdated (refused for another protocol, with what to run instead) or offline, and the protocol it
+ * last connected with or was refused for (null if neither). Only the workspace's own runners are asked about.
+ */
+export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: Auth; access: { workspaceId: string }; commit?: string }) {
   const rows = await context.db
     .select({
       id: runnersTable.id,
@@ -42,15 +65,26 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
     .orderBy(asc(runnersTable.createdAt), asc(runnersTable.id));
-  // An outdated runner can't connect (the hub answers 426) until it is updated in place: its config and token stay.
+  // An outdated runner can't connect (the hub answers 426, or 400 to one ahead of it) until it runs
+  // this server's build, updated in place: its config and token stay. The container runner pulls the
+  // image built from this server's commit; the bare install installs the build this server serves.
+  const update = imageUpdate(context.commit);
   const updateCommand = `curl -fsSL ${context.auth.options.baseURL}/runner/install.sh | sh -s -- --update`;
   return Promise.all(
     rows.map(async ({ protocolVersion, ...row }) => {
-      const r = { ...row, runnerUpdate: await context.hub.updates.status(row.id) };
+      const r = { ...row, kind: runnerKind({ clis: row.clis, protocolVersion }), runnerUpdate: await context.hub.updates.status(row.id) };
       const runner = context.hub.isOnline(r.id)
         ? { ...r, status: "online" as const }
-        : protocolVersion !== null && protocolVersion < PROTOCOL_VERSION
-          ? { ...r, status: "outdated" as const, updateCommand }
+        : protocolVersion !== null && protocolVersion !== PROTOCOL_VERSION
+          ? {
+              ...r,
+              status: "outdated" as const,
+              ahead: protocolVersion > PROTOCOL_VERSION,
+              imageUpdate: update,
+              // An outdated runner is never known to be bare (that takes a hello at this protocol): one
+              // of unknown kind gets both ways.
+              ...(r.kind === "container" ? {} : { updateCommand }),
+            }
           : { ...r, status: "offline" as const };
       return { runner, protocolVersion };
     }),
@@ -124,4 +158,17 @@ const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() }))
   if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
 });
 
-export const runners = { create, list, update, revoke, plugins, workspacePlugin, workspaceSkills, installUpdate, refreshClis, ...subscriptionProcedures };
+export const runners = {
+  setup,
+  create,
+  list,
+  update,
+  revoke,
+  plugins,
+  workspacePlugin,
+  workspaceSkills,
+  installUpdate,
+  refreshClis,
+  ...subscriptionProcedures,
+  ...moveProcedures,
+};

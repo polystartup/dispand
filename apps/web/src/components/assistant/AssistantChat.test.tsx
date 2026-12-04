@@ -11,7 +11,8 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
 const { agentDetail, attachment, chatDef, cliHarness, cloudHarness, runRow, toolEntry, triggerRow } = await import("../../test/fixtures.ts");
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+// The harness form reads the tab's workspace (`lib/workspace.tsx`), whose search middleware is made as it loads.
+vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children, retainSearchParams: () => () => ({}) }));
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { I18nextProvider } = await import("react-i18next");

@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { fileInput, parseArgs, type ChatFile, type ChatItem, type ClientDeps, type ClientHarness, type ModelClient, type ModelTurn } from "./model-client.ts";
+import { capRefused, outputCap, promptTooLong } from "./models.ts";
 import { openAIClient } from "./openai-responses.ts";
 
 type Message = OpenAI.Chat.ChatCompletionMessageParam;
@@ -8,15 +9,24 @@ type Assistant = OpenAI.Chat.ChatCompletionAssistantMessageParam;
 // Chat Completions on any OpenAI-compatible server (base URL required, key optional). The
 // assistant message is rebuilt from the stream and replayed as such.
 
-// The servers that refused `stream_options` (some strict gateways do), by base URL and model: asked without it from then on, as a client is made per call.
+// The servers that refused `stream_options` (some strict gateways do), or a default output cap, by
+// base URL and model: asked without it from then on, as a client is made per call. And those that
+// take the cap only as `max_completion_tokens` (OpenAI's newer models): sent it so, still bounded.
 const refusesUsage = new Set<string>();
+const refusesCap = new Set<string>();
+const completionCap = new Set<string>();
+
+/** How a request sends its output cap: as `max_tokens`, as `max_completion_tokens`, or not at all. */
+type CapField = "max_tokens" | "max_completion_tokens" | null;
 
 export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClient {
   const client = openAIClient(h, h.baseUrl ?? "", deps);
   const server = JSON.stringify([h.baseUrl ?? "", h.model]);
+  // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
+  const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText }) {
-      const create = (withUsage: boolean) =>
+    async turn({ system, items, tools, signal, onText, onUsage }) {
+      const create = (withUsage: boolean, field: CapField) =>
         client.chat.completions.create(
           {
             model: h.model,
@@ -27,17 +37,36 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
               ? { tools: tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })) }
               : {}),
             ...(h.temperature !== undefined ? { temperature: h.temperature } : {}),
-            ...(h.maxTokens ? { max_tokens: h.maxTokens } : {}),
+            ...(field === "max_tokens" ? { max_tokens: cap } : field === "max_completion_tokens" ? { max_completion_tokens: cap } : {}),
           },
           { signal },
         );
       // Retried on what this request sent: another turn may have learned of the refusal meanwhile.
-      const withUsage = !refusesUsage.has(server);
-      const stream = await create(withUsage).catch((err: unknown) => {
-        if (!withUsage || !(err instanceof OpenAI.APIError) || err.status !== 400 || !/stream_options|include_usage/i.test(err.message)) throw err;
-        refusesUsage.add(server);
-        return create(false);
-      });
+      const send = (withUsage: boolean, field: CapField): Promise<Awaited<ReturnType<typeof create>>> =>
+        create(withUsage, field).catch((err: unknown) => {
+          if (!(err instanceof OpenAI.APIError)) throw err;
+          if (withUsage && err.status === 400 && /stream_options|include_usage/i.test(err.message)) {
+            refusesUsage.add(server);
+            return send(false, field);
+          }
+          if (field === "max_tokens" && err.status === 400 && /max_completion_tokens/.test(err.message)) {
+            completionCap.add(server);
+            return send(withUsage, "max_completion_tokens");
+          }
+          // A prompt too long with a default cap: asked once more without it, for this call only.
+          // Prompt and cap together passed the model's context, so what it may write is less than the cap.
+          if (field && !h.maxTokens && promptTooLong(err)) return send(withUsage, null);
+          // A default cap past the model's own most: asked again without it, the model's own most
+          // keeping the answer within what was reserved; a harness's own stays.
+          if (field && !h.maxTokens && capRefused(err)) {
+            refusesCap.add(server);
+            return send(withUsage, null);
+          }
+          throw err;
+        });
+      const field: CapField =
+        cap === undefined || (refusesCap.has(server) && !h.maxTokens) ? null : completionCap.has(server) ? "max_completion_tokens" : "max_tokens";
+      const stream = await send(!refusesUsage.has(server), field);
       let text = "";
       let refusal = "";
       let finish: string | null = null;
@@ -45,8 +74,10 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       const calls: { id: string; name: string; arguments: string }[] = [];
       for await (const chunk of stream) {
         // The last chunk, with no choice, carries the counts.
-        if (chunk.usage)
+        if (chunk.usage) {
           usage = { input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens, cacheRead: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0 };
+          onUsage?.(usage);
+        }
         const choice = chunk.choices[0];
         if (!choice) continue;
         const { delta } = choice;

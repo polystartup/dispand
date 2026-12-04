@@ -94,7 +94,7 @@ Resources:
                   apt-get update
                   apt-get install -y --no-install-recommends ca-certificates curl
                   install -m 0755 -d /etc/apt/keyrings
-                  curl -fsSL "$2" -o "/etc/apt/keyrings/$1.asc"
+                  curl -fsSL --proto '=https' --tlsv1.2 "$2" -o "/etc/apt/keyrings/$1.asc"
                   echo "deb [arch=$arch signed-by=/etc/apt/keyrings/$1.asc] $3" >"/etc/apt/sources.list.d/$1.list"
                   apt-get update
                 }
@@ -120,6 +120,12 @@ Resources:
                 # worker per conversation; its state (pairing, CLI logins, model keys) is the dispand-runner
                 # volume.
                 if ! docker container inspect dispand-runner >/dev/null 2>&1; then
+                  # Dispand is published a few minutes before the runner image it names: wait up to 5 minutes
+                  # for an image that isn't here yet (`docker run` below fails if it never comes).
+                  for _ in $(seq 30); do
+                    { docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null; } && break
+                    sleep 10
+                  done
                   docker run -d --name dispand-runner --restart always \
                     -v dispand-runner:/var/lib/dispand-runner \
                     -v /var/run/docker.sock:/var/run/docker.sock \

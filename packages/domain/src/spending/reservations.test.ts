@@ -1,0 +1,284 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agents, audit, harnesses, modelPrices, runs, spending, spendingLimits, spendingReservations, stepRuns } from "../db/schema.ts";
+import type { ToolCaller } from "../cloud/runner.ts";
+import { fakeModel, say, type Script } from "../cloud/test-model.ts";
+import { createEngine } from "../engine/cli-harness.ts";
+import type { Engine } from "../engine/engine.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, recordingDb } from "../runners/test-support.ts";
+import { budgetHolds, workspaceMonth } from "./holds.ts";
+import { recordCall } from "./ledger.ts";
+import { decide, type Gate, jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
+
+type Context = Awaited<ReturnType<typeof ownerContext>>;
+
+const tools: ToolCaller = {
+  specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+  call: async () => ({ text: "ok", isError: false }),
+};
+
+/** A model call of 100,000 input tokens that asks for one more tool call. */
+const paid: Script = () => ({ toolCalls: [{ id: `c_${Math.random()}`, name: "Tool", args: {} }], usage: { input: 100_000, output: 0 } });
+
+/** A workspace with a cloud harness whose model `m` costs `dollars` per million tokens of every kind, and a budget of `cents` a month (none: the default). */
+async function workspace(dollars: number, cents?: number, context?: Context) {
+  context ??= await ownerContext();
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  const rate = dollars * 1e6;
+  await context.db
+    .insert(modelPrices)
+    .values({ harnessId: harness.id, model: "m", inputMicros: rate, outputMicros: rate, cacheReadMicros: rate, cacheWriteMicros: rate });
+  if (cents !== undefined)
+    await context.db
+      .insert(spendingLimits)
+      .values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: cents });
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
+  return { context, harness: { id: harness.id, kind: "openai-compatible" as const }, agent };
+}
+
+/** A running run of `agentId` (a Job, or a workflow run's) with a step `step_<id>` on the harness. */
+async function step(context: Context, agentId: string, harnessId: string, id: string, run: Partial<typeof runs.$inferInsert> = {}) {
+  await context.db
+    .insert(runs)
+    .values({ id: `run_${id}`, workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, agentId, status: "running", ...run });
+  await context.db.insert(stepRuns).values({ id: `step_${id}`, runId: run.id ?? `run_${id}`, nodeId: id, status: "running", harnessId });
+  return `step_${id}`;
+}
+
+const gate = (context: Context, stepId: string, worst: number, connection: string) => context.db.transaction((tx) => decide(tx, stepId, worst, connection));
+const reserved = (g: Gate) => (g.kind === "go" ? g.ids : []);
+/** A call of `step` billed at `tokens` input tokens, settling `reservation`. */
+const bill = (context: Context, harness: { id: string; kind: "openai-compatible" }, stepRunId: string, tokens: number, reservation: string[] | null) =>
+  recordCall(context.db, { stepRunId, at: new Date(), harness, model: "m", usage: { input: tokens, output: 0 }, reservation });
+const settled = async (context: Context) =>
+  (await context.db.select({ micros: spending.settledMicros }).from(spending).where(eq(spending.scope, "workspace")))[0]?.micros;
+
+test("reservations › two calls on two connections can't pass a budget together", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const a = await step(context, agent.id, harness.id, "a");
+  const b = await step(context, agent.id, harness.id, "b");
+  // $0.10: room for one worst case of $0.06, not two.
+  const gates = await Promise.all([gate(context, a, 60_000, "cloud_1"), gate(context, b, 60_000, "cloud_2")]);
+  expect(gates.map((g) => g.kind).sort()).toEqual(["go", "wait"]);
+  expect(await context.db.select({ micros: spendingReservations.micros }).from(spendingReservations)).toEqual([{ micros: 60_000 }]);
+});
+
+test("reservations › a call that bills past its reservation passes the limit by that difference only", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const a = await step(context, agent.id, harness.id, "a");
+  const b = await step(context, agent.id, harness.id, "b");
+  const first = reserved(await gate(context, a, 50_000, "cloud_1"));
+  const second = reserved(await gate(context, b, 50_000, "cloud_1"));
+  expect([first.length, second.length]).toEqual([1, 1]);
+  // The first bills $0.02 past what it reserved; the second what it reserved.
+  await bill(context, harness, a, 70_000, first);
+  await bill(context, harness, b, 50_000, second);
+  expect(await settled(context)).toBe(120_000);
+  expect(await context.db.select().from(spendingReservations)).toEqual([]);
+  expect(await gate(context, a, 1, "cloud_1")).toEqual({
+    kind: "held",
+    hold: "budget",
+    need: 1,
+    by: { scope: "workspace", budget: { cents: 10, period: "month" } },
+  });
+});
+
+test("reservations › a call blocked only by other calls' reservations runs once they settle, after a settle on another connection too", async () => {
+  const { context, harness, agent } = await workspace(1, 3);
+  const model = fakeModel(say("Done."));
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  // Another replica's call holds $0.02 of the $0.03: this one's worst case, its 16,000-token cap and its input, doesn't fit beside it.
+  const other = reserved(await gate(context, await step(context, agent.id, harness.id, "other"), 20_000, "cloud_other"));
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: agent.id, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: { ...context, engine } },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: { ...context, engine } });
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  expect(model.inputs).toHaveLength(0);
+  const [waiting] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(waiting!.pendingAction?.paused).toBeUndefined();
+  // Repointed meanwhile: the call that waited goes to where the harness now points.
+  await context.db.update(harnesses).set({ baseUrl: "https://moved.test/v1" }).where(eq(harnesses.id, harness.id));
+  // Settled there, which wakes nothing here: the waiting call asks again on its timer.
+  await bill(context, harness, "step_other", 1_000, other);
+  await vi.waitFor(async () => expect((await context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"), {
+    timeout: 5_000,
+  });
+  expect(await context.db.select().from(spendingReservations)).toEqual([]);
+  expect(model.harnesses.map((h) => h.baseUrl)).toEqual(["https://moved.test/v1"]);
+});
+
+test("reservations › a step held for its own next call holds only itself, after a reset too", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const big = await step(context, agent.id, harness.id, "big");
+  const small = await step(context, agent.id, harness.id, "small");
+  // A call that could cost $0.20, more than the whole $0.10: held, and still held in a new month.
+  expect(await gate(context, big, 200_000, "cloud_1")).toMatchObject({ kind: "held", hold: "budget", need: 200_000, by: { scope: "workspace" } });
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "deliver", paused: "budget", need: 200_000 } })
+    .where(eq(stepRuns.id, big));
+  expect(await budgetHolds(context.db, big)).toBe("budget");
+  expect(await budgetHolds(context.db, small)).toBeNull();
+  expect((await gate(context, small, 10_000, "cloud_1")).kind).toBe("go");
+  // Told as reached: what it settled leaves no room for the call it holds.
+  expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, need: 200_000 });
+});
+
+test("reservations › a dead call's reservation is released by the tick", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  const a = await step(context, agent.id, harness.id, "a");
+  await gate(context, a, 60_000, "cloud_dead");
+  const fresh = reserved(await gate(context, a, 10_000, "cloud_live"));
+  await context.db
+    .update(spendingReservations)
+    .set({ createdAt: new Date(Date.now() - RESERVATION_TTL_MS - 60_000) })
+    .where(eq(spendingReservations.connection, "cloud_dead"));
+  await new Scheduler(context.db, engine).tick();
+  expect(await context.db.select({ id: spendingReservations.id }).from(spendingReservations)).toEqual(fresh.map((id) => ({ id })));
+});
+
+test("reservations › the gate locks its spending row after its run's and step's, and gives back the slot before it", { tags: ["pglite-only"] }, async () => {
+  const owner = await ownerContext();
+  const { db, statements } = await recordingDb(owner.db);
+  const context = { ...owner, db };
+  const { harness, agent } = await workspace(1, 10, context);
+  const engine = createEngine(db, context.hub, context.secrets, context.dataEvents, { tools });
+  onTestFinished(() => engine.stop());
+  await step(context, agent.id, harness.id, "a");
+  await db.update(stepRuns).set({ sessionId: "cloud_session", runnerId: "cloud", working: true }).where(eq(stepRuns.id, "step_a"));
+  // Two calls: one that fits, one that the budget holds.
+  for (const worst of [10_000, 200_000]) {
+    statements.length = 0;
+    await engine.reserveCall("cloud_session", worst, "cloud_1");
+    // A held call's budget is told reached once its transaction commits, in a transaction of its own.
+    await engine.idle();
+    const locks = statements.flatMap((q) => {
+      const table =
+        /^(?:update|insert into|delete from) "(\w+)"/.exec(q)?.[1] ?? /^select .* from "(\w+)".* for (?:update|share|no key update|key share)/s.exec(q)?.[1];
+      return table ? [table] : [];
+    });
+    // A held call is decided again in a transaction of its own, which begins with its run's lock.
+    const locked = locks.slice(
+      Math.max(
+        0,
+        locks.findIndex((t) => t === "roots" || t === "runs"),
+      ),
+    );
+    const firstSpending = locked.indexOf("spending");
+    expect(firstSpending, String(worst)).toBeGreaterThan(-1);
+    expect(
+      locked.slice(firstSpending).filter((t) => ["runs", "roots", "step_runs"].includes(t) || t.startsWith("harness")),
+      String(worst),
+    ).toEqual([]);
+  }
+});
+
+/** A Job of the agent, started from a button trigger, on an engine with `model`. */
+async function startJob(context: Context, agentId: string, model: ReturnType<typeof fakeModel>) {
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  const withEngine = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: withEngine },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
+  return { engine, runId, context: withEngine };
+}
+
+const jobStep = async (engine: Engine, runId: string) => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+
+test("job limit › a Job pauses before a call that could pass $5, and a reset doesn't release it; raising the default lets it go on", async () => {
+  // $10 per million tokens: each call costs $1, and the next one's worst case is its 16,000-token cap, $0.16, and its input.
+  const { context, agent } = await workspace(10);
+  const model = fakeModel(paid, paid, paid, paid, paid, paid, say("Done."));
+  const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
+  await vi.waitFor(async () => expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit"));
+  await engine.idle();
+  expect(model.inputs).toHaveLength(5);
+  expect((await jobStep(engine, runId)).working).toBe(false);
+  const rows = await engine.db
+    .select({ action: audit.action, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.jobId, runId)));
+  expect(rows.filter((r) => r.action === "job.paused" || r.action === "budget.jobLimitReached")).toEqual([
+    { action: "job.paused", details: { reason: "jobLimit", scope: "job", limit: 500, spent: 500 } },
+    { action: "budget.jobLimitReached", details: { scope: "job", limit: 500, spent: 500, reserve: 17 } },
+  ]);
+
+  // A new month: the workspace's budget resets, the Job's limit doesn't.
+  await engine.db.update(spending).set({ periodStart: new Date("2020-01-01T00:00:00Z"), periodEnd: new Date("2020-02-01T00:00:00Z") });
+  expect(await engine.releaseBudgets()).toBe(0);
+  expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit");
+
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context: withEngine });
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+  expect(model.inputs).toHaveLength(7);
+});
+
+test("job limit › a Job held for a model with no price goes on once a manager prices it", async () => {
+  const context = await ownerContext();
+  // No price: counted at the dearest list rates, so a 30,000-token cap alone could pass $5.
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "", maxTokens: 30_000 } as never,
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
+  const model = fakeModel(say("Done."));
+  const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
+  await vi.waitFor(async () => expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit"));
+  expect(model.inputs).toHaveLength(0);
+  await call(
+    router.spending.setPrice,
+    { harnessId: harness.id, model: "m", price: { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 } },
+    { context: withEngine },
+  );
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+  expect(model.inputs).toHaveLength(1);
+});
+
+test("job limit › a chat, a person's Stem's Job and a step on a person's own subscription have no limit per Job", async () => {
+  const { context, harness, agent } = await workspace(1);
+  const stem = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context });
+  await context.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, stem.id));
+  const job = await step(context, agent.id, harness.id, "job");
+  const chat = await step(context, agent.id, harness.id, "chat");
+  await context.db
+    .update(stepRuns)
+    .set({ start: { prompt: "", interactive: true } as never })
+    .where(eq(stepRuns.id, chat));
+  const stemJob = await step(context, stem.id, harness.id, "stem");
+  const personal = await step(context, agent.id, harness.id, "personal");
+  await context.db
+    .update(stepRuns)
+    .set({ placement: { kind: "personal" } as never })
+    .where(eq(stepRuns.id, personal));
+  expect(await jobLimitOf(context.db, job)).toEqual({ limitMicros: 5_000_000, spentMicros: 0 });
+  for (const free of [chat, stemJob, personal]) expect(await jobLimitOf(context.db, free), free).toBeNull();
+});
+
+test("job limit › in a workflow run, each agent step has its own limit, and the second starts at $0", async () => {
+  const { context, harness, agent } = await workspace(1);
+  const first = await step(context, agent.id, harness.id, "first", { source: "workflow", agentId: null });
+  await context.db.insert(stepRuns).values({ id: "step_second", runId: "run_first", nodeId: "second", status: "running", harnessId: harness.id });
+  await bill(context, harness, first, 5_000_000, null);
+  expect(await jobLimitOf(context.db, first)).toEqual({ limitMicros: 5_000_000, spentMicros: 5_000_000 });
+  expect(await jobLimitOf(context.db, "step_second")).toEqual({ limitMicros: 5_000_000, spentMicros: 0 });
+  expect(await gate(context, first, 1, "cloud_1")).toEqual({ kind: "held", hold: "jobLimit", need: 1 });
+  expect((await gate(context, "step_second", 1, "cloud_1")).kind).toBe("go");
+});

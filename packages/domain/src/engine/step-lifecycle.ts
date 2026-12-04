@@ -15,7 +15,7 @@ import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
 import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
-import { defOf, expectRunLocked, release } from "./step-rows.ts";
+import { defOf, expectRunLocked, noHold, release } from "./step-rows.ts";
 import { continuationNode, type Out, runView, type StepRow, stepView } from "./views.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
@@ -28,6 +28,7 @@ export const OPEN_STEP: StepStatus[] = ["pending", "running", "waiting"];
 
 /** No turn under way, none to interrupt, no input a turn start would confirm. */
 const NO_TURN = { turnId: null, interruptible: false, interruptAfterPosition: null, codexInputId: null };
+
 /** Nothing of the former session carries over: its start, its events and its slot are the new one's to get. */
 const NEW_SESSION = {
   ...NO_TURN,
@@ -187,6 +188,35 @@ export async function followHarness(
   return row;
 }
 
+/** A session whose runner never got its start: none was written, and no event of it came (`reconcile` takes one that came as written). */
+export const startUnseen = and(isNull(stepRuns.startDeliveredAt), isNull(stepRuns.cliSessionId), isNull(stepRuns.lastActivityAt))!;
+
+/**
+ * A session its runner never got the start of (`startUnseen`), whose harness has moved since
+ * (`movedRunner`): it is opened again on `runnerId`, pending with nothing of that session, and keeps
+ * its slot, its place in the queue and what it waits to do, so it starts there as soon as it is
+ * opened (`take`), or when it is handed a slot, as it would have where it was. A Job's token is
+ * replaced, as a chat's that follows its harness is: a start written just before a crash may have
+ * reached the runner it leaves.
+ */
+export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out: Out[], secrets?: SecretBox): Promise<StepRow> {
+  expectRunLocked(tx, step.runId);
+  const [run] = await tx.select({ tokenHash: runs.tokenHash }).from(runs).where(eq(runs.id, step.runId));
+  if (secrets && run?.tokenHash) {
+    const token = issueJobToken(secrets, step.runId);
+    await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+  }
+  const { working, queuedAt, queueClass, pendingAction } = step;
+  const [row] = await tx
+    .update(stepRuns)
+    .set({ ...freshSession(runnerId), working, queuedAt, queueClass, pendingAction })
+    .where(eq(stepRuns.id, step.id))
+    .returning();
+  out.push({ type: "step", step: stepView(row!) });
+  spanEvent("engine.follow", { "dispand.job.id": step.runId, "dispand.step.id": step.id, "dispand.runner.id": runnerId });
+  return row!;
+}
+
 /** The harness said the step's transcript can't resume: its next session starts fresh (`reopen`). */
 export async function transcriptGone(tx: Tx, step: StepRow) {
   await tx.update(stepRuns).set({ cliSessionId: null }).where(eq(stepRuns.id, step.id));
@@ -202,7 +232,7 @@ export async function endStep(
   expectRunLocked(tx, step.runId);
   const [row] = await tx
     .update(stepRuns)
-    .set({ ...NO_TURN, ...end, turnStatus: "idle", finishedAt: new Date() })
+    .set({ ...NO_TURN, ...end, turnStatus: "idle", finishedAt: new Date(), pendingAction: noHold })
     .where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, OPEN_STEP)))
     .returning();
   if (row) out.push({ type: "step", step: stepView(row) });

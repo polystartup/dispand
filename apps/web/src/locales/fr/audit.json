@@ -1,6 +1,6 @@
 {
   "title": "Audit",
-  "subtitle": "Ce que vos agents ont fait, quand, et comment cela s’est terminé. Des ids, des noms et des nombres seulement : jamais ce qu’ils ont lu ou écrit.",
+  "subtitle": "Ce que vos agents ont fait, quand, et comment cela s’est terminé. Des ids, des noms, des nombres et des montants seulement : jamais ce qu’ils ont lu ou écrit.",
   "failed": "Impossible de charger l’Audit.",
   "emptyTitle": "Rien d’enregistré pour l’instant",
   "emptyText": "Ce que font vos agents apparaît ici.",
@@ -14,7 +14,8 @@
     "unattended": "Un agent, sans personne",
     "deletedAgent": "Un agent supprimé",
     "anAgent": "Un agent",
-    "itsJob": "son Job"
+    "itsJob": "son Job",
+    "stem": "Un Stem"
   },
   "trace": {
     "label": "Trace",
@@ -26,6 +27,9 @@
       "queued": "Job mis en file pour son harnais",
       "grantIssued": "Job autorisé sur l'abonnement de son abonné",
       "paused": "Job en pause : son abonnement ne peut pas être utilisé",
+      "paused_budget": "Job en pause : un budget est atteint",
+      "paused_jobLimit": "Job en pause : sa limite par Job est atteinte",
+      "paused_stem": "Job d’un Stem en pause : son budget est atteint",
       "started": "Job démarré",
       "turn": "Activité du tour du Job modifiée",
       "turnInterrupt": "Arrêt demandé pour une réponse du Job",
@@ -58,7 +62,8 @@
       "call": "Outil Dispand appelé"
     },
     "tool": {
-      "call": "Action d’outil appelée"
+      "call": "Action d’outil appelée",
+      "moved": "Outil de runner déplacé vers un autre runner"
     },
     "poll": {
       "run": "Outil interrogé",
@@ -80,6 +85,7 @@
       "renamed": "Espace de travail renommé",
       "runnerRegistered": "Runner enregistré",
       "runnerRevoked": "Runner révoqué",
+      "harnessMoved": "Harnais déplacé vers un autre runner",
       "subscriptionEnrolled": "Abonnement personnel enrôlé",
       "subscriptionEnded": "Abonnement personnel terminé",
       "invited": "Invitation à l’espace de travail créée",
@@ -97,6 +103,20 @@
     },
     "profile": {
       "updated": "Profil mis à jour"
+    },
+    "budget": {
+      "set": "Réglage des dépenses modifié",
+      "warned": "80 % du budget de l’espace de travail dépensés",
+      "reached": "Budget atteint",
+      "reached_stem": "Un Stem a atteint son budget",
+      "answered": "Élément de budget répondu",
+      "answered_stem": "Élément de budget d’un Stem répondu",
+      "stopped": "Travail en pause arrêté ou abandonné",
+      "stopped_stem": "Travail en pause d’un Stem arrêté",
+      "resumed": "Le travail en pause a repris",
+      "resumed_stem": "Le travail en pause d’un Stem a repris",
+      "jobLimitReached": "Job arrivé à sa limite par Job",
+      "jobLimitAnswered": "Limite par Job répondue"
     }
   },
   "resource": {
@@ -118,7 +138,8 @@
     "memory": "Mémoire",
     "artifact": "Artefact",
     "workspace": "Espace de travail",
-    "user": "Personne"
+    "user": "Personne",
+    "budget": "Budget"
   },
   "detail": {
     "agentId": "Id de l’agent",
@@ -170,7 +191,30 @@
     "to": "Sollicité",
     "hop": "Étape",
     "from": "De",
-    "hops": "Personnes sollicitées"
+    "hops": "Personnes sollicitées",
+    "limit": "Limite",
+    "spent": "Dépensé",
+    "subscriptionUse": "Dont usage d’abonnement",
+    "before": "Avant",
+    "after": "Après",
+    "topUp": "Complément",
+    "reserve": "Prochain appel jusqu’à",
+    "inputPrice": "Prix en entrée",
+    "outputPrice": "Prix en sortie",
+    "cacheReadPrice": "Prix de lecture du cache",
+    "cacheWritePrice": "Prix d’écriture du cache",
+    "inputPriceBefore": "Prix en entrée avant",
+    "outputPriceBefore": "Prix en sortie avant",
+    "cacheReadPriceBefore": "Prix de lecture du cache avant",
+    "cacheWritePriceBefore": "Prix d’écriture du cache avant",
+    "model": "Modèle",
+    "setting": "Réglage",
+    "period": "Période",
+    "timeZone": "Fuseau horaire",
+    "timeZoneBefore": "Fuseau horaire avant",
+    "why": "Reprise après",
+    "answer": "Réponse",
+    "via": "Par"
   },
   "filters": {
     "label": "Filtrer l’audit",
@@ -202,7 +246,8 @@
     "memory": "Écritures en mémoire",
     "plugin": "Changements de plugins",
     "workspace": "Accès à l’espace de travail",
-    "profile": "Profil"
+    "profile": "Profil",
+    "budget": "Budgets"
   },
   "openInAudit": "Ouvrir dans l’audit"
 }

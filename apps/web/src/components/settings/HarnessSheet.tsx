@@ -14,6 +14,9 @@ import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
 import { FormField } from "./parts.tsx";
 
 export type Runner = Awaited<ReturnType<typeof api.runners.list>>[number];
+
+/** Where a runner allows bypass mode: the container runner's config is in its container. */
+const BYPASS_HINT = { container: "sheet.bypassHintContainer", bare: "sheet.bypassHint", unknown: "sheet.bypassHintEither" } as const;
 export type Harness = Awaited<ReturnType<typeof api.harnesses.list>>[number];
 type CliHarness = Extract<Harness, { type: "cli" }>;
 
@@ -253,7 +256,7 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
           <FormField
             label={t("sheet.permissions")}
             htmlFor="harness-permissions"
-            hint={permissionMode === "bypassPermissions" ? t("sheet.bypassHint") : undefined}
+            hint={permissionMode === "bypassPermissions" ? t(BYPASS_HINT[runner?.kind ?? "unknown"]) : undefined}
           >
             <Select value={permissionMode} onValueChange={(v) => setPermissionMode(v as PermissionMode)}>
               <SelectTrigger id="harness-permissions" className="w-full">

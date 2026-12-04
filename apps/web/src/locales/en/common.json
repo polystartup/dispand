@@ -20,6 +20,9 @@
     "kb": "{{size}} KB",
     "mb": "{{size}} MB"
   },
+  "money": {
+    "underCent": "less than {{amount}}"
+  },
   "loading": "Loading…",
   "status": {
     "pending": "pending",

@@ -26,6 +26,7 @@ import { failure, Told } from "./failure.ts";
 import { fallbackPackages, nativeSkillAliases, resolveSkillAlias } from "./native-skills.ts";
 import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
+import { usageStore } from "./usage.ts";
 import { copyAttachments } from "./attachments.ts";
 import { NATIVE_PLUGINS, type Sandbox, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
@@ -149,6 +150,7 @@ export class Sessions {
   private readonly emit: Emit;
   private readonly options: SessionsOptions;
   private readonly resumes: ResumeMap;
+  private readonly usage: ReturnType<typeof usageStore>;
   /** Bumped by `stopAll`, with its message: a start that was still preparing when it ran never launches. */
   private stops = 0;
   private shuttingDown = false;
@@ -172,6 +174,8 @@ export class Sessions {
     this.emit = emit;
     this.options = options;
     this.resumes = new ResumeMap(options.resumeMap);
+    // Beside the resume map: what each Claude Code session reported, which a resume's totals hold again.
+    this.usage = usageStore(join(dirname(options.resumeMap), "usage"));
   }
 
   /** Sessions already told "not running" on this connection, so a stream of messages is one event. */
@@ -356,7 +360,9 @@ export class Sessions {
     if (!session) return msg.type === "session.stop" ? this.emit(msg.sessionId, { type: "session-ended" }) : this.notRunning(msg.sessionId);
     if (msg.type === "session.stop") {
       this.stopping.add(msg.sessionId);
-      return session.stop(STOPPED);
+      // A held session ends quietly, once its cut turn has: nothing failed, and no call's usage is lost.
+      if (!session.endHeld()) session.stop(STOPPED);
+      return;
     }
     if (msg.type === "session.permissions") {
       session.narrowPermissions?.(msg.servers);
@@ -374,7 +380,10 @@ export class Sessions {
       const outcome = session.steer ? session.steer(turnId, text) : (session.send(text), Promise.resolve("queued" as const));
       void outcome.then((outcome) => this.emit(msg.sessionId, { type: "steer-result", turnId, requestId, outcome }));
     } else if (msg.type === "session.answer") session.answer(msg.questionId, msg.answer);
-    else await session.interrupt();
+    else if (msg.hold) {
+      console.log(`dispand-runner: session ${msg.sessionId} held (${msg.hold})`);
+      await session.hold();
+    } else await session.interrupt();
   }
 
   private async start(start: SessionStart) {
@@ -688,6 +697,7 @@ export class Sessions {
               serverDirs,
               mcpServers: claudeMcp,
               ...(sessionTools ? { sessionTools } : {}),
+              usage: this.usage,
               ...jobServer,
             });
       const send = session.send.bind(session);

@@ -36,15 +36,17 @@ test("levels › a manager changes a harness another person made", async () => {
   ).resolves.toMatchObject({ name: "Renamed" });
 });
 
-test("levels › a member lists the workspace's runners, whoever registered them, and can't register, rename, revoke or update one, or install on it", async () => {
+test("levels › a member lists the workspace's runners, whoever registered them, and can't register, rename, revoke, move or update one, or install on it", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
   const pat = await personContext(owner, "pat", "member");
   expect((await call(router.runners.list, undefined, { context: pat })).map((r) => r.id)).toEqual([runnerId]);
   await expect(call(router.runners.create, { name: "Mine" }, { context: pat })).rejects.toMatchObject(forbidden);
+  await expect(call(router.runners.setup, undefined, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.update, { runnerId, name: "Renamed" }, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.revoke, { runnerId }, { context: pat })).rejects.toMatchObject(forbidden);
+  await expect(call(router.runners.move, { runnerId, targetId: runnerId }, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.installUpdate, { runnerId }, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.plugins, { runnerId, operation: { action: "list" } }, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(

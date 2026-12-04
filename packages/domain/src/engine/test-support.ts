@@ -1,7 +1,7 @@
 // Test support: one fake harness for the domain's tests. Each member takes its type from
 // `HarnessAdapter` and records into fields typed by hand, so a member added there, removed, or
 // given other parameters or results fails here.
-import type { Answer, Grant } from "@dispand/runner-protocol";
+import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
 import type { Db } from "../db/client.ts";
 import type { MessageFile } from "../db/schema.ts";
 import type { AgentAnswerer, Harness, HarnessAdapter, InterruptOutcome, StartParams } from "./harness.ts";
@@ -22,6 +22,7 @@ type Written = {
   answer: (sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer) => Promise<boolean>;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
+  holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
 };
 type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 // Fails to compile when a member of the adapter's differs from `Written`, or is added or removed.
@@ -33,6 +34,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   answer: true,
   interrupt: true,
   stop: true,
+  holdSession: true,
 };
 
 /**
@@ -51,6 +53,8 @@ export class FakeAdapter implements HarnessAdapter {
   answers: [string, string, Answer][] = [];
   /** Each interrupt: session, turn. */
   interrupts: [string, string][] = [];
+  /** Each hold: session, reason. */
+  holds: [string, HoldReason][] = [];
   /** Each stop's session, and where it runs. */
   stops: string[] = [];
   stopSources: string[] = [];
@@ -96,6 +100,7 @@ export class FakeAdapter implements HarnessAdapter {
   declare steer?: Members["steer"];
   declare interrupt?: Members["interrupt"];
   declare narrowPermissions?: Members["narrowPermissions"];
+  declare holdSession?: Members["holdSession"];
 
   /** `has`: the optional members this fake has, none by default. */
   constructor(has: Optional[] = []) {
@@ -110,6 +115,10 @@ export class FakeAdapter implements HarnessAdapter {
         return this.online ? this.interruptOutcome : "failed";
       },
       narrowPermissions: async () => this.online,
+      holdSession: async (sessionId, _source, reason) => {
+        this.holds.push([sessionId, reason]);
+        return this.online;
+      },
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }

@@ -27,8 +27,12 @@
   every change an older runner can't parse or honor; a test fails on most changes to the messages'
   schemas until `PROTOCOL_DIGEST`, beside it, is set again). An older runner is refused with 426 "update
   the runner" and its version recorded (`runners.protocol_version`; runners seen before protocol 2
-  were set to 1 by migration 0009), so `runners.list` reports it `outdated` with the command that
-  updates it in place (`install.sh --update`); any other version gets 400. `RunnerHub`
+  were set to 1 by migration 0009), so `runners.list` reports it `outdated` with what updates it in
+  place: the runner image built from the server's commit (`runners/image.ts`, `sha-<7 characters>`;
+  the build records the commit, `DISPAND_COMMIT`), pulled and run on each setup target, and, unless
+  its last hello said `sandboxed`, `install.sh --update`. A newer numeric version is recorded the same
+  way and refused with 400, so a runner ahead of its server shows as outdated too, with the same
+  image; any other version gets 400. `RunnerHub`
   (`packages/domain/src/runners/hub.ts`, one per app) hands each event to
   its handler (the engine), raises `runners.last_seq`, then acks it; seqs at or below it are
   acked and dropped. Events aren't stored by the hub: the engine keeps transcripts itself.
@@ -41,7 +45,44 @@
   the hub has handled events up to it, it calls the caught-up handler (`Engine.reconcile`),
   which resends what didn't arrive; if that fails the connection is dropped and the next
   `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
-  closes its socket; it is refused while a harness uses the runner. A workspace manager can call
+  closes its socket; it is refused while a harness uses the runner. A manager first moves the
+  runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
+  transaction locks both runner rows, refuses a target that never connected or can't run a moved
+  harness (its CLI, and what `cliProblem` asks of a start) and a source that holds a personal
+  enrollment, re-points the harnesses and writes a `workspace.harnessMoved` Audit row each. A step
+  not started yet follows its harness: a fresh start's scope is checked against the runner its
+  harness names then (`openSession`), not one a former session left on the row, which may be
+  revoked; a chat's next session follows it too. So does a session the source never got the start
+  of (no start written, no event of it: a runner that died), decided under its start claim
+  (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
+  in the queue, and starts there once the tools below have moved (not a run that has ended). Its
+  Job token is replaced, as a chat's that follows its harness is. It writes no Audit row of its own:
+  the harness's `workspace.harnessMoved` row says where it went, and its start there its
+  `job.started`. Live sessions,
+  and steps that resume one, stay where they ran until they end. The source's runner tools follow
+  (`runners/move-tools.ts`), each in a transaction of its own that locks its poll triggers first
+  (no key update), then the tool row: the order of a poll that starts a Job (its trigger, then its
+  agent) and of an agent save (its agent, then the tool). A tool moves once every agent
+  that has it runs on the target and nothing on the source still uses it: a live session that has
+  it (as `narrowSessions` reads a session's tooling), a question about it still owed, an open Job a
+  poll on it started, a poll on it with deferred items or a walk under way. The target must report
+  each tool's server (refused before anything moves otherwise). A revoked source has no harness
+  left: moving it again moves the runner tools it
+  was revoked with, whose sessions the revoke ended. A moved tool is re-pointed: its
+  actions are discovered again on the target (or, offline, once it connects: the runner tools never
+  listed on a runner are listed when its `hello` is caught up, each as `tools.refresh` lists one;
+  while its organization is refused, at its next connection or by a refresh), its Run grants reset (Off choices stay), a
+  `tool.moved` Audit row is written, and its polls start over with a baseline: no cursor,
+  watermark or item of the source's server crosses, and a page the source still answers is skipped
+  (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).
+  A session that starts on the source between the check and the write keeps the tool's server
+  until it ends, its grants reset; the move lists the tools it left, and running it again moves
+  them. A poll whose walk can't finish (its source no longer takes the token) would hold its tool
+  for good: a manager may move such a tool anyway (`abandon`), once told it drops that walk and its
+  deferred items; the Audit row says so (`outcome: poll-abandoned`). Anything else holding the tool
+  still keeps it. `runners.work` lists what is
+  still pinned to a runner, the Jobs the person may read, and tells a manager whether others remain.
+  A workspace manager can call
   `runners.refreshClis` to send a live runner a `clis.request`. Its matching `clis.replied`
   replaces the stored CLI inventory, including when the report is empty. An unasked one is
   ignored, except that one carrying `subscriptions` (the runner sends it as soon as a personal
@@ -135,6 +176,46 @@
   binding on the chosen harness, without pending or changed context, qualifies. Other states keep
   the workspace copy. Complete plugin actions affect its hooks, commands and MCP integrations too;
   the UI warns before apply. Native execution failures never retry with workspace skills.
+- **Each CLI's usage, and holds (protocol 42, `apps/runner/src/usage.ts`):** every report goes
+  out with the session's other events, through the backlog, before the end of its turn.
+  - **Claude Code:** a main-loop call counts once, by message id, from its `message_start`
+    (input, cache reads and writes, of them the 1-hour ones) and its `message_delta` (output).
+    Subagents' and the CLI's own calls (a session's title) send no frame: at each result, what
+    its cumulative `modelUsage` holds beyond what was reported goes out per model, which also
+    brings a cut call's output. Both name a model by the same id once a context suffix (`[1m]`, in
+    the totals) and a date (`-20251001`, in the frames of a model asked by its undated id, such as
+    `claude-haiku-4-5`) are taken off; a short alias (`sonnet`, `opus`, `haiku`) is resolved alike
+    in both (checked on Claude Code 2.1.332). That sum starts from a resumed transcript's saved totals, so
+    what each CLI session reported is kept in the runner's state (`usage/<CLI session>.json`,
+    never the run folder, which its agent can write) and a resume starts from it. They are saved
+    as each report goes into the backlog: a report the backlog loses (a full one, or a crash before
+    it is written) is not counted again by a resume, which we accept; so is a CLI killed before it
+    exited, whose resume restores older totals than were reported: its first new calls go uncounted. The login is
+    `plan` for a personal subscription's session, or when `accountInfo()`, asked before the first message goes, names a subscription
+    on Anthropic's own API and the init message's `apiKeySource` names no key; else `key`.
+    Frames of model `<synthetic>` count nothing.
+  - **Codex:** per thread, subagents' included, each `thread/tokenUsage/updated` counts its
+    `total` beyond the thread's last one, never `last`: the update a resume replays (a turn this
+    process didn't start, on a thread it didn't open) only sets that baseline, and a thread's first
+    update for a turn that started here counts its `last` (a subagent reloaded after a resume). The model is the
+    thread's (`thread/start` or `thread/resume`), a subagent's from its parent's
+    `subAgentActivity`. Its input holds its cached tokens, taken out of the uncached input. A
+    turn Codex ends `interrupted` reports its cut response, which Codex never does, as
+    `estimated`: its input at the thread's last response's (the context only grows); with none,
+    at the first input this runner saw for the model (Codex's own instructions and tools, which the
+    runner never sees), or what the runner sent into it (3 bytes a token) when that is more; and its
+    output from the bytes it had streamed. A turn cut while only its tools ran counts one such
+    response too: we accept that over-count (mostly cache reads), so that cutting turns over and
+    over never spends unseen. `account/read` gives the login: `plan` for a personal subscription's session or a ChatGPT account on OpenAI's own provider.
+  - **A hold** cuts the running turn (Claude Code: `interrupt()`, a turn the CLI started by itself
+    included, then each turn it had already taken is cut as it starts, and its background tasks (agents, teammates, shells), which may outlive their turn, are
+    stopped (`stopTask`), not waited for: what they used comes with the CLI's next result, or with
+    its totals on the resume, as the stop lets it exit cleanly; Codex: `turn/interrupt` of its turn and of each subagent's,
+    which may outlive it, the held end coming once all have ended). No other turn starts, and its end
+    is the `held` turn-end, never an error or the outputs reminder (with outputs accepted, the
+    result). A stop then closes the input and lets the CLI exit: the SDK's throw after the cut
+    turn's error result fails nothing, and only `session-ended` follows. A message the server
+    sent before the hold that the CLI hadn't read never reaches it.
 - **Harnesses:** a harness is `cli` (Claude Code on a runner, with a permission mode) or `cloud`
   (`anthropic`, `openai` or `openai-compatible`: base URL, model, system prompt, max tokens,
   effort, temperature for `openai-compatible` only), in `harnesses` with `type`

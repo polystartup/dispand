@@ -76,6 +76,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`call.test.ts`](packages/domain/src/platform/call.test.ts): "a table outside the Job's tables is refused like a missing one".
 - **An agent changes what agents may do only as a person approved it, write by write.**
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "every tool marked as a grant is refused without a proposal".
+- **Only a person's Stem changes the checkpoint, as that person approved it while they manage the workspace.**
+  [`checkpoint.test.ts`](packages/domain/src/platform/checkpoint.test.ts): "checkpoint › another agent with configure can't propose or make it",
+  "checkpoint › an approval by someone who no longer manages applies nothing", "checkpoint › an approved item whose before has moved applies nothing".
 - **Someone else's text goes into a prompt as data, in a block it can't close.** It binds no model: the rights above hold.
   [`prompt-data.test.ts`](packages/domain/src/engine/prompt-data.test.ts): "every Job prompt shows the values of its firing that the platform doesn't make in a block only";
   [`prompt-sites.test.ts`](packages/domain/src/engine/prompt-sites.test.ts): "every place a model session is given text is classified".

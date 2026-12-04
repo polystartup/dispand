@@ -1,4 +1,4 @@
-import type { Answer, Grant } from "@dispand/runner-protocol";
+import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { stepRuns, type MessageFile } from "../db/schema.ts";
@@ -45,6 +45,11 @@ export class RoutingAdapter implements HarnessAdapter {
 
   stop(sessionId: string, source: string): Promise<boolean> {
     return (source === CLOUD_SOURCE ? this.cloud : this.cli).stop(sessionId, source);
+  }
+
+  /** Only a runner's sessions are held so: a cloud session's turn stops before its next call (`Engine.reserveCall`). */
+  holdSession(sessionId: string, source: string, reason: HoldReason): Promise<boolean> {
+    return source === CLOUD_SOURCE ? Promise.resolve(false) : (this.cli.holdSession?.(sessionId, source, reason) ?? Promise.resolve(false));
   }
 
   async interrupt(sessionId: string, turnId: string): Promise<InterruptOutcome> {

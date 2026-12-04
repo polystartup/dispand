@@ -36,10 +36,10 @@ test("first launch: setup, the Assistant's page adds a harness and starts it, th
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
   await sheet.getByLabel("Runner name").fill("Workstation");
-  await sheet.getByRole("button", { name: "Get the install command" }).click();
-  const code = /DISPAND_PAIRING_CODE=([A-Z0-9]{8})/.exec(await sheet.getByLabel("Install command").innerText())?.[1];
+  await sheet.getByRole("button", { name: "Add the runner" }).click();
+  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
   expect(code).toBeTruthy();
-  runner = await FakeRunner.pair(page, code!.toLowerCase());
+  runner = await FakeRunner.pair(page, code.toLowerCase());
   await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });
   await sheet.getByRole("button", { name: "Create harness" }).click();
   await expect(sheet).toHaveCount(0);

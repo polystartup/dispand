@@ -15,6 +15,7 @@ import {
   Puzzle,
   Sparkles,
   Users,
+  Wallet,
   Workflow,
   Wrench,
   type LucideIcon,
@@ -30,6 +31,7 @@ import { WorkspaceSwitcherSlot } from "./WorkspaceSwitcher.tsx";
 
 const settings = [
   { to: "/settings/harnesses", label: "nav.harnesses", Icon: Cpu },
+  { to: "/settings/spending", label: "nav.spending", Icon: Wallet },
   { to: "/settings/agents", label: "nav.agents", Icon: Bot },
   { to: "/settings/skills", label: "nav.skills", Icon: Sparkles },
   { to: "/settings/tools", label: "nav.tools", Icon: Wrench },

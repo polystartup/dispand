@@ -67,9 +67,7 @@
 
   One difference, which holds nothing: reading `document.cookie` from the frame throws a `SecurityError`
   in Chromium and Firefox, and answers with an empty string in WebKit (the test sets a cookie the page reads and checks the frame gets
-  nothing). CI runs Chromium only; the two other browsers run on
-  request, locally, and a page that reloads under a navigation in them (a Vite dev server re-optimizing
-  a module) is visited again (`visit` in the spec). Not covered by any browser's policy, and not tested:
+  nothing). CI runs these checks in all three browsers. Not covered by any browser's policy, and not tested:
   WebRTC, which is why an artifact runs only after a click.
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
   owner only while no user exists, and only with the one-time code from the server's settings

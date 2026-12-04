@@ -378,16 +378,11 @@ export class RunnerHub {
     const refused = this.refusal(runner.id);
     if (refused) return (connected("refused"), refuseUpgrade(socket, refused));
     const protocol = req.headers["dispand-protocol"];
-    if (typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) && Number(protocol) < PROTOCOL_VERSION) {
-      // An older runner: Settings shows it as outdated, with the command that updates it.
-      await inScope(runner.scope, () =>
-        this.db
-          .update(runners)
-          .set({ protocolVersion: Number(protocol) })
-          .where(eq(runners.id, runner.id)),
-      );
-      connected("outdated");
-      return refuseUpgrade(socket, 426, "update the runner");
+    const version = typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) ? Number(protocol) : null;
+    if (version !== null && version !== PROTOCOL_VERSION) {
+      // An older runner, or a newer one ahead of this server: Settings shows it as outdated, with what to run.
+      await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: version }).where(eq(runners.id, runner.id)));
+      if (version < PROTOCOL_VERSION) return (connected("outdated"), refuseUpgrade(socket, 426, "update the runner"));
     }
     if (protocol !== String(PROTOCOL_VERSION)) return (connected("bad-protocol"), refuseUpgrade(socket, 400));
     let handoff: number | undefined;

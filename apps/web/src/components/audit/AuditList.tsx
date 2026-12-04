@@ -1,4 +1,4 @@
-import type { AuditDetails } from "@dispand/domain/audit/model";
+import { AUDIT_CENTS, AUDIT_PRICES, type AuditDetails } from "@dispand/domain/audit/model";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Copy } from "lucide-react";
@@ -16,12 +16,19 @@ type Row = Awaited<ReturnType<typeof api.audit.list>>["rows"][number];
 /** `at` as stored has microseconds: read to the millisecond. */
 const shownAt = (at: string) => new Date(`${at.slice(0, 23)}Z`);
 
+const CENTS = new Set<string>(AUDIT_CENTS);
+const PRICES = new Set<string>(AUDIT_PRICES);
+
+/** Which words a row's action takes: a Stem's row names no one, and a pause says what paused it. */
+const wordsFor = (row: Row) => (row.actor.type === "stem" ? "stem" : row.action === "job.paused" ? row.details.reason : undefined);
+
 function Actor({ row }: { row: Row }) {
   const { t } = useTranslation("audit");
   const agentName = useAgentName();
   if (row.actor.type === "user") return <span>{row.byYou ? t("actor.you") : (row.actorName ?? t("actor.formerMember"))}</span>;
   const agent = row.actorAgentId ? (row.agentName ? agentName({ name: row.agentName, builtIn: row.agentBuiltIn }) : t("actor.deletedAgent")) : null;
   if (row.actor.type === "scheduler") return <span>{t("actor.scheduler")}</span>;
+  if (row.actor.type === "stem") return <span>{t("actor.stem")}</span>;
   // An agent's unattended work (a trigger's firing, a poll): the agent itself.
   if (row.actor.type === "agent") return <span>{agent ?? t("actor.deletedAgent")}</span>;
   return (
@@ -67,6 +74,15 @@ function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null
 export function AuditList({ filter = {}, live = false }: { filter?: Filter; live?: boolean }) {
   const { t } = useTranslation("audit");
   const { dateTimeSeconds, number } = useFormat();
+  // Amounts are stored in cents, prices in millionths of a dollar.
+  const shown = (key: string, value: unknown) =>
+    typeof value !== "number"
+      ? String(value)
+      : CENTS.has(key)
+        ? number(value / 100, { style: "currency", currency: "USD" })
+        : PRICES.has(key)
+          ? number(value / 1e6, { style: "currency", currency: "USD", maximumFractionDigits: 6 })
+          : number(value);
   const options = orpc.audit.list.infiniteOptions({
     input: (cursor: string | undefined) => ({ ...filter, ...(cursor ? { cursor } : {}) }),
     initialPageParam: undefined,
@@ -102,7 +118,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
         {rows.map((row) => (
           <li key={row.id} className="px-5 py-3 text-[14px]">
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="font-medium">{t(`action.${row.action}`)}</span>
+              <span className="font-medium">{t(`action.${row.action}`, { context: wordsFor(row) })}</span>
               {row.result !== "ok" && <Status status={row.result} />}
               <span className="text-muted">
                 {t(`resource.${row.resourceType}`)}
@@ -132,7 +148,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
                 {Object.entries(row.details).map(([key, value]) => (
                   <div key={key} className="flex gap-1">
                     <dt className="text-muted">{t(`detail.${key as keyof AuditDetails}`, { defaultValue: key })}</dt>
-                    <dd className={key.endsWith("Id") ? "font-mono" : undefined}>{typeof value === "number" ? number(value) : String(value)}</dd>
+                    <dd className={key.endsWith("Id") ? "font-mono" : undefined}>{shown(key, value)}</dd>
                   </div>
                 ))}
               </dl>

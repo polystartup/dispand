@@ -24,7 +24,10 @@ COPY . .
 # Builds the web app and the runner; the runner's tarball and install.sh end up in
 # `apps/web/dist/client/runner/`, served as static files. DISPAND_WEB_SHELL names the web shell to
 # build in (`apps/web/src/shell/contract.ts`), a file the build context holds under `apps/web`.
+# DISPAND_COMMIT, the commit built (the publish workflow gives it), names the runner image built from
+# the same commit in Settings; without it, Settings names `latest`.
 ARG DISPAND_WEB_SHELL=
+ARG DISPAND_COMMIT=
 RUN pnpm run build
 # The web app with its production dependencies only, built output included. The server bundle
 # imports the domain package (and the domain the runner protocol): each gets its packed form,

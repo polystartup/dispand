@@ -1,0 +1,50 @@
+{
+  "title": "Spending",
+  "subtitle": "What your agents spend on this workspace's keys, and how much they may.",
+  "counted": "Estimated from each model's price. Your provider's bill may differ.",
+  "subscriptionUse": "Subscription use is what calls through a runner's Claude or ChatGPT subscription would cost at list prices. It isn't charged: budgets count it so runaway work can't use up the subscription.",
+  "failed": "Couldn't load what this workspace spends.",
+  "zoned": "{{date}} ({{zone}})",
+  "month": {
+    "nothing": "Nothing spent yet this month.",
+    "since": "Since {{date}}",
+    "estimatedOf": "Estimated: {{spent}} of {{limit}}",
+    "subscriptionOf": "Subscription use: {{spent}} of {{limit}}",
+    "bothOf": "{{spent}} of {{limit}}",
+    "estimated": "Estimated cost: {{spent}}",
+    "subscription": "Subscription use: {{spent}}",
+    "both": "{{spent}}",
+    "split": "{{estimated}} estimated, {{subscription}} subscription use",
+    "left": "{{left}} left · resets on {{date}}",
+    "reached": "Reached · its work pauses until {{date}}",
+    "noBudget": "No monthly budget for this workspace. Only the limit per Job and any agent or trigger budgets cap its spend."
+  },
+  "workspace": {
+    "title": "This workspace",
+    "budget": "Monthly budget for this workspace",
+    "budgetHint": "When it is reached, its work pauses until it resets. Items and table changes wait; none is lost.",
+    "perMonth": "Per month",
+    "none": "None",
+    "jobLimit": "Limit per Job",
+    "jobLimitHint": "A Job that reaches it pauses until someone lets it go on.",
+    "stem": "Stem's budget, for each person",
+    "stemHint": "Always set: Stem's Jobs have no limit per Job of their own.",
+    "perDay": "Per day",
+    "stemValue_day": "{{amount}} a day",
+    "stemValue_month": "{{amount}} a month",
+    "timeZone": "Budget time zone",
+    "timeZoneHint": "Days and months reset at midnight there. Changing it moves the next reset; this month's spend stays.",
+    "checkpointValue": "Ask every {{jobs}} Jobs",
+    "invalidAmount": "An amount in dollars, up to {{max}}",
+    "unknownZone": "Unknown time zone.",
+    "lowered": "This workspace has spent {{spent}} this month. At {{limit}}, its work pauses until {{date}}.",
+    "save": "Save",
+    "saved": "Saved.",
+    "managersChange": "Managers change these."
+  },
+  "zone": {
+    "title": "Which time zone do budgets count in?",
+    "text": "Days and months reset at midnight in it. Your browser's is filled in.",
+    "save": "Save"
+  }
+}

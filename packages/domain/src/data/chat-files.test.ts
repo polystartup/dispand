@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { fakeModel, say } from "../cloud/test-model.ts";
 import { fileInput } from "../cloud/model-client.ts";
-import { attachments, agents, messages, organizations, runners, runs, stepRuns, user, workspaces } from "../db/schema.ts";
+import { attachments, agents, messages, modelPrices, organizations, runners, runs, stepRuns, user, workspaces } from "../db/schema.ts";
 import { chatFiles, CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { newId } from "../ids.ts";
@@ -168,6 +168,10 @@ test("a cloud chat message with an image reaches the model as image input, at ev
     { context: s.context },
   );
   await s.context.db.update(agents).set({ harnessId: cloud.id }).where(eq(agents.id, s.assistant.agentId));
+  // Priced, or the Stem's $5 a day, at the dearest rates an unpriced model counts at, would hold its second call.
+  await s.context.db
+    .insert(modelPrices)
+    .values({ harnessId: cloud.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
   const model = fakeModel(say("A PNG."), say("Still a PNG."));
   const engine = createEngine(s.context.db, s.context.hub, s.context.secrets, s.context.dataEvents, { client: model.client, files: s.context.files });
   onTestFinished(() => engine.stop());

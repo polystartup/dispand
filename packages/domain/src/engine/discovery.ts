@@ -111,6 +111,14 @@ export const heldWork = and(
   sql`coalesce(${stepRuns.resumeAfterSession}->>'ended', 'true') <> 'false'`,
   or(and(eq(stepRuns.working, false), isNull(stepRuns.queuedAt)), handedStep),
 );
+/** Held at a limit (`Engine.hold`): an open step of a run still going, marked by a budget or its limit per Job, holding no slot and out of the queue (`Engine.releaseBudgets`). */
+export const limitHeldStep = and(
+  activeRun,
+  inArray(stepRuns.status, OPEN_STEP),
+  sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
+  eq(stepRuns.working, false),
+  isNull(stepRuns.queuedAt),
+);
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Engine.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
@@ -126,8 +134,13 @@ const goneAddressee = or(
 );
 // A person's Assistant chat is private: its questions wait for them, or for the purge.
 const inAssistantChat = sql`exists (select 1 from ${runs} join ${agents} on ${agents.id} = ${runs.agentId} where ${runs.id} = ${questions.runId} and ${agents.builtIn} = 'assistant')`;
+// An item with no run is never routed.
 export const lapsedEscalation = (now: Date) =>
-  and(eq(questions.status, "pending"), or(lte(questions.answerBy, now), and(goneAddressee, ne(questions.kind, "consult"), sql`not ${inAssistantChat}`)));
+  and(
+    eq(questions.status, "pending"),
+    isNotNull(questions.runId),
+    or(lte(questions.answerBy, now), and(goneAddressee, ne(questions.kind, "consult"), sql`not ${inAssistantChat}`)),
+  );
 export const unansweredConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), inArray(runs.status, ["succeeded", "failed"]));
 export const liveCloudStep = inArray(stepRuns.status, ["pending", "running", "waiting"]);
 
@@ -206,6 +219,14 @@ export function recoverScopes(db: Db): Promise<Scope[]> {
     () => ofRuns(db).innerJoin(questions, eq(questions.consultRunId, runs.id)).where(unansweredConsult),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).innerJoin(cloudSessions, eq(cloudSessions.stepRunId, stepRuns.id)).where(liveCloudStep),
   );
+}
+
+/**
+ * Workspaces with a step a limit held: where the release sweep looks (`Engine.releaseBudgets`). One
+ * held at its limit per Job too: no reset lets it go, but a budget may hold it as well once its limit is raised.
+ */
+export function heldScopes(db: Db): Promise<Scope[]> {
+  return listed(() => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(limitHeldStep));
 }
 
 /** Workspaces with a step queued for a free place, a step held, or a consult to open (`Engine.redrain`). */

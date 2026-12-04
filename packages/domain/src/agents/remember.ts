@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTools, cloudSessions, questions, runs, stepRuns, tools, type AnsweredBy } from "../db/schema.ts";
+import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
@@ -115,7 +116,7 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     )
       return false;
     const subject = q.remember.subject;
-    if (subject.kind === "cli") return writeNative(tx, q, run, subject, input);
+    if (subject.kind === "cli") return writeNative(tx, runBound(q), run, subject, input);
     const [tool] = await tx
       .select()
       .from(tools)
@@ -208,7 +209,7 @@ export async function offerForQuestion(
 }
 
 /** Whether an undelivered positive answer still authorizes caching its permission. */
-export async function toolAnswerPermission(db: Db, q: typeof questions.$inferSelect): Promise<"deny" | "once" | "remember"> {
+export async function toolAnswerPermission(db: Db, q: QuestionRow): Promise<"deny" | "once" | "remember"> {
   if (!q.remember || !q.sessionId) return "deny";
   const { subject } = q.remember;
   if (subject.kind === "cli") return nativeAnswerPermission(db, q, subject);
@@ -246,7 +247,7 @@ async function nativeSubject(db: Db | Tx, sessionId: string, payload: QuestionPa
   return agent ? { kind: "cli", agentId: agent.id, cli, rule: payload.remembers } : null;
 }
 
-async function writeNative(tx: Tx, q: typeof questions.$inferSelect, run: typeof runs.$inferSelect, subject: CliSubject, input: Input): Promise<boolean> {
+async function writeNative(tx: Tx, q: QuestionRow, run: typeof runs.$inferSelect, subject: CliSubject, input: Input): Promise<boolean> {
   if (!q.sessionId || (subject.cli === "codex" && input.decision === "deny")) return false;
   const current = await nativeSubject(tx, q.sessionId, q.payload);
   if (!current || !same(current, subject)) return false;
@@ -271,7 +272,7 @@ async function writeNative(tx: Tx, q: typeof questions.$inferSelect, run: typeof
   return true;
 }
 
-async function nativeAnswerPermission(db: Db, q: typeof questions.$inferSelect, subject: CliSubject): Promise<"deny" | "once" | "remember"> {
+async function nativeAnswerPermission(db: Db, q: QuestionRow, subject: CliSubject): Promise<"deny" | "once" | "remember"> {
   if (!q.sessionId) return "deny";
   const current = await nativeSubject(db, q.sessionId, q.payload);
   if (!current || !same(current, subject)) return "deny";

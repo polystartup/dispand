@@ -2,15 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { collect, fakeFetch, fixture } from "./fake-fetch.ts";
 import { createModelClient } from "./clients.ts";
 import type { ChatItem, ToolSpec } from "./model-client.ts";
+import { outputCap } from "./models.ts";
 
-const harness = {
+const uncapped = {
   kind: "openai-compatible" as const,
   baseUrl: "http://llm.local:8000/v1",
   model: "llama-4",
   systemPrompt: "",
   temperature: 0.2,
-  maxTokens: 4000,
 };
+const harness = { ...uncapped, maxTokens: 4000 };
 const tools: ToolSpec[] = [
   {
     name: "web_search",
@@ -46,6 +47,90 @@ describe("openai-compatible chat client", () => {
       createModelClient(both, { fetch }).turn({ system: "", items: [user], tools, ...collect() }),
     ]);
     expect(sent.map((b) => "stream_options" in b)).toEqual([true, true, false, false]);
+  });
+
+  it("always sends a cap, the harness's or the answer room its context leaves, but none of its own to an endpoint that doesn't charge", async () => {
+    const { fetch, sent } = fakeFetch("chat-end.sse", "chat-end.sse", "chat-end.sse");
+    for (const h of [uncapped, { ...uncapped, free: true as const }, { ...harness, free: true as const }])
+      await createModelClient(h, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((x) => x.body.max_tokens)).toEqual([outputCap(uncapped), undefined, 4000]);
+  });
+
+  it("asks again without a default cap the server refuses, and no more for that model; a harness's own cap is never dropped", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sent.push(body);
+      if ("max_tokens" in body)
+        return new Response(
+          JSON.stringify({
+            error: { message: "max_tokens is too large: 16000. This model supports at most 8192 completion tokens.", type: "invalid_request_error" },
+          }),
+          {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          },
+        );
+      return new Response(fixture("chat-end.sse"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof globalThis.fetch;
+    const small = { ...uncapped, baseUrl: "http://small.local:8000/v1" };
+    expect((await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).stop).toBe("end");
+    await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((b) => "max_tokens" in b)).toEqual([true, false, false]);
+    sent.length = 0;
+    await expect(createModelClient({ ...small, maxTokens: 16000 }, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).rejects.toThrow();
+    expect(sent.map((b) => b.max_tokens)).toEqual([16000]);
+  });
+
+  it("asks a call once more without a default cap that doesn't fit the model's context, for that call only", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sent.push(body);
+      if ("max_tokens" in body)
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "This model's maximum context length is 8192 tokens. However, you requested 16100 tokens (100 in the messages, 16000 in the completion).",
+              type: "BadRequestError",
+            },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        );
+      return new Response(fixture("chat-end.sse"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof globalThis.fetch;
+    const small = { ...uncapped, baseUrl: "http://small-context.local:8000/v1" };
+    expect((await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).stop).toBe("end");
+    await createModelClient(small, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((b) => "max_tokens" in b)).toEqual([true, false, true, false]);
+  });
+
+  it("sends the cap as max_completion_tokens to a server that asks for it, keeping its bound", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sent.push(body);
+      if ("max_tokens" in body)
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+              type: "invalid_request_error",
+            },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        );
+      return new Response(fixture("chat-end.sse"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof globalThis.fetch;
+    const newer = { ...harness, baseUrl: "http://newer.local:8000/v1" };
+    await createModelClient(newer, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    await createModelClient(newer, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(sent.map((b) => [b.max_tokens, b.max_completion_tokens])).toEqual([
+      [4000, undefined],
+      [undefined, 4000],
+      [undefined, 4000],
+    ]);
   });
 
   it("replays interrupted text before the next user message without inventing tool calls", async () => {

@@ -29,10 +29,12 @@ export type ModelTurn = {
   /**
    * The tokens the provider counted for this call, absent when it sent none: `input` includes the
    * cached input, of which `cacheRead` was read from the cache and `cacheWrite` written to it
-   * (Anthropic's alone; OpenAI reports none).
+   * (Anthropic's alone; OpenAI reports none), `cacheWrite1h` of those for an hour.
    */
-  usage?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  usage?: Usage;
 };
+
+export type Usage = { input: number; output: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number };
 
 export type TurnInput = {
   system: string;
@@ -40,13 +42,16 @@ export type TurnInput = {
   tools: ToolSpec[];
   signal: AbortSignal;
   onText: (delta: string) => void;
+  /** The provider's counts so far, each time it sends some: a call that fails after them was billed for them. */
+  onUsage?: (usage: Usage) => void;
 };
 
 export interface ModelClient {
   turn(input: TurnInput): Promise<ModelTurn>;
 }
 
-export type ClientHarness = CloudHarnessConfig & { apiKey?: string };
+/** `free`: the model's price says its endpoint doesn't charge (`spending/prices.ts`): no default output cap is sent. */
+export type ClientHarness = CloudHarnessConfig & { apiKey?: string; free?: true };
 export type ClientDeps = { fetch?: typeof fetch };
 
 // Whether providers accept this schema with `strict: true`: every object lists all its properties

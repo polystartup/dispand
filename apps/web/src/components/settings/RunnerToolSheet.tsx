@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { orpc } from "../../lib/api.ts";
-import { FormField } from "./parts.tsx";
+import { FormField, RunnerCommand } from "./parts.tsx";
 import { PollableActions } from "./PollableActions.tsx";
 import { errorMessage, ToolActions, type Tool } from "./ToolSheet.tsx";
 
@@ -50,8 +50,7 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
   // Without its plugin's server (removed, or no longer offered): the owner may point it at one of the runner's own.
   const fromPlugin = !!server;
   const orphan = !!current && current.kind === "runner" && !current.runnerTool && !server;
-  const allowLine = current && server ? `dispand-runner allow-plugin ${current.id} ${server.plugin}@${server.digest}` : "";
-  const [copied, setCopied] = useState(false);
+  const allowArgs = current && server ? `allow-plugin ${current.id} ${server.plugin}@${server.digest}` : "";
   // The servers the picked runner reports, and the saved one even if it no longer does.
   const servers = [...new Set([...(runner?.tools ?? []), ...(current && current.runnerId === runnerId && current.runnerTool ? [current.runnerTool] : [])])];
 
@@ -176,26 +175,10 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
                     {server.digest}
                   </code>
                 </FormField>
-                <FormField label={t("runnerSheet.allow")} htmlFor="runner-tool-allow">
-                  <div className="flex items-start gap-2">
-                    <code id="runner-tool-allow" className="block min-w-0 flex-1 break-all rounded-lg bg-hover px-3 py-2">
-                      {allowLine}
-                    </code>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        void navigator.clipboard?.writeText(allowLine).then(
-                          () => setCopied(true),
-                          () => undefined,
-                        )
-                      }
-                    >
-                      {copied ? t("runnerSheet.copied") : t("runnerSheet.copy")}
-                    </Button>
-                  </div>
-                </FormField>
+                <div className="space-y-1.5">
+                  <p className="text-[13px] font-medium text-muted">{t("runnerSheet.allow")}</p>
+                  <RunnerCommand kind={runner?.kind ?? "unknown"} label={t("runnerSheet.allow")} command={allowArgs} />
+                </div>
               </div>
             )}
             {error && (

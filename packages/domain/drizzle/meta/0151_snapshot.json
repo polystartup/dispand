@@ -1,6 +1,6 @@
 {
-  "id": "8e0ac08b-b8f5-48c3-9fef-1feda01a34f2",
-  "prevId": "26a1584a-3160-41c8-a415-6ea53543fa6b",
+  "id": "bbb6ea40-6e1c-4b23-8606-f356b83edb55",
+  "prevId": "8b97a860-3b5d-40b1-a2a5-87f202d32e54",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1413,11 +1413,11 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
-          "value": "\"audit\".\"resource_type\" in ('job', 'root', 'question', 'consult', 'tool', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'workspace', 'user')"
+          "value": "\"audit\".\"resource_type\" in ('job', 'root', 'question', 'consult', 'tool', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'workspace', 'user', 'budget')"
         },
         "audit_result_check": {
           "name": "audit_result_check",
@@ -3249,6 +3249,108 @@
       },
       "isRLSEnabled": false
     },
+    "public.model_prices": {
+      "name": "model_prices",
+      "schema": "",
+      "columns": {
+        "harness_id": {
+          "name": "harness_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "free": {
+          "name": "free",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "input_micros": {
+          "name": "input_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_micros": {
+          "name": "output_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_read_micros": {
+          "name": "cache_read_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_write_micros": {
+          "name": "cache_write_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "model_prices_harness_id_harnesses_id_fk": {
+          "name": "model_prices_harness_id_harnesses_id_fk",
+          "tableFrom": "model_prices",
+          "tableTo": "harnesses",
+          "columnsFrom": [
+            "harness_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "model_prices_set_by_user_id_fk": {
+          "name": "model_prices_set_by_user_id_fk",
+          "tableFrom": "model_prices",
+          "tableTo": "user",
+          "columnsFrom": [
+            "set_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "model_prices_harness_id_model_pk": {
+          "name": "model_prices_harness_id_model_pk",
+          "columns": [
+            "harness_id",
+            "model"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "model_prices_rates": {
+          "name": "model_prices_rates",
+          "value": "\"model_prices\".\"free\" or coalesce(\"model_prices\".\"input_micros\" >= 0 and \"model_prices\".\"output_micros\" >= 0 and \"model_prices\".\"cache_read_micros\" >= 0 and \"model_prices\".\"cache_write_micros\" >= 0, false)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.organization_members": {
       "name": "organization_members",
       "schema": "",
@@ -4840,7 +4942,13 @@
           "name": "run_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "spending_id": {
+          "name": "spending_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "step_run_id": {
           "name": "step_run_id",
@@ -5034,6 +5142,22 @@
           "method": "btree",
           "with": {}
         },
+        "questions_spending_idx": {
+          "name": "questions_spending_idx",
+          "columns": [
+            {
+              "expression": "spending_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"questions\".\"spending_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "questions_consult_run_idx": {
           "name": "questions_consult_run_idx",
           "columns": [
@@ -5139,6 +5263,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "questions_spending_id_spending_id_fk": {
+          "name": "questions_spending_id_spending_id_fk",
+          "tableFrom": "questions",
+          "tableTo": "spending",
+          "columnsFrom": [
+            "spending_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "questions_step_run_id_step_runs_id_fk": {
           "name": "questions_step_run_id_step_runs_id_fk",
           "tableFrom": "questions",
@@ -5218,13 +5355,17 @@
       },
       "policies": {},
       "checkConstraints": {
+        "questions_run_or_spending": {
+          "name": "questions_run_or_spending",
+          "value": "(\"questions\".\"run_id\" is not null or \"questions\".\"spending_id\" is not null) and (\"questions\".\"kind\" <> 'notice' or \"questions\".\"run_id\" is null)"
+        },
         "questions_placement_check": {
           "name": "questions_placement_check",
           "value": "\"questions\".\"placement\" in ('chat', 'notifications')"
         },
         "questions_kind_check": {
           "name": "questions_kind_check",
-          "value": "\"questions\".\"kind\" in ('question', 'approval', 'consult')"
+          "value": "\"questions\".\"kind\" in ('question', 'approval', 'consult', 'notice')"
         },
         "questions_status_check": {
           "name": "questions_status_check",
@@ -6755,6 +6896,662 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.spending": {
+      "name": "spending",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger_id": {
+          "name": "trigger_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "period": {
+          "name": "period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "period_start": {
+          "name": "period_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "period_end": {
+          "name": "period_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "settled_micros": {
+          "name": "settled_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "reached_at": {
+          "name": "reached_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "top_up_cents": {
+          "name": "top_up_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "topped_up_by": {
+          "name": "topped_up_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "muted": {
+          "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "spending_period_end_idx": {
+          "name": "spending_period_end_idx",
+          "columns": [
+            {
+              "expression": "period_end",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "spending_workspace_id_workspaces_id_fk": {
+          "name": "spending_workspace_id_workspaces_id_fk",
+          "tableFrom": "spending",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_person_id_user_id_fk": {
+          "name": "spending_person_id_user_id_fk",
+          "tableFrom": "spending",
+          "tableTo": "user",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_topped_up_by_user_id_fk": {
+          "name": "spending_topped_up_by_user_id_fk",
+          "tableFrom": "spending",
+          "tableTo": "user",
+          "columnsFrom": [
+            "topped_up_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "spending_period_key": {
+          "name": "spending_period_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "workspace_id",
+            "scope",
+            "agent_id",
+            "trigger_id",
+            "person_id",
+            "run_id",
+            "period",
+            "period_start"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "spending_scope_check": {
+          "name": "spending_scope_check",
+          "value": "\"spending\".\"scope\" in ('workspace', 'agent', 'trigger', 'stem', 'jobLimit')"
+        },
+        "spending_period_check": {
+          "name": "spending_period_check",
+          "value": "\"spending\".\"period\" in ('day', 'month')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.spending_calls": {
+      "name": "spending_calls",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step_run_id": {
+          "name": "step_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harness_id": {
+          "name": "harness_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_name": {
+          "name": "agent_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger_id": {
+          "name": "trigger_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger_name": {
+          "name": "trigger_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stem": {
+          "name": "stem",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cache_read_tokens": {
+          "name": "cache_read_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cache_write_tokens": {
+          "name": "cache_write_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cache_write_1h_tokens": {
+          "name": "cache_write_1h_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micros": {
+          "name": "cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "price_not_set": {
+          "name": "price_not_set",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "estimated": {
+          "name": "estimated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "plan_login": {
+          "name": "plan_login",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "personal": {
+          "name": "personal",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "spending_calls_workspace_at_idx": {
+          "name": "spending_calls_workspace_at_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "spending_calls_run_idx": {
+          "name": "spending_calls_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "spending_calls_workspace_id_workspaces_id_fk": {
+          "name": "spending_calls_workspace_id_workspaces_id_fk",
+          "tableFrom": "spending_calls",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_calls_person_id_user_id_fk": {
+          "name": "spending_calls_person_id_user_id_fk",
+          "tableFrom": "spending_calls",
+          "tableTo": "user",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.spending_limits": {
+      "name": "spending_limits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger_id": {
+          "name": "trigger_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "period": {
+          "name": "period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "spending_limits_workspace_id_workspaces_id_fk": {
+          "name": "spending_limits_workspace_id_workspaces_id_fk",
+          "tableFrom": "spending_limits",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_limits_agent_id_agents_id_fk": {
+          "name": "spending_limits_agent_id_agents_id_fk",
+          "tableFrom": "spending_limits",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_limits_set_by_user_id_fk": {
+          "name": "spending_limits_set_by_user_id_fk",
+          "tableFrom": "spending_limits",
+          "tableTo": "user",
+          "columnsFrom": [
+            "set_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "spending_limits_subject_key": {
+          "name": "spending_limits_subject_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "workspace_id",
+            "kind",
+            "scope",
+            "agent_id",
+            "trigger_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "spending_limits_shape": {
+          "name": "spending_limits_shape",
+          "value": "(\"spending_limits\".\"kind\" = 'budget') = (\"spending_limits\".\"period\" is not null) and (\"spending_limits\".\"scope\" = 'agent') = (\"spending_limits\".\"agent_id\" is not null) and (\"spending_limits\".\"scope\" = 'trigger') = (\"spending_limits\".\"trigger_id\" is not null) and \"spending_limits\".\"amount_cents\" >= 0 and not (\"spending_limits\".\"scope\" = 'workspace' and \"spending_limits\".\"period\" = 'day')"
+        },
+        "spending_limits_kind_check": {
+          "name": "spending_limits_kind_check",
+          "value": "\"spending_limits\".\"kind\" in ('budget', 'jobLimit')"
+        },
+        "spending_limits_scope_check": {
+          "name": "spending_limits_scope_check",
+          "value": "\"spending_limits\".\"scope\" in ('workspace', 'agent', 'trigger', 'stem')"
+        },
+        "spending_limits_period_check": {
+          "name": "spending_limits_period_check",
+          "value": "\"spending_limits\".\"period\" in ('day', 'month')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.spending_reservations": {
+      "name": "spending_reservations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spending_id": {
+          "name": "spending_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step_run_id": {
+          "name": "step_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection": {
+          "name": "connection",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "micros": {
+          "name": "micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "spending_reservations_spending_idx": {
+          "name": "spending_reservations_spending_idx",
+          "columns": [
+            {
+              "expression": "spending_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "spending_reservations_step_idx": {
+          "name": "spending_reservations_step_idx",
+          "columns": [
+            {
+              "expression": "step_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "spending_reservations_workspace_id_workspaces_id_fk": {
+          "name": "spending_reservations_workspace_id_workspaces_id_fk",
+          "tableFrom": "spending_reservations",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "spending_reservations_spending_id_spending_id_fk": {
+          "name": "spending_reservations_spending_id_spending_id_fk",
+          "tableFrom": "spending_reservations",
+          "tableTo": "spending",
+          "columnsFrom": [
+            "spending_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -8952,6 +9749,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "budget_time_zone": {
+          "name": "budget_time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -9003,6 +9806,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "budgets_since": {
+          "name": "budgets_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},

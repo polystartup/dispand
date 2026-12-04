@@ -192,17 +192,21 @@ after the upgrade.
 ## Runner protocol changes
 
 The app and its runners must speak exactly the same protocol version (`PROTOCOL_VERSION`), and any
-update of the app may change it. The app refuses an older runner with HTTP 426, and Settings ›
-Harnesses › Runners shows it as needing an update; it refuses a newer one with HTTP 400. A refused
-runner keeps retrying, and no session reaches it until the versions match.
+update of the app may change it. The app refuses an older runner with HTTP 426 and a newer one with
+HTTP 400, and Settings › Harnesses › Runners shows either as needing an update, with the commands
+that update it. A refused runner keeps retrying, and no session reaches it until the versions match.
+
+For a container runner, Settings names the runner image built from the app's own commit
+(`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`), which speaks the app's protocol
+by construction; an app built without a recorded commit names `latest`.
 
 Update the app first (Run it, above), then each runner:
 
 | Runner | How it updates |
 |---|---|
 | Installed with `install.sh` | Settings › Harnesses › Runners, open it, **Update runner** when offered. Or, on its machine: `curl -fsSL https://<your Dispand>/runner/install.sh \| sh -s -- --update`. Both install the build your app serves. |
-| [Docker Compose](runner/compose/README.md) | In its folder: `docker compose pull && docker compose up -d -t 30` |
-| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, the VM images) | On the VM: `sudo docker pull ghcr.io/polystartup/dispand-runner:latest`, `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again |
+| [Docker Compose](runner/compose/README.md) | In its folder: pull the image Settings names, set it as `DISPAND_RUNNER_IMAGE` in `.env` (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for a `compose.yaml` that runs `latest`), then `docker compose up -d --pull never -t 30` (Settings shows the command) |
+| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, Google Cloud, Oracle Cloud, DigitalOcean, Linode, the VM images) | On the VM: `sudo docker pull` the image Settings names (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for an older script), `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again with the image as `DISPAND_RUNNER_IMAGE` (Settings shows the command) |
 | A container you started with `docker run` | Pull the image, `docker stop -t 30` the container, remove it and run it again with the same volume and options |
 | Built from source and started by hand | Build the app's commit and restart it |
 
@@ -210,15 +214,14 @@ The volume or the config directory keeps the pairing, so nothing is paired again
 time to stop (it takes up to 10 s): killed, it loses the output it hadn't saved yet.
 
 The container runner's `latest` image and the app's are published separately from `main`, so one
-can be ahead for a while. A runner still refused after an update logs which way: on 426 it is
-behind, so update it again once its image is published; on 400 it is usually ahead of the app, so
-update the app again (Run it, above) once its image is published. A 400 that stays with both up to
-date has another cause: check what the [reverse proxy](#reverse-proxy) must pass to `/runner/ws`.
+can be ahead for a while: run the image Settings names rather than `latest`. A runner still refused
+after an update logs which way: on 426 it is behind; on 400 it is usually ahead of the app, and
+Settings shows it as needing an update once it has tried. A 400 that stays with the runner on the
+image Settings names has another cause: check what the [reverse proxy](#reverse-proxy) must pass to
+`/runner/ws`.
 
-An install that holds the app at a `sha-<sha>` tag (`DISPAND_IMAGE_TAG`) gives its container runners
-the `sha-<sha>` tag of the same commit. With Docker Compose, set it as `services.runner.image` in the
-runner's `compose.yaml` before pulling, which `DISPAND_IMAGE_TAG` doesn't change; on a
-`cloud-init.sh` VM, pull it and retag it as `latest` before running the script.
+An install that holds the app at a `sha-<sha>` tag (`DISPAND_IMAGE_TAG`) names the runner image of
+the same commit in Settings, so its container runners follow it with the commands shown there.
 
 ## Existing runner placement
 

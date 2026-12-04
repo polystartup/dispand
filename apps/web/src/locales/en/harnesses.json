@@ -38,7 +38,7 @@
     "subtitle": "The machines your harnesses run on.",
     "failed": "Could not load the runners.",
     "emptyTitle": "No runner yet",
-    "emptyText": "A runner is a small service on a machine where a CLI like Claude Code is installed.",
+    "emptyText": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "updateAvailable": "Update available",
     "updating": "Updating…",
     "noneDetected": "No CLIs detected",
@@ -53,7 +53,7 @@
     "newCli": "New CLI harness",
     "where": "Where your agents run.",
     "cloudDescription": "A provider's API (Anthropic, OpenAI or an OpenAI-compatible server), with your API key.",
-    "runnerDescription": "A runner is a small service on the machine where Claude Code or Codex is installed.",
+    "runnerDescription": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "cliDescription": "Claude Code or Codex on one of your machines, through a runner.",
     "type": {
       "cloud": {
@@ -81,6 +81,8 @@
     "addRunnerOption": "Add a runner…",
     "permissions": "Permissions",
     "bypassHint": "On the runner machine, set allowBypass to true in ~/.config/dispand-runner/config.json, then restart dispand-runner.service.",
+    "bypassHintContainer": "On the runner's machine, set allowBypass to true in its container's /var/lib/dispand-runner/.config/dispand-runner/config.json, then run sudo docker restart dispand-runner.",
+    "bypassHintEither": "On the runner's machine, set allowBypass to true: in a container, in /var/lib/dispand-runner/.config/dispand-runner/config.json, then run sudo docker restart dispand-runner; installed with install.sh, in ~/.config/dispand-runner/config.json, then restart dispand-runner.service.",
     "models": "Available models",
     "pickModel": "Pick a model",
     "modelsFailed": "Could not list models. You can enter a model ID below.",
@@ -116,6 +118,23 @@
     "low": "Low",
     "medium": "Medium",
     "high": "High",
+    "prices": "Prices of {{model}}, per million tokens",
+    "priceList": "List price",
+    "priceRates": "Its own prices",
+    "priceFree": "This endpoint doesn’t charge",
+    "priceListHint": "Counted at the list price, or at the dearest list price for a model the list doesn’t have.",
+    "priceNotSet": "Price not set: estimated at {{input}} / {{output}}",
+    "priceValues": "{{input}} input, {{output}} output, {{cacheRead}} cache read, {{cacheWrite}} cache write",
+    "rate": {
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write"
+    },
+    "invalidPrice": "Enter each price in dollars, with up to six decimals.",
+    "budget": "Monthly budget for this workspace",
+    "budgetHint": "Set to {{amount}} until you change it. When it is reached, this workspace’s work pauses until the month resets; none is lost.",
+    "invalidBudget": "An amount in dollars, up to {{max}}",
     "invalid": {
       "name": "Enter a name of at most 100 characters.",
       "baseUrl": "Enter an http:// or https:// address.",
@@ -129,16 +148,77 @@
   },
   "addRunner": {
     "createFailed": "Could not create the runner. Check the name and try again.",
-    "copyFailed": "Could not copy. Select the command and copy it by hand.",
+    "setupFailed": "Could not load the setup steps. Try again.",
     "name": "Runner name",
     "nameHint": "The machine that will run Claude Code, for example its host name.",
-    "getCommand": "Get the install command",
+    "create": "Add the runner",
     "back": "Back",
-    "runThis": "Run this on the machine. The code works once and expires in 15 minutes.",
-    "native": "Enable native plugin installation",
-    "nativeText": "Approved plugins may run hooks, commands and MCP servers with this machine account’s access.",
-    "command": "Install command",
-    "copy": "Copy command",
+    "setUp": "1. Set up a machine",
+    "imageText": "Each setup runs the runner image built for this Dispand, <0>{{image}}</0>. Pick where the runner goes:",
+    "target": "Where the runner goes",
+    "image": "Runner image",
+    "readme": "More in its README",
+    "vm": {
+      "label": "Any Linux VM",
+      "text": "A Debian or Ubuntu VM (amd64 or arm64), on any cloud that runs cloud-init: give it these lines as its user data, or run the command on it.",
+      "userData": "User data",
+      "command": "Command to run on the VM"
+    },
+    "compose": {
+      "label": "Docker Compose",
+      "text": "A Linux home server or NAS with Docker Compose. Install gVisor (runsc) on it and register it with Docker first, as cloud-init.sh does: without it, the runner refuses the session modes that need it. Then run these in a new folder.",
+      "commands": "Commands to run in a new folder",
+      "desktop": "With Docker Desktop or rootless Docker, also add the machine's addresses to .env (DISPAND_HOST_ADDRESSES): the README says how."
+    },
+    "aws": {
+      "label": "AWS",
+      "text": "In the CloudFormation console, choose Create stack, then Upload a template file, and pick runner.yaml. Give it your key pair, the addresses allowed to reach SSH (yours, as <address>/32) and this runner image as RunnerImage.",
+      "template": "Download runner.yaml",
+      "cli": "Or with the AWS CLI",
+      "noButton": "A one-click Launch Stack button needs the template hosted on Amazon S3, which Dispand doesn't do yet."
+    },
+    "azure": {
+      "label": "Azure",
+      "deploy": "Deploy to Azure",
+      "text": "Pick a resource group, then give your SSH public key, the addresses allowed to reach SSH (yours, as <address>/32) and this runner image as runnerImage."
+    },
+    "gcp": {
+      "label": "Google Cloud",
+      "open": "Open Cloud Shell",
+      "text": "In Cloud Shell, in the project to use, run these with your zone, the addresses allowed to reach SSH (yours, as <address>/32) and your SSH public key. They make a network that only lets SSH in from your addresses, then the VM, with no service account. Then sign in from your own machine as dispand.",
+      "commands": "Commands to run in Cloud Shell",
+      "noButton": "Google Cloud has no deploy button for this: Open in Cloud Shell gives a repository outside Google's own list a temporary environment without your credentials."
+    },
+    "oracle": {
+      "label": "Oracle Cloud",
+      "deploy": "Deploy to Oracle Cloud",
+      "text": "Name the stack and pick its compartment, then give your SSH public key, the addresses allowed to reach SSH (yours, as <address>/32), this runner image as Runner image, and a shape: AMD (amd64) or Ampere (arm64, within Always Free). Keep Run apply.",
+      "cli": "Or with the OCI CLI, in Cloud Shell, with your OCIDs, region and SSH public key"
+    },
+    "digitalocean": {
+      "label": "DigitalOcean",
+      "open": "Open the Droplet form",
+      "text": "Choose Ubuntu 24.04 (LTS) x64, a plan with 2 vCPUs and 4 GB of memory and your SSH key. Under Additional Options, turn on Startup scripts and paste this user data.",
+      "userData": "User data",
+      "cli": "Or with doctl, the user data saved as user-data.sh",
+      "noButton": "DigitalOcean has no link that creates a Droplet with user data, so there is no deploy button."
+    },
+    "linode": {
+      "label": "Linode",
+      "open": "Open the Linode form",
+      "text": "First create a Cloud Firewall: Custom Firewall, inbound Drop, then an inbound rule that accepts TCP 22 from your addresses. Then create a Linode with Ubuntu 24.04 LTS, Linode 4 GB and your SSH key, paste this user data under Add User Data, and pick that firewall.",
+      "userData": "User data",
+      "cli": "Or with linode-cli, the user data saved as user-data.sh",
+      "noButton": "Linode has no link that creates a Linode with user data, so there is no deploy button."
+    },
+    "pair": "2. Pair it",
+    "pairIntro": "Once the machine is up, name the runner to get its pairing code.",
+    "codeText": "The pairing code works once and expires in 15 minutes.",
+    "code": "Pairing code",
+    "pairText": "Run this on the machine. It asks for the code.",
+    "pairCommand": "Pair command",
+    "modelKeyText": "Then give it the provider key its workers use (anthropic or openai; it asks for the key), and restart it:",
+    "modelKey": "Model key command",
     "waiting": "Waiting for the runner to come online…"
   },
   "runnerSheet": {
@@ -147,7 +227,7 @@
     "refreshFailed": "Could not check the CLIs. Make sure the runner is online and try again.",
     "edit": "Edit runner",
     "add": "Add a runner",
-    "description": "A runner is a small service on the machine where Claude Code is installed.",
+    "description": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "saveFailed": "Could not save the runner. Check the name and try again.",
     "inUse": "A harness uses this runner. Delete or move the harness first.",
     "deleteFailed": "Could not delete the runner.",
@@ -160,6 +240,7 @@
     "startFailed": "Could not start the update. Check that the runner is reachable and try again.",
     "name": "Runner name",
     "confirm": "Delete {{name}}? Its machine is disconnected and has to pair again to come back.",
+    "confirmWork": "Work still runs on this runner, or waits for it: deleting it fails that work. Move its harnesses first, and delete it once nothing is left.",
     "delete": "Delete runner",
     "keep": "Keep it",
     "save": "Save",
@@ -255,6 +336,7 @@
   "subscription": {
     "title": "Your subscription",
     "hint": "Your own {{cli}} subscription runs your own attended actions on this runner. Everything else keeps using the workspace's credential.",
+    "runnerTools": "Runner tools of this runner ({{tools}}) run their commands next to the subscription's sign-in, on the machine: enroll only if you trust them with it.",
     "notEnrolled": "Not enrolled.",
     "revoked": "Your enrollment was revoked.",
     "start": "Enroll my subscription",
@@ -278,5 +360,39 @@
     "signInNeededShort": "Sign-in needed",
     "enrolledShort": "Subscription enrolled",
     "loadFailed": "Could not load the subscriptions."
+  },
+  "move": {
+    "work": "Still running on this runner, or waiting for it",
+    "job": "A Job",
+    "live": "running",
+    "waiting": "waiting to start here",
+    "otherWork": "Other work remains on this runner.",
+    "title": "Move to another runner",
+    "text": "Its harnesses move at once, so its agents' next sessions start on the other runner. What still runs here stays until it ends.",
+    "target": "Other runner",
+    "pick": "Choose a runner",
+    "confirm": "Move the harnesses of {{from}} to {{to}}?",
+    "button": "Move the harnesses",
+    "keep": "Keep them here",
+    "failed": "Could not move the harnesses. Try again.",
+    "moved_one": "1 harness moved to {{to}}.",
+    "moved_other": "{{count}} harnesses moved to {{to}}.",
+    "bypass": "Set allowBypass on {{to}} for what runs in bypass mode: {{names}}.",
+    "codex": "Ordinary Codex chats need gVisor on the other runner.",
+    "folders": "The run folders' files stay on this runner's machine: copy what you need.",
+    "tool": "{{name}} moved too: its actions are listed again there, and agents ask again before running them.",
+    "toolPolls": "{{name}} moved too: agents ask again before running its actions, and its polls start over ({{polls}}): allow what they run again.",
+    "otherPolls": "other polls",
+    "toolLeft": "{{name}} stays here for now ({{reasons}}): move again once that ends.",
+    "reason": {
+      "harnessElsewhere": "an agent with it runs on another runner",
+      "session": "a session running here has it",
+      "question": "a question about it is open",
+      "job": "a Job its poll started is open",
+      "poll": "its poll has items waiting or a walk under way"
+    },
+    "toolsHere": "Runner tools still on this runner: {{names}}. Move again once what holds them ends.",
+    "abandon": "Move {{name}} anyway, dropping its poll's walk and waiting items",
+    "abandoned": "The walk of {{name}}'s poll and its waiting items were dropped."
   }
 }

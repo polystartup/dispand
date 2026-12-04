@@ -13,13 +13,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test("runners.create › returns the pair command for this server, and the runner image of its commit", async () => {
+  const context = await ownerContext();
+  const created = await call(router.runners.create, { name: "Workstation" }, { context: { ...context, commit: "0123456789abcdef0123456789abcdef01234567" } });
+  expect(created.image).toBe("ghcr.io/polystartup/dispand-runner:sha-0123456");
+  // The setup files of the same commit: neither moves with main.
+  expect(created.ref).toBe("0123456789abcdef0123456789abcdef01234567");
+  expect(created.pairCommand).toContain("--server https://dispand.test ");
+});
+
+test("runners.setup › gives a manager the same setup before any runner exists, and creates none", async () => {
+  const context = { ...(await ownerContext()), commit: "0123456789abcdef0123456789abcdef01234567" };
+  const { runnerId, pairingCode, ...created } = await call(router.runners.create, { name: "Workstation" }, { context });
+  expect(await call(router.runners.setup, undefined, { context })).toEqual(created);
+  expect((await context.db.select({ id: runners.id }).from(runners)).map((r) => r.id)).toEqual([runnerId]);
+  expect(pairingCode).toMatch(/^[A-Z0-9]{8}$/);
+});
+
 test("pairing code works once", async () => {
   const context = await ownerContext();
   const created = await call(router.runners.create, { name: "Workstation" }, { context });
   expect(created.pairingCode).toMatch(/^[A-Z0-9]{8}$/);
-  expect(created.installCommand).toBe(
-    `curl -fsSL https://dispand.test/runner/install.sh | DISPAND_PAIRING_CODE=${created.pairingCode} sh -s -- --server https://dispand.test`,
-  );
+  // The command that pairs the container runner with this server: it asks for the code, never on its command line.
+  expect(created.pairCommand).toBe("docker exec -it dispand-runner dispand-runner pair --server https://dispand.test --root /var/lib/dispand-runner/work");
+  expect(created.pairCommand).not.toContain(created.pairingCode);
+  expect(created).not.toHaveProperty("installCommand");
+  expect(created.image).toBe("ghcr.io/polystartup/dispand-runner:latest");
+  expect(created.ref).toBe("main");
 
   const paired = await pair(context.db, created.pairingCode);
   expect(paired.runnerId).toBe(created.runnerId);
@@ -112,7 +132,7 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
   await context.db.insert(runners).values({ id: "runner_other", workspaceId: "ws_other", ownerId: "user_other", name: "Eve's" });
 
   expect(await call(router.runners.list, undefined, { context })).toEqual([
-    { id: runnerId, name: "Workstation", status: "offline", runnerUpdate: "unavailable", lastSeenAt: null, tools: [], clis: {} },
+    { id: runnerId, name: "Workstation", status: "offline", kind: "unknown", runnerUpdate: "unavailable", lastSeenAt: null, tools: [], clis: {} },
   ]);
   await expect(call(router.runners.revoke, { runnerId: "runner_other" }, { context })).rejects.toMatchObject({
     code: "NOT_FOUND",

@@ -7,6 +7,8 @@ deploy/runner/azure/azuredeploy.json:            "10.0.0.0/24"
 deploy/runner/azure/azuredeploy.json:              "addressPrefix": "10.0.0.0/24",
 deploy/runner/azure/main.bicep:    addressSpace: { addressPrefixes: ['10.0.0.0/24'] }
 deploy/runner/azure/main.bicep:          addressPrefix: '10.0.0.0/24'
+deploy/runner/oracle/main.tf:  cidr_block        = "10.0.0.0/24"
+deploy/runner/oracle/main.tf:  cidr_blocks    = ["10.0.0.0/24"]
 apps/web/src/lib/auth-call.test.ts:    throw new Error("connect ECONNREFUSED 10.0.0.5");
 apps/web/src/routes/_app.index.tsx:  const home = useQuery(orpc.pages.home.queryOptions());
 apps/web/src/routes/_app.settings.workflows.$id.tsx:  const home = useQuery(orpc.pages.home.queryOptions());

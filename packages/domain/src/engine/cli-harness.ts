@@ -6,6 +6,7 @@ import {
   type Answer,
   type Grant,
   type HarnessEvent,
+  type HoldReason,
   type ServerToRunner,
   type SessionFile,
   type SessionStart,
@@ -31,12 +32,14 @@ import { installedToolCaller } from "../tools/cloud.ts";
 import type { ClientHarness, ModelClient } from "../cloud/model-client.ts";
 import type { SecretBox } from "../secrets.ts";
 import { connectorToolExecutor, InstalledTools } from "../tools/executor.ts";
+import { discoverUnlisted } from "../tools/store.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { type AgentAnswerer, type CliHarness, type HarnessAdapter, type InterruptOutcome, type StartParams } from "./harness.ts";
 import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
 import { oneLine } from "../text.ts";
+import type { Gate } from "../spending/reservations.ts";
 
 /**
  * A chat message to a CLI session with its files: each at a path Dispand makes in the run folder
@@ -210,6 +213,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     return this.deliver(runnerId, { type: "session.stop", sessionId });
   }
 
+  holdSession(sessionId: string, runnerId: string, reason: HoldReason): Promise<boolean> {
+    return this.deliver(runnerId, { type: "session.interrupt", sessionId, hold: reason });
+  }
+
   async interrupt(sessionId: string, turnId: string): Promise<InterruptOutcome> {
     const runnerId = await this.runnerOf(sessionId);
     const requestId = newId("int");
@@ -275,6 +282,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
   const cloud: CloudRunner = new CloudRunner(db, secrets, {
     tools,
     claimTurn: (sessionId): Promise<boolean> => inSessionRun(sessionId, () => engine.claimCloudTurn(sessionId)),
+    reserve: (sessionId, worst, call): Promise<Gate> => inSessionRun(sessionId, () => engine.reserveCall(sessionId, worst, cloud.connection, call)),
     ...(deps.gate ? { gate: deps.gate } : {}),
     ...(deps.client ? { client: deps.client } : {}),
     ...(deps.files ? { files: deps.files } : {}),
@@ -293,7 +301,11 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     cli.acknowledge(runnerId, sessionId, event);
     return engine.onHarnessEvent(sessionId, event, { runnerId, seq });
   });
-  hub.onCaughtUp((runnerId, liveSessions, connection) => engine.reconcile(runnerId, liveSessions, connection));
+  hub.onCaughtUp(async (runnerId, liveSessions, connection) => {
+    await engine.reconcile(runnerId, liveSessions, connection);
+    // Not awaited: its replies come through this connection's receive loop, which waits on this handler.
+    void discoverUnlisted(db, hub, engine, runnerId).catch((err: unknown) => logError("runner tools not listed on connect", err, { runnerId }));
+  });
   cloud.onEvent((sessionId, event, seq) => inSessionRun(sessionId, () => engine.onCloudEvent(sessionId, event, seq)));
   return engine;
 }

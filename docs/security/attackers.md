@@ -165,7 +165,9 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
 A runner is trusted with what its sessions are given (prompts, files, skills, memory, Job tokens)
 and with the work done on its machine: a hostile one misuses all of that, and its manager revokes
 it. The limits on its frames contain its mistakes, not a hostile one, which can for instance fill
-its sessions' transcripts without end.
+its sessions' transcripts without end. What its CLI's calls used is taken as it reports it, for its
+sessions' steps, ended or not: a hostile one can spend its workspace's budgets, which holds that
+workspace's Jobs until a manager raises them or revokes it.
 
 **Out of reach, and kept by the server without trusting it:** anything neither its token nor its
 sessions give it. Its token alone, whether or not a session runs, fetches only the files of what is

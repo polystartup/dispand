@@ -2,8 +2,9 @@ import { z } from "zod";
 import type { EventActor } from "../db/schema.ts";
 
 // What an Audit row may hold. The structure is the redaction: an action is one of a
-// closed list, and details are a strict object of ids, names, counts and kinds, so a row has no
-// place for a value, a prompt, a message, an answer, a URL or an error's words.
+// closed list, and details are a strict object of ids, names, counts, kinds and a budget's
+// amounts, prices and time zone (a person's own settings), so a row has no place for a value, a
+// prompt, a message, an answer, a URL or an error's words.
 
 /** Every action a row records. A new one goes here and in the Audit page's words in the same change. */
 export const AUDIT_ACTIONS = [
@@ -34,6 +35,7 @@ export const AUDIT_ACTIONS = [
   "consult.ended",
   "platform.call",
   "tool.call",
+  "tool.moved",
   "poll.run",
   "poll.itemRetried",
   "event.recorded",
@@ -45,6 +47,7 @@ export const AUDIT_ACTIONS = [
   "workspace.renamed",
   "workspace.runnerRegistered",
   "workspace.runnerRevoked",
+  "workspace.harnessMoved",
   "workspace.subscriptionEnrolled",
   "workspace.subscriptionEnded",
   "workspace.memberRemoved",
@@ -60,8 +63,22 @@ export const AUDIT_ACTIONS = [
   "workspace.invitationRevoked",
   "workspace.invitationAccepted",
   "profile.updated",
+  "budget.set",
+  "budget.warned",
+  "budget.reached",
+  "budget.answered",
+  "budget.stopped",
+  "budget.resumed",
+  "budget.jobLimitReached",
+  "budget.jobLimitAnswered",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/**
+ * What a person's Stem's work may record, by the `stem` actor. Such a row names no person, Job,
+ * agent, trigger or amount: the writer keeps only `STEM_DETAILS` (`record.ts`).
+ */
+export const STEM_ACTIONS = ["job.paused", "budget.reached", "budget.answered", "budget.stopped", "budget.resumed"] as const satisfies readonly AuditAction[];
 
 /** An action's family: what comes before its dot (`job` for `job.created`). */
 export const AUDIT_FAMILIES = [...new Set(AUDIT_ACTIONS.map((a) => a.slice(0, a.indexOf("."))))] as [string, ...string[]];
@@ -87,6 +104,7 @@ export const AUDIT_RESOURCES = [
   "artifact",
   "workspace",
   "user",
+  "budget",
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 
@@ -96,8 +114,9 @@ export type AuditResult = (typeof AUDIT_RESULTS)[number];
 /**
  * Who did it: a person, a Job, or an agent's unattended work outside a Job (a trigger's firing,
  * a poll). `scheduler` is on retention's rows (a purge, content removed) and older rows that name no agent. A workflow step never writes a row.
+ * `stem`: a person's Stem's work (`STEM_ACTIONS`), whose person, Job and agent the row never holds.
  */
-export type AuditActor = Exclude<EventActor, { type: "step" }> | { type: "agent"; agentId: string } | { type: "scheduler" };
+export type AuditActor = Exclude<EventActor, { type: "step" }> | { type: "agent"; agentId: string } | { type: "scheduler" } | { type: "stem" };
 
 /** A server-made id (or a built-in kind used as one). */
 export const AuditId = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
@@ -107,6 +126,23 @@ const name = z.string();
 /** A kind: a short code, never words. */
 const kind = z.string().regex(/^[a-z0-9_.-]{1,64}$/);
 const n = z.number().int().nonnegative();
+/** An amount in cents: a limit, a spend, a top-up. */
+const cents = n;
+/** A model's rate in millionths of a dollar, as the price list keeps it. */
+const price = n;
+/** An IANA time zone's name (`Europe/Paris`, `UTC`), one `Intl` knows: never an offset or an abbreviation. */
+const timeZone = z
+  .string()
+  .max(64)
+  .refine((zone) => {
+    if (zone !== "UTC" && !/^[A-Za-z][^/]*\//.test(zone)) return false;
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
 /** The details a row may carry; any other key is refused. */
 export const AuditDetails = z
@@ -144,8 +180,10 @@ export const AuditDetails = z
     decision: kind,
     answeredBy: kind,
     outcome: kind,
-    reason: kind,
+    /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
+    reason: kind.or(z.literal("jobLimit")),
     operation: kind,
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`). */
     scope: kind,
     status: kind,
     /** A workspace role given: `manager` or `member`. */
@@ -171,6 +209,56 @@ export const AuditDetails = z
     hop: n,
     /** How many people an escalation reached in all. */
     hops: n,
+    // A budget's rows (`budget.*`) and a pause at one. Amounts are a person's own settings, never content.
+    limit: cents,
+    spent: cents,
+    /** Of `spent`, what plan logins used: subscription use, never an estimate. */
+    subscriptionUse: cents,
+    /** A `budget.set`'s amount before and after; absent for none (no budget, or removed). */
+    before: cents,
+    after: cents,
+    topUp: cents,
+    /** What the next call could cost: the room a reached budget lacked. */
+    reserve: cents,
+    /** A `budget.set` of a model's prices (`model` on `harnessId`): its four rates after, and before. */
+    inputPrice: price,
+    outputPrice: price,
+    cacheReadPrice: price,
+    cacheWritePrice: price,
+    inputPriceBefore: price,
+    outputPriceBefore: price,
+    cacheReadPriceBefore: price,
+    cacheWritePriceBefore: price,
+    /** A model's id as its harness names it. */
+    model: name,
+    /** What a `budget.set` changed. */
+    setting: z.enum(["budget", "job-limit", "time-zone", "price"]),
+    period: z.enum(["day", "month"]),
+    /** The budget time zone, and a `budget.set`'s former one. */
+    timeZone,
+    timeZoneBefore: timeZone,
+    /** Why paused work went on (`budget.resumed`). */
+    why: z.enum(["reset", "top-up", "raise", "removal"]),
+    /** How a budget's or a limit per Job's item was answered. */
+    answer: z.enum(["topped-up", "waited", "muted", "let-go-on", "stopped"]),
+    /** A change a person approved and their Stem applied, the person as the actor: never the Stem's chat or proposal. */
+    via: z.enum(["stem"]),
   })
   .partial();
 export type AuditDetails = z.infer<typeof AuditDetails>;
+
+/** Details in cents, and in millionths of a dollar: the page shows them as money. */
+export const AUDIT_CENTS = ["limit", "spent", "subscriptionUse", "before", "after", "topUp", "reserve"] as const satisfies readonly (keyof AuditDetails)[];
+export const AUDIT_PRICES = [
+  "inputPrice",
+  "outputPrice",
+  "cacheReadPrice",
+  "cacheWritePrice",
+  "inputPriceBefore",
+  "outputPriceBefore",
+  "cacheReadPriceBefore",
+  "cacheWritePriceBefore",
+] as const satisfies readonly (keyof AuditDetails)[];
+
+/** All a Stem's row keeps (`STEM_ACTIONS`): which budget, why, and how many, never whose or how much. */
+export const STEM_DETAILS = ["scope", "reason", "why", "answer", "period", "jobs", "items"] as const satisfies readonly (keyof AuditDetails)[];

@@ -1,5 +1,7 @@
-import { type AriaAttributes, cloneElement, isValidElement, type ReactNode, useId } from "react";
-import { useTranslation } from "react-i18next";
+import { type AriaAttributes, cloneElement, isValidElement, type ReactNode, useId, useState } from "react";
+import { Check as Copied, Copy } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** The shared look of a settings list: one rounded card of rows. */
@@ -31,22 +33,143 @@ export function StatusDot({ status }: { status: "online" | "offline" | "outdated
   );
 }
 
-/** For each runner too old to connect: the command that updates it on its machine. */
-export function OutdatedRunners({ runners }: { runners: { id: string; name: string; status: string; updateCommand?: string; runnerUpdate?: string }[] }) {
+/** Where each kind of runner setup says how it updates. */
+const UPDATE_DOCS = "https://github.com/polystartup/dispand/blob/main/deploy/README.md#runner-protocol-changes";
+
+/** A command to run on a runner's machine. */
+function Command({ label, children }: { label: string; children: string }) {
+  return (
+    <pre aria-label={label} className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-3 font-mono text-[12.5px]">
+      {children}
+    </pre>
+  );
+}
+
+/**
+ * For each runner refused for another protocol (older than this Dispand, or ahead of it): what
+ * to run on its machine. A container runner runs the image built from this Dispand's commit; a
+ * runner installed with install.sh updates with it; one that may be either gets both.
+ */
+export function OutdatedRunners({
+  runners,
+}: {
+  runners: {
+    id: string;
+    name: string;
+    status: string;
+    ahead?: boolean;
+    imageUpdate?: { image: string; compose: string; vm: string };
+    updateCommand?: string;
+    runnerUpdate?: string;
+  }[];
+}) {
   const { t } = useTranslation("settings");
   return runners
     .filter((r) => r.status === "outdated" && !["available", "updating", "current"].includes(r.runnerUpdate ?? ""))
     .map((r) => (
       <section key={r.id} role="status" className="mb-4 space-y-2 rounded-xl border border-line p-4">
-        <p className="text-[14px]">{t("outdatedRunner.text", { name: r.name })}</p>
-        <pre
-          aria-label={t("outdatedRunner.command", { name: r.name })}
-          className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-3 font-mono text-[12.5px]"
-        >
-          {r.updateCommand}
-        </pre>
+        <p className="text-[14px]">{t(r.ahead ? "outdatedRunner.ahead" : "outdatedRunner.text", { name: r.name })}</p>
+        {r.imageUpdate && (
+          <>
+            <p className="text-[14px]">
+              <Trans
+                t={t}
+                i18nKey={r.updateCommand ? "outdatedRunner.imageIfContainer" : "outdatedRunner.image"}
+                values={{ image: r.imageUpdate.image }}
+                components={[<code className="break-all font-mono text-[12.5px]" />]}
+              />
+            </p>
+            <p className="text-[13px] text-muted">{t("outdatedRunner.compose")}</p>
+            <Command label={t("outdatedRunner.composeCommand", { name: r.name })}>{r.imageUpdate.compose}</Command>
+            <p className="text-[13px] text-muted">{t("outdatedRunner.vm")}</p>
+            <Command label={t("outdatedRunner.vmCommand", { name: r.name })}>{r.imageUpdate.vm}</Command>
+            <p className="text-[13px]">
+              <a href={UPDATE_DOCS} target="_blank" rel="noreferrer" className="underline">
+                {t("outdatedRunner.others")}
+              </a>
+            </p>
+          </>
+        )}
+        {r.updateCommand && (
+          <>
+            <p className="text-[14px]">{t("outdatedRunner.bare")}</p>
+            <Command label={t("outdatedRunner.command", { name: r.name })}>{r.updateCommand}</Command>
+          </>
+        )}
       </section>
     ));
+}
+
+/** A value to copy (a command, a code), with its copy button, as a group its visible label names. */
+export function CopyField({ label, value }: { label: string; value: string }) {
+  const { t } = useTranslation("harnesses");
+  const id = useId();
+  const [state, setState] = useState<"copied" | "failed" | null>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setState("copied");
+      setTimeout(() => setState(null), 2000);
+    } catch {
+      setState("failed");
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <p id={id} className="text-[13px] font-medium text-muted">
+        {label}
+      </p>
+      <div role="group" aria-labelledby={id} className="relative">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-bg p-3 pr-12 font-mono text-[12.5px] leading-relaxed">
+          {value}
+        </pre>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`${t("subscription.copy")} ${label}`}
+          className="absolute right-2 top-2"
+          onClick={() => void copy()}
+        >
+          {state === "copied" ? <Copied /> : <Copy />}
+        </Button>
+      </div>
+      {state === "failed" && (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("subscription.copyFailed")}
+        </p>
+      )}
+    </div>
+  );
+}
+/** How a runner runs its own commands: the container runner in its container, the bare install as itself. */
+export type RunnerKind = "container" | "bare" | "unknown";
+
+/**
+ * A `dispand-runner` command to run on a runner's machine, the way its kind runs it: in the
+ * container every setup target names `dispand-runner`, on the bare install as it is, and both
+ * ways for a runner of unknown kind.
+ */
+export function RunnerCommand({ kind, command, label }: { kind: RunnerKind; command: string; label: string }) {
+  const { t } = useTranslation("settings");
+  const container = `sudo docker exec -it dispand-runner dispand-runner ${command}`;
+  const bare = `dispand-runner ${command}`;
+  if (kind === "bare") return <CopyField label={label} value={bare} />;
+  return (
+    <div className="space-y-2">
+      {kind === "unknown" && <p className="text-[13px] text-muted">{t("runnerCommand.container")}</p>}
+      <CopyField label={label} value={container} />
+      <p className="text-[12.5px] text-muted">
+        <Trans t={t} i18nKey="runnerCommand.compose" components={[<code className="font-mono" />]} />
+      </p>
+      {kind === "unknown" && (
+        <>
+          <p className="text-[13px] text-muted">{t("runnerCommand.bare")}</p>
+          <CopyField label={`${label} (install.sh)`} value={bare} />
+        </>
+      )}
+    </div>
+  );
 }
 
 type ControlProps = AriaAttributes & { id?: string; children?: ReactNode };

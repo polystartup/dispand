@@ -1,7 +1,7 @@
 import { type Answer, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { agents, roots, runs, stepRuns } from "../db/schema.ts";
 import { consultRights, pairProblem } from "../agents/consults.ts";
 import { sentence, storedSentence } from "../messages/index.ts";
 import { storableText } from "../text.ts";
@@ -15,7 +15,7 @@ import { ROOT_STOPPED } from "./roots.ts";
 // that Job ends (`Engine.answerConsult`). Here: who may consult whom at each of those moments,
 // and what the asker is told.
 
-type QuestionRow = typeof questions.$inferSelect;
+import type { QuestionRow } from "./views.ts";
 type RunRow = typeof runs.$inferSelect;
 
 export const NOT_LISTED = "Your agent may not consult this agent";

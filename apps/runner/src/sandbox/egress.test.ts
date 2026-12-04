@@ -1,5 +1,18 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { blockList, checkDestination, modelForwarder, openEgress, refused } from "./egress.ts";
+
+/** Names for IPv6 metadata services, and a public one: what a name resolves to is checked, not the name. */
+const NAMES: Record<string, string> = {
+  "oracle.metadata.test": "fd00:c1::a9fe:a9fe",
+  "linode.metadata.test": "fd00:a9fe:a9fe::1",
+  "public.test": "2606:2800:21f:cb07:6820:80da:af6b:8b2c",
+};
+vi.mock("node:dns/promises", async (actual) => {
+  const dns = await actual<typeof import("node:dns/promises")>();
+  const lookup = ((host: string, options: object) =>
+    host in NAMES ? Promise.resolve([{ address: NAMES[host]!, family: 6 }]) : dns.lookup(host, options)) as typeof dns.lookup;
+  return { ...dns, lookup };
+});
 
 test("metadata, loopback and link-local are refused in every address form, a public address isn't", () => {
   const list = blockList(["198.51.100.7"]);
@@ -12,6 +25,8 @@ test("metadata, loopback and link-local are refused in every address form, a pub
     "100.100.100.200",
     "fd00:ec2::254",
     "fd20:ce::254",
+    "fd00:c1::a9fe:a9fe",
+    "fd00:a9fe:a9fe::1",
     "127.0.0.1",
     "::1",
     "0.0.0.0",
@@ -20,6 +35,15 @@ test("metadata, loopback and link-local are refused in every address form, a pub
   ])
     expect(refused(list, address), address).toBe(true);
   for (const address of ["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"]) expect(refused(list, address), address).toBe(false);
+});
+
+test("a name that resolves to Oracle's or Linode's IPv6 metadata service is refused, a public one isn't", async () => {
+  for (const name of ["oracle.metadata.test", "linode.metadata.test"])
+    await expect(
+      checkDestination(new URL(`http://${name}/`), async () => []),
+      name,
+    ).rejects.toThrow("refused");
+  await expect(checkDestination(new URL("http://public.test/"), async () => [])).resolves.toBeUndefined();
 });
 
 test("no route opens when the host's own addresses can't be read", async () => {

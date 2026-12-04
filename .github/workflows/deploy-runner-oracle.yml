@@ -1,0 +1,42 @@
+name: Deploy runner (Oracle Cloud)
+
+# deploy/runner/oracle: stack.zip, which the Deploy to Oracle Cloud button deploys, holds exactly
+# main.tf, schema.yaml and cloud-init.sh, each byte for byte, and Resource Manager's Terraform
+# (1.5.x) validates it.
+on:
+  pull_request:
+    paths:
+      - deploy/runner/cloud-init.sh
+      - deploy/runner/oracle/**
+      - .github/workflows/deploy-runner-oracle.yml
+
+permissions:
+  contents: read
+
+jobs:
+  oracle:
+    runs-on: ubuntu-latest
+    env:
+      TERRAFORM_VERSION: 1.5.7
+      TERRAFORM_SHA256: c0ed7bc32ee52ae255af9982c8c88a7a4c610485cf1d55feeb037eab75fa082c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: stack.zip holds main.tf, schema.yaml and cloud-init.sh, unchanged
+        working-directory: deploy/runner/oracle
+        run: |
+          rebuild="Rebuild it: rm stack.zip && zip -X -j stack.zip main.tf schema.yaml ../cloud-init.sh"
+          [ "$(unzip -Z1 stack.zip | sort | paste -sd ' ')" = "cloud-init.sh main.tf schema.yaml" ] || { echo "$rebuild" >&2; exit 1; }
+          for file in main.tf schema.yaml ../cloud-init.sh; do
+            unzip -p stack.zip "$(basename "$file")" | cmp - "$file" || { echo "$rebuild" >&2; exit 1; }
+          done
+      - name: Install Terraform
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/terraform.zip" "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          echo "$TERRAFORM_SHA256  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
+      - name: Terraform validates the stack
+        run: |
+          unzip -q deploy/runner/oracle/stack.zip -d "$RUNNER_TEMP/stack"
+          "$RUNNER_TEMP/terraform" fmt -check -diff "$RUNNER_TEMP/stack"
+          "$RUNNER_TEMP/terraform" -chdir="$RUNNER_TEMP/stack" init -backend=false -input=false
+          "$RUNNER_TEMP/terraform" -chdir="$RUNNER_TEMP/stack" validate

@@ -888,7 +888,7 @@ test("a hello without its replay watermark is refused by the protocol: the runne
   expect(context.hub.isOnline(runnerId)).toBe(false);
 });
 
-test("a runner older than the latest bump (35: one ask tool for agents and people) gets 426", async () => {
+test("a runner older than the latest bump (42: usage reports and a held turn) gets 426", async () => {
   const { token, url } = await pairedRunner();
   expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION - 1) })).toBe(426);
 });
@@ -921,6 +921,102 @@ test("a v1 runner gets 426, and runners.list says it is outdated with the update
   expect(offline).toMatchObject({ status: "offline" });
 });
 
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const IMAGE = "ghcr.io/polystartup/dispand-runner:sha-0123456";
+
+test("runners.list › an outdated container runner gets the image update for the server's commit, and a runner of unknown kind install.sh --update too", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const withCommit = { ...context, commit: COMMIT };
+  // Its last hello, at this protocol, was the container supervisor's; then it came back older.
+  await context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.0", sandboxed: true } })
+    .where(eq(runners.id, runnerId));
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION - 1) })).toBe(426);
+  const [container] = await call(router.runners.list, undefined, { context: withCommit });
+  expect(container).toMatchObject({
+    status: "outdated",
+    ahead: false,
+    imageUpdate: {
+      image: IMAGE,
+      compose: `docker pull ${IMAGE} && docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${IMAGE} >> .env && DISPAND_RUNNER_IMAGE=${IMAGE} docker compose up -d --pull never -t 30`,
+      // The script of the server's commit, fetched before the runner stops; a run cut short is safe to run again.
+      vm: `f="$(mktemp)" && curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/${COMMIT}/deploy/runner/cloud-init.sh -o "$f" && sudo docker pull ${IMAGE} && sudo docker tag ${IMAGE} ghcr.io/polystartup/dispand-runner:latest && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo env DISPAND_RUNNER_IMAGE=${IMAGE} bash "$f"; }; rm -f "$f"`,
+    },
+  });
+  expect(container).not.toHaveProperty("updateCommand");
+  // No `sandboxed` on record: a bare install is known only from a hello at this protocol, so it may be either.
+  await context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.0" } })
+    .where(eq(runners.id, runnerId));
+  const [unknown] = await call(router.runners.list, undefined, { context: withCommit });
+  expect(unknown).toMatchObject({
+    status: "outdated",
+    imageUpdate: { image: IMAGE },
+    updateCommand: `curl -fsSL ${context.auth.options.baseURL}/runner/install.sh | sh -s -- --update`,
+  });
+});
+
+test("runners.list › an outdated runner that once reported sandboxed gets only the container update", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, clis: { claude: "2.1.0", sandboxed: true } });
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  runner.ws.close();
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(false));
+  // A 426 records only the version it was refused for: the hello's `clis` stay.
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION - 1) })).toBe(426);
+  const [listed] = await call(router.runners.list, undefined, { context: { ...context, commit: COMMIT } });
+  expect(listed).toMatchObject({ status: "outdated", imageUpdate: { image: IMAGE } });
+  expect(listed).not.toHaveProperty("updateCommand");
+});
+
+test("runners.list › a runner one protocol version ahead of the server shows the image to run", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  await context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.0", sandboxed: true } })
+    .where(eq(runners.id, runnerId));
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION + 1) })).toBe(400);
+  const [listed] = await call(router.runners.list, undefined, { context: { ...context, commit: COMMIT } });
+  expect(listed).toMatchObject({ status: "outdated", ahead: true, imageUpdate: { image: IMAGE } });
+  // Back on this server's protocol, it is itself again.
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  runner.ws.close();
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(false));
+  const [offline] = await call(router.runners.list, undefined, { context });
+  expect(offline).toMatchObject({ status: "offline" });
+  expect(offline).not.toHaveProperty("imageUpdate");
+});
+
+test("runners.list › each runner's kind: the container's from its sandboxed hello, the bare install's only from a hello at this protocol, unknown otherwise", async () => {
+  const { context, runnerId } = await pairedRunner();
+  const kindOf = async (clis: { claude?: string; sandboxed?: boolean }, protocolVersion: number | null) => {
+    await context.db.update(runners).set({ clis, protocolVersion }).where(eq(runners.id, runnerId));
+    return ((await call(router.runners.list, undefined, { context })) as { kind: string }[])[0]!.kind;
+  };
+  expect(await kindOf({}, null)).toBe("unknown");
+  expect(await kindOf({ claude: "2.1.0" }, PROTOCOL_VERSION)).toBe("bare");
+  expect(await kindOf({ claude: "2.1.0" }, PROTOCOL_VERSION - 1)).toBe("unknown");
+  expect(await kindOf({ claude: "2.1.0", sandboxed: true }, PROTOCOL_VERSION)).toBe("container");
+  expect(await kindOf({ claude: "2.1.0", sandboxed: true }, PROTOCOL_VERSION - 1)).toBe("container");
+});
+
+test("runners.list › a server built without a recorded commit names the latest runner image", async () => {
+  const { context, token, url } = await pairedRunner();
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION - 1) })).toBe(426);
+  const [listed] = await call(router.runners.list, undefined, { context });
+  expect(listed).toMatchObject({ imageUpdate: { image: "ghcr.io/polystartup/dispand-runner:latest" } });
+  expect((listed as { imageUpdate: { vm: string } }).imageUpdate.vm).toContain(
+    "https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh",
+  );
+});
+
 test("a runner last seen before protocol 2 is outdated", async () => {
   const { context, runnerId } = await pairedRunner();
   // What the migration does to the runners seen before it.
@@ -929,11 +1025,14 @@ test("a runner last seen before protocol 2 is outdated", async () => {
   expect(listed).toMatchObject({ status: "outdated" });
 });
 
-test("an unknown protocol version is refused with 400", async () => {
-  const { token, url } = await pairedRunner();
-  for (const protocol of [String(PROTOCOL_VERSION + 1), "x", ""]) {
+test("an unknown protocol version is refused with 400, and only a number is recorded", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  for (const protocol of ["x", "", "1e3"]) {
     expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": protocol })).toBe(400);
   }
+  const [row] = await context.db.select({ protocolVersion: runners.protocolVersion }).from(runners).where(eq(runners.id, runnerId));
+  expect(row!.protocolVersion).toBeNull();
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION + 1) })).toBe(400);
 });
 
 test("hello records Codex's version and sign-in state, and the runner's own MCP servers", async () => {
