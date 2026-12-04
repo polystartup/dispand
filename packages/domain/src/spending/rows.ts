@@ -390,7 +390,7 @@ export async function agentSpending(db: Db | Tx, workspaceId: string, reader: Re
   const budget = agent.builtIn ? limits.stem : own!.budget;
   const applying = budget ? ({ ...subject, budget } as Applying) : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
-  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader.readable) : null;
+  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   return {
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
     jobLimit: own ? { cents: own.jobLimitCents, workspaceCents: limits.jobLimitCents } : null,

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, questions, runs, spending, spendingLimits, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, pollItems, questions, runs, spending, spendingLimits, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -10,6 +10,7 @@ import { closeRelieved } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import type { Applying } from "./scopes.ts";
+import { WAITING_FOR_BUDGET } from "./waits.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -216,7 +217,7 @@ test("the item counts what waits and names no Job, chat or person", async () => 
   expect(await context.db.select().from(questions).where(eq(questions.runId, "run_1"))).toEqual([]);
 });
 
-test("the item's counts leave out another person's Assistant chats", async () => {
+test("the item's counts leave out another person's Assistant chats and its triggers' waiting items", async () => {
   const context = await ownerContext();
   await personContext(context, "pat", "member");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
@@ -239,9 +240,27 @@ test("the item's counts leave out another person's Assistant chats", async () =>
     .update(stepRuns)
     .set({ pendingAction: { paused: "budget", by: { scope: "workspace", period: "month" } } as never })
     .where(inArray(stepRuns.id, ["step_1", "step_pat"]));
+  await context.db.insert(triggers).values({
+    id: "trg_pat",
+    ownerId: "pat",
+    agentId: "stem_pat",
+    kind: "poll",
+    name: "Pat's mail",
+    config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
+  } as never);
+  await context.db.insert(pollItems).values({
+    id: "item_pat",
+    ownerId: "pat",
+    triggerId: "trg_pat",
+    itemId: "m1",
+    content: "{}",
+    firstSeen: new Date(),
+    status: "deferred",
+    message: WAITING_FOR_BUDGET,
+  });
   await reach(context, workspaceBudget(1000));
   const [item] = await notices(context);
-  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 0 });
+  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 0, pollItems: 0 });
 });
 
 test("a trigger's budget opens its item, named by the trigger and its agent, and its push names the agent", async () => {
