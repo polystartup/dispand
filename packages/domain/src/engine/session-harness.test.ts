@@ -22,8 +22,9 @@ async function setup() {
   await db.insert(workspaceMembers).values({ workspaceId, userId: "user_bo", role: "member" });
   await db.update(runs).set({ ownerId: "user_bo" }).where(eq(runs.id, runId));
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  if (!run) throw new Error(`no run ${runId}`);
   const step = await jobStepOf(db, runId);
-  return { context, runnerId, harnessId: harness.id, run: run!, step, node: { id: step.nodeId, agentId: agent.id } as WorkflowNode };
+  return { context, runnerId, harnessId: harness.id, run, step, node: { id: step.nodeId, agentId: agent.id } as WorkflowNode };
 }
 
 test("a member's Job runs on the workspace's harness and runner, whoever made them", async () => {
