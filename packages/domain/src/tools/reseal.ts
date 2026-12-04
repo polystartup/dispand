@@ -80,14 +80,15 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
     let sealed = 0;
     await eachScope(db, workspaceScopes, async () => {
       const rows = await db
-        .select({ id: toolsTable.id })
+        .select()
         .from(toolsTable)
         .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
-      for (const { id } of rows) {
+      // Only the rows holding a secret are written; the others cost nothing more.
+      for (const row of rows.filter((r) => splitSecretUrl(r.url!).secretUrl)) {
         try {
-          sealed += await sealOne(db, secrets, id);
+          sealed += await sealOne(db, secrets, row);
         } catch (err) {
-          logError("tools.seal_urls failed", err, { ref: id });
+          logError("tools.seal_urls failed", err, { ref: row.id });
         }
       }
     });
@@ -101,14 +102,15 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
 }
 
 /**
- * Seals tool `id`'s URL if it still holds a secret in plain: 1 when sealed. Its cached listing and
+ * Seals the tool's URL (`read`) if it still holds a secret in plain: 1 when sealed. Its cached listing and
  * disabled action names are redacted field by field, as a listing is (`listActions`), and an OAuth
  * tool is marked to re-authorize. The write holds only while the row is as read; a concurrent change
  * (a refreshed listing) is read again, a few times at most.
  */
-async function sealOne(db: Db, secrets: SecretBox, id: string): Promise<number> {
+async function sealOne(db: Db, secrets: SecretBox, read: typeof toolsTable.$inferSelect): Promise<number> {
+  let row: typeof toolsTable.$inferSelect | undefined = read;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const [row] = await db.select().from(toolsTable).where(eq(toolsTable.id, id));
+    if (attempt > 0) [row] = await db.select().from(toolsTable).where(eq(toolsTable.id, read.id));
     if (!row?.url || row.urlSealed !== null) return 0;
     const split = splitSecretUrl(row.url);
     if (!split.secretUrl) return 0;
