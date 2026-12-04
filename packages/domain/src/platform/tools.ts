@@ -165,7 +165,7 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   const applying = { scope: "trigger" as const, triggerId, name: null, budget };
   const row = await budgetRow(app.db, job.workspaceId, applying, (await limitsOf(app.db, job.workspaceId)).timeZone, now);
   if (!row.reached) return { budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
-  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), readableRun({ db: app.db, ownerId: job.ownerId }));
+  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), { id: job.ownerId, readable: readableRun({ db: app.db, ownerId: job.ownerId }) });
   return {
     budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },
   };
