@@ -218,7 +218,8 @@
       "pollPaused": "Poll · Paused",
       "schedule": "Schedule",
       "schedulePaused": "Schedule · Paused",
-      "scheduleNext": "Schedule · Next: {{when}} ({{timezone}})"
+      "scheduleNext": "Schedule · Next: {{when}} ({{timezone}})",
+      "waitingForBudget": "Waiting for a budget"
     },
     "fire": {
       "started": "started",
@@ -392,7 +393,7 @@
   },
   "spending": {
     "title": "Spending",
-    "failed": "Could not load this agent's spending.",
+    "failed": "Could not load its spending.",
     "budget": "Budget",
     "own": "Its own",
     "inherited": "Workspace default ({{amount}})",
@@ -416,6 +417,18 @@
     "another": "another limit",
     "other_workspace_day": "This workspace's daily budget",
     "other_trigger_day": "{{name}}'s daily budget",
-    "other_trigger_month": "{{name}}'s monthly budget"
+    "other_trigger_month": "{{name}}'s monthly budget",
+    "atOnce": "These apply at once, to Jobs already running.",
+    "scheduleHint": "When it is reached, its schedule waits, then fires once, for its latest time.",
+    "agentDefault": "Agent's limit ({{amount}}, the workspace default)",
+    "agentLimit": "Agent's limit ({{amount}})",
+    "lowered_day": "{{name}} has spent {{spent}} today. At {{limit}}, its work pauses until midnight.",
+    "lowered_month": "{{name}} has spent {{spent}} this month. At {{limit}}, its work pauses until {{date}}."
+  },
+  "fires": {
+    "waitingTrigger": "Waiting: this trigger reached its budget",
+    "waitingAgent": "Waiting: {{agent}} reached its budget",
+    "waitingWorkspace": "Waiting: this workspace reached its budget",
+    "waitingStem": "Waiting: your Stem reached its budget"
   }
 }

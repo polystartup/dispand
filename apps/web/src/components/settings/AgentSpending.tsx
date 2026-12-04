@@ -10,9 +10,16 @@ import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { SpendAmount, useResetDate } from "../spending/ThisMonth.tsx";
 
-type Read = Awaited<ReturnType<typeof api.spending.agent>>;
+type AgentRead = Awaited<ReturnType<typeof api.spending.agent>>;
+/** An agent's or a trigger's limits, as `spending.agent` and `spending.trigger` read them: a trigger's limit per Job inherits its agent's. */
+type Read = Omit<AgentRead, "jobLimit"> & { jobLimit: (NonNullable<AgentRead["jobLimit"]> & { agentCents?: number | null }) | null };
 type Period = "day" | "month";
 type Other = Read["others"][number];
+
+/** Whose limits: an agent's, or one of its triggers' (a chat has no limit per Job; a schedule waits, then fires once). */
+export type SpendingSubject = { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; chat: boolean; schedule: boolean };
+
+const idOf = (s: SpendingSubject) => (s.scope === "agent" ? s.agentId : s.triggerId);
 
 /**
  * An agent's Spending section, after what its Jobs may do: its budget (none, per day or per month)
@@ -22,8 +29,17 @@ type Other = Read["others"][number];
  * it, saved apart from the agent's other fields; members read it as text.
  */
 export function AgentSpending({ agentId, name }: { agentId: string; name: string }) {
+  return <SpendingLimits subject={{ scope: "agent", agentId }} name={name} />;
+}
+
+/** An agent's or a trigger's Spending section (`AgentSpending`); a trigger's says its fields apply at once, to Jobs already running. */
+export function SpendingLimits({ subject, name }: { subject: SpendingSubject; name: string }) {
   const { t } = useTranslation(["agents", "spending"]);
-  const read = useQuery(orpc.spending.agent.queryOptions({ input: { agentId } }));
+  const read = useQuery<Read>(
+    subject.scope === "agent"
+      ? orpc.spending.agent.queryOptions({ input: { agentId: subject.agentId } })
+      : (orpc.spending.trigger.queryOptions({ input: { triggerId: subject.triggerId } }) as unknown as ReturnType<typeof orpc.spending.agent.queryOptions>),
+  );
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
   const [saved, setSaved] = useState(false);
@@ -34,17 +50,21 @@ export function AgentSpending({ agentId, name }: { agentId: string; name: string
       </p>
     );
   if (!read.data) return null;
-  const stem = read.data.jobLimit === null;
+  // A person's own Stem has Stem's budget for each person, set on Settings › Spending.
+  // Only Stem's work has no limit per Job, but a chat's.
+  const stem = read.data.jobLimit === null && !(subject.scope === "trigger" && subject.chat);
   return (
     <fieldset className="space-y-3">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("spending.title")}</legend>
+      {subject.scope === "trigger" && !stem && <p className="text-[12px] text-faint">{t("spending.atOnce")}</p>}
       {read.data.budget?.reached && <Reached name={name} budget={read.data.budget} />}
       {manages && !stem ? (
         // Saved values in its key: once saved, or changed elsewhere, the fields start again from them.
         <>
           <Fields
             key={JSON.stringify([read.data.budget?.cents, read.data.budget?.period, read.data.jobLimit])}
-            agentId={agentId}
+            subject={subject}
+            name={name}
             read={read.data}
             onSaved={setSaved}
           />
@@ -54,7 +74,7 @@ export function AgentSpending({ agentId, name }: { agentId: string; name: string
           </p>
         </>
       ) : (
-        <Values read={read.data} />
+        <Values read={read.data} stem={stem} />
       )}
       {read.data.budget && <State budget={read.data.budget} />}
       {read.data.others.length > 0 && <Others others={read.data.others} />}
@@ -136,8 +156,9 @@ function Others({ others }: { others: Other[] }) {
 }
 
 /** A member's reading: the budget and the limit per Job, as text. */
-function Values({ read }: { read: Read }) {
+function Values({ read, stem }: { read: Read; stem: boolean }) {
   const { t } = useTranslation(["agents", "spending"]);
+  const inheritedText = useInheritedText();
   const format = useFormat();
   const budget = read.budget
     ? t(`spending:workspace.stemValue_${read.budget.period}`, { amount: format.money.limit(read.budget.cents) })
@@ -145,17 +166,13 @@ function Values({ read }: { read: Read }) {
   return (
     <dl className="space-y-2 text-[14px]">
       <div>
-        <dt className="text-[13px] font-medium text-muted">{read.jobLimit === null ? t("spending:workspace.stem") : t("spending.budget")}</dt>
+        <dt className="text-[13px] font-medium text-muted">{stem ? t("spending:workspace.stem") : t("spending.budget")}</dt>
         <dd>{budget}</dd>
       </div>
       {read.jobLimit && (
         <div>
           <dt className="text-[13px] font-medium text-muted">{t("spending:workspace.jobLimit")}</dt>
-          <dd>
-            {read.jobLimit.cents === null
-              ? t("spending.inherited", { amount: format.money.limit(read.jobLimit.workspaceCents) })
-              : format.money.limit(read.jobLimit.cents)}
-          </dd>
+          <dd>{read.jobLimit.cents === null ? inheritedText(read.jobLimit) : format.money.limit(read.jobLimit.cents)}</dd>
         </div>
       )}
     </dl>
@@ -163,16 +180,20 @@ function Values({ read }: { read: Read }) {
 }
 
 /** A manager's fields: the budget and the limit per Job, saved together with their own button. */
-function Fields({ agentId, read, onSaved }: { agentId: string; read: Read; onSaved: (saved: boolean) => void }) {
+function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; name: string; read: Read; onSaved: (saved: boolean) => void }) {
+  const id = idOf(subject);
   const { t, i18n } = useTranslation(["agents", "spending"]);
   const format = useFormat();
   const client = useQueryClient();
+  const resetDate = useResetDate();
+  const inheritedText = useInheritedText();
   const text = (cents: number) => amountText(cents, i18n.language);
-  const jobLimit = read.jobLimit!;
+  // None on a chat trigger: chats have no limit per Job.
+  const jobLimit = read.jobLimit;
   const [period, setPeriod] = useState<Period | "none">(read.budget?.period ?? "none");
   const [budget, setBudget] = useState(text(read.budget?.cents ?? 1000));
-  const [own, setOwn] = useState(jobLimit.cents !== null);
-  const [limit, setLimit] = useState(text(jobLimit.cents ?? jobLimit.workspaceCents));
+  const [own, setOwn] = useState(!!jobLimit && jobLimit.cents !== null);
+  const [limit, setLimit] = useState(text(jobLimit?.cents ?? jobLimit?.agentCents ?? jobLimit?.workspaceCents ?? 500));
   const cents = { budget: parseCents(budget), limit: parseCents(limit) };
   const valid = (period === "none" || cents.budget !== null) && (!own || (cents.limit !== null && cents.limit > 0));
   const save = useMutation({
@@ -180,14 +201,31 @@ function Fields({ agentId, read, onSaved }: { agentId: string; read: Read; onSav
     mutationFn: async () => {
       const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
       const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
-      if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore)) await api.spending.setBudget({ scope: "agent", agentId, budget: budgetNow });
+      if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore))
+        await api.spending.setBudget(
+          subject.scope === "agent" ? { scope: "agent", agentId: id, budget: budgetNow } : { scope: "trigger", triggerId: id, budget: budgetNow },
+        );
       const limitNow = own ? cents.limit! : null;
-      if (limitNow !== jobLimit.cents) await api.spending.setJobLimit({ scope: "agent", agentId, cents: limitNow });
+      if (jobLimit && limitNow !== jobLimit.cents)
+        await api.spending.setJobLimit(
+          subject.scope === "agent" ? { scope: "agent", agentId: id, cents: limitNow } : { scope: "trigger", triggerId: id, cents: limitNow },
+        );
     },
     onMutate: () => onSaved(false),
     onSuccess: () => onSaved(true),
-    onSettled: () => client.invalidateQueries({ queryKey: orpc.spending.agent.key({ input: { agentId } }) }),
+    onSettled: () => client.invalidateQueries({ queryKey: orpc.spending.key() }),
   });
+  // Lowered below what it spent this period: its work pauses as soon as it is saved, and no item goes out.
+  const spent = read.budget ? read.budget.spend.estimatedMicros + read.budget.spend.subscriptionMicros : 0;
+  const lowered =
+    read.budget && period === read.budget.period && cents.budget !== null && cents.budget * 10_000 < spent
+      ? t(`spending.lowered_${period}`, {
+          name,
+          spent: format.money.spend(spent),
+          limit: format.money.limit(cents.budget),
+          date: resetDate(read.budget.resetsAt, Intl.DateTimeFormat().resolvedOptions().timeZone),
+        })
+      : null;
   // Enter in an amount saves these, not the agent's other fields.
   const enter = (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
@@ -197,10 +235,12 @@ function Fields({ agentId, read, onSaved }: { agentId: string; read: Read; onSav
   return (
     <div className="space-y-3">
       <div>
-        <p id={`budget-${agentId}`} className="text-[14px]">
+        <p id={`budget-${id}`} className="text-[14px]">
           {t("spending.budget")}
         </p>
-        <p className="mb-1.5 text-[12px] text-faint">{t("spending:workspace.budgetHint")}</p>
+        <p className="mb-1.5 text-[12px] text-faint">
+          {subject.scope === "trigger" && subject.schedule ? t("spending.scheduleHint") : t("spending:workspace.budgetHint")}
+        </p>
         <Choice<Period | "none">
           label={t("spending.budget")}
           value={period}
@@ -212,33 +252,36 @@ function Fields({ agentId, read, onSaved }: { agentId: string; read: Read; onSav
           onChange={setPeriod}
         />
         {period !== "none" && (
-          <MoneyInput aria-labelledby={`budget-${agentId}`} value={budget} onChange={setBudget} onKeyDown={enter} aria-invalid={cents.budget === null} />
+          <MoneyInput aria-labelledby={`budget-${id}`} value={budget} onChange={setBudget} onKeyDown={enter} aria-invalid={cents.budget === null} />
         )}
+        {lowered && <p className="mt-1.5 text-[13px] text-fg">{lowered}</p>}
       </div>
-      <div>
-        <p id={`limit-${agentId}`} className="text-[14px]">
-          {t("spending:workspace.jobLimit")}
-        </p>
-        <p className="mb-1.5 text-[12px] text-faint">{t("spending:workspace.jobLimitHint")}</p>
-        <Choice<"inherited" | "own">
-          label={t("spending:workspace.jobLimit")}
-          value={own ? "own" : "inherited"}
-          options={[
-            { value: "inherited", label: t("spending.inherited", { amount: format.money.limit(jobLimit.workspaceCents) }) },
-            { value: "own", label: t("spending.own") },
-          ]}
-          onChange={(v) => setOwn(v === "own")}
-        />
-        {own && (
-          <MoneyInput
-            aria-labelledby={`limit-${agentId}`}
-            value={limit}
-            onChange={setLimit}
-            onKeyDown={enter}
-            aria-invalid={cents.limit === null || cents.limit === 0}
+      {jobLimit && (
+        <div>
+          <p id={`limit-${id}`} className="text-[14px]">
+            {t("spending:workspace.jobLimit")}
+          </p>
+          <p className="mb-1.5 text-[12px] text-faint">{t("spending:workspace.jobLimitHint")}</p>
+          <Choice<"inherited" | "own">
+            label={t("spending:workspace.jobLimit")}
+            value={own ? "own" : "inherited"}
+            options={[
+              { value: "inherited", label: inheritedText(jobLimit) },
+              { value: "own", label: t("spending.own") },
+            ]}
+            onChange={(v) => setOwn(v === "own")}
           />
-        )}
-      </div>
+          {own && (
+            <MoneyInput
+              aria-labelledby={`limit-${id}`}
+              value={limit}
+              onChange={setLimit}
+              onKeyDown={enter}
+              aria-invalid={cents.limit === null || cents.limit === 0}
+            />
+          )}
+        </div>
+      )}
       {!valid && <p className="text-[13px] text-danger">{t("spending:workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) })}</p>}
       <Button type="button" variant="outline" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
         {t("spending.save")}
@@ -250,4 +293,36 @@ function Fields({ agentId, read, onSaved }: { agentId: string; read: Read; onSav
       )}
     </div>
   );
+}
+
+/** An inherited limit per Job: the workspace's, or, on a trigger, its agent's ("Agent's limit ($5, the workspace default)"). */
+function useInheritedText() {
+  const { t } = useTranslation("agents");
+  const format = useFormat();
+  return (jobLimit: NonNullable<Read["jobLimit"]>) => {
+    if (jobLimit.agentCents === undefined) return t("spending.inherited", { amount: format.money.limit(jobLimit.workspaceCents) });
+    return jobLimit.agentCents === null
+      ? t("spending.agentDefault", { amount: format.money.limit(jobLimit.workspaceCents) })
+      : t("spending.agentLimit", { amount: format.money.limit(jobLimit.agentCents) });
+  };
+}
+
+/** Whether a stored message is the scheduler's "waiting for a budget" (`spending/waits.ts`). */
+export const waitsForBudget = (message: string | undefined) => !!message?.includes('"spending.waitingForBudget"');
+
+/**
+ * What a trigger's waiting items and table changes say while a budget holds it, read at use from
+ * its limits: "Waiting: this trigger reached its budget", "Waiting: Mail triage reached its budget",
+ * "Waiting: this workspace reached its budget". Null while none is reached.
+ */
+export function useBudgetWait(triggerId: string | undefined): string | null {
+  const { t } = useTranslation("agents");
+  const read = useQuery({ ...orpc.spending.trigger.queryOptions({ input: { triggerId: triggerId ?? "" } }), enabled: !!triggerId });
+  if (!read.data) return null;
+  if (read.data.budget?.reached) return read.data.jobLimit === null ? t("fires.waitingStem") : t("fires.waitingTrigger");
+  const other = read.data.others.find((o) => o.scope !== "another" && o.reached);
+  if (!other || other.scope === "another") return null;
+  if (other.scope === "agent") return t("fires.waitingAgent", { agent: other.name });
+  if (other.scope === "workspace") return t("fires.waitingWorkspace");
+  return other.scope === "stem" ? t("fires.waitingStem") : t("fires.waitingTrigger");
 }

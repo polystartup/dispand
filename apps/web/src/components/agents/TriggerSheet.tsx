@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Overridden } from "../settings/Overridden.tsx";
+import { SpendingLimits, useBudgetWait } from "../settings/AgentSpending.tsx";
 import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -82,6 +83,8 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
     concurrency: t("sheet.overridden.concurrency"),
     rateCap: t("sheet.overridden.rateCap"),
   };
+  // What its waiting items say while a budget holds it.
+  const budgetWait = useBudgetWait(trigger?.id);
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
   function save(form: HTMLFormElement) {
@@ -187,9 +190,28 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
           <FormField label={t("sheet.instructions")} htmlFor="trigger-instructions" hint={t("sheet.instructionsHint")}>
             <Textarea id="trigger-instructions" rows={5} value={instructions} maxLength={100_000} onChange={(e) => setInstructions(e.target.value)} />
           </FormField>
+          {trigger && (
+            <SpendingLimits
+              subject={{
+                scope: "trigger",
+                triggerId: trigger.id,
+                chat: trigger.config.kind === "manual" && trigger.config.placement === "chat",
+                schedule: trigger.config.kind === "schedule",
+              }}
+              name={trigger.name}
+            />
+          )}
           {starts === "poll" ? (
             <>
-              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
+              <PollTriggerPanel
+                agentId={agentId}
+                config={poll}
+                rateCap={rateCap}
+                polls={trigger?.lastPolls ?? []}
+                budgetWait={budgetWait}
+                onChange={setPoll}
+                onRateCap={setRateCap}
+              />
               <label className="flex items-start gap-3 text-[14px]">
                 <input
                   type="checkbox"
@@ -216,7 +238,14 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
             </>
           ) : starts === "change" ? (
             <>
-              <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
+              <PrimitiveTriggerPanel
+                config={change}
+                rateCap={rateCap}
+                events={trigger?.lastEvents ?? []}
+                budgetWait={budgetWait}
+                onChange={setChange}
+                onRateCap={setRateCap}
+              />
               <label className="flex items-start gap-3 text-[14px]">
                 <input
                   type="checkbox"

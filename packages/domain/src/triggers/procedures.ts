@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
+import { triggerHold } from "../spending/holds.ts";
 import { keepTriggerLimits } from "../spending/kept.ts";
 import { assistantGuard, type AgentChange } from "../agents/builtin.ts";
 import { newId } from "../ids.ts";
@@ -167,6 +168,8 @@ async function view(db: Db, row: Row, forJob: boolean) {
     rateCap,
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
+    // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
+    waitingForBudget: !!(await triggerHold(db, { id: row.id, name: row.name, agentId: row.agentId })),
     lastFires: fires.map((f) => ({
       scheduledFor: f.scheduledFor,
       status: f.status,
