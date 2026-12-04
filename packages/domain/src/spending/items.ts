@@ -581,11 +581,15 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
       .from(spendingLimits)
       .where(and(eq(spendingLimits.workspaceId, workspaceId), limitOf(subject)));
     const by: AnsweredBy = limit?.setBy ? { type: "user", userId: limit.setBy } : { type: "nobody" };
-    // Its period's row first, as a top-up takes it before the item.
-    await db.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
-    if (!(await close(db, q.id, { kind: "notice", action: "raised", budget }, by))) continue;
-    await rearm(db, q.spendingId!);
-    closed++;
+    // Closed and its period let go together, its period's row taken first, as a top-up takes it:
+    // a reach told meanwhile waits for both, and finds the period to tell.
+    const done = await db.transaction(async (tx) => {
+      await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
+      if (!(await close(tx, q.id, { kind: "notice", action: "raised", budget }, by))) return false;
+      await rearm(tx, q.spendingId!);
+      return true;
+    });
+    if (done) closed++;
   }
   return closed;
 }
