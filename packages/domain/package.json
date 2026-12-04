@@ -40,7 +40,7 @@
     "prepack": "node ../prepare-tarball.mjs assistant/skill && tsc -p tsconfig.pack.json"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.13.0",
+    "@anthropic-ai/sdk": "^1.14.0",
     "@dispand/runner-protocol": "workspace:*",
     "@electric-sql/pglite": "^0.5.17",
     "@modelcontextprotocol/client": "^2.4.0",
@@ -55,13 +55,13 @@
     "@opentelemetry/sdk-logs": "3.1.1",
     "@opentelemetry/sdk-metrics": "3.1.1",
     "@opentelemetry/sdk-trace": "3.1.1",
-    "@orpc/server": "^1.16.5",
+    "@orpc/server": "^1.16.6",
     "@types/web-push": "^3.6.4",
-    "better-auth": "^1.7.27",
+    "better-auth": "^1.7.28",
     "croner": "^11.0.1",
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
-    "openai": "^7.63.0",
+    "openai": "^7.65.0",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "ulid": "^3.0.2",
@@ -73,13 +73,13 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.31.11",
     "fast-check": "^4.11.0",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "exports": {
