@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { useTold } from "../questions/NoticeItem.tsx";
 import { useResetDate } from "../spending/ThisMonth.tsx";
 
 /** A Job's spend and what holds it, as `spending.job` reads them. */
@@ -30,7 +31,7 @@ export function useHoldLines() {
   const { t } = useTranslation(["runs", "questions"]);
   const format = useFormat();
   const resetWords = useResetWords();
-  const resetDate = useResetDate();
+  const told = useTold();
   return (holds: Hold[], zone: string) => {
     const budgets = holds.filter((h): h is Extract<Hold, { period: string }> => h.scope !== "jobLimit");
     const last = budgets.reduce<(typeof budgets)[number] | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
@@ -47,12 +48,9 @@ export function useHoldLines() {
         : last
           ? {
               reset: resetWords(last, zone),
-              told: last.told?.name ? { person: last.told.name, waited: last.told.waited } : null,
-              said: !last.told?.name
-                ? ""
-                : last.told.waited
-                  ? t(`questions:budget.chose.waited.${last.period}`, { name: last.told.name, date: resetDate(last.resetsAt, zone) })
-                  : t("questions:budget.told", { name: last.told.name }),
+              told: last.told ? { person: last.told.name } : null,
+              // The budget item's own words: "Ana has been told.", "Ana chose to wait until midnight."
+              said: last.told ? told(last.told) : "",
             }
           : { reset: null, told: null, said: "" },
     };

@@ -133,16 +133,17 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
     spendingId: "spend_day",
     placement: "notifications",
     kind: "notice",
-    payload: { kind: "notice", notice: "reached" } as never,
+    payload: { kind: "notice", notice: "reached", period: "day", end: day.end.toISOString(), timeZone: "UTC" } as never,
     status: "pending",
   });
   const told = async () => (await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds.map((h) => ("told" in h ? h.told : null));
-  expect(await told()).toEqual([null, { name: owner$!.name, waited: false }]);
+  const item = { name: owner$!.name, period: "day", end: day.end.toISOString(), timeZone: "UTC" };
+  expect(await told()).toEqual([null, { ...item, answer: null }]);
   await owner.db
     .update(questions)
     .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never, answeredBy: { type: "user", userId: owner.ownerId } })
     .where(eq(questions.id, "q_reached"));
-  expect(await told()).toEqual([null, { name: owner$!.name, waited: true }]);
+  expect(await told()).toEqual([null, { ...item, answer: { kind: "notice", action: "waited" } }]);
   // A next call bigger than Writer's whole day: no reset lets it go.
   // Its two steps' next calls differ: Writer's day is told once, as never fitting.
   await job(owner, "run_never", harnessId, [{ pendingAction: atBudget }, { pendingAction: { ...atBudget, need: 20_000 } }]);
