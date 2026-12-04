@@ -111,6 +111,9 @@ export type WhatWaits = {
   other: { jobs: number; items: number };
 };
 
+/** What a budget that holds nothing, or one the reader may not see, holds. */
+export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
+
 /**
  * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
  * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,

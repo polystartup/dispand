@@ -11,7 +11,7 @@ import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
-import { whatWaits } from "./waits.ts";
+import { NOTHING_WAITS, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -243,19 +243,19 @@ const waits = memberProcedure
     const who = await reader(context);
     const { subject } = input;
     const workspaceId = context.access.workspaceId;
-    // Another person's Stem, or its trigger, isn't found, as the agent and trigger reads find them; a deleted trigger's budget outlives it.
+    // Another person's Stem, or its trigger, holds nothing to this reader, exactly as an id that names nothing: never told apart. A deleted trigger's budget outlives it.
     const privateStem = (agentIds: SQL) =>
       context.db
         .select({ id: agents.id })
         .from(agents)
         .where(and(agentIds, eq(agents.workspaceId, workspaceId), isNotNull(agents.builtIn), ne(agents.ownerId, who.id)));
-    if (subject.scope === "agent" && (await privateStem(eq(agents.id, subject.agentId))).length > 0)
-      throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-    if (
-      subject.scope === "trigger" &&
-      (await privateStem(inArray(agents.id, context.db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId))))).length > 0
-    )
-      throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+    const ofAgent =
+      subject.scope === "agent"
+        ? eq(agents.id, subject.agentId)
+        : subject.scope === "trigger"
+          ? inArray(agents.id, context.db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId)))
+          : null;
+    if (ofAgent && (await privateStem(ofAgent)).length > 0) return NOTHING_WAITS;
     const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : subject.scope === "stem" ? who.id : undefined;
     return whatWaits(context.db, workspaceId, { scope: subject.scope, id, period: "month" }, who);
   });

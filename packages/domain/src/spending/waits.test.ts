@@ -5,7 +5,7 @@ import { agents, events, eventFires, pollItems, runs, stepRuns, triggers } from 
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordPaused } from "./audit.ts";
-import { waitingCounts, WAITING_FOR_BUDGET } from "./waits.ts";
+import { NOTHING_WAITS, waitingCounts, WAITING_FOR_BUDGET } from "./waits.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -144,9 +144,13 @@ test("what waits › an agent's, a trigger's and the reader's Stem's budget hold
   // Nothing waits at Mail's own budget, nor at the owner's Stem's.
   expect(await waits(owner, { scope: "trigger", triggerId: "trg_mail" })).toMatchObject({ started: null, triggers: [], other: { jobs: 0 } });
   expect(await waits(owner, { scope: "stem" })).toMatchObject({ started: null, other: { jobs: 0 } });
-  // Mia's Stem and its trigger aren't found by anyone else.
-  await expect(waits(owner, { scope: "agent", agentId: "stem_mia" })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(waits(owner, { scope: "trigger", triggerId: "trg_mia" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Mia's Stem and its trigger hold nothing to anyone else, as ids that name nothing: her trigger's waiting item isn't even counted.
+  for (const subject of [
+    { scope: "agent", agentId: "stem_mia" },
+    { scope: "trigger", triggerId: "trg_mia" },
+    { scope: "trigger", triggerId: "trg_none" },
+  ])
+    expect(await waits(owner, subject)).toEqual(NOTHING_WAITS);
   await owner.db
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
