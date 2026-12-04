@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -75,7 +76,19 @@ export function useGoesOn() {
 }
 
 /** A step's or a Job's hold, and when it goes on, in a manager's or a member's words (`goesOn.*` or `goesOnStep.*`). */
-export function HoldLines({ holds, zone, manages, what }: { holds: Hold[]; zone: string; manages: boolean; what: "goesOn" | "goesOnStep" }) {
+export function HoldLines({
+  holds,
+  zone,
+  manages,
+  what,
+  unpriced = false,
+}: {
+  holds: Hold[];
+  zone: string;
+  manages: boolean;
+  what: "goesOn" | "goesOnStep";
+  /** Its held call's model has no price set. */ unpriced?: boolean;
+}) {
   const { lines, goesOn } = useHoldLines()(holds, zone);
   const goesOnText = useGoesOn();
   return (
@@ -84,7 +97,29 @@ export function HoldLines({ holds, zone, manages, what }: { holds: Hold[]; zone:
         <p key={line}>{line}</p>
       ))}
       {goesOn && <p className="mt-1 text-muted">{goesOnText(`runs:${what}`, goesOn, manages)}</p>}
+      {unpriced && <Unpriced manages={manages} />}
     </>
+  );
+}
+
+/**
+ * Held work whose call is on a model with no price set: it counts at the highest listed rate. A
+ * manager gets the way to its price on Settings › Spending (setting one, or saying the endpoint
+ * doesn't charge, lets the work go on); a member is told to ask one.
+ */
+export function Unpriced({ manages }: { manages: boolean }) {
+  const { t } = useTranslation("runs");
+  return (
+    <p className="mt-1">
+      {t("unpriced.why")}{" "}
+      {manages ? (
+        <Link to="/settings/spending" hash="spending-prices" className="font-medium text-accent underline underline-offset-2">
+          {t("unpriced.setIt")}
+        </Link>
+      ) : (
+        t("unpriced.ask")
+      )}
+    </p>
   );
 }
 
@@ -109,7 +144,7 @@ export function JobSpend({ spending, manages, holdsOnSteps = false }: { spending
       {/* A workflow run tells them on each paused step instead. */}
       {holds.length > 0 && !holdsOnSteps && (
         <div className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] shadow-card">
-          <HoldLines holds={holds} zone={spending.timeZone} manages={manages} what="goesOn" />
+          <HoldLines holds={holds} zone={spending.timeZone} manages={manages} what="goesOn" unpriced={spending.unpriced} />
         </div>
       )}
       {spending.subscription && (

@@ -27,6 +27,7 @@ export function RunSteps({
   peopleNames = new Map(),
   spend = new Map(),
   held = new Map(),
+  unpriced = new Set(),
   zone = "UTC",
   manages = false,
 }: {
@@ -36,6 +37,7 @@ export function RunSteps({
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
   /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
   /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
+  /** The held steps whose call's model has no price set. */ unpriced?: Set<string>;
   zone?: string;
   /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
 }) {
@@ -60,6 +62,7 @@ export function RunSteps({
         peopleNames={peopleNames}
         spend={spend.get(step.id)}
         held={held.get(step.id)}
+        unpriced={unpriced.has(step.id)}
         zone={zone}
         manages={manages}
       />
@@ -127,6 +130,7 @@ function StepCard({
   peopleNames,
   spend,
   held,
+  unpriced,
   zone,
   manages,
 }: {
@@ -137,6 +141,7 @@ function StepCard({
   peopleNames: Map<string, string>;
   spend: StepSpend | undefined;
   held: Hold[] | undefined;
+  unpriced: boolean;
   zone: string;
   manages: boolean;
 }) {
@@ -182,7 +187,7 @@ function StepCard({
       </header>
       {held?.length && !job ? (
         <div role="status" className="mt-1 text-[13px] text-fg">
-          <HoldLines holds={held} zone={zone} manages={manages} what="goesOnStep" />
+          <HoldLines holds={held} zone={zone} manages={manages} what="goesOnStep" unpriced={unpriced} />
         </div>
       ) : null}
       {step.paused && pausedText && !step.credential && (

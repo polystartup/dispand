@@ -1,9 +1,11 @@
 import { call } from "@orpc/server";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agents, questions, roots, runs, spending, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { fakeModel, say } from "../cloud/test-model.ts";
+import { createEngine } from "../engine/cli-harness.ts";
+import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
 import { periodOf } from "./periods.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -174,4 +176,41 @@ test("the lists carry each run's spend, and whether it is paused, at a checkpoin
     run_paused: { spend: { estimatedMicros: 0, subscriptionMicros: 0 }, paused: "step" },
     run_going: { spend: { estimatedMicros: 0, subscriptionMicros: 20_000 }, paused: null },
   });
+});
+
+test("a Stem held because its model has no price says so, and goes on once a manager prices the model", async () => {
+  const owner = await ownerContext();
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "", maxTokens: 1000 } as never,
+    { context: owner },
+  );
+  const stem = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  await owner.db.update(agents).set({ builtIn: "assistant", ownerId: owner.ownerId }).where(eq(agents.id, stem.id));
+  // A cent a day: at the dearest listed rates, its first call's worst case doesn't fit.
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context: owner });
+  const model = fakeModel(say("Done."));
+  const engine = createEngine(owner.db, owner.hub, owner.secrets, owner.dataEvents, { client: model.client });
+  onTestFinished(() => engine.stop());
+  const context = { ...owner, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: stem.id, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+  await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("budget"));
+  const read = await call(router.spending.job, { runId }, { context: owner });
+  expect(read.unpriced).toBe(true);
+  expect(read.held.map((h) => h.unpriced)).toEqual([true]);
+  // A price of almost nothing: the call fits, and the price change lets it go on.
+  const rate = 1;
+  await call(
+    router.spending.setPrice,
+    { harnessId: harness.id, model: "m", price: { input: rate, output: rate, cacheRead: rate, cacheWrite: rate } },
+    { context },
+  );
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+  expect(model.inputs).toHaveLength(1);
+  expect((await call(router.spending.job, { runId }, { context: owner })).unpriced).toBe(false);
 });

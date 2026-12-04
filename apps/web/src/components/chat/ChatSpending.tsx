@@ -5,7 +5,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { POLL_MS } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { type Hold, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
+import { type Hold, Unpriced, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
 import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { Button } from "../ui/button.tsx";
 
@@ -35,7 +35,8 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
   if (!read.data) return null;
   const { spend, held, timeZone } = read.data;
   // The chat step's own limits: another step's, or a pause for another reason, aren't its reply's.
-  const holds = held.find((h) => h.stepRunId === chatStepId)?.holds ?? [];
+  const own = held.find((h) => h.stepRunId === chatStepId);
+  const holds = own?.holds ?? [];
   const hold = paused && holds.length > 0 ? holdLines(holds, timeZone) : null;
   const total = spend.estimatedMicros + spend.subscriptionMicros;
   const amount = format.money.spend(total);
@@ -50,6 +51,7 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
             {t("budgetPaused.kept")}
             {hold.goesOn?.reset && <> {goesOn(NOTICE, hold.goesOn, manages)}</>}
           </p>
+          {own?.unpriced && <Unpriced manages={manages} />}
         </div>
       )}
       {hold && manages && topUpOf(holds) && <TopUp hold={topUpOf(holds)!} onDone={() => void refetch()} />}
