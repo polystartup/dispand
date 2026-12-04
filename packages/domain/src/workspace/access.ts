@@ -44,3 +44,17 @@ export function readableRun(context: RunReader) {
     or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat))),
   );
 }
+
+/**
+ * Whose private things (their own Stem's, apart from others') a reader sees: the person, or a Job
+ * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job.
+ */
+export async function privateViewer(context: RunReader): Promise<string> {
+  if (!context.job) return context.ownerId;
+  const [agent] = await context.db
+    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(eq(runs.id, context.job.runId));
+  return agent?.builtIn === "assistant" && agent.ownerId === context.ownerId ? context.ownerId : "";
+}
