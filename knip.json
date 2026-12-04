@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6.47.0/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    "apps/web": {
+      "entry": ["src/shell/contract.ts", "src/lib/lazy-route.ts", "public/sw.js", "e2e/auth.setup.ts", "package-check/{entry,shell,types}.ts"],
+      "ignoreFiles": ["telemetry-requests.d.mts"],
+      "ignoreDependencies": ["@dispand/runner"],
+      "ignoreIssues": { "src/components/ui/**": ["exports"] }
+    },
+    "apps/runner": {
+      "entry": ["src/main.ts", "src/fixtures/{echo-mcp,fake-codex}.ts", "test/sandbox/{egress,model}-double.mjs"],
+      "project": ["**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}", "!src/codex/protocol/**"],
+      "ignoreBinaries": ["codex"]
+    }
+  }
+}

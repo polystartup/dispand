@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "pnpm --filter @dispand/web dev",
     "format": "prettier --write .",
-    "lint": "prettier --check . && oxlint --deny-warnings && depcruise apps packages",
+    "lint": "prettier --check . && oxlint --deny-warnings && depcruise apps packages && knip",
     "lint:types": "oxlint --type-aware --deny-warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
@@ -24,6 +24,7 @@
     "dependency-cruiser": "^18.9.0",
     "eslint-plugin-better-tailwindcss": "^4.11.0",
     "eslint-plugin-i18next": "^6.1.5",
+    "knip": "6.47.0",
     "oxlint": "1.94.0",
     "oxlint-tsgolint": "7.0.2007",
     "prettier": "^3.10.1",
