@@ -1,13 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { useAmount, useResetDate } from "../spending/ThisMonth.tsx";
 
 export type NoticeEntry = Awaited<ReturnType<typeof api.questions.notices>>[number];
 type Reached = Extract<NoticeEntry["notice"], { notice: "reached" }>;
+type Answer = NonNullable<NoticeEntry["answer"]>;
+type Waiting = NonNullable<NoticeEntry["waiting"]>;
 
 /** Each control full width on a phone, stacked. */
 const control = "w-full sm:w-auto";
@@ -16,16 +20,48 @@ const control = "w-full sm:w-auto";
 function useReset() {
   const { t } = useTranslation("questions");
   const resetDate = useResetDate();
-  return (notice: Reached) => {
+  return (notice: Pick<Reached, "period" | "end" | "timeZone">) => {
     const date = resetDate(new Date(notice.end), notice.timeZone);
     const zoned = notice.timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone;
     const reset =
       notice.period === "day" ? t(zoned ? "budget.reset.dayZoned" : "budget.reset.day", { zone: notice.timeZone }) : t("budget.reset.month", { date });
-    return { reset, until: (key: "wait" | "waited") => t(`budget.${key}.${notice.period}`, { date }) };
+    return { reset, date, until: (key: "wait" | "waited") => t(`budget.${key}.${notice.period}`, { date }) };
   };
 }
 
-/** What a notice says: its title, its text, lines under it, the link it offers, its action while it waits, and how it was closed. */
+/** What a reached budget holds, as counts naming nothing: "Paused: 3 Jobs and 1 chat. Waiting: 23 items.", each part left out when empty. */
+function useHeld() {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  return (waiting: Waiting | undefined) => {
+    if (!waiting) return [];
+    const of = (kinds: (keyof Waiting)[]) => kinds.filter((k) => waiting[k] > 0).map((k) => t(`budget.count.${k}`, { count: waiting[k] }));
+    const paused = of(["jobs", "chats", "consults", "workflowRuns"]);
+    const held = of(["pollItems", "tableChanges"]);
+    return [
+      ...(paused.length ? [t("budget.body.paused", { list: format.list(paused) })] : []),
+      ...(held.length ? [t("budget.body.waiting", { list: format.list(held) })] : []),
+    ];
+  };
+}
+
+/**
+ * What a member reads of a reached budget's item (`toldOf` in the domain's `spending/items.ts`):
+ * "Ana has been told.", then what she chose: "Ana chose to wait until midnight.", "Ana let it spend $10 more."
+ */
+export function useTold() {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const resetOf = useReset();
+  return (told: { name: string; answer: Answer | null; period: Reached["period"]; end: string; timeZone: string }) => {
+    const { name, answer } = told;
+    if (answer?.action === "waited") return t(`budget.chose.waited.${told.period}`, { name, date: resetOf(told).date });
+    if (answer?.action === "topped-up") return t("budget.chose.toppedUp", { name, amount: format.money.limit(answer.cents) });
+    return t("budget.told", { name });
+  };
+}
+
+/** What a notice says: its title, its text, lines under it, the link it offers, its action while it waits, what that action does, and how it was closed. */
 function useNoticeWords() {
   const { t } = useTranslation("questions");
   const { t: ts } = useTranslation("spending");
@@ -33,6 +69,7 @@ function useNoticeWords() {
   const amount = useAmount();
   const resetDate = useResetDate();
   const resetOf = useReset();
+  const heldOf = useHeld();
   const acknowledged = (notice: NoticeEntry) => t(notice.answeredBy?.type === "user" ? "notice.acknowledgedByYou" : "notice.acknowledged");
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
@@ -49,10 +86,12 @@ function useNoticeWords() {
         const lines = [...(split ? [split] : []), ...(notice.subscriptionMicros > 0 ? [ts("subscriptionUse")] : [])];
         return {
           title: t("notice.warned.title", { month }),
-          text,
+          text: [text],
           lines,
           link: t("notice.openSpending"),
           act: t("notice.acknowledge"),
+          acted: t("notice.acknowledged"),
+          failed: t("notice.acknowledgeFailed"),
           done: acknowledged(entry),
         };
       }
@@ -76,14 +115,28 @@ function useNoticeWords() {
                   ? t(`budget.raised.${answer.budget.period}`, { amount: format.money.limit(answer.budget.cents) })
                   : t("budget.removed")
                 : t("budget.wentOn", { reset });
-        // Its person's Stem: theirs to wait for, never to change.
+        // Its person's Stem: theirs to wait for, never to change, and no amount.
         const stem = notice.scope === "stem";
+        const a = notice.amounts;
+        const spent = a ? amount({ estimatedMicros: a.estimatedMicros, subscriptionMicros: a.subscriptionMicros, limitCents: a.limitCents }) : null;
+        const body = spent
+          ? [
+              a?.reserveMicros != null
+                ? t("budget.body.reserve", { amount: spent.line, reserve: format.money.spend(a.reserveMicros) })
+                : t("budget.body.amount", { amount: spent.line }),
+              t("budget.body.reached", { time: format.time(notice.reachedAt) }),
+              ...heldOf(entry.waiting),
+            ].join(" ")
+          : null;
         return {
           title,
-          text: t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset }),
-          lines: [],
+          text: [...(body ? [body] : []), t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset })],
+          // The subscription-use line once, when the amount holds some.
+          lines: [...(spent?.split ? [spent.split] : []), ...(a && a.subscriptionMicros > 0 ? [ts("subscriptionUse")] : [])],
           link: stem ? null : t("notice.changeBudget"),
           act: until("wait"),
+          acted: t(`budget.done.waited.${notice.period}`, { date: resetOf(notice).date }),
+          failed: t("budget.waitFailed"),
           done,
         };
       }
@@ -93,10 +146,12 @@ function useNoticeWords() {
         const text = t("notice.upgrade.text", values);
         return {
           title: t("notice.upgrade.title", values),
-          text,
+          text: [text],
           lines: [],
           link: t("notice.changeBudget"),
           act: t("notice.acknowledge"),
+          acted: t("notice.acknowledged"),
+          failed: t("notice.acknowledgeFailed"),
           done: acknowledged(entry),
         };
       }
@@ -104,41 +159,124 @@ function useNoticeWords() {
   };
 }
 
-/** A notice of the Inbox: what it tells, a link to where its budget lives, and its action while it waits; then how it was closed and when. */
-export function NoticeItem({ notice }: { notice: NoticeEntry }) {
+/**
+ * A top-up of a reached budget for its period only, as a manager answers its item: prefilled with a
+ * quarter of its limit rounded up to a whole dollar, the currency outside the value.
+ */
+function TopUp({ notice, onDone }: { notice: Reached & { amounts: NonNullable<Reached["amounts"]> }; onDone?: (said: string) => void }) {
+  const { t, i18n } = useTranslation("questions");
+  const { t: ts } = useTranslation("spending");
+  const format = useFormat();
+  const queryClient = useQueryClient();
+  const id = useId();
+  const [value, setValue] = useState(() => amountText(Math.max(100, Math.ceil(notice.amounts.limitCents / 400) * 100), i18n.language));
+  const cents = parseCents(value);
+  const valid = cents !== null && cents > 0;
+  const invalid = ts("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) });
+  const topUp = useMutation(
+    orpc.spending.topUp.mutationOptions({
+      onSuccess: (_, input) => onDone?.(t(`budget.done.toppedUp.${notice.period}`, { amount: format.money.limit(input.cents) })),
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
+        void queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
+      },
+    }),
+  );
+  const subject =
+    notice.scope === "agent"
+      ? { scope: "agent" as const, agentId: notice.agentId ?? "" }
+      : notice.scope === "trigger"
+        ? { scope: "trigger" as const, triggerId: notice.triggerId ?? "" }
+        : { scope: "workspace" as const };
+  return (
+    <form
+      className="flex flex-col gap-2 sm:flex-row sm:items-end"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) topUp.mutate({ subject, cents });
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <label htmlFor={id} className="text-[13px] text-muted">
+          {t(`budget.topUpLabel.${notice.period}`)}
+        </label>
+        <MoneyInput
+          id={id}
+          value={value}
+          onChange={setValue}
+          aria-invalid={!valid || undefined}
+          aria-describedby={valid ? undefined : `${id}-invalid`}
+          className="w-full sm:w-32"
+        />
+      </div>
+      <Button type="submit" className={control} disabled={!valid || topUp.isPending}>
+        {t(`budget.topUp.${notice.period}`, { amount: format.money.limit(valid ? cents : 0) })}
+      </Button>
+      {!valid && (
+        <p id={`${id}-invalid`} className="text-[13px] text-danger">
+          {invalid}
+        </p>
+      )}
+      {topUp.isError && (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("budget.topUpFailed")}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/**
+ * A notice of the Inbox: what it tells, a link to where its budget lives, and its actions while it
+ * waits; then how it was closed and when. `onDone` hears what an action did, for the Inbox to say.
+ */
+export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (said: string) => void }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const words = useNoticeWords()(notice);
   const queryClient = useQueryClient();
   const acknowledge = useMutation(
     orpc.questions.acknowledge.mutationOptions({
+      onSuccess: () => onDone?.(words.acted),
       onSettled: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
     }),
   );
   const open = notice.status === "pending";
+  const n = notice.notice;
+  // A budget's item goes to a manager, who may top it up; a person's Stem's tells no amount, and offers none.
+  const topUp = n.notice === "reached" && n.amounts ? { ...n, amounts: n.amounts } : null;
   return (
     <article aria-label={t("notice.label", { title: words.title })} className="rounded-2xl bg-surface p-5 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
         <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-fg">{t("notice.tag")}</span>
         <span>{format.dateTime(notice.createdAt)}</span>
       </p>
-      <h3 className="text-[15px] font-medium">{words.title}</h3>
-      <p className="mt-1 text-[14px]">{words.text}</p>
+      <h3 tabIndex={-1} className="text-[15px] font-medium">
+        {words.title}
+      </h3>
+      {words.text.map((text) => (
+        <p key={text} className="mt-1 text-[14px]">
+          {text}
+        </p>
+      ))}
       {words.lines.map((line) => (
         <p key={line} className="mt-1 text-[13px] text-muted">
           {line}
         </p>
       ))}
       {open ? (
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          {words.link && (
-            <Button variant="outline" asChild className={control}>
-              <Link to="/settings/spending">{words.link}</Link>
+        <div className="mt-4 flex flex-col gap-3">
+          {topUp && <TopUp notice={topUp} onDone={onDone} />}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
+              {words.act}
             </Button>
-          )}
-          <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
-            {words.act}
-          </Button>
+            {words.link && (
+              <Button variant="outline" asChild className={control}>
+                <Link to="/settings/spending">{words.link}</Link>
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <p className="mt-3 text-[13px] text-faint">
@@ -148,7 +286,7 @@ export function NoticeItem({ notice }: { notice: NoticeEntry }) {
       )}
       {acknowledge.isError && (
         <p role="alert" className="mt-2 text-[13px] text-danger">
-          {t("notice.acknowledgeFailed")}
+          {words.failed}
         </p>
       )}
     </article>

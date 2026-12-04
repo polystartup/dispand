@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, pollItems, questions, runs, spending, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordReached } from "./audit.ts";
-import { closeRelieved } from "./items.ts";
+import { closeRelieved, toldOf } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import type { Applying } from "./scopes.ts";
@@ -339,4 +339,38 @@ test("a budget a person sets at $0 pauses its work without an item: they decided
   await spend(10);
   await reach(context, workspaceBudget(1000));
   expect((await notices(context)).filter((n) => n.notice.notice === "reached")).toMatchObject([{ status: "pending" }]);
+});
+
+test("members read who was told of a reached budget and what they chose, until its period ends", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  const by = { scope: "workspace" as const, period: "month" as const };
+  expect(await toldOf(context.db, context.workspaceId, by)).toBeNull();
+  await spend(10);
+  await reach(context, workspaceBudget(1000));
+  const [owner] = await context.db.select({ name: user.name }).from(user).where(eq(user.id, context.ownerId));
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: owner!.name, answer: null, period: "month" });
+
+  const item = (await notices(context)).find((n) => n.notice.notice === "reached")!;
+  await call(router.questions.acknowledge, { questionId: item.id }, { context });
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: owner!.name, answer: { kind: "notice", action: "waited" } });
+  // Another manager's top-up names them.
+  const ana = await personContext(context, "ana", "manager");
+  await context.db.update(questions).set({ status: "pending", answer: null, answeredBy: null }).where(eq(questions.id, item.id));
+  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 500 }, { context: ana });
+  const [anaRow] = await context.db.select({ name: user.name }).from(user).where(eq(user.id, "ana"));
+  expect(anaRow!.name).not.toBe(owner!.name);
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: anaRow!.name, answer: { kind: "notice", action: "topped-up", cents: 500 } });
+  // The person told gone, the chooser still names it.
+  await context.db.update(questions).set({ addresseeId: null }).where(eq(questions.id, item.id));
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: anaRow!.name });
+  // The chooser gone, their choice isn't said under the name of the person told.
+  await context.db
+    .update(questions)
+    .set({ addresseeId: context.ownerId, answeredBy: { type: "user", userId: "gone" } })
+    .where(eq(questions.id, item.id));
+  expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: owner!.name, answer: null });
+  const after = new Date(new Date((item.notice as { end: string }).end).getTime() + 1000);
+  expect(await toldOf(context.db, context.workspaceId, by, after)).toBeNull();
 });

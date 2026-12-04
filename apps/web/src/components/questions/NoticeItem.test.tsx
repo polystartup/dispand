@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import { createI18n } from "../../lib/i18n.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 type Notice = import("../../test/fake-api.ts").Outputs["questions"]["notices"][number];
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => <a href="/settings/spending">{children as never}</a> }));
-const { NoticeItem } = await import("./NoticeItem.tsx");
+const { NoticeItem, useTold } = await import("./NoticeItem.tsx");
 
 afterEach(() => {
   cleanup();
@@ -28,12 +30,29 @@ const notice = (payload: Notice["notice"], answered = false): Notice => ({
   answeredBy: answered ? { type: "user", userId: "u" } : null,
 });
 
-const show = (n: Notice) =>
+const show = (n: Notice, onDone?: (said: string) => void, language: "en" | "fr" = "en") =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <NoticeItem notice={n} />
-    </QueryClientProvider>,
+    <I18nextProvider i18n={createI18n(language)}>
+      <QueryClientProvider client={new QueryClient()}>
+        <NoticeItem notice={n} onDone={onDone} />
+      </QueryClientProvider>
+    </I18nextProvider>,
   );
+
+type Reached = Extract<Notice["notice"], { notice: "reached" }>;
+const reached = (over: Partial<Reached> = {}): Reached => ({
+  kind: "notice",
+  notice: "reached",
+  scope: "workspace",
+  period: "month",
+  start: "2026-12-01T00:00:00.000Z",
+  end: "2027-01-01T00:00:00.000Z",
+  timeZone: reader,
+  reachedAt: "2026-12-04T14:00:00.000Z",
+  budgetCents: 1000,
+  amounts: { limitCents: 1000, estimatedMicros: 7_500_000, subscriptionMicros: 2_550_000, reserveMicros: 720_000 },
+  ...over,
+});
 
 test("the upgrade notice names the budget and the limit per Job, links to them and is acknowledged", async () => {
   fake.questions.acknowledge.mockResolvedValue(undefined);
@@ -73,4 +92,63 @@ test("an acknowledged notice says by whom and when, with nothing left to do", ()
   expect(within(item).getByText(/^Acknowledged by you · /)).toBeTruthy();
   expect(within(item).queryByRole("button")).toBeNull();
   expect(within(item).queryByRole("link")).toBeNull();
+});
+
+test("a reached budget's item tells its amount by kind, what the next call could cost, what waits and when its work goes on", () => {
+  show({ ...notice(reached()), waiting: { jobs: 3, chats: 1, consults: 0, workflowRuns: 0, pollItems: 23, tableChanges: 0 } });
+  const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
+  expect(
+    within(item).getByText(/^\$10\.05 of \$10; the next call could cost up to \$0\.72\. Reached at .+\. Paused: 3 Jobs and 1 chat\. Waiting: 23 items\.$/),
+  ).toBeTruthy();
+  expect(within(item).getByText("$7.50 estimated, $2.55 subscription use")).toBeTruthy();
+  expect(within(item).getAllByText(/^Subscription use is what calls/)).toHaveLength(1);
+  expect(within(item).getByText("Its work goes on on January 1 under the same budget, whether or not anyone answers.")).toBeTruthy();
+  expect(within(item).getByRole("button", { name: "Wait until January 1" })).toBeTruthy();
+  expect(within(item).getByRole("link", { name: "Change the budget" })).toBeTruthy();
+});
+
+test("a manager tops it up for this period only, prefilled with a quarter of its limit rounded up to a dollar, and hears what it did", async () => {
+  fake.spending.topUp.mockResolvedValue(undefined);
+  const onDone = vi.fn();
+  show(notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" })), onDone);
+  const item = screen.getByRole("article", { name: "Notice: Mail triage reached its daily budget" });
+  const field = within(item).getByRole("textbox", { name: "Top-up for today" });
+  expect((field as HTMLInputElement).value).toBe("3");
+  await userEvent.clear(field);
+  await userEvent.type(field, "10");
+  await userEvent.click(within(item).getByRole("button", { name: "Let it spend $10 more today" }));
+  expect(fake.spending.topUp).toHaveBeenCalledWith({ subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000 }, expect.anything());
+  expect(onDone).toHaveBeenCalledWith("Let it spend $10 more today. Its work goes on.");
+});
+
+test("the top-up field's label and currency follow the language, and an amount it can't read is refused", async () => {
+  show(notice(reached({ period: "day" })), undefined, "fr");
+  const field = screen.getByRole("textbox", { name: "Complément pour aujourd’hui" });
+  // The currency stays outside the value, after it in French.
+  expect((field as HTMLInputElement).value).toBe("3");
+  expect(field.nextElementSibling?.textContent).toBe("$US");
+  await userEvent.clear(field);
+  await userEvent.type(field, "2,5x");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Lui laisser dépenser/ }).disabled).toBe(true);
+});
+
+test("a person's Stem's item tells no amount and offers no top-up", () => {
+  show(notice(reached({ scope: "stem", period: "day", amounts: undefined })));
+  const item = screen.getByRole("article", { name: "Notice: Your Stem reached its daily budget" });
+  expect(within(item).getByText("Its work goes on at midnight.")).toBeTruthy();
+  expect(within(item).queryByRole("textbox")).toBeNull();
+  expect(within(item).queryByRole("link")).toBeNull();
+  expect(within(item).getByRole("button", { name: "Wait until midnight" })).toBeTruthy();
+});
+
+test("a member reads who was told, then what they chose", () => {
+  const { result } = renderHook(() => useTold());
+  const told = { name: "Ana", answer: null, period: "day" as const, end: "2026-12-05T00:00:00.000Z", timeZone: reader };
+  expect(result.current(told)).toBe("Ana has been told.");
+  expect(result.current({ ...told, answer: { kind: "notice", action: "waited" } })).toBe("Ana chose to wait until midnight.");
+  expect(result.current({ ...told, period: "month", end: "2027-01-01T00:00:00.000Z", answer: { kind: "notice", action: "waited" } })).toBe(
+    "Ana chose to wait until January 1.",
+  );
+  expect(result.current({ ...told, answer: { kind: "notice", action: "topped-up", cents: 1000 } })).toBe("Ana let it spend $10 more.");
 });
