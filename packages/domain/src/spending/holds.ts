@@ -2,8 +2,6 @@ import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
-import { activeRun } from "../engine/discovery.ts";
-import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
@@ -141,23 +139,6 @@ export function staleReservationScopes(db: Db, now: Date): Promise<Scope[]> {
       .from(spendingReservations)
       .innerJoin(workspaces, eq(workspaces.id, spendingReservations.workspaceId))
       .where(sql`${spendingReservations.createdAt} < ${new Date(now.getTime() - RESERVATION_TTL_MS).toISOString()}::timestamptz`),
-  );
-}
-
-/**
- * The workspaces with a step a limit held, read under SYSTEM from ids only: where the release sweep
- * looks (`Engine.releaseBudgets`). One held at its limit per Job is looked at too: no reset lets it
- * go, but a budget may hold it as well once its limit is raised.
- */
-export function heldScopes(db: Db): Promise<Scope[]> {
-  return inScope(SYSTEM, () =>
-    db
-      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
-      .from(stepRuns)
-      .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
-      // As the sweep reads them: open steps of runs still going, whatever mark an ended one kept.
-      .where(and(activeRun, inArray(stepRuns.status, OPEN_STEP), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`)),
   );
 }
 

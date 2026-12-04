@@ -111,6 +111,8 @@ export const heldWork = and(
   sql`coalesce(${stepRuns.resumeAfterSession}->>'ended', 'true') <> 'false'`,
   or(and(eq(stepRuns.working, false), isNull(stepRuns.queuedAt)), handedStep),
 );
+/** Held at a limit (`Engine.hold`): an open step of a run still going, marked by a budget or its limit per Job, whatever mark an ended one kept (`Engine.releaseBudgets`). */
+export const limitHeldStep = and(activeRun, inArray(stepRuns.status, OPEN_STEP), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`);
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Engine.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
@@ -211,6 +213,14 @@ export function recoverScopes(db: Db): Promise<Scope[]> {
     () => ofRuns(db).innerJoin(questions, eq(questions.consultRunId, runs.id)).where(unansweredConsult),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).innerJoin(cloudSessions, eq(cloudSessions.stepRunId, stepRuns.id)).where(liveCloudStep),
   );
+}
+
+/**
+ * Workspaces with a step a limit held: where the release sweep looks (`Engine.releaseBudgets`). One
+ * held at its limit per Job too: no reset lets it go, but a budget may hold it as well once its limit is raised.
+ */
+export function heldScopes(db: Db): Promise<Scope[]> {
+  return listed(() => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(limitHeldStep));
 }
 
 /** Workspaces with a step queued for a free place, a step held, or a consult to open (`Engine.redrain`). */

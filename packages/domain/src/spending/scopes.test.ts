@@ -5,11 +5,13 @@ import { agents, audit, modelPrices, runs, spendingLimits, stepRuns } from "../d
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { heldScopes } from "../engine/discovery.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
 import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed, sameBy } from "./audit.ts";
-import { budgetHolds, callHeld, heldBy, heldScopes, triggerHold } from "./holds.ts";
+import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, jobLimitOf } from "./reservations.ts";
 import { waitingCounts } from "./waits.ts";
@@ -365,7 +367,14 @@ test("scopes › a step that ends while held keeps no hold mark: the release swe
     { context: withEngine },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
-  const step = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  // The Job's own step: it has its trigger's too, in no set order.
+  const step = async () =>
+    (
+      await engine.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
+    )[0]!;
   await vi.waitFor(async () => expect((await step()).pendingAction?.paused).toBe("budget"));
   await engine.stopRun(runId);
   await engine.idle();
