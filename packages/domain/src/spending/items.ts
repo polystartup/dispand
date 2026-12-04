@@ -553,6 +553,17 @@ export async function reopenFor(
   return id;
 }
 
+/** `question.answered` for an item its budget let go: its reset, or a raise or a removal by whoever set it. */
+const closedBy = (workspaceId: string, id: string, decision: "reset" | "raised" | "removed", by: AnsweredBy): AuditEntry => ({
+  workspaceId,
+  ownerId: null,
+  // Its closing follows from what the budget did (its own write is the setter's `budget.set`), whoever's read runs it.
+  actor: { type: "scheduler" },
+  action: "question.answered",
+  resource: { type: "question", id },
+  details: { questionKind: "notice", decision, answeredBy: by.type === "user" ? "person" : "nobody" },
+});
+
 /**
  * Closes the reached budgets' items their budget let go, read at use: gone on once their own period
  * ended (their spending row's end, which a time zone change moves), at that end; or let go on by a
@@ -569,7 +580,12 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
     const [row] = await db.select({ end: spending.periodEnd }).from(spending).where(eq(spending.id, q.spendingId!));
     const end = row?.end ?? new Date(p.end);
     if (end <= now) {
-      if (await close(db, q.id, { kind: "notice", action: "reset" }, { type: "nobody" }, end)) closed++;
+      const reset = await db.transaction(async (tx) => {
+        if (!(await close(tx, q.id, { kind: "notice", action: "reset" }, { type: "nobody" }, end))) return false;
+        await recordAudit(tx, closedBy(workspaceId, q.id, "reset", { type: "nobody" }));
+        return true;
+      });
+      if (reset) closed++;
       continue;
     }
     const subject = await subjectOf(db, q);
@@ -587,6 +603,7 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
       await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
       if (!(await close(tx, q.id, { kind: "notice", action: "raised", budget }, by))) return false;
       await rearm(tx, q.spendingId!);
+      await recordAudit(tx, closedBy(workspaceId, q.id, budget ? "raised" : "removed", by));
       return true;
     });
     if (done) closed++;
