@@ -1,0 +1,168 @@
+import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import type { api } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
+import { useResetDate } from "../spending/ThisMonth.tsx";
+
+/** A Job's spend and what holds it, as `spending.job` reads them. */
+export type JobSpending = Awaited<ReturnType<typeof api.spending.job>>;
+export type Hold = JobSpending["holds"][number];
+
+/** When a budget resets, as its goes-on line says it: "at midnight" for a day, "on 1 January" for a month, its time zone named when it isn't the reader's. */
+function useResetWords() {
+  const { t } = useTranslation("runs");
+  const resetDate = useResetDate();
+  return (hold: Extract<Hold, { period: string }>, zone: string) =>
+    hold.period === "month"
+      ? t("reset.on", { date: resetDate(hold.resetsAt, zone) })
+      : zone === Intl.DateTimeFormat().resolvedOptions().timeZone
+        ? t("reset.midnight")
+        : t("reset.midnightZoned", { zone });
+}
+
+/**
+ * What holds work, as lines: one "Paused: …" line per limit, then, unless a call needs more than a
+ * whole budget (its line says so), `goesOn` with when (`reset`, the latest of the budgets holding it)
+ * or, held only at its limit per Job, with none; and whom that budget's Inbox item went to, and
+ * whether they chose to wait, in the Inbox item's own words (`questions:budget.told`, `.chose`).
+ */
+export function useHoldLines() {
+  const { t } = useTranslation(["runs", "questions"]);
+  const format = useFormat();
+  const resetWords = useResetWords();
+  const resetDate = useResetDate();
+  return (holds: Hold[], zone: string) => {
+    const budgets = holds.filter((h): h is Extract<Hold, { period: string }> => h.scope !== "jobLimit");
+    const last = budgets.reduce<(typeof budgets)[number] | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
+    return {
+      lines: holds.map((h) =>
+        h.scope === "jobLimit"
+          ? t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) })
+          : h.never
+            ? t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" })
+            : t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) }),
+      ),
+      goesOn: budgets.some((b) => b.never)
+        ? null
+        : last
+          ? {
+              reset: resetWords(last, zone),
+              told: last.told?.name ? { person: last.told.name, waited: last.told.waited } : null,
+              said: !last.told?.name
+                ? ""
+                : last.told.waited
+                  ? t(`questions:budget.chose.waited.${last.period}`, { name: last.told.name, date: resetDate(last.resetsAt, zone) })
+                  : t("questions:budget.told", { name: last.told.name }),
+            }
+          : { reset: null, told: null, said: "" },
+    };
+  };
+}
+
+/** When held work goes on, in `what`'s words: a manager's, else a member's naming whom the budget's item went to, else any manager. */
+export function useGoesOn() {
+  const { t } = useTranslation(["runs", "chat"]);
+  return (
+    what: "runs:goesOn" | "runs:goesOnStep" | "chat:budgetPaused",
+    goesOn: NonNullable<ReturnType<ReturnType<typeof useHoldLines>>["goesOn"]>,
+    manages: boolean,
+  ) => {
+    const { reset, told, said } = goesOn;
+    if (!reset) return what === "chat:budgetPaused" ? null : t(`${what}.jobLimit`);
+    if (manages) return t(`${what}.manager`, { reset });
+    if (!told) return t(`${what}.member`, { reset });
+    return `${t(`${what}.memberPerson`, { reset, person: told.person })} ${said}`;
+  };
+}
+
+/** A step's or a Job's hold, and when it goes on, in a manager's or a member's words (`goesOn.*` or `goesOnStep.*`). */
+export function HoldLines({
+  holds,
+  zone,
+  manages,
+  what,
+  unpriced = false,
+}: {
+  holds: Hold[];
+  zone: string;
+  manages: boolean;
+  what: "goesOn" | "goesOnStep";
+  /** Its held call's model has no price set. */ unpriced?: boolean;
+}) {
+  const { lines, goesOn } = useHoldLines()(holds, zone);
+  const goesOnText = useGoesOn();
+  return (
+    <>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {goesOn && <p className="mt-1 text-muted">{goesOnText(`runs:${what}`, goesOn, manages)}</p>}
+      {unpriced && <Unpriced manages={manages} />}
+    </>
+  );
+}
+
+/**
+ * Held work whose call is on a model with no price set: it counts at the highest listed rate. A
+ * manager gets the way to its price on Settings › Spending (setting one, or saying the endpoint
+ * doesn't charge, lets the work go on); a member is told to ask one.
+ */
+export function Unpriced({ manages }: { manages: boolean }) {
+  const { t } = useTranslation("runs");
+  return (
+    <p className="mt-1">
+      {t("unpriced.why")}{" "}
+      {manages ? (
+        <Link to="/settings/spending" hash="spending-prices" className="font-medium text-accent underline underline-offset-2">
+          {t("unpriced.setIt")}
+        </Link>
+      ) : (
+        t("unpriced.ask")
+      )}
+    </p>
+  );
+}
+
+/**
+ * The Job's header lines about spend: one "Paused: …" line per limit holding it and when it goes on
+ * (a manager's or a member's wording; none once a call needs more than a whole budget, which its line
+ * says), then its cost by kind against its limit per Job, and "Included in your subscription" (or its
+ * subscriber's). Subscription use is explained once, here, for the whole page.
+ */
+export function JobSpend({ spending, manages, holdsOnSteps = false }: { spending: JobSpending; manages: boolean; holdsOnSteps?: boolean }) {
+  const { t } = useTranslation(["runs", "spending"]);
+  const format = useFormat();
+  const { spend, limitCents, holds } = spending;
+  const kind = spend.subscriptionMicros === 0 ? "estimated" : spend.estimatedMicros === 0 ? "subscription" : "both";
+  const values = {
+    spent: format.money.spend(spend.estimatedMicros + spend.subscriptionMicros),
+    limit: limitCents === null ? "" : format.money.limit(limitCents),
+  };
+  const spent = spend.estimatedMicros + spend.subscriptionMicros > 0;
+  return (
+    <>
+      {/* A workflow run tells them on each paused step instead. */}
+      {holds.length > 0 && !holdsOnSteps && (
+        <div className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] shadow-card">
+          <HoldLines holds={holds} zone={spending.timeZone} manages={manages} what="goesOn" unpriced={spending.unpriced} />
+        </div>
+      )}
+      {spending.subscription && (
+        <p className="mt-2 text-[14px] text-muted">
+          {spending.subscription.yours ? t("cost.yourSubscription") : t("cost.theirSubscription", { person: spending.subscription.name ?? t("formerMember") })}
+        </p>
+      )}
+      {(spent || limitCents !== null) && (
+        <div className="mt-2 text-[14px]">
+          <p>{limitCents === null ? t(`spending:month.${kind}`, values) : t(`cost.${kind}Of`, values)}</p>
+          {kind === "both" && (
+            <p className="text-[13px] text-muted">
+              {t("spending:month.split", { estimated: format.money.spend(spend.estimatedMicros), subscription: format.money.spend(spend.subscriptionMicros) })}
+            </p>
+          )}
+          {spend.subscriptionMicros > 0 && <p className="mt-1 text-[12px] text-faint">{t("spending:subscriptionUse")}</p>}
+        </div>
+      )}
+    </>
+  );
+}

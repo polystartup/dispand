@@ -1,0 +1,473 @@
+// `pnpm lint` runs `oxlint`, and `pnpm lint:types` runs `oxlint --type-aware`, which adds the rules that need
+// TypeScript's types (the `typescript/*` override near the end). Why Oxlint: docs/architecture/linting.md.
+// ESLint's recommended rules, typescript-eslint's recommended and type-checked ones, the React Compiler's and
+// jsx-a11y's checks are Oxlint's own ports; i18next and better-tailwindcss are ESLint plugins loaded as JS
+// plugins, which resolve from this file's folder: it stays at the root.
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "categories": { "correctness": "off" },
+  "options": { "reportUnusedDisableDirectives": "warn" },
+  "env": { "builtin": true },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.output/**",
+    "**/node_modules/**",
+    "**/routeTree.gen.ts",
+    "**/drizzle/**",
+    "apps/runner/src/codex/protocol/**",
+    "**/test-results/**",
+    "**/playwright-report/**",
+    ".superpowers/**",
+    ".worktrees/**"
+  ],
+  // ESLint's recommended rules (`@eslint/js`) and typescript-eslint's recommended ones.
+  "rules": {
+    "constructor-super": "error",
+    "for-direction": "error",
+    "getter-return": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-class-assign": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-const-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-constant-condition": "error",
+    "no-control-regex": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-class-members": "error",
+    "no-dupe-else-if": "error",
+    "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-empty": "error",
+    "no-empty-character-class": "error",
+    "no-empty-pattern": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-func-assign": "error",
+    "no-global-assign": "error",
+    "no-import-assign": "error",
+    "no-invalid-regexp": "error",
+    "no-irregular-whitespace": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-new-native-nonconstructor": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-obj-calls": "error",
+    "no-prototype-builtins": "error",
+    "no-redeclare": "error",
+    "no-regex-spaces": "error",
+    "no-self-assign": "error",
+    "no-setter-return": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-this-before-super": "error",
+    "no-unassigned-vars": "error",
+    "no-unexpected-multiline": "error",
+    "no-unreachable": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-negation": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-labels": "error",
+    "no-unused-private-class-members": "error",
+    "no-unused-vars": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-escape": "error",
+    "no-with": "error",
+    "preserve-caught-error": "error",
+    "require-yield": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "no-array-constructor": "error",
+    "no-unused-expressions": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-duplicate-enum-values": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-misused-new": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-this-alias": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/prefer-namespace-keyword": "error",
+    "typescript/triple-slash-reference": "error"
+  },
+  "overrides": [
+    // TypeScript's compiler already checks what these core rules do (typescript-eslint's `eslint-recommended`).
+    {
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+      "rules": {
+        "constructor-super": "off",
+        "getter-return": "off",
+        "no-class-assign": "off",
+        "no-const-assign": "off",
+        "no-dupe-class-members": "off",
+        "no-dupe-keys": "off",
+        "no-func-assign": "off",
+        "no-import-assign": "off",
+        "no-new-native-nonconstructor": "off",
+        "no-obj-calls": "off",
+        "no-redeclare": "off",
+        "no-setter-return": "off",
+        "no-this-before-super": "off",
+        "no-unreachable": "off",
+        "no-unsafe-negation": "off",
+        "no-var": "error",
+        "no-with": "off",
+        "prefer-const": "error",
+        "prefer-rest-params": "error",
+        "prefer-spread": "error"
+      }
+    },
+    // Plain JavaScript has no compiler to catch an undefined name. The service worker runs where `self` is global.
+    { "files": ["**/*.js", "**/*.mjs", "**/*.cjs"], "rules": { "no-undef": "error" } },
+    { "files": ["apps/web/public/sw.js"], "globals": { "self": "readonly" } },
+    // OpenTelemetry's SDK is known to one module only (`packages/domain/src/telemetry/`), which
+    // owns redaction: nothing reaches an exporter without going through it.
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "excludeFiles": ["packages/domain/src/telemetry/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "group": ["@opentelemetry/*"], "message": "Use packages/domain/src/telemetry: it owns the SDK and redaction." }] }
+        ]
+      }
+    },
+    // Translated areas: a user-visible literal in JSX text or in the attributes people read fails;
+    // its text belongs in `apps/web/src/locales/`. All of apps/web/src, tests apart.
+    {
+      "files": ["apps/web/src/**/*.tsx"],
+      "excludeFiles": ["**/*.test.tsx"],
+      "jsPlugins": ["eslint-plugin-i18next"],
+      "rules": {
+        "i18next/no-literal-string": [
+          "error",
+          {
+            "mode": "jsx-only",
+            "jsx-attributes": { "include": ["placeholder", "aria-label", "title", "alt"] },
+            // Product names, and punctuation or symbols alone (besides the plugin's ASCII ones).
+            "words": { "exclude": ["Dispand", "Claude Code", "Codex", "[0-9!-/:-@[-`{-~·…—–→×✓\\s]+", "[A-Z_-]+"] }
+          }
+        ]
+      }
+    },
+    // The Rules of Hooks, and React Compiler's checks of what a component does while it renders
+    // (eslint-plugin-react-hooks' recommended set).
+    {
+      "files": ["apps/web/src/**/*.{ts,tsx}"],
+      "plugins": ["react"],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn",
+        "react/static-components": "error",
+        "react/use-memo": "error",
+        "react/preserve-manual-memoization": "error",
+        "react/incompatible-library": "warn",
+        "react/immutability": "error",
+        "react/globals": "error",
+        "react/refs": "error",
+        "react/set-state-in-effect": "error",
+        "react/error-boundaries": "error",
+        "react/purity": "error",
+        "react/set-state-in-render": "error",
+        "react/unsupported-syntax": "warn"
+      }
+    },
+    // Accessibility of the page's markup (eslint-plugin-jsx-a11y's recommended set), and the classes
+    // Tailwind knows, tests apart.
+    {
+      "files": ["apps/web/src/**/*.tsx"],
+      "excludeFiles": ["**/*.test.tsx"],
+      "plugins": ["jsx-a11y"],
+      "jsPlugins": ["eslint-plugin-better-tailwindcss"],
+      "rules": {
+        "jsx-a11y/alt-text": "error",
+        "jsx-a11y/anchor-ambiguous-text": "off",
+        "jsx-a11y/anchor-has-content": "error",
+        "jsx-a11y/anchor-is-valid": "error",
+        "jsx-a11y/aria-activedescendant-has-tabindex": "error",
+        "jsx-a11y/aria-props": "error",
+        "jsx-a11y/aria-proptypes": "error",
+        "jsx-a11y/aria-role": "error",
+        "jsx-a11y/aria-unsupported-elements": "error",
+        "jsx-a11y/autocomplete-valid": "error",
+        "jsx-a11y/click-events-have-key-events": "error",
+        "jsx-a11y/control-has-associated-label": "off",
+        "jsx-a11y/heading-has-content": "error",
+        "jsx-a11y/html-has-lang": "error",
+        "jsx-a11y/iframe-has-title": "error",
+        "jsx-a11y/img-redundant-alt": "error",
+        "jsx-a11y/interactive-supports-focus": ["error", { "tabbable": ["button", "checkbox", "link", "searchbox", "spinbutton", "switch", "textbox"] }],
+        // `Check`'s label text sits in a span within a span: one level more than the default.
+        "jsx-a11y/label-has-associated-control": ["error", { "depth": 3 }],
+        "jsx-a11y/media-has-caption": "error",
+        "jsx-a11y/mouse-events-have-key-events": "error",
+        "jsx-a11y/no-access-key": "error",
+        "jsx-a11y/no-autofocus": "error",
+        "jsx-a11y/no-distracting-elements": "error",
+        "jsx-a11y/no-interactive-element-to-noninteractive-role": ["error", { "tr": ["none", "presentation"], "canvas": ["img"] }],
+        "jsx-a11y/no-noninteractive-element-interactions": [
+          "error",
+          {
+            "handlers": ["onClick", "onError", "onLoad", "onMouseDown", "onMouseUp", "onKeyPress", "onKeyDown", "onKeyUp"],
+            "alert": ["onKeyUp", "onKeyDown", "onKeyPress"],
+            "body": ["onError", "onLoad"],
+            "dialog": ["onKeyUp", "onKeyDown", "onKeyPress"],
+            "iframe": ["onError", "onLoad"],
+            "img": ["onError", "onLoad"]
+          }
+        ],
+        "jsx-a11y/no-noninteractive-element-to-interactive-role": [
+          "error",
+          {
+            "ul": ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"],
+            "ol": ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"],
+            "li": ["menuitem", "menuitemradio", "menuitemcheckbox", "option", "row", "tab", "treeitem"],
+            "table": ["grid"],
+            "td": ["gridcell"],
+            "fieldset": ["radiogroup", "presentation"]
+          }
+        ],
+        "jsx-a11y/no-noninteractive-tabindex": ["error", { "tags": [], "roles": ["tabpanel"], "allowExpressionValues": true }],
+        // Grid's cells keep their explicit `gridcell` role: the end-to-end tests find cells by it, and the
+        // unit tests by role, which jsdom gives a `td` as `cell`. ESLint's jsx-a11y had no implicit role for `td`.
+        "jsx-a11y/no-redundant-roles": ["error", { "td": ["gridcell"] }],
+        "jsx-a11y/no-static-element-interactions": [
+          "error",
+          { "allowExpressionValues": true, "handlers": ["onClick", "onMouseDown", "onMouseUp", "onKeyPress", "onKeyDown", "onKeyUp"] }
+        ],
+        "jsx-a11y/role-has-required-aria-props": "error",
+        "jsx-a11y/role-supports-aria-props": "error",
+        "jsx-a11y/scope": "error",
+        "jsx-a11y/tabindex-no-positive": "error",
+        // A class Tailwind doesn't know makes no CSS (`bg-surface-2` didn't). The root `settings` point it at
+        // apps/web's own Tailwind and entry CSS, so its tokens are known. Ignored: plain CSS of `styles.css`,
+        // and the names React Flow (nodrag, nopan) and the dashboard's drag handle (widget-drag) look for.
+        "better-tailwindcss/no-unknown-classes": ["error", { "ignore": ["^spectrum-header$", "^dashboard-editing$", "^nodrag$", "^nopan$", "^widget-drag$"] }]
+      }
+    },
+    // Small functions and few parameters: a long one is split, many parameters become an options object.
+    // At most 5 parameters, and 150 lines in a function, blank lines and comments aside. Tests aside: a test
+    // reads top to bottom.
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "rules": {
+        "max-params": ["error", 5],
+        "max-lines-per-function": ["error", { "max": 150, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    { "files": ["**/*.test.ts", "**/*.test.tsx", "apps/web/e2e/**"], "rules": { "max-lines-per-function": "off" } },
+    // What was already past those limits when they came, each file capped at its worst then: it may
+    // shrink, never grow. In config rather than inline, so a fix never leaves a directive `lint` refuses.
+    {
+      "files": [
+        "apps/runner/src/mcp.ts",
+        "apps/web/src/components/data/row-writes.ts",
+        "packages/domain/src/agents/tool-ask.ts",
+        "packages/domain/src/assistant/review.ts",
+        "packages/domain/src/audit/list.ts",
+        "packages/domain/src/data/rows.ts",
+        "packages/domain/src/engine/scheduler.ts",
+        "packages/domain/src/engine/step-rows.ts",
+        "packages/domain/src/platform/call.ts",
+        "packages/domain/src/plugins/resolve.ts",
+        "packages/domain/src/plugins/table-apply.ts",
+        "packages/domain/src/plugins/uninstall-procedures.ts",
+        "packages/domain/src/plugins/update.ts",
+        "packages/domain/src/tools/mcp.ts",
+        "packages/domain/src/tools/pollable.ts"
+      ],
+      "rules": { "max-params": ["error", 6] }
+    },
+    { "files": ["packages/domain/src/engine/engine.ts"], "rules": { "max-params": ["error", 7] } },
+    { "files": ["packages/domain/src/memory/store.ts"], "rules": { "max-params": ["error", 10] } },
+    { "files": ["apps/runner/src/main.ts"], "rules": { "max-lines-per-function": ["error", { "max": 260, "skipBlankLines": true, "skipComments": true }] } },
+    { "files": ["apps/runner/src/plugins.ts"], "rules": { "max-lines-per-function": ["error", { "max": 177, "skipBlankLines": true, "skipComments": true }] } },
+    {
+      "files": ["apps/runner/src/sandbox/worker.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 153, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/runner/src/sessions.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 327, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/agents/PollTriggerPanel.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 165, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/agents/TriggerSheet.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 264, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/data/Grid.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 352, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/AgentEditor.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 361, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/CloudHarnessForm.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 202, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/HarnessSheet.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 173, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/PluginInstallSheet.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 300, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/PluginRow.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 268, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/RunnerToolSheet.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 199, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/SkillEditor.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 174, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/settings/ToolSheet.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 280, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/widgets/ChatSessionHost.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 213, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/workflow/Canvas.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 157, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/components/workflow/panels/ScheduleTriggerPanel.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 209, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/routes/-invitation.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 157, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["apps/web/src/routes/_app.settings.workflows.$id.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 215, "skipBlankLines": true, "skipComments": true }] }
+    },
+    // 173 before formatting wrapped `apply`'s lines.
+    {
+      "files": ["packages/domain/src/engine/engine.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 216, "skipBlankLines": true, "skipComments": true }] }
+    },
+    // 150 before formatting wrapped `itemsView`'s lines.
+    {
+      "files": ["packages/domain/src/platform/proposals.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 169, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["packages/domain/src/plugins/closure.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 235, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["packages/domain/src/plugins/setup.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 286, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      "files": ["packages/domain/src/tools/oauth-provider.ts"],
+      "rules": { "max-lines-per-function": ["error", { "max": 159, "skipBlankLines": true, "skipComments": true }] }
+    },
+    // `pnpm lint:types` only (`--type-aware`): typescript-eslint's recommended type-checked rules, through tsgolint.
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      // Built against the packed packages, outside the repository (check.sh): no tsconfig here has it.
+      "excludeFiles": ["apps/web/package-check/**"],
+      "rules": {
+        "typescript/await-thenable": "error",
+        "typescript/no-array-delete": "error",
+        "typescript/no-base-to-string": "error",
+        "typescript/no-duplicate-type-constituents": "error",
+        "typescript/no-floating-promises": "error",
+        "typescript/no-for-in-array": "error",
+        "typescript/no-implied-eval": "error",
+        // React ignores what an event handler returns: an async `onClick` is how a page runs work on
+        // an event.
+        "typescript/no-misused-promises": ["error", { "checksVoidReturn": { "attributes": false } }],
+        "typescript/no-redundant-type-constituents": "error",
+        // `as never` and `as unknown` are deliberate escapes, which the rule calls unnecessary where a
+        // generic infers its type from them (`t(key as never)`, `vi.hoisted(() => ({ e: x as unknown }))`).
+        // `as typeof fetch` and `as Response`: apps/web compiles domain's sources with the DOM's
+        // `fetch`, where undici's needs them.
+        "typescript/no-unnecessary-type-assertion": ["error", { "typesToIgnore": ["never", "unknown", "typeof fetch", "Response"] }],
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-enum-comparison": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error",
+        "typescript/no-unsafe-unary-minus": "error",
+        // TanStack Router's `redirect()` is thrown, by design.
+        "typescript/only-throw-error": ["error", { "allow": [{ "from": "package", "package": "@tanstack/router-core", "name": "Redirect" }] }],
+        // Rethrowing what was caught (unknown), or an abort's reason, keeps the error as it came.
+        "typescript/prefer-promise-reject-errors": ["error", { "allowThrowingAny": true, "allowThrowingUnknown": true }],
+        // An `async` function without `await` still turns a throw into a rejection, and gives the
+        // Promise its interface asks for (a fake, a handler): dropping `async` would change both.
+        "typescript/require-await": "off",
+        "typescript/restrict-plus-operands": "error",
+        "typescript/restrict-template-expressions": "error",
+        "typescript/unbound-method": "error",
+        "typescript/no-deprecated": [
+          "error",
+          {
+            "allow": [
+              // MCP servers that speak only the older SSE transport are still around: the owner picks it.
+              { "from": "package", "package": "@modelcontextprotocol/client", "name": "SSEClientTransport" },
+              // The low-level server: it shows a tool's JSON Schema as it is, where McpServer wants Zod.
+              { "from": "package", "package": "@modelcontextprotocol/server", "name": "Server" },
+              // OpenAI-compatible servers know `max_tokens`; many don't know `max_completion_tokens`.
+              { "from": "package", "package": "openai", "name": ["ChatCompletionCreateParamsStreaming", "ChatCompletionCreateParamsBase"] },
+              // A queue item's `prompt` stays required until assistant-ui removes it: written, never read.
+              { "from": "package", "package": "@assistant-ui/core", "name": "QueueItemState" },
+              // Experimental, so marked deprecated, with no stable replacement yet.
+              { "from": "package", "package": "@assistant-ui/react", "name": ["unstable_useSlashCommandAdapter", "unstable_useTriggerPopoverRootContext"] }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "apps/web/e2e/**/*.spec.ts", "apps/web/src/test/**"],
+      "rules": {
+        // Vitest's asymmetric matchers (`expect.any`) and mock calls, and Playwright's `json()`, are
+        // `any` by design.
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        // Tests hand fakes' methods around (`onTestFinished(server.close)`) and stringify sockets'
+        // messages: one that needs its `this`, or prints `[object Object]`, fails its test.
+        "typescript/unbound-method": "off",
+        "typescript/no-base-to-string": "off",
+        // Fakes are async listeners (`createServer(async (req, res) => …)`): a rejection in one is
+        // unhandled, which fails the run.
+        "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }]
+      }
+    }
+  ],
+  // Plugin settings are read from the root only. Without `cwd`, better-tailwindcss finds no Tailwind at the root
+  // and turns itself off, with only a warning.
+  "settings": { "better-tailwindcss": { "cwd": "apps/web", "entryPoint": "src/styles.css" } }
+}

@@ -285,3 +285,76 @@ test("a step's question waiting for its subscriber shows the consent prompt, ope
   expect(screen.getByRole("button", { name: "Continue with this answer" })).toBeTruthy();
   expect((screen.getByText("Questions (1)").closest("details") as HTMLDetailsElement).open).toBe(true);
 });
+
+test("a step's amount by kind comes before its tokens, with its size estimate, and never the subscription-use line", () => {
+  const spend = new Map([
+    ["s0", { stepRunId: "s0", spend: { estimatedMicros: 190_000, subscriptionMicros: 0 }, sizeEstimated: true }],
+    ["s1", { stepRunId: "s1", spend: { estimatedMicros: 0, subscriptionMicros: 190_000 }, sizeEstimated: false }],
+    ["s2", { stepRunId: "s2", spend: { estimatedMicros: 100_000, subscriptionMicros: 90_000 }, sizeEstimated: false }],
+  ]);
+  const usage = { input: 412_300, output: 3_940, cacheRead: 0, cacheWrite: 0 };
+  render(
+    <RunSteps
+      state={snapshot([row("s0", "n_brief", 0, { usage }), row("s1", "n_wrap", 0), row("s2", "n_each", 0)])}
+      def={workflow()}
+      agentNames={new Map()}
+      spend={spend}
+    />,
+  );
+  const estimated = screen.getByText("Estimated cost: $0.19 · Estimated from size");
+  expect(estimated.nextElementSibling?.textContent).toContain("Model tokens: 412,300 in");
+  expect(screen.getByText("Subscription use: $0.19")).toBeTruthy();
+  expect(screen.getByText("$0.19 · $0.10 estimated, $0.09 subscription use")).toBeTruthy();
+  expect(screen.queryByText(/It isn't charged/)).toBeNull();
+});
+
+test("a workflow run's paused step says each limit holding it and when it goes on, read at use", () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const held = new Map([
+    [
+      "s0",
+      [
+        {
+          scope: "agent" as const,
+          period: "day" as const,
+          name: "Writer",
+          cents: 1_000,
+          resetsAt: new Date(2026, 10, 30),
+          never: false,
+          told: null,
+          id: null,
+          waiting: null,
+        },
+        {
+          scope: "trigger" as const,
+          period: "month" as const,
+          name: "New mail",
+          cents: 4_000,
+          resetsAt: new Date(2026, 11, 1),
+          never: false,
+          told: null,
+          id: null,
+          waiting: null,
+        },
+      ],
+    ],
+  ]);
+  const paused = row("s0", "n_wrap", 0, { status: "running", finishedAt: null, paused: "budget", pausedBy: { scope: "agent", period: "day", name: "Writer" } });
+  const { rerender } = render(
+    <RunSteps
+      state={{ ...snapshot([paused]), run: { source: "workflow" } } as never}
+      def={workflow()}
+      agentNames={new Map()}
+      held={held}
+      zone={zone}
+      manages
+    />,
+  );
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe(
+    "Paused: Writer reached its daily budget ($10).Paused: its trigger New mail reached its monthly budget ($40).It goes on from December 1, or as soon as a manager lets the budget spend more.",
+  );
+  // A Job's step leaves it to the page's header.
+  rerender(<RunSteps state={{ ...snapshot([paused]), run: { source: "agent" } } as never} def={workflow()} agentNames={new Map()} held={held} zone={zone} />);
+  expect(screen.queryByRole("status")).toBeNull();
+});

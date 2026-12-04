@@ -33,7 +33,7 @@ import { clearSessions } from "./skills.ts";
 import { Connection } from "./connection.ts";
 import { ID, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
-import { MIN_CLAUDE, Sessions } from "./sessions.ts";
+import { MIN_CLAUDE, Sessions, withCleanup } from "./sessions.ts";
 import { atLeast } from "./versions.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
@@ -424,7 +424,7 @@ async function run(args: string[]) {
     if (listing.has(key)) return conn.reply({ type: "tool.discovered", requestId, error: `the MCP server ${name} is already being listed` });
     listing.add(key);
     void server()
-      .then(({ s, done }) => discoverTool(name, s).finally(done))
+      .then(({ s, done }) => withCleanup(discoverTool(name, s), done))
       .then(
         (actions) => conn.reply({ type: "tool.discovered", requestId, actions }),
         (err: unknown) => conn.reply({ type: "tool.discovered", requestId, error: (err as Error).message }),
@@ -450,7 +450,7 @@ async function run(args: string[]) {
     ];
     const guard = { forbidden: codexDenied([...machine, ...credentials]), secrets: [token, ...credentialValues(credentials)] };
     void server()
-      .then(({ s, done }) => callTool(name, s, action, args, guard).finally(done))
+      .then(({ s, done }) => withCleanup(callTool(name, s, action, args, guard), done))
       .then(
         ({ content, isError, hasMore }) => conn.reply({ type: "tool.called", requestId, content, isError, ...(hasMore ? { hasMore } : {}) }),
         (err: unknown) => conn.reply({ type: "tool.called", requestId, error: (err as Error).message }),
@@ -610,9 +610,9 @@ async function run(args: string[]) {
       const workspace = join(config.roots[0]!, "runs", key);
       const cliHome = join(config.roots[0]!, "cli", key);
       await mkdir(workspace, { recursive: true, mode: 0o700 });
-      const failed = await sandbox
-        .selfTest(workspace, cliHome, join(dir, "config.json"))
-        .finally(() => Promise.all([workspace, cliHome].map((d) => rm(d, { recursive: true, force: true }))));
+      const failed = await withCleanup(sandbox.selfTest(workspace, cliHome, join(dir, "config.json")), () =>
+        Promise.all([workspace, cliHome].map((d) => rm(d, { recursive: true, force: true }))),
+      );
       if (failed.length > 0) console.error(`dispand-runner: this host failed the sandbox self-test (${failed.join(", ")}): every session is refused`);
       else console.log(`dispand-runner: sandbox self-test passed on ${sandbox.runtime}`);
       verified = failed.length === 0;

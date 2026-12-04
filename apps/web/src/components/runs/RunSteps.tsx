@@ -2,14 +2,18 @@ import { parseList } from "@dispand/domain/workflows/loop";
 import { nodesOf, type LoopStep, type WorkflowDef } from "@dispand/domain/workflows/model";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import { ChatTranscript } from "../chat/Thread.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
+import { useAmount } from "../spending/ThisMonth.tsx";
+import { type Hold, HoldLines } from "./JobSpend.tsx";
 import { Status } from "../workflow/Runs.tsx";
 
 type Step = RunSnapshot["steps"][number];
+type StepSpend = Awaited<ReturnType<typeof api.spending.job>>["steps"][number];
 
 /**
  * One run's steps as they went: each step's prompt, outputs, error, transcript and questions, to
@@ -21,11 +25,21 @@ export function RunSteps({
   def,
   agentNames,
   peopleNames = new Map(),
+  spend = new Map(),
+  held = new Map(),
+  unpriced = new Set(),
+  zone = "UTC",
+  manages = false,
 }: {
   state: RunSnapshot;
   def: WorkflowDef | undefined;
   agentNames: Map<string, string>;
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
+  /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
+  /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
+  /** The held steps whose call's model has no price set. */ unpriced?: Set<string>;
+  zone?: string;
+  /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
 }) {
   const { t } = useTranslation("runs");
   const nodes = def ? nodesOf(def) : [];
@@ -46,6 +60,11 @@ export function RunSteps({
         agent={node?.agentId ? (agentNames.get(node.agentId) ?? t("deletedAgent")) : null}
         state={state}
         peopleNames={peopleNames}
+        spend={spend.get(step.id)}
+        held={held.get(step.id)}
+        unpriced={unpriced.has(step.id)}
+        zone={zone}
+        manages={manages}
       />
     );
   };
@@ -109,14 +128,26 @@ function StepCard({
   agent,
   state,
   peopleNames,
+  spend,
+  held,
+  unpriced,
+  zone,
+  manages,
 }: {
   step: Step;
   name: string;
   agent: string | null;
   state: RunSnapshot;
   peopleNames: Map<string, string>;
+  spend: StepSpend | undefined;
+  held: Hold[] | undefined;
+  unpriced: boolean;
+  zone: string;
+  manages: boolean;
 }) {
   const { t } = useTranslation("runs");
+  const amount = useAmount();
+  const cost = spend && amount({ ...spend.spend, limitCents: null });
   const format = useFormat();
   const stored = useStored();
   const when = format.dateTimeSeconds;
@@ -127,11 +158,16 @@ function StepCard({
   // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
   const by = step.pausedBy;
   const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
-  const pausedText = by?.never
-    ? t(`pausedBy.never.${by.scope}_${by.period}`, names)
-    : by && by.scope !== "workspace"
-      ? t(`pausedBy.${by.scope}_${by.period}`, names)
-      : step.paused && t(`paused.${step.paused}`);
+  // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
+  // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
+  const job = state.run.source === "agent";
+  const pausedText = held?.length
+    ? null
+    : by?.never
+      ? t(`pausedBy.never.${by.scope}_${by.period}`, names)
+      : by && by.scope !== "workspace"
+        ? t(`pausedBy.${by.scope}_${by.period}`, names)
+        : step.paused && t(`paused.${step.paused}`);
   return (
     <section aria-label={name} className="rounded-2xl bg-surface px-5 py-4 shadow-card">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -149,7 +185,12 @@ function StepCard({
           )}
         </span>
       </header>
-      {step.paused && !step.credential && (
+      {held?.length && !job ? (
+        <div role="status" className="mt-1 text-[13px] text-fg">
+          <HoldLines holds={held} zone={zone} manages={manages} what="goesOnStep" unpriced={unpriced} />
+        </div>
+      ) : null}
+      {step.paused && pausedText && !step.credential && (
         <p role="status" className="mt-1 text-[13px] text-fg">
           {pausedText}
         </p>
@@ -157,7 +198,7 @@ function StepCard({
       {step.credential && (
         <p className="mt-1 text-[13px] text-muted">
           {t(`credential.${step.credential}`)}
-          {step.paused && (
+          {step.paused && pausedText && (
             <span role="status" className="ml-2 text-fg">
               {pausedText}
             </span>
@@ -165,6 +206,12 @@ function StepCard({
           {step.credential === "personal" && step.nativePlugins && (
             <span className="block">{t("nativePlugins", { names: step.nativePlugins.join(", ") })}</span>
           )}
+        </p>
+      )}
+      {/* Its amount by kind before its tokens; subscription use is explained once, in the page's header. */}
+      {spend && (
+        <p className="mt-1 text-[13px] text-muted">
+          {[cost?.line, cost?.split, spend.sizeEstimated ? t("cost.sizeEstimated") : null].filter(Boolean).join(" · ")}
         </p>
       )}
       {step.usage && (

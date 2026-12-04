@@ -15,6 +15,7 @@ import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.ts
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import type { Trigger } from "./TriggerList.tsx";
+import { Switch } from "@/components/ui/switch";
 
 type Starts = "chat" | "button" | "schedule" | "change" | "poll";
 const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll"];
@@ -204,9 +205,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
               {trigger && (
                 <label className="flex items-center justify-between gap-3 text-[14px]">
                   {t("sheet.enabled")}
-                  <input
-                    type="checkbox"
-                    role="switch"
+                  <Switch
                     aria-label={t("sheet.enabled")}
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
@@ -233,9 +232,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
               {trigger && (
                 <label className="flex items-center justify-between gap-3 text-[14px]">
                   {t("sheet.enabled")}
-                  <input
-                    type="checkbox"
-                    role="switch"
+                  <Switch
                     aria-label={t("sheet.enabled")}
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
@@ -275,9 +272,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
             trigger && (
               <label className="flex items-center justify-between gap-3 text-[14px]">
                 {t("sheet.enabled")}
-                <input
-                  type="checkbox"
-                  role="switch"
+                <Switch
                   aria-label={t("sheet.enabled")}
                   checked={enabled}
                   onChange={(e) => setEnabled(e.target.checked)}

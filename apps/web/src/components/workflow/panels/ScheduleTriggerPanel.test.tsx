@@ -3,7 +3,7 @@ import type { ScheduleField } from "@dispand/domain/workflows/model";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { ScheduleTriggerPanel, type ScheduleFire } from "./ScheduleTriggerPanel.tsx";
 
 afterEach(cleanup);
@@ -11,7 +11,7 @@ afterEach(cleanup);
 const start: ScheduleField = { id: "n_s", key: "schedule", type: "schedule", label: "Schedule", cron: "0 9 * * 1-5", timezone: "Europe/Paris" };
 
 /** The panel over a field it edits, like the editor; `onChange` sees every edit. */
-function setup(opts: { field?: ScheduleField; fires?: ScheduleFire[]; enabled?: boolean } = {}) {
+function setup(opts: { field?: ScheduleField; fires?: ScheduleFire[]; enabled?: boolean; systemClock?: boolean } = {}) {
   const onChange = vi.fn();
   const onPause = vi.fn();
   function Harness() {
@@ -22,7 +22,7 @@ function setup(opts: { field?: ScheduleField; fires?: ScheduleFire[]; enabled?: 
         schedule={{ enabled: opts.enabled ?? true, nextFireAt: new Date("2026-11-06T08:00:00Z") }}
         fires={opts.fires ?? []}
         // Thursday 5 Nov 2026, 10:05 in Paris.
-        now={new Date("2026-11-05T09:05:00Z")}
+        {...(opts.systemClock ? {} : { now: new Date("2026-11-05T09:05:00Z") })}
         onChange={(next) => {
           onChange(next);
           setField(next);
@@ -64,6 +64,22 @@ test("a cron no preset matches opens on Custom", () => {
   setup({ field: { ...start, cron: "*/5 * * * *" } });
   expect(screen.getByRole("radio", { name: "Custom" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByLabelText<HTMLInputElement>("Cron").value).toBe("*/5 * * * *");
+});
+
+test("without `now`, the next runs count from the last change, not from when the panel opened", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  // Opened on Thursday 5 Nov 2026 at 09:59 in Paris, changed to every hour at 10:01.
+  vi.setSystemTime(new Date("2026-11-05T08:59:00Z"));
+  const { user } = setup({ systemClock: true });
+  vi.setSystemTime(new Date("2026-11-05T09:01:00Z"));
+  await user.click(screen.getByRole("radio", { name: "Custom" }));
+  await user.clear(screen.getByLabelText("Cron"));
+  await user.type(screen.getByLabelText("Cron"), "0 * * * *");
+  const next = within(screen.getByRole("list", { name: "Next runs" }));
+  expect(next.getAllByRole("listitem")[0]!.textContent).toBe("Thu, Nov 5, 11:00");
 });
 
 test("next runs show three times in the schedule's timezone", async () => {

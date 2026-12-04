@@ -26,12 +26,6 @@ export function narrow(a: TableScope, b: TableScope): TableScope {
   return a.filter((id) => b.includes(id));
 }
 
-/** Whether every table of `inner` is one of `outer`'s. */
-export function within(inner: TableScope, outer: TableScope): boolean {
-  if (outer === "all") return true;
-  return inner !== "all" && inner.every((id) => outer.includes(id));
-}
-
 /**
  * What the Job may use now: the bundles, tables and self-learning targets of its snapshot that its agent still has.
  * Rights shrink with the agent at once and never grow after the Job was created. Null once the

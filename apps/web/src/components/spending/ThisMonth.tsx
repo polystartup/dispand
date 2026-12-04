@@ -23,6 +23,25 @@ export function useAmount() {
   };
 }
 
+/** Spend in millionths of a dollar, by kind, as the reads give it. */
+export type Spend = { estimatedMicros: number; subscriptionMicros: number };
+
+/** A Spend cell: its sum, and under it, once it holds subscription use, the split by kind. */
+export function SpendAmount({ spend }: { spend: Spend }) {
+  const { t } = useTranslation("spending");
+  const format = useFormat();
+  return (
+    <>
+      {format.money.spend(spend.estimatedMicros + spend.subscriptionMicros)}
+      {spend.subscriptionMicros > 0 && (
+        <span className="block text-[12px] text-muted">
+          {t("month.split", { estimated: format.money.spend(spend.estimatedMicros), subscription: format.money.spend(spend.subscriptionMicros) })}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** A date as a reset or a start names it: "January 1". */
 const dayMonth: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" };
 
@@ -63,6 +82,15 @@ export function ThisMonth({ spending }: { spending: WorkspaceSpending }) {
           <p className="mt-2 text-[20px] font-medium">{line}</p>
           {split && <p className="text-[13px]">{split}</p>}
         </>
+      )}
+      {month.limitMicros !== null && (
+        // The words above carry the state; the bar only repeats it.
+        <div aria-hidden="true" data-slot="spending-bar" className="mt-2 h-1.5 overflow-hidden rounded-full bg-active">
+          <div
+            className={month.reached ? "h-full bg-danger" : "h-full bg-primary"}
+            style={{ width: `${Math.min(100, Math.round((month.spentMicros / Math.max(month.limitMicros, 1)) * 100))}%` }}
+          />
+        </div>
       )}
       <p className="mt-1 text-[13px] text-muted">
         {month.limitMicros === null

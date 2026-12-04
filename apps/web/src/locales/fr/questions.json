@@ -570,6 +570,43 @@
     "toppedUp": { "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui", "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci" },
     "raised": { "day": "Relevé à {{amount}} par jour", "month": "Relevé à {{amount}} par mois" },
     "removed": "Son budget a été retiré",
-    "wentOn": "A repris {{reset}} avec le même budget"
+    "wentOn": "A repris {{reset}} avec le même budget",
+    "body": {
+      "reserve": "{{amount}} ; le prochain appel pourrait coûter jusqu’à {{reserve}}.",
+      "amount": "{{amount}}.",
+      "reached": "Atteint à {{time}}.",
+      "paused": "En pause : {{list}}.",
+      "waiting": "En attente : {{list}}."
+    },
+    "count": {
+      "jobs_one": "{{count}} Job",
+      "jobs_other": "{{count}} Jobs",
+      "chats_one": "{{count}} conversation",
+      "chats_other": "{{count}} conversations",
+      "consults_one": "{{count}} consultation",
+      "consults_other": "{{count}} consultations",
+      "workflowRuns_one": "{{count}} exécution de workflow",
+      "workflowRuns_other": "{{count}} exécutions de workflow",
+      "pollItems_one": "{{count}} élément",
+      "pollItems_other": "{{count}} éléments",
+      "tableChanges_one": "{{count}} modification de table",
+      "tableChanges_other": "{{count}} modifications de table"
+    },
+    "topUp": { "day": "Lui laisser dépenser {{amount}} de plus aujourd’hui", "month": "Lui laisser dépenser {{amount}} de plus ce mois-ci" },
+    "topUpLabel": { "day": "Complément pour aujourd’hui", "month": "Complément pour ce mois-ci" },
+    "topUpFailed": "Impossible de lui laisser dépenser plus. Réessayez.",
+    "waitFailed": "Impossible d’enregistrer votre choix. Réessayez.",
+    "done": {
+      "toppedUp": {
+        "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. Son travail reprend.",
+        "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. Son travail reprend."
+      },
+      "waited": { "day": "Son travail attend jusqu’à minuit.", "month": "Son travail attend jusqu’au {{date}}." }
+    },
+    "told": "L’avis a été envoyé à {{name}}.",
+    "chose": {
+      "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },
+      "toppedUp": "{{name}} lui a laissé dépenser {{amount}} de plus."
+    }
   }
 }

@@ -7,9 +7,9 @@ import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
-import { openReached } from "./items.ts";
+import { budgetOf, openReached } from "./items.ts";
 import { lockedZone } from "./periods.ts";
-import { type Applying, periodState, type Subject } from "./scopes.ts";
+import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
 // What a budget's holds tell: a Job paused at it, once per pause (the step's mark, never the
 // Audit trail, says it was told); the budget reached, once per period, claimed on its spending
@@ -92,14 +92,20 @@ export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
     : { scope: b.scope, id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : b.personId, period: b.budget.period };
 
 /**
- * Budget `b` of the workspace reached in its current period: claimed once on its spending row
+ * The budget a hold names (`named`), as it is in force now, reached in its current period: claimed once on its spending row
  * (`reached_at`, the row made first for a budget reached before any call), so however many steps it
  * holds, it is told once per period, with its amounts by kind, what the next call could cost
  * (`needMicros`, when a call was held) and the Jobs it holds then. An agent's names the agent; a
  * person's Stem's is told by the `stem` actor, with no person or amount.
  */
-export async function recordReached(tx: Tx, workspaceId: string, b: Applying, needMicros?: number | null, now = new Date()): Promise<boolean> {
+export async function recordReached(tx: Tx, workspaceId: string, named: Applying, needMicros?: number | null, now = new Date()): Promise<boolean> {
+  // Read at use, as the hold was told: the budget in force now (none once removed, another once its period kind changed).
+  const budget = await budgetOf(tx, workspaceId, named, now);
+  if (!budget || budget.period !== named.budget.period) return false;
+  const b: Applying = { ...named, budget };
   const state = await periodState(tx, workspaceId, b, { zone: await lockedZone(tx, workspaceId), now, lock: true });
+  // A raise or a top-up committed since the hold left room for its call: nothing was reached, and the period's reach stays to be told.
+  if (!noRoom(state, needMicros ?? 0)) return false;
   const [claimed] = await tx
     .update(spending)
     .set({ reachedAt: sql`now()` })

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { Sessions, type SessionsOptions } from "./sessions.ts";
+import { Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
@@ -1123,4 +1123,15 @@ test("a resume whose run folder is gone says its transcript can't resume", async
     { type: "error", kind: "cannot-resume", message: "can't resume: this runner no longer has the run's folder: the runner's log says why" },
   ]);
   expect(fake.calls).toHaveLength(1);
+});
+
+test("withCleanup settles with the work's outcome only once its cleanup has finished", async () => {
+  const order: string[] = [];
+  const cleanUp = async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    order.push("cleaned");
+  };
+  order.push(await withCleanup(Promise.resolve("value"), cleanUp));
+  await withCleanup(Promise.reject(new Error("failed")), cleanUp).catch((err: unknown) => order.push((err as Error).message));
+  expect(order).toEqual(["cleaned", "value", "cleaned", "failed"]);
 });

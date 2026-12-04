@@ -1,5 +1,5 @@
 ---
-# Our lint is eslint.config.js, run by CI's required `ci / Check`. Codacy's own ESLint 8 judges
+# Our lint is Oxlint (.oxlintrc.json), run by CI's required `ci / Check`. Codacy's own ESLint 8 judges
 # JavaScript and TypeScript by its default patterns instead (non-null assertions, void
 # expressions...), so it stays off them. This file can keep a tool off paths, not turn it off.
 # With this file on main, Codacy's ignore rules on its UI no longer apply: ignore paths here.

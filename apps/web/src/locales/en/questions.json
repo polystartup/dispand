@@ -570,6 +570,40 @@
     "toppedUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
     "raised": { "day": "Raised to {{amount}} a day", "month": "Raised to {{amount}} a month" },
     "removed": "Its budget was removed",
-    "wentOn": "Went on {{reset}} under the same budget"
+    "wentOn": "Went on {{reset}} under the same budget",
+    "body": {
+      "reserve": "{{amount}}; the next call could cost up to {{reserve}}.",
+      "amount": "{{amount}}.",
+      "reached": "Reached at {{time}}.",
+      "paused": "Paused: {{list}}.",
+      "waiting": "Waiting: {{list}}."
+    },
+    "count": {
+      "jobs_one": "{{count}} Job",
+      "jobs_other": "{{count}} Jobs",
+      "chats_one": "{{count}} chat",
+      "chats_other": "{{count}} chats",
+      "consults_one": "{{count}} consult",
+      "consults_other": "{{count}} consults",
+      "workflowRuns_one": "{{count}} workflow run",
+      "workflowRuns_other": "{{count}} workflow runs",
+      "pollItems_one": "{{count}} item",
+      "pollItems_other": "{{count}} items",
+      "tableChanges_one": "{{count}} table change",
+      "tableChanges_other": "{{count}} table changes"
+    },
+    "topUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
+    "topUpLabel": { "day": "Top-up for today", "month": "Top-up for this month" },
+    "topUpFailed": "Couldn't let it spend more. Try again.",
+    "waitFailed": "Couldn't save your choice. Try again.",
+    "done": {
+      "toppedUp": { "day": "Let it spend {{amount}} more today. Its work goes on.", "month": "Let it spend {{amount}} more this month. Its work goes on." },
+      "waited": { "day": "Its work waits until midnight.", "month": "Its work waits until {{date}}." }
+    },
+    "told": "{{name}} has been told.",
+    "chose": {
+      "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },
+      "toppedUp": "{{name}} let it spend {{amount}} more."
+    }
   }
 }

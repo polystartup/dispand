@@ -224,3 +224,61 @@ test("a notice waits with what you are asked, newest first, and moves to Done on
   const done = await screen.findByRole("region", { name: "Done" });
   expect(await within(done).findByText(/^Acknowledged by you · /)).toBeTruthy();
 });
+
+test("after an action on a notice, its result is a polite status and focus moves to the next waiting item's heading, then to Done", async () => {
+  type Notice = import("../test/fake-api.ts").Outputs["questions"]["notices"][number];
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const item = (id: string, name: string, answered: boolean, at: string): Notice => ({
+    id,
+    kind: "notice",
+    status: answered ? "answered" : "pending",
+    notice: {
+      kind: "notice",
+      notice: "reached",
+      scope: "agent",
+      agentId: `agent_${id}`,
+      name,
+      period: "day",
+      start: "2026-12-04T00:00:00.000Z",
+      end: "2026-12-05T00:00:00.000Z",
+      timeZone: zone,
+      reachedAt: at,
+      budgetCents: 1000,
+      amounts: { limitCents: 1000, estimatedMicros: 10_000_000, subscriptionMicros: 0, reserveMicros: null },
+    },
+    answer: answered ? { kind: "notice", action: "topped-up", cents: 1000 } : null,
+    createdAt: new Date(at),
+    answeredAt: answered ? new Date("2026-12-04T15:00:00Z") : null,
+    answeredBy: answered ? { type: "user", userId: "u" } : null,
+  });
+  const mail = (answered: boolean) => item("q_mail", "Mail triage", answered, "2026-12-04T14:00:00Z");
+  const invoices = (answered: boolean) => item("q_invoices", "Invoice clerk", answered, "2026-12-04T13:00:00Z");
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices
+    .mockResolvedValueOnce([mail(false), invoices(false)])
+    .mockResolvedValueOnce([invoices(false), mail(true)])
+    .mockResolvedValue([invoices(true), mail(true)]);
+  fake.spending.topUp.mockResolvedValue(undefined);
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const first = await screen.findByRole("article", { name: "Notice: Mail triage reached its daily budget" });
+  await userEvent.click(within(first).getByRole("button", { name: "Let it spend $3 more today" }));
+  expect(await screen.findByRole("status")).toHaveProperty("textContent", "Let it spend $3 more today. Its work goes on.");
+  const next = screen.getByRole("heading", { name: "Invoice clerk reached its daily budget" });
+  expect(document.activeElement).toBe(next);
+
+  // The last one waiting: focus goes to Done.
+  await userEvent.click(
+    within(screen.getByRole("article", { name: "Notice: Invoice clerk reached its daily budget" })).getByRole("button", { name: "Wait until midnight" }),
+  );
+  expect(await screen.findByText("Its work waits until midnight.")).toBeTruthy();
+  const done = await screen.findByRole("heading", { name: "Done" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(done));
+});

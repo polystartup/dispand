@@ -376,8 +376,9 @@ export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: str
 
 /**
  * Each cloud harness of the workspace with its models' prices: the harness's model, those its
- * agents pick (of the Assistants, only the reader's own), and those a manager priced. A model
- * nobody priced counts at the dearest rates (`notSet`), and comes first.
+ * agents pick (of the Assistants, only the reader's own), and those the reader priced. Another
+ * person's price on a model no agent the reader sees picks stays unlisted: it would name a model
+ * only their Assistant uses. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
  */
 export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: string) {
   const cloud = await db
@@ -398,7 +399,7 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: 
     const models = new Set([
       h.model,
       ...picked.filter((p) => p.harnessId === h.id).map((p) => p.model),
-      ...set.filter((s) => s.harnessId === h.id).map((s) => s.model),
+      ...set.filter((s) => s.harnessId === h.id && s.setBy === readerId).map((s) => s.model),
     ]);
     return {
       id: h.id,

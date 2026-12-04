@@ -61,7 +61,12 @@
   holds now, naming none: in a workspace of two, that count tells a member whether the other
   person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, and no Stem's trigger has a row of its own
-  in the Budgets or Limits per Job tables. Agents with `configure` read the same figures through
+  in the Budgets or Limits per Job tables. Prices list a harness's model, the models of the agents
+  the reader sees and the prices the reader set, never another person's price on a model only their
+  Stem uses (`harnessPrices`). What a reached budget holds (`spending.waits`) names to a reader only
+  the runs and triggers they may see; another person's workflow runs, chats and Assistant's work and
+  items are only counted, as "other", which in a quiet workspace can tell that such work waits: we
+  accept that for the same reason. Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
   person their Job runs for, except that only that person's own Stem is told their Stem apart: the
   workspace reads any other agent's Job, so to it every Stem is another person's

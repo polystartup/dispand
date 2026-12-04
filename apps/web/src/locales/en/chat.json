@@ -148,5 +148,20 @@
   "jobStale": "Not up to date: last received at {{time}}",
   "jobLastActivity": "Last activity {{time}}",
   "jobEnded": "Ended {{time}}",
-  "contentRemoved": "Retention removed this conversation's content on {{when}}. Start a new conversation to go on."
+  "contentRemoved": "Retention removed this conversation's content on {{when}}. Start a new conversation to go on.",
+  "budgetPaused": {
+    "kept": "Your message is kept.",
+    "manager": "The reply comes {{reset}}, or as soon as a manager lets the budget spend more.",
+    "member": "The reply comes {{reset}}, or sooner if a manager lets the budget spend more.",
+    "memberPerson": "The reply comes {{reset}}, or sooner if {{person}} lets the budget spend more."
+  },
+  "estimate": {
+    "estimated": "This conversation: about {{amount}}",
+    "subscription": "This conversation: {{amount}} of subscription use",
+    "both": "This conversation: about {{amount}} ({{split}})"
+  },
+  "topUp": {
+    "releases_day": "Let it spend {{amount}} more today: {{list}} go on too",
+    "releases_month": "Let it spend {{amount}} more this month: {{list}} go on too"
+  }
 }

@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const workspace = { role: "manager" };
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ to, hash, children }: { to: string; hash?: string; children: ReactNode }) => <a href={hash ? `${to}#${hash}` : to}>{children}</a>,
+}));
+const { ChatSpending } = await import("./ChatSpending.tsx");
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+type Read = import("../../test/fake-api.ts").Outputs["spending"]["job"];
+const read = (over: Partial<Read> = {}): Read => ({
+  spend: { estimatedMicros: 3_200_000, subscriptionMicros: 0 },
+  limitCents: null,
+  steps: [],
+  subscription: null,
+  paused: null,
+  holds: [],
+  held: [],
+  unpriced: false,
+  timeZone: zone,
+  ...over,
+});
+const atBudget = [
+  {
+    scope: "agent" as const,
+    period: "day" as const,
+    name: "Mail triage",
+    cents: 1_000,
+    resetsAt: new Date(2026, 10, 30),
+    never: false,
+    told: null,
+    id: null,
+    waiting: null,
+  },
+];
+
+function mount(paused: boolean) {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} />
+    </QueryClientProvider>,
+  );
+}
+
+test("a paused chat says why its reply waits and when it comes, as a polite status, to a manager and a member", async () => {
+  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_chat", holds: atBudget, unpriced: false }] }));
+  mount(true);
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toBe(
+    "Paused: Mail triage reached its daily budget ($10).Your message is kept. The reply comes at midnight, or as soon as a manager lets the budget spend more.",
+  );
+  expect(fake.spending.job.mock.calls[0]![0]).toEqual({ runId: "run_1" });
+  cleanup();
+  workspace.role = "member";
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("The reply comes at midnight, or sooner if a manager lets the budget spend more.");
+  workspace.role = "manager";
+});
+
+test("a call bigger than the whole budget promises no reset", async () => {
+  fake.spending.job.mockResolvedValue(read({ held: [{ stepRunId: "step_chat", holds: [{ ...atBudget[0]!, never: true }], unpriced: false }] }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raisedYour message is kept.",
+  );
+});
+
+test("the conversation's estimate, by kind, with no notice while it isn't paused", async () => {
+  fake.spending.job.mockResolvedValue(read());
+  mount(false);
+  expect(await screen.findByText("This conversation: about $3.20")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  cleanup();
+  fake.spending.job.mockResolvedValue(read({ spend: { estimatedMicros: 0, subscriptionMicros: 3_200_000 } }));
+  mount(false);
+  expect(await screen.findByText("This conversation: $3.20 of subscription use")).toBeTruthy();
+  expect(screen.getByText(/It isn't charged/)).toBeTruthy();
+  cleanup();
+  fake.spending.job.mockResolvedValue(read({ spend: { estimatedMicros: 2_000_000, subscriptionMicros: 1_200_000 } }));
+  mount(false);
+  expect(await screen.findByText("This conversation: about $3.20 ($2.00 estimated, $1.20 subscription use)")).toBeTruthy();
+});
+
+test("a chat the reader can't read shows nothing", async () => {
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  mount(true);
+  await vi.waitFor(() => expect(fake.spending.job).toHaveBeenCalled());
+  expect(document.body.textContent).toBe("");
+});
+
+test("another step's hold isn't the chat's: its reply waits for another reason", async () => {
+  fake.spending.job.mockResolvedValue(read({ paused: "step", holds: atBudget, held: [{ stepRunId: "step_other", holds: atBudget, unpriced: false }] }));
+  mount(true);
+  expect(await screen.findByText("This conversation: about $3.20")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+type Budget = Extract<Read["holds"][number], { period: string }>;
+const held = (over: Partial<Budget> = {}, unpriced = false) => {
+  const hold: Budget = {
+    ...atBudget[0]!,
+    id: "agent_mail",
+    waiting: { jobs: 3, chats: 1, consults: 0, workflowRuns: 0, pollItems: 20, tableChanges: 3 },
+    ...over,
+  };
+  return read({ paused: "step", holds: [hold], held: [{ stepRunId: "step_chat", holds: [hold], unpriced }] });
+};
+
+test("a manager tops up the budget holding the chat, naming what else goes on, and the reply comes", async () => {
+  fake.spending.job.mockResolvedValue(held());
+  fake.spending.topUp.mockResolvedValue(undefined as never);
+  mount(true);
+  // A quarter of its $10, rounded up to a dollar.
+  const field = await screen.findByLabelText("Top-up for today");
+  expect((field as HTMLInputElement).value).toBe("3");
+  fireEvent.change(field, { target: { value: "10" } });
+  fake.spending.job.mockResolvedValue(read());
+  fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today: 3 Jobs, 20 items, and 3 table changes go on too" }));
+  await vi.waitFor(() => expect(fake.spending.topUp).toHaveBeenCalledWith({ subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000 }));
+  // Read again: no longer paused, the notice goes.
+  await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+});
+
+test("a member reads whom the item went to and what they chose, and gets no top-up", async () => {
+  workspace.role = "member";
+  fake.spending.job.mockResolvedValue(held({ told: { name: "Ana", waited: false } }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain(
+    "The reply comes at midnight, or sooner if Ana lets the budget spend more. Ana has been told.",
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+  fake.spending.job.mockResolvedValue(held({ told: { name: "Ana", waited: true } }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("Ana chose to wait until midnight.");
+  workspace.role = "manager";
+});
+
+test("a person's own Stem's budget offers no top-up: it only resets", async () => {
+  fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("Paused: your Stem reached its daily budget ($10).");
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a call on a model with no price says so: a manager gets the way to its price, a member is told to ask", async () => {
+  fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }, true));
+  mount(true);
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toContain("This model has no price set, so it counts at the highest listed rate.");
+  expect(screen.getByRole("link", { name: "Set its price" }).getAttribute("href")).toBe("/settings/spending#spending-prices");
+  cleanup();
+  workspace.role = "member";
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain(
+    "This model has no price set, so it counts at the highest listed rate. Ask a manager to set its price.",
+  );
+  expect(screen.queryByRole("link")).toBeNull();
+  workspace.role = "manager";
+});

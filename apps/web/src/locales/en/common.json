@@ -35,7 +35,8 @@
     "answered": "answered",
     "expired": "expired",
     "noAnswer": "no answer",
-    "ended": "ended"
+    "ended": "ended",
+    "paused": "paused"
   },
   "duration": {
     "hours": "{{hours}} h {{minutes}} min",

@@ -138,6 +138,18 @@ async function removed(worker: Worker, named: string): Promise<void> {
   }
 }
 
+/**
+ * `work.finally(cleanUp)`: `work`'s outcome once `cleanUp`'s promise has settled. The type-aware lint refuses a `.finally`
+ * callback that returns a promise, though `.finally` waits for it.
+ */
+export async function withCleanup<T>(work: Promise<T>, cleanUp: () => Promise<unknown>): Promise<T> {
+  try {
+    return await work;
+  } finally {
+    await cleanUp();
+  }
+}
+
 export class Sessions {
   private readonly live = new Map<string, HarnessSession>();
   /** Each live session's run folder: a chat message's files are copied there. */
@@ -722,14 +734,16 @@ export class Sessions {
       const named = `session ${start.sessionId} of run ${start.cwd.runKey} (${start.harness})`;
       console.log(`dispand-runner: ${named} started`);
       // Shutdown waits for it: memory files must not outlive their session.
-      const ended = session.done
-        // Its grant ends with it: no request goes through its relay again.
-        .finally(() => relay?.revoke())
-        // Ended only once the runtime confirms its worker, and every process in it, is gone.
-        .finally(() => worker && removed(worker, named))
-        .finally(() => {
-          return cleanUp();
-        })
+      const ended = withCleanup(session.done, async () => {
+        try {
+          // Its grant ends with it: no request goes through its relay again.
+          relay?.revoke();
+        } finally {
+          // Ended only once the runtime confirms its worker, and every process in it, is gone.
+          if (worker) await removed(worker, named);
+          await cleanUp();
+        }
+      })
         .catch(() => undefined)
         .finally(() => {
           this.live.delete(start.sessionId);

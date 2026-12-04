@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 /** The most an amount field takes, in cents: a million dollars, as the server does. */
 export const MAX_CENTS = 100_000_000;
@@ -33,6 +34,7 @@ export function parseCents(text: string): number | null {
 export function MoneyInput({
   value,
   onChange,
+  className,
   ...props
 }: Omit<ComponentProps<typeof Input>, "value" | "onChange"> & { value: string; onChange: (value: string) => void }) {
   const { i18n } = useTranslation();
@@ -41,7 +43,7 @@ export function MoneyInput({
   return (
     <div className="flex items-center gap-1.5">
       {before && shown}
-      <Input {...props} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} className="w-32" />
+      <Input {...props} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} className={cn("w-32", className)} />
       {!before && shown}
     </div>
   );

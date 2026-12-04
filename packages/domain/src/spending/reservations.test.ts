@@ -1,9 +1,11 @@
+import type { Transaction } from "@electric-sql/pglite";
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, audit, harnesses, modelPrices, runs, spending, spendingLimits, spendingReservations, stepRuns } from "../db/schema.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
+import { pgliteClient } from "../db/test-support.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
@@ -133,6 +135,60 @@ test("reservations › a step held for its own next call holds only itself, afte
   // Told as reached: what it settled leaves no room for the call it holds.
   expect(await workspaceMonth(context.db, context.workspaceId)).toMatchObject({ reached: true, need: 200_000 });
 });
+
+test(
+  "reservations › the gate reads a Job's limits at one moment: its trigger deleted after any of its statements, the call is held at the limit the Job kept",
+  { tags: ["pglite-only"] },
+  async () => {
+    const { context, harness, agent } = await workspace(1);
+    const trigger = await call(
+      router.triggers.create,
+      { name: "Mail", agentId: agent.id, instructions: "Go", config: { kind: "manual", placement: "button" } },
+      { context },
+    );
+    // The trigger's limit per Job, $1, under the workspace's $5: a call that could cost $2 is held at it.
+    const limit = {
+      id: "lim_trigger",
+      workspaceId: context.workspaceId,
+      kind: "jobLimit" as const,
+      scope: "trigger" as const,
+      triggerId: trigger.id,
+      amountCents: 100,
+    };
+    const job = await step(context, agent.id, harness.id, "job", { jobTriggerId: trigger.id, jobTriggerName: "Mail" });
+    // What deleting the trigger commits at once (`keepTriggerLimits`): its limit per Job written onto its Job, its own row gone.
+    const deletion = [`update runs set job_limit_cents = 100 where id = 'run_job'`, `delete from spending_limits where id = 'lim_trigger'`];
+    // Each statement of the gate's transaction sees what committed before it: the deletion lands after its `at`-th.
+    const client = pgliteClient(context.db);
+    const transaction = client.transaction.bind(client);
+    let at = 1;
+    for (; ; at++) {
+      await context.db.update(runs).set({ jobLimitCents: null }).where(eq(runs.id, "run_job"));
+      await context.db.insert(spendingLimits).values(limit).onConflictDoNothing();
+      let sent = 0;
+      let landed = false;
+      const spy = vi.spyOn(client, "transaction").mockImplementation(((work: (tx: Transaction) => Promise<unknown>) =>
+        transaction(async (tx) => {
+          const query = tx.query.bind(tx);
+          tx.query = (async (...args: Parameters<Transaction["query"]>) => {
+            const result = await query(...args);
+            if (++sent === at) {
+              landed = true;
+              for (const write of deletion) await query(write);
+            }
+            return result;
+          }) as Transaction["query"];
+          return work(tx);
+        })) as never);
+      const decided = await gate(context, job, 2_000_000, "cloud_1");
+      spy.mockRestore();
+      if (!landed) break;
+      expect(decided, `deleted after statement ${at}`).toMatchObject({ kind: "held", hold: "jobLimit" });
+    }
+    // The deletion landed after at least one statement: the hook reached the gate's transaction.
+    expect(at).toBeGreaterThan(1);
+  },
+);
 
 test("reservations › a dead call's reservation is released by the tick", async () => {
   const { context, harness, agent } = await workspace(1, 10);

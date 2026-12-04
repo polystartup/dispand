@@ -24,7 +24,7 @@ import { createOAuthProvider, stateSecrets, type OAuthMode, type OAuthRequest, t
 
 export { ToolError } from "./errors.ts";
 
-export { inboundProblem, MAX_ACTIONS, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, redact } from "./inbound.ts";
+export { inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES } from "./inbound.ts";
 
 /** Whether a listing failed because (the words of `toolError` for 401 and 403) the server refused it without credentials (401 or 403). */
 export const refusedListing = (actionsError: string | null) => {
@@ -35,7 +35,7 @@ export const refusedListing = (actionsError: string | null) => {
     : /refused the request \((?:401|403)\)/.test(actionsError);
 };
 
-export { AUTHS, TRANSPORTS, type OAuthStatus, type ToolAuth, type ToolTransport } from "../db/schema.ts";
+export { AUTHS, TRANSPORTS, type ToolAuth, type ToolTransport } from "../db/schema.ts";
 
 /** Where an HTTP tool is and how to call it. `headers` are opened from the secret box just for the call. */
 export type ToolTarget = {

@@ -36,7 +36,8 @@
     "workflow": "Workflow",
     "job": "Job",
     "loadMore": "Load more",
-    "contentRemoved": "Content removed"
+    "contentRemoved": "Content removed",
+    "pausedCheckpoint": "Paused at a checkpoint"
   },
   "trigger": {
     "consult": "Consulted by another agent",
@@ -102,5 +103,46 @@
     "acknowledgeFailed": "Could not acknowledge it. Try again."
   },
   "transcriptRemoved_one": "{{count}} message, removed by retention",
-  "transcriptRemoved_other": "{{count}} messages, removed by retention"
+  "transcriptRemoved_other": "{{count}} messages, removed by retention",
+  "cost": {
+    "estimatedOf": "Estimated cost: {{spent}} of a {{limit}} limit",
+    "subscriptionOf": "Subscription use: {{spent}} of a {{limit}} limit",
+    "bothOf": "{{spent}} of a {{limit}} limit",
+    "yourSubscription": "Included in your subscription",
+    "theirSubscription": "Included in {{person}}'s subscription",
+    "sizeEstimated": "Estimated from size"
+  },
+  "pausedLine": {
+    "workspace_day": "Paused: this workspace reached its daily budget ({{amount}}).",
+    "workspace_month": "Paused: this workspace reached its monthly budget ({{amount}}).",
+    "agent_day": "Paused: {{name}} reached its daily budget ({{amount}}).",
+    "agent_month": "Paused: {{name}} reached its monthly budget ({{amount}}).",
+    "trigger_day": "Paused: its trigger {{name}} reached its daily budget ({{amount}}).",
+    "trigger_month": "Paused: its trigger {{name}} reached its monthly budget ({{amount}}).",
+    "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
+    "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
+  },
+  "goesOn": {
+    "manager": "This Job goes on {{reset}}, or as soon as a manager lets the budget spend more.",
+    "member": "This Job goes on {{reset}}, or sooner if a manager lets the budget spend more.",
+    "memberPerson": "This Job goes on {{reset}}, or sooner if {{person}} lets the budget spend more.",
+    "jobLimit": "This Job goes on once a manager raises its limit per Job."
+  },
+  "reset": {
+    "midnight": "at midnight",
+    "midnightZoned": "at midnight ({{zone}})",
+    "on": "from {{date}}"
+  },
+  "goesOnStep": {
+    "manager": "It goes on {{reset}}, or as soon as a manager lets the budget spend more.",
+    "member": "It goes on {{reset}}, or sooner if a manager lets the budget spend more.",
+    "memberPerson": "It goes on {{reset}}, or sooner if {{person}} lets the budget spend more.",
+    "jobLimit": "It goes on once a manager raises its limit per Job."
+  },
+  "unpriced": {
+    "why": "This model has no price set, so it counts at the highest listed rate.",
+    "setIt": "Set its price",
+    "ask": "Ask a manager to set its price."
+  }
 }
