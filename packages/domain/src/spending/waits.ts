@@ -165,7 +165,12 @@ export async function whatWaits(
     return { count: rows.length, since: times.length ? new Date(Math.min(...times)) : null };
   };
   const byTrigger = new Map<string, typeof held>();
-  for (const h of held) if (h.group === "trigger" && h.triggerId) byTrigger.set(h.triggerId, [...(byTrigger.get(h.triggerId) ?? []), h]);
+  for (const h of held) {
+    if (h.group !== "trigger" || !h.triggerId) continue;
+    const group = byTrigger.get(h.triggerId);
+    if (group) group.push(h);
+    else byTrigger.set(h.triggerId, [h]);
+  }
 
   // Waiting items, by trigger, the triggers the reader may not see counted apart.
   const ofBudget = db
