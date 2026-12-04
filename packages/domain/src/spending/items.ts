@@ -563,7 +563,7 @@ export async function toldOf(
     .select({ name: user.name, answer: questions.answer, answeredBy: questions.answeredBy, payload: questions.payload })
     .from(questions)
     .innerJoin(spending, eq(spending.id, questions.spendingId))
-    .innerJoin(user, eq(user.id, questions.addresseeId))
+    .leftJoin(user, eq(user.id, questions.addresseeId))
     .where(
       and(
         noticeOf("reached", sql`${questions.spendingId} = ${spending.id}`),
@@ -583,5 +583,7 @@ export async function toldOf(
   // What they chose names whoever chose it (another manager may top it up), while they are still a person here.
   const chose = (answer?.action === "waited" || answer?.action === "topped-up") && row.answeredBy?.type === "user" ? row.answeredBy.userId : null;
   const [chooser] = chose ? await db.select({ name: user.name }).from(user).where(eq(user.id, chose)) : [];
-  return { name: chooser?.name ?? row.name, answer, period, end, timeZone };
+  // Neither the chooser nor the person told is here any more: nobody to name.
+  const name = chooser?.name ?? row.name;
+  return name ? { name, answer, period, end, timeZone } : null;
 }
