@@ -133,7 +133,8 @@ function useNoticeWords() {
             ].join(" ")
           : null;
         // Opened again for a person's own work: what paused, and since when, never whose.
-        const reopened = notice.reopened ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
+        const reopened =
+          notice.reopened?.kind && notice.reopened.since ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
         return {
           title,
           text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset })],

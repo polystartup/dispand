@@ -85,7 +85,7 @@ export type ReachedPayload = {
    * Opened again after its item closed, because a person's own chat or button Job paused at it
    * since (`kind`, `since`): once per person and period, kept by `for`, which no reader is shown.
    */
-  reopened?: { kind: "chat" | "job"; since: string; for?: string };
+  reopened?: { kind?: "chat" | "job"; since?: string; for?: string };
 };
 
 /**
@@ -111,7 +111,9 @@ export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notic
 export function noticeView(q: NoticeRow) {
   const { id, status, payload, answer, createdAt, answeredAt, answeredBy } = q;
   const notice: NoticePayload =
-    payload.notice === "reached" && payload.reopened ? { ...payload, reopened: { kind: payload.reopened.kind, since: payload.reopened.since } } : payload;
+    payload.notice === "reached" && payload.reopened
+      ? (({ reopened, ...rest }) => (reopened.kind && reopened.since ? { ...rest, reopened: { kind: reopened.kind, since: reopened.since } } : rest))(payload)
+      : payload;
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy };
 }
 
@@ -161,8 +163,14 @@ async function subjectOf(db: Db | Tx, q: Pick<NoticeRow, "payload" | "spendingId
 }
 
 /** Opens `payload` as a notice on spending row `spendingId`, to the recipient of `subject`'s budget. */
-async function openNotice(tx: Tx, workspaceId: string, spendingId: string, payload: NoticePayload, subject?: Subject): Promise<string | null> {
-  const addressee = await budgetRecipient(tx, workspaceId, subject);
+async function openNotice(
+  tx: Tx,
+  workspaceId: string,
+  spendingId: string,
+  payload: NoticePayload,
+  { subject, to }: { subject?: Subject; to?: string } = {},
+): Promise<string | null> {
+  const addressee = to ?? (await budgetRecipient(tx, workspaceId, subject));
   if (!addressee) return null;
   const id = newId("q");
   await tx
@@ -453,7 +461,7 @@ export async function openReached(
   workspaceId: string,
   b: Applying,
   r: Reach,
-  { now = new Date(), reopened }: { now?: Date; reopened?: ReachedPayload["reopened"] } = {},
+  { now = new Date(), reopened, to }: { now?: Date; reopened?: ReachedPayload["reopened"]; to?: string } = {},
 ): Promise<string | null> {
   if ((await itemsOn(tx, r.spendingId)).some((i) => i.status === "pending")) return null;
   if (await muted(tx, workspaceId, b, now)) return null;
@@ -482,7 +490,7 @@ export async function openReached(
         }),
     ...(reopened ? { reopened } : {}),
   };
-  return openNotice(tx, workspaceId, r.spendingId, payload, b);
+  return openNotice(tx, workspaceId, r.spendingId, payload, { subject: b, ...(to ? { to } : {}) });
 }
 
 /**
@@ -522,7 +530,8 @@ export async function reopenFor(
   const person = run?.ownerId;
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
-  const id = await openReached(tx, workspaceId, b, r, { now, reopened: { kind, since: now.toISOString(), for: person } });
+  // To whom its run was checked against: the line it carries is theirs to read.
+  const id = await openReached(tx, workspaceId, b, r, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
   await recordAudit(tx, {
     workspaceId,
@@ -572,6 +581,10 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
   return closed;
 }
 
+/** `p` without the line saying what reopened it, but with its key for once per person. */
+const hideReopened = (p: NoticePayload): NoticePayload =>
+  p.notice === "reached" && p.reopened ? { ...p, reopened: p.reopened.for ? { for: p.reopened.for } : {} } : p;
+
 /**
  * A pending notice of the workspace whose addressee lost the role it reached them by (a person's
  * Stem's: no longer in the workspace; any other: no longer managing it) goes to whoever it goes to
@@ -586,10 +599,10 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
     const to = await budgetRecipient(db, workspaceId, subject);
     if (!to || to === q.addresseeId) continue;
     await db.transaction(async (tx) => {
-      // Whose work reopened it stays with whom it was told to: the new addressee may not read it.
+      // What reopened it stays with whom it was told to, as the new addressee may not read that work; its key for once per person stays.
       const [done] = await tx
         .update(questions)
-        .set({ addresseeId: to, ownerId: to, payload: sql`${questions.payload} - 'reopened'` })
+        .set({ addresseeId: to, ownerId: to, payload: hideReopened(q.payload) })
         .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
         .returning({ id: questions.id });
       if (!done) return;
