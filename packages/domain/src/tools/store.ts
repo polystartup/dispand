@@ -167,7 +167,7 @@ export function normalize(headers: Record<string, string>): Record<string, strin
  * an OAuth token only over https (or to this machine).
  */
 /** A query parameter whose name says it holds a secret: its value is sealed with the URL. */
-const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session/i;
+const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session|^code$/i;
 
 const decoded = (part: string) => {
   try {
@@ -186,7 +186,8 @@ const decoded = (part: string) => {
 export function splitSecretUrl(url: string): { url: string; secretUrl?: { url: string; secrets: string[] } } {
   const parsed = URL.parse(url);
   if (!parsed) return { url };
-  const secrets = [parsed.username, parsed.password].filter(Boolean).map(decoded);
+  // Each as the server gets it on the wire, and decoded: a server echoing either is redacted (`redact`).
+  const secrets = [parsed.username, parsed.password].filter(Boolean).flatMap((part) => [part, decoded(part)]);
   const pairs = parsed.search
     .slice(1)
     .split("&")
@@ -194,12 +195,12 @@ export function splitSecretUrl(url: string): { url: string; secretUrl?: { url: s
     .map((pair) => {
       const [name = "", value] = pair.split(/=(.*)/s);
       if (!value || !SECRET_PARAM.test(decoded(name))) return pair;
-      secrets.push(decoded(value));
+      secrets.push(value, decoded(value));
       return `${name}=\${${name}}`;
     });
   if (secrets.length === 0) return { url };
   const template = `${parsed.origin}${parsed.pathname}${pairs.length ? `?${pairs.join("&")}` : ""}${parsed.hash}`;
-  return { url: template, secretUrl: { url, secrets } };
+  return { url: template, secretUrl: { url, secrets: [...new Set(secrets)] } };
 }
 
 export function checkTarget(url: string, hasSecrets: boolean) {

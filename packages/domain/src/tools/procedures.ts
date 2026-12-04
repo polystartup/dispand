@@ -302,6 +302,8 @@ const update = managerProcedure
     if (input.runnerId !== undefined || input.runnerTool !== undefined) bad("tools.httpNoRunner");
     // Its template sent back unchanged keeps the sealed URL; a new URL typed with secrets is sealed, and shown as its template.
     const kept = input.url === undefined || input.url === current.url;
+    // A changed URL that still shows a secret's placeholder would seal the placeholder in its place.
+    if (!kept && /\$\{[^}]*\}/.test(input.url!)) bad("tools.urlPlaceholder");
     const split = kept ? null : splitSecretUrl(input.url!);
     const url = split?.url ?? current.url!;
     const transport = input.transport ?? current.transport!;
@@ -321,7 +323,9 @@ const update = managerProcedure
     if (oauth && urlSealed !== null) bad("tools.oauthNoSecretUrl");
     const target = kept ? (urlSealed === null ? url : toolTarget(current, context.secrets).url) : (split!.secretUrl?.url ?? url);
     checkTarget(target, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
-    const moved = url !== current.url || transport !== current.transport;
+    // The URL it calls, not its template: another token on the same template is another target.
+    const was = current.urlSealed === null ? current.url : toolTarget(current, context.secrets).url;
+    const moved = target !== was || transport !== current.transport;
     // A sign-in is for the server it was made with: another server, or another way, starts over.
     const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
     const [row] = await context.db

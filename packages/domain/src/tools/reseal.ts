@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
@@ -6,6 +6,7 @@ import { tools as toolsTable } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
+import { redact } from "./inbound.ts";
 import { headerAad, splitSecretUrl, urlAad } from "./store.ts";
 
 const traces = tracer("tools");
@@ -79,9 +80,10 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
     let sealed = 0;
     await eachScope(db, workspaceScopes, async () => {
       const rows = await db
-        .select({ id: toolsTable.id, url: toolsTable.url })
+        .select({ id: toolsTable.id, url: toolsTable.url, actions: toolsTable.actions })
         .from(toolsTable)
-        .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
+        // An OAuth tool holds no secret URL (its sign-in is its credential): its parameters stay as they are.
+        .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed), ne(toolsTable.auth, "oauth")));
       for (const row of rows) {
         const split = splitSecretUrl(row.url!);
         if (!split.secretUrl) continue;
@@ -89,7 +91,12 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
           // Only while the tool still holds the URL read above, unsealed: another instance's change wins.
           const updated = await db
             .update(toolsTable)
-            .set({ url: split.url, urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)) })
+            // Its cached listing too: a server that echoed the secret back had it kept unredacted.
+            .set({
+              url: split.url,
+              urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)),
+              actions: redact(row.actions, {}, split.secretUrl.secrets),
+            })
             .where(and(eq(toolsTable.id, row.id), eq(toolsTable.url, row.url!), isNull(toolsTable.urlSealed)))
             .returning({ id: toolsTable.id });
           sealed += updated.length;

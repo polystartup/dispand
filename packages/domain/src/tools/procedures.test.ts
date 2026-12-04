@@ -528,12 +528,19 @@ test("a tool's sealed URL is kept while its template comes back unchanged, and r
   // Renamed, its template sent back as it was shown: the sealed URL stays.
   await call(router.tools.update, { id: tool.id, name: "Echo 2", url: tool.url! }, { context });
   expect(await target()).toBe(`${server.url}?token=one`);
-  // Another token: sealed in its place.
+  const revision = async () => (await context.db.select().from(tools).where(eq(tools.id, tool.id)))[0]!.permissionRevision;
+  expect(await revision()).toBe(0);
+  // A changed URL still showing the placeholder would seal it: refused.
+  await expect(call(router.tools.update, { id: tool.id, url: `${server.url}?token=\${token}&mode=fast` }, { context })).rejects.toMatchObject({
+    data: { key: "tools.urlPlaceholder" },
+  });
+  // Another token, on the same template: sealed in its place, and another target, so its actions ask again.
   expect(await call(router.tools.update, { id: tool.id, url: `${server.url}?token=two` }, { context })).toMatchObject({
     url: `${server.url}?token=\${token}`,
     urlSet: true,
   });
   expect(await target()).toBe(`${server.url}?token=two`);
+  expect(await revision()).toBe(1);
   // A URL holding none: shown as it is.
   expect(await call(router.tools.update, { id: tool.id, url: `${server.url}?mode=fast` }, { context })).toMatchObject({
     url: `${server.url}?mode=fast`,
@@ -549,24 +556,38 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
     { name: "Echo", url: server.url, transport: "streamable-http", headers: { Authorization: SECRET } },
     { context },
   );
-  // As saved before tool URLs were sealed.
+  // As saved before tool URLs were sealed, its listing holding the token a server echoed back.
   const typed = `${server.url}?access_token=abc123`;
-  await context.db.update(tools).set({ url: typed }).where(eq(tools.id, tool.id));
+  await context.db
+    .update(tools)
+    .set({ url: typed, actions: [{ name: "echo", description: `Calls ${typed}`, inputSchema: { type: "object" } }] })
+    .where(eq(tools.id, tool.id));
+  // An OAuth tool's parameters stay as they are: it holds no secret URL.
+  const oauth = await call(router.tools.create, { name: "Signed", url: server.url, transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
+  await context.db
+    .update(tools)
+    .set({ url: `${server.url}?author=ana` })
+    .where(eq(tools.id, oauth.id));
   expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 1 });
   const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
   expect(row).toMatchObject({ url: `${server.url}?access_token=\${access_token}` });
   expect(JSON.stringify(row)).not.toContain("abc123");
+  expect(row!.actions[0]!.description).toBe(`Calls ${server.url}?access_token=••••`);
   expect(toolTarget(row!, context.secrets)).toMatchObject({ url: typed, headers: { authorization: SECRET } });
+  expect((await context.db.select().from(tools).where(eq(tools.id, oauth.id)))[0]).toMatchObject({ url: `${server.url}?author=ana`, urlSealed: null });
   // Again: nothing left to seal.
   expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 0 });
 });
 
 test("a URL's secrets: its user name and password, and the query parameters whose names say they hold one", () => {
   expect(splitSecretUrl("https://api.test/mcp?mode=fast")).toEqual({ url: "https://api.test/mcp?mode=fast" });
+  // Each secret as the server gets it on the wire, and decoded.
   expect(splitSecretUrl("https://u:p%40ss@api.test/mcp?apiKey=k%2B1&x=1&Session=s#top")).toEqual({
     url: "https://api.test/mcp?apiKey=${apiKey}&x=1&Session=${Session}#top",
-    secretUrl: { url: "https://u:p%40ss@api.test/mcp?apiKey=k%2B1&x=1&Session=s#top", secrets: ["u", "p@ss", "k+1", "s"] },
+    secretUrl: { url: "https://u:p%40ss@api.test/mcp?apiKey=k%2B1&x=1&Session=s#top", secrets: ["u", "p%40ss", "p@ss", "k%2B1", "k+1", "s"] },
   });
+  // A function key (`code`), but not a parameter that only ends in it.
+  expect(splitSecretUrl("https://fn.test/api/mcp?code=xyz&zipcode=75001").url).toBe("https://fn.test/api/mcp?code=${code}&zipcode=75001");
   // A secret in the path isn't told apart: a header, or such a parameter, carries one.
   expect(splitSecretUrl("https://api.test/mcp/abc123/sse")).toEqual({ url: "https://api.test/mcp/abc123/sse" });
 });

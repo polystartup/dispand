@@ -111,6 +111,7 @@
       "nextTooLong": "Le jeton de la page suivante du résultat est trop long pour être suivi."
     },
     "urlCredentials": "L’URL ne peut pas contenir d’identifiants.",
+    "urlPlaceholder": "Saisissez à nouveau les secrets de l’URL : une URL modifiée ne peut pas garder un emplacement tel que ${token}.",
     "plugin": {
       "removed": "Son plugin a été retiré : cet outil n’a plus de serveur à exécuter.",
       "noServer": "Son plugin ne propose plus le serveur stdio {{server}}, ou n’en garde pas les fichiers : mettez le plugin à jour."

@@ -111,6 +111,7 @@
       "nextTooLong": "The result's next page token is too long to follow."
     },
     "urlCredentials": "The URL can't carry credentials.",
+    "urlPlaceholder": "Type the URL's secrets again: a changed URL can't keep a placeholder such as ${token}.",
     "plugin": {
       "removed": "Its plugin was removed: this tool no longer has a server to run.",
       "noServer": "Its plugin no longer offers the stdio server {{server}}, or keeps no files for it: update the plugin."
