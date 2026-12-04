@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, pollItems, questions, runs, spending, spendingLimits, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -168,6 +168,15 @@ test("a raise anywhere closes the item as raised by its setter; the reset closes
   const end = (open.notice as { end: string }).end;
   expect(await closeRelieved(context.db, context.workspaceId, new Date(new Date(end).getTime() + 1000))).toBe(1);
   expect(await byWorkspace!()).toMatchObject({ status: "answered", answer: { kind: "notice", action: "reset" }, answeredBy: { type: "nobody" } });
+  // Each closing is in the Audit, naming no content.
+  const closings = await context.db.select({ id: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "question.answered"));
+  expect(closings).toHaveLength(2);
+  expect(closings).toEqual(
+    expect.arrayContaining([
+      { id: (await byAgent!()).id, details: { questionKind: "notice", decision: "raised", answeredBy: "person" } },
+      { id: open.id, details: { questionKind: "notice", decision: "reset", answeredBy: "nobody" } },
+    ]),
+  );
 });
 
 test("a Stem's item reaches only its person, names its period, tells no amount and offers no top-up", async () => {
@@ -589,4 +598,68 @@ test("an item opened again for a person's own work never moves: its addressee go
   await chat("chat_pat_2");
   await reachFor(owner, workspaceBudget(1000), "chat_pat_2");
   expect(await reachedItems(owner)).toEqual([]);
+});
+
+test("a Stem's item its reset closes is told in the Audit by the stem actor, naming no item, person or Job", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  await reach(owner, { scope: "stem", personId: "pat", budget: { cents: 500, period: "day" } }, 6_000_000);
+  const [item] = await notices(pat);
+  const end = new Date((item!.notice as { end: string }).end);
+  expect(await closeRelieved(owner.db, owner.workspaceId, new Date(end.getTime() + 1000))).toBe(1);
+  expect(
+    await owner.db
+      .select({ actor: audit.actor, ownerId: audit.ownerId, resourceId: audit.resourceId, details: audit.details })
+      .from(audit)
+      .where(eq(audit.action, "budget.answered")),
+  ).toEqual([{ actor: { type: "stem" }, ownerId: null, resourceId: null, details: { scope: "stem", period: "day", answer: "reset" } }]);
+  expect(await owner.db.select({ id: audit.id }).from(audit).where(eq(audit.action, "question.answered"))).toEqual([]);
+});
+
+test("a raise still at or below the spend closes the item and opens no other: its pause is its setter's decision", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(2);
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } });
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 150 } }, { context });
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 150, period: "day" } });
+  expect((await reachedItems(context)).map((i) => [i.status, i.answer?.action ?? null])).toEqual([["answered", "raised"]]);
+});
+
+test("a reach that finds the item of a budget since raised closes it as raised and opens its own; a top-up from it is refused", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } });
+  const [stale] = await reachedItems(context);
+  // Raised to $2, its write letting the period go, before anything closed that item.
+  await context.db
+    .update(spendingLimits)
+    .set({ amountCents: 200 })
+    .where(and(eq(spendingLimits.agentId, agent.id), eq(spendingLimits.kind, "budget")));
+  await context.db.update(spending).set({ reachedAt: null }).where(eq(spending.agentId, agent.id));
+  await expect(
+    call(router.spending.topUp, { subject: { scope: "agent", agentId: agent.id }, cents: 100, questionId: stale!.id }, { context }),
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+  await spend(1);
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 200, period: "day" } });
+  expect((await reachedItems(context)).map((i) => [i.status, i.answer?.action ?? null, (i.notice as { budgetCents: number }).budgetCents])).toEqual([
+    ["pending", null, 200],
+    ["answered", "raised", 100],
+  ]);
+});
+
+test("Stem's budget raised above a person's spend lets their Stem's period be told reached again", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const stem = (cents: number): Applying => ({ scope: "stem", personId: "pat", budget: { cents, period: "day" } });
+  await reach(owner, stem(500), 6_000_000);
+  const [first] = await notices(pat);
+  await call(router.questions.acknowledge, { questionId: first!.id }, { context: pat });
+  await owner.db.update(spending).set({ settledMicros: 5_000_000 }).where(eq(spending.scope, "stem"));
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 800 }, { context: owner });
+  await reach(owner, stem(800), 6_000_000);
+  expect((await notices(pat)).map((n) => n.status)).toEqual(["pending", "answered"]);
 });
