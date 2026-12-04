@@ -43,13 +43,15 @@ function useOthers() {
   const resetOf = useReset();
   return (entry: NoticeEntry, timeZone: string) => {
     const others = entry.others ?? [];
+    // Midnight in the budget time zone, named when it isn't the reader's.
+    const zone = timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone ? "" : ` (${timeZone})`;
     const named = (o: Other) =>
       o.scope === "agent" ? o.name : o.scope === "trigger" ? t("budget.others.trigger", { name: o.name }) : t(`budget.others.${o.scope}`);
     const lines = others.map((o) => {
       if (o.scope === "another") return t("budget.others.another");
       const { reset, date } = resetOf({ period: o.period, end: new Date(o.resetsAt).toISOString(), timeZone });
       return o.reached
-        ? t(`budget.others.reached.${o.period}`, { name: named(o), date })
+        ? t(`budget.others.reached.${o.period}`, { name: named(o), date, zone })
         : t("budget.others.under", {
             name: named(o),
             spent: format.money.spend(o.limitMicros - o.leftMicros),
@@ -58,18 +60,19 @@ function useOthers() {
             reset,
           });
     });
-    const reached = others.filter((o): o is Exclude<Other, { scope: "another" }> => o.scope !== "another" && o.reached);
-    // Held until the latest of their resets.
-    const last = reached.reduce<(typeof reached)[number] | null>((l, o) => (!l || new Date(o.resetsAt) > new Date(l.resetsAt) ? o : l), null);
+    // The other limits holding this budget's work now, as the gate reads it: a top-up of this one leaves it held until the latest of their resets.
+    const holding = others.filter((o): o is Exclude<Other, { scope: "another" }> => o.scope !== "another" && o.holds);
+    const last = holding.reduce<(typeof holding)[number] | null>((l, o) => (!l || new Date(o.resetsAt) > new Date(l.resetsAt) ? o : l), null);
     const still = last
       ? t(`budget.still.${last.period}`, {
-          count: reached.length,
-          list: format.list(reached.map((o) => t(`budget.still.names.${o.scope}`, { name: o.scope === "agent" || o.scope === "trigger" ? o.name : "" }))),
+          count: holding.length,
+          list: format.list(holding.map((o) => t(`budget.still.names.${o.scope}`, { name: o.scope === "agent" || o.scope === "trigger" ? o.name : "" }))),
           date: resetOf({ period: last.period, end: new Date(last.resetsAt).toISOString(), timeZone }).date,
+          zone,
         })
       : null;
     const top = entry.topTrigger ? t("budget.topTrigger", { name: entry.topTrigger.name, amount: format.money.spend(entry.topTrigger.spentMicros) }) : null;
-    return { lines, still, top };
+    return { lines, still, top, last };
   };
 }
 
@@ -145,7 +148,13 @@ function useNoticeWords() {
         };
       }
       case "reached": {
-        const { reset, until } = resetOf(notice);
+        const { lines: others, still, top, last } = othersOf(entry, entry.timeZone ?? notice.timeZone);
+        // Its work goes on at the latest reset of the limits holding it: this one's, or a later one's.
+        const goesOnAt =
+          last && new Date(last.resetsAt) > new Date(notice.end)
+            ? { period: last.period, end: new Date(last.resetsAt).toISOString(), timeZone: entry.timeZone ?? notice.timeZone }
+            : notice;
+        const { reset, until } = resetOf(goesOnAt);
         const title =
           notice.scope === "workspace"
             ? t("budget.title.workspace")
@@ -179,7 +188,6 @@ function useNoticeWords() {
               ...heldOf(entry.waiting),
             ].join(" ")
           : null;
-        const { lines: others, still, top } = othersOf(entry, entry.timeZone ?? notice.timeZone);
         // Opened again for a person's own work: what paused, and since when, never whose.
         const reopened = notice.reopened ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
         return {
@@ -191,7 +199,7 @@ function useNoticeWords() {
           still,
           link: stem ? null : t("notice.changeBudget"),
           act: until("wait"),
-          acted: t(`budget.done.waited.${notice.period}`, { date: resetOf(notice).date }),
+          acted: t(`budget.done.waited.${goesOnAt.period}`, { date: resetOf(goesOnAt).date }),
           // An agent's or a trigger's: not told again this month.
           mute: notice.scope === "agent" || notice.scope === "trigger" ? t("budget.mute") : null,
           failed: t("budget.waitFailed"),

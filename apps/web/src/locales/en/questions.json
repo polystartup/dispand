@@ -563,12 +563,12 @@
       "trigger": "{{name}} (a trigger)",
       "another": "Another limit",
       "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
-      "reached": { "day": "{{name}}: reached · pauses until midnight", "month": "{{name}}: reached · pauses until {{date}}" },
+      "reached": { "day": "{{name}}: reached · pauses until midnight{{zone}}", "month": "{{name}}: reached · pauses until {{date}}" },
       "period": { "day": "today", "month": "this month" }
     },
     "still": {
-      "day_one": "Its work still waits: {{list}} is reached too, until midnight.",
-      "day_other": "Its work still waits: {{list}} are reached too, until midnight.",
+      "day_one": "Its work still waits: {{list}} is reached too, until midnight{{zone}}.",
+      "day_other": "Its work still waits: {{list}} are reached too, until midnight{{zone}}.",
       "month_one": "Its work still waits: {{list}} is reached too, until {{date}}.",
       "month_other": "Its work still waits: {{list}} are reached too, until {{date}}.",
       "names": {

@@ -625,6 +625,12 @@ test("an open item lists every other limit on its work, the reached ones among t
   const { agent, spend } = await spender(context);
   await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
   await spend(10);
+  // Its Job held at the agent's budget (not its limit per Job), whose next call the workspace's has no room for either.
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 100_000 }, { context });
+  await context.db
+    .update(stepRuns)
+    .set({ harnessId: agent.harnessId, pendingAction: { paused: "budget", need: 720_000, by: { scope: "agent", id: agent.id, period: "day" } } as never })
+    .where(eq(stepRuns.id, "step_1"));
   await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } });
   await reach(context, workspaceBudget(1000));
   await context.db.insert(triggers).values({
@@ -662,11 +668,12 @@ test("an open item lists every other limit on its work, the reached ones among t
   const items = await reachedItems(context);
   const byScope = (scope: string) => items.find((i) => i.notice.notice === "reached" && i.notice.scope === scope)!;
   expect(byScope("agent")).toMatchObject({
-    others: [{ scope: "workspace", period: "month", reached: true, limitMicros: 10_000_000 }],
+    others: [{ scope: "workspace", period: "month", reached: true, limitMicros: 10_000_000, holds: true }],
     topTrigger: { name: "New mail", deleted: false, spentMicros: 5_000_000 },
   });
   expect(byScope("workspace")).toMatchObject({
-    others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true }],
+    // No step is held at the workspace's: what the agent's holds isn't its to tell.
+    others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true, holds: false }],
     topTrigger: { name: "New mail" },
   });
   expect(JSON.stringify(items)).not.toContain("Pat's mail");

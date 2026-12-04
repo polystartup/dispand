@@ -190,7 +190,15 @@ test("an open item lists its other limits and the trigger spending most, and say
     {
       ...notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" })),
       others: [
-        { scope: "workspace", period: "month", limitMicros: 10_000_000, leftMicros: 0, reached: true, resetsAt: new Date("2027-01-01T00:00:00.000Z") },
+        {
+          scope: "workspace",
+          period: "month",
+          limitMicros: 10_000_000,
+          leftMicros: 0,
+          reached: true,
+          resetsAt: new Date("2027-01-01T00:00:00.000Z"),
+          holds: true,
+        },
         {
           scope: "trigger",
           triggerId: "trg_mail",
@@ -201,8 +209,9 @@ test("an open item lists its other limits and the trigger spending most, and say
           leftMicros: 1_900_000,
           reached: false,
           resetsAt: new Date("2026-12-05T00:00:00.000Z"),
+          holds: false,
         },
-        { scope: "another" },
+        { scope: "another", holds: false },
       ],
       topTrigger: { name: "New mail", deleted: false, spentMicros: 3_100_000 },
     },

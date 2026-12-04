@@ -569,12 +569,12 @@
       "trigger": "{{name}} (un déclencheur)",
       "another": "Une autre limite",
       "under": "{{name}} : {{spent}} sur {{limit}} {{period}} · se réinitialise {{reset}}",
-      "reached": { "day": "{{name}} : atteint · en pause jusqu’à minuit", "month": "{{name}} : atteint · en pause jusqu’au {{date}}" },
+      "reached": { "day": "{{name}} : atteint · en pause jusqu’à minuit{{zone}}", "month": "{{name}} : atteint · en pause jusqu’au {{date}}" },
       "period": { "day": "aujourd’hui", "month": "ce mois-ci" }
     },
     "still": {
-      "day_one": "Son travail attend encore : {{list}} est atteint aussi, jusqu’à minuit.",
-      "day_other": "Son travail attend encore : {{list}} sont atteints aussi, jusqu’à minuit.",
+      "day_one": "Son travail attend encore : {{list}} est atteint aussi, jusqu’à minuit{{zone}}.",
+      "day_other": "Son travail attend encore : {{list}} sont atteints aussi, jusqu’à minuit{{zone}}.",
       "month_one": "Son travail attend encore : {{list}} est atteint aussi, jusqu’au {{date}}.",
       "month_other": "Son travail attend encore : {{list}} sont atteints aussi, jusqu’au {{date}}.",
       "names": {
