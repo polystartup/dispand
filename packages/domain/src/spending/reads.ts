@@ -19,14 +19,14 @@ const triggerOrder = (a: Ordered & { triggerId: string }, b: Ordered & { trigger
   total(b.spend) - total(a.spend) || a.name.localeCompare(b.name) || a.triggerId.localeCompare(b.triggerId);
 const agentOrder = (a: Ordered & { agentId: string | null }, b: Ordered & { agentId: string | null }) =>
   total(b.spend) - total(a.spend) || a.name.localeCompare(b.name) || (a.agentId ?? "").localeCompare(b.agentId ?? "");
-/** Unpriced models first, then most spent, then by the row's whole key: harness, model and kind of login. */
+/** Unpriced models first, then most spent, then by harness name, model, harness id and kind of login: the row's whole key. */
 type ModelRow = { notSet: boolean; spend: Spend; harnessId: string | null; harnessName: string | null; model: string; planLogin: boolean };
 const modelOrder = (a: ModelRow, b: ModelRow) =>
   Number(b.notSet) - Number(a.notSet) ||
   total(b.spend) - total(a.spend) ||
   (a.harnessName ?? "").localeCompare(b.harnessName ?? "") ||
-  (a.harnessId ?? "").localeCompare(b.harnessId ?? "") ||
   a.model.localeCompare(b.model) ||
+  (a.harnessId ?? "").localeCompare(b.harnessId ?? "") ||
   Number(a.planLogin) - Number(b.planLogin);
 
 /** Below this many other people, the Stems' sum would tell one apart. */
