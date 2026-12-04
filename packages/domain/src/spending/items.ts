@@ -554,19 +554,29 @@ export async function reopenFor(
 }
 
 /**
- * `question.answered` for an item its budget let go: its reset, or a raise or a removal by whoever
- * set it. None for a person's Stem's item, which names no one in the Audit: its `budget.resumed`
- * tells that its work went on.
+ * The Audit row of an item its budget let go: its reset, or a raise or a removal by whoever set it.
+ * `question.answered`, but a person's Stem's item's: `budget.answered` by the `stem` actor, which
+ * names no item, person or Job.
  */
-const closedBy = (workspaceId: string, id: string, decision: "reset" | "raised" | "removed", by: AnsweredBy): AuditEntry => ({
-  workspaceId,
-  ownerId: null,
-  // Its closing follows from what the budget did (its own write is the setter's `budget.set`), whoever's read runs it.
-  actor: { type: "scheduler" },
-  action: "question.answered",
-  resource: { type: "question", id },
-  details: { questionKind: "notice", decision, answeredBy: by.type === "user" ? "person" : "nobody" },
-});
+const closedBy = (workspaceId: string, id: string, p: ReachedPayload, decision: "reset" | "raised" | "removed", by: AnsweredBy): AuditEntry =>
+  p.scope === "stem"
+    ? {
+        workspaceId,
+        ownerId: null,
+        actor: { type: "stem" },
+        action: "budget.answered",
+        resource: { type: "budget" },
+        details: { scope: "stem", period: p.period, answer: decision },
+      }
+    : {
+        workspaceId,
+        ownerId: null,
+        // Its closing follows from what the budget did (its own write is the setter's `budget.set`), whoever's read runs it.
+        actor: { type: "scheduler" },
+        action: "question.answered",
+        resource: { type: "question", id },
+        details: { questionKind: "notice", decision, answeredBy: by.type === "user" ? "person" : "nobody" },
+      };
 
 /**
  * Closes the reached budgets' items their budget let go, read at use: gone on once their own period
@@ -586,7 +596,7 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
     if (end <= now) {
       const reset = await db.transaction(async (tx) => {
         if (!(await close(tx, q.id, { kind: "notice", action: "reset" }, { type: "nobody" }, end))) return false;
-        if (p.scope !== "stem") await recordAudit(tx, closedBy(workspaceId, q.id, "reset", { type: "nobody" }));
+        await recordAudit(tx, closedBy(workspaceId, q.id, p, "reset", { type: "nobody" }));
         return true;
       });
       if (reset) closed++;
@@ -607,7 +617,7 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
       await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
       if (!(await close(tx, q.id, { kind: "notice", action: "raised", budget }, by))) return false;
       await rearm(tx, q.spendingId!);
-      if (p.scope !== "stem") await recordAudit(tx, closedBy(workspaceId, q.id, budget ? "raised" : "removed", by));
+      await recordAudit(tx, closedBy(workspaceId, q.id, p, budget ? "raised" : "removed", by));
       return true;
     });
     if (done) closed++;

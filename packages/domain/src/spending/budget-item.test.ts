@@ -599,3 +599,19 @@ test("an item opened again for a person's own work never moves: its addressee go
   await reachFor(owner, workspaceBudget(1000), "chat_pat_2");
   expect(await reachedItems(owner)).toEqual([]);
 });
+
+test("a Stem's item its reset closes is told in the Audit by the stem actor, naming no item, person or Job", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  await reach(owner, { scope: "stem", personId: "pat", budget: { cents: 500, period: "day" } }, 6_000_000);
+  const [item] = await notices(pat);
+  const end = new Date((item!.notice as { end: string }).end);
+  expect(await closeRelieved(owner.db, owner.workspaceId, new Date(end.getTime() + 1000))).toBe(1);
+  expect(
+    await owner.db
+      .select({ actor: audit.actor, ownerId: audit.ownerId, resourceId: audit.resourceId, details: audit.details })
+      .from(audit)
+      .where(eq(audit.action, "budget.answered")),
+  ).toEqual([{ actor: { type: "stem" }, ownerId: null, resourceId: null, details: { scope: "stem", period: "day", answer: "reset" } }]);
+  expect(await owner.db.select({ id: audit.id }).from(audit).where(eq(audit.action, "question.answered"))).toEqual([]);
+});
