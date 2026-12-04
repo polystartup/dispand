@@ -76,7 +76,7 @@ test("a manager sets its own limit per Job and a monthly budget, saved apart fro
   const limit = screen.getAllByRole("textbox")[1]!;
   await user.clear(limit);
   await user.type(limit, "2,50");
-  await user.click(screen.getByRole("button", { name: "Save spending" }));
+  await user.click(screen.getByRole("button", { name: "Apply spending limits" }));
   expect(fake.spending.setBudget).toHaveBeenCalledWith({ scope: "agent", agentId: "agent_1", budget: { period: "month", cents: 4000 } });
   expect(fake.spending.setJobLimit).toHaveBeenCalledWith({ scope: "agent", agentId: "agent_1", cents: 250 });
   expect(await screen.findByText("Saved.")).toBeTruthy();

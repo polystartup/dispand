@@ -218,7 +218,8 @@
       "pollPaused": "Poll · Paused",
       "schedule": "Schedule",
       "schedulePaused": "Schedule · Paused",
-      "scheduleNext": "Schedule · Next: {{when}} ({{timezone}})"
+      "scheduleNext": "Schedule · Next: {{when}} ({{timezone}})",
+      "waitingForBudget": "Waiting for a budget"
     },
     "fire": {
       "started": "started",
@@ -395,7 +396,7 @@
     "budget": "Budget",
     "own": "Its own",
     "inherited": "Workspace default ({{amount}})",
-    "save": "Save spending",
+    "save": "Apply spending limits",
     "saveFailed": "Could not save its spending. Try again.",
     "midnight": "at midnight",
     "state_day": "{{spent}} of {{limit}} today · resets {{reset}}",
@@ -415,6 +416,12 @@
     "another": "another limit",
     "other_workspace_day": "This workspace's daily budget",
     "other_trigger_day": "{{name}}'s daily budget",
-    "other_trigger_month": "{{name}}'s monthly budget"
+    "other_trigger_month": "{{name}}'s monthly budget",
+    "atOnce": "These apply at once, to Jobs already running.",
+    "scheduleHint": "When it is reached, its schedule waits, then fires once, for its latest time.",
+    "agentDefault": "Agent's limit ({{amount}}, the workspace default)",
+    "agentLimit": "Agent's limit ({{amount}})",
+    "lowered_day": "{{name}} has spent {{spent}} today. At {{limit}}, its work pauses until midnight.",
+    "lowered_month": "{{name}} has spent {{spent}} this month. At {{limit}}, its work pauses until {{date}}."
   }
 }
