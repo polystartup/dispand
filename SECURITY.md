@@ -82,7 +82,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Only a person changes what the workspace may spend, or their own Stem as they approved it while they manage the workspace.**
   [`procedures.test.ts`](packages/domain/src/spending/procedures.test.ts): "a Job, even one whose person manages the workspace, changes none of them";
   [`stem-spending.test.ts`](packages/domain/src/platform/stem-spending.test.ts): "stem proposals › only the built-in Assistant is offered them",
-  "stem proposals › an approver who has since lost the role applies nothing", "stem proposals › a stale before is refused".
+  "stem proposals › an approver who has since lost the role applies nothing", "stem proposals › a stale before is refused",
+  "stem proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds".
 - **Someone else's text goes into a prompt as data, in a block it can't close.** It binds no model: the rights above hold.
   [`prompt-data.test.ts`](packages/domain/src/engine/prompt-data.test.ts): "every Job prompt shows the values of its firing that the platform doesn't make in a block only";
   [`prompt-sites.test.ts`](packages/domain/src/engine/prompt-sites.test.ts): "every place a model session is given text is classified".

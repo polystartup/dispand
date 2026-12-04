@@ -233,11 +233,14 @@
   one exception: its spending tools (`platform/stem-spending.ts`) are offered to the built-in
   Assistant alone, each is a grant, so it runs only on an item of a proposal, and the proposal is
   refused unless its person manages the workspace and the setting is still the `before` it names.
-  At apply, the same writes run as the approver, in one transaction that also checks that the
-  approver is that Stem's person, still manages the workspace, and that the setting is still its
-  `before`; any of these failing undoes the write. `budget.set` records the approver, "through
-  their Stem", and no id of the Stem's chat or proposal. A proposal lists these changes and the
-  checkpoint before any other write, so a raise is never one line among many.
+  At apply, the approver must be that Stem's person; then the same writes run as the approver,
+  one workspace's at a time, in one transaction that also checks that the approver still manages
+  the workspace, that the setting is still its `before`, that a price's harness still has the
+  provider and address the person approved, and that the limit per Job an agent's or a trigger's
+  Jobs inherit is still the one the person read (a removed override, or one set where there was
+  none); any of these failing undoes the write, and Stem proposes again. `budget.set` records the
+  approver, "through their Stem", and no id of the Stem's chat or proposal. A proposal lists these
+  changes and the checkpoint before any other write, so a raise is never one line among many.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
   deleting a trigger (what starts an agent's Jobs, and what the agent is told then) are in the registry with the same mark as

@@ -21,7 +21,7 @@ import {
   type Writer,
 } from "../spending/procedures.ts";
 import { budgetRow } from "../spending/rows.ts";
-import { limitsOf } from "../spending/limits.ts";
+import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
 import type { Change } from "../spending/settings.ts";
 import { readableRun } from "../workspace/access.ts";
 import { authorize, placeOfRun } from "../workspace/authorize.ts";
@@ -39,6 +39,8 @@ import type { PlatformTool } from "./tools.ts";
 const NOT_MANAGER = "Only a person who manages the workspace changes what it may spend, and your person doesn't now: tell them who does.";
 const NOT_THEIRS = "Only an item your own person approved applies: propose it, and ask them with request_approval.";
 const MOVED_ENDPOINT = "The harness's provider or address changed since your person approved this price: propose it again.";
+const MOVED_INHERITED = (cents: number) =>
+  `The limit per Job it inherits is ${cents} cents now, not the one your person approved: propose it again.`;
 
 /** A Settings › Spending change, with `before`, the setting as it is now (as `propose` says if it isn't). */
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
@@ -125,8 +127,20 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
   if (canonical(made.before) !== canonical(input.before)) return moved(made.before);
   if (made.setting === "price") return { ...(await endpointOf(app.db, made.harnessId)) };
   const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : null;
-  const pauses = await pausesOf(app.db, job.workspaceId, person, made);
-  return { ...(named ? { name: named } : {}), ...(pauses ? { pauses } : {}) };
+  const inherits = await inheritedOf(app.db, job.workspaceId, made);
+  const pauses = await pausesOf(app.db, job.workspaceId, person, made, inherits);
+  return { ...(named ? { name: named } : {}), ...(inherits === undefined ? {} : { inherits }), ...(pauses ? { pauses } : {}) };
+}
+
+/**
+ * The limit per Job, in cents, an agent's or a trigger's Jobs inherit when it sets none of its own
+ * (a trigger's agent's, else the workspace's), read now: what a change from or to none holds them
+ * to. Undefined for every other change.
+ */
+async function inheritedOf(db: Db | Tx, workspaceId: string, made: Change): Promise<number | undefined> {
+  if ((made.setting !== "agentJobLimit" && made.setting !== "triggerJobLimit") || (made.before !== null && made.after !== null)) return undefined;
+  const agent = made.setting === "triggerJobLimit" ? (await agentLimitsOf(db, workspaceId, made.agentId)).jobLimitCents : null;
+  return agent ?? (await limitsOf(db, workspaceId)).jobLimitCents;
 }
 
 /**
@@ -141,20 +155,28 @@ async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
 }
 
 /** What a lowered limit would pause now: the running Jobs past a limit per Job, or a budget's work once its spend reaches it. */
-async function pausesOf(db: Db, workspaceId: string, person: string, made: Change): Promise<{ jobs: number } | { spentMicros: number; resetsAt: Date } | null> {
+async function pausesOf(
+  db: Db,
+  workspaceId: string,
+  person: string,
+  made: Change,
+  inherits: number | undefined,
+): Promise<{ jobs: number } | { spentMicros: number; resetsAt: Date } | null> {
   const readable = readableRun({ db, ownerId: person });
   switch (made.setting) {
     case "jobLimit":
     case "agentJobLimit":
     case "triggerJobLimit": {
-      if (made.after === null) return null;
+      // Its override taken back, its Jobs are held to the limit they inherit.
+      const cents = made.after ?? inherits;
+      if (cents === undefined) return null;
       const subject =
         made.setting === "jobLimit"
           ? { scope: "workspace" as const }
           : made.setting === "agentJobLimit"
             ? { scope: "agent" as const, agentId: made.agentId }
             : { scope: "trigger" as const, triggerId: made.triggerId };
-      const jobs = await jobsPast(db, workspaceId, subject, made.after, readable);
+      const jobs = await jobsPast(db, workspaceId, subject, cents, readable);
       return jobs > 0 ? { jobs } : null;
     }
     case "budget":
@@ -205,6 +227,9 @@ async function applied(
             (await endpointOf(tx, made.harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint
           )
             throw new Refusal(MOVED_ENDPOINT);
+          // What its Jobs inherit, as the person read it: they approved that limit, not whatever it is by now.
+          const inherits = await inheritedOf(tx, job.workspaceId, made);
+          if (inherits !== (approved?.shown as { inherits?: number } | undefined)?.inherits) throw new Refusal(MOVED_INHERITED(inherits ?? 0));
         },
       },
       input.change,

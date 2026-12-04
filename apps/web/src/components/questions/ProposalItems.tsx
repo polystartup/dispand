@@ -354,7 +354,7 @@ function SpendingLine({ item }: { item: Items[number] }) {
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
   const { change, before } = item.input as { change: Record<string, unknown>; before: unknown };
-  const shown = (item.shown ?? {}) as { name?: string; pauses?: Pauses };
+  const shown = (item.shown ?? {}) as { name?: string; inherits?: number; pauses?: Pauses };
   const name = shown.name ?? "";
   const money = (cents: number) => format.money.limit(cents);
   // A rate in millionths of a dollar per million tokens, exact to the millionth, as the price form shows it.
@@ -398,8 +398,12 @@ function SpendingLine({ item }: { item: Items[number] }) {
     const subject = say(`jobLimit.${scope}`, { name });
     const next = change.cents as number | null;
     const was = before as number | null;
-    if (next === null) line = say("inherit", { subject, before: was === null ? say("inherited") : money(was) });
-    else if (was === null) line = say("set", { subject, after: money(next), before: say("inherited") });
+    // What its Jobs inherit, as the server read it: the limit that holds them once it sets none.
+    const inherited = shown.inherits === undefined ? say("inherited") : say("inheritedAmount", { amount: money(shown.inherits) });
+    // Its override taken back: the limit its Jobs go from and to, as the server read both.
+    if (next === null && was !== null && shown.inherits !== undefined) line = say("inheritFrom", { subject, before: money(was), after: money(shown.inherits) });
+    else if (next === null) line = say("inherit", { subject, before: was === null ? inherited : money(was) });
+    else if (was === null) line = say("set", { subject, after: money(next), before: inherited });
     else line = say(next >= was ? "raise" : "lower", { subject, before: money(was), after: money(next) });
   } else if (item.tool === "spending_set_price") {
     line = say("price", { model: String(change.model), harness: name, after: rates(change.price as Price), before: rates(before as Price) });

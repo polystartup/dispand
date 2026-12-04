@@ -55,6 +55,25 @@ async function setup() {
   return { owner, mia, stem, leas, leaStem, builder, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
 }
 
+/** Builder's Job has spent `micros`. */
+const spend = (s: Awaited<ReturnType<typeof setup>>, micros: number) =>
+  s.owner.db.insert(spendingCalls).values({
+    id: "c_builder",
+    workspaceId: s.owner.workspaceId,
+    at: new Date(),
+    runId: s.builder.runId,
+    stepRunId: "step_gone",
+    agentId: s.agentId,
+    agentName: "Builder",
+    model: "m",
+    inputTokens: 100,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    cacheWrite1hTokens: 0,
+    outputTokens: 5,
+    costMicros: micros,
+  });
+
 /** Raise the workspace's monthly budget from its $50 to $250. */
 const raise = { tool: "spending_set_budget", input: { change: { scope: "workspace", cents: 25_000 }, before: { period: "month", cents: 5000 } } };
 
@@ -137,22 +156,7 @@ test("stem proposals › spending items come first", async () => {
 test("stem proposals › each change shows its before and after, its subject's name, and what a lowering would pause", async () => {
   const s = await setup();
   // Builder's Job has spent $3: a limit per Job of $2 holds it.
-  await s.owner.db.insert(spendingCalls).values({
-    id: "c_builder",
-    workspaceId: s.owner.workspaceId,
-    at: new Date(),
-    runId: s.builder.runId,
-    stepRunId: "step_gone",
-    agentId: s.agentId,
-    agentName: "Builder",
-    model: "m",
-    inputTokens: 100,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    cacheWrite1hTokens: 0,
-    outputTokens: 5,
-    costMicros: 3_000_000,
-  });
+  await spend(s, 3_000_000);
   const lower = { tool: "spending_set_job_limit", input: { change: { scope: "workspace", cents: 200 }, before: 500 } };
   const daily = {
     tool: "spending_set_budget",
@@ -164,6 +168,25 @@ test("stem proposals › each change shows its before and after, its subject's n
     { tool: "spending_set_job_limit", input: lower.input, shown: { pauses: { jobs: 1 } } },
     { tool: "spending_set_budget", input: daily.input, shown: { name: "Go" } },
   ]);
+});
+
+test("stem proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds", async () => {
+  const s = await setup();
+  // Go's Jobs may spend $20 each, Builder's $5; Builder's Job from Go has spent $8.
+  await call(router.spending.setJobLimit, { scope: "trigger", triggerId: s.triggerId, cents: 2000 }, { context: s.mia });
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: s.agentId, cents: 500 }, { context: s.mia });
+  await spend(s, 8_000_000);
+  const inherit = { tool: "spending_set_job_limit", input: { change: { scope: "trigger", triggerId: s.triggerId, cents: null }, before: 2000 } };
+  const id = await s.approved(s.stem, [inherit]);
+  const view = await proposalView(s.owner.db, "mia", id);
+  expect(view!.items[0]!.shown).toEqual({ name: "Go", inherits: 500, pauses: { jobs: 1 } });
+  // Builder's limit changed before it applies: its person approved $5, not $10.
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: s.agentId, cents: 1000 }, { context: s.mia });
+  expect(await s.tool(s.stem, "spending_set_job_limit", inherit.input)).toMatchObject({ ok: false, error: expect.stringMatching(/1000 cents now/) });
+  expect((await s.sets()).filter((r) => (r.details as { via?: string }).via)).toEqual([]);
+  // Approved for the limit it inherits now, it applies.
+  await s.approved(s.stem, [inherit]);
+  expect(await s.tool(s.stem, "spending_set_job_limit", inherit.input)).toMatchObject({ ok: true });
 });
 
 test("stem proposals › a trigger deletion names its budget and held work", async () => {

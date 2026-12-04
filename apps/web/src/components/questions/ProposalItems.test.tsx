@@ -778,6 +778,11 @@ test("ProposalItems › before and after lines", () => {
             { id: "trg_new" },
             { budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
           ),
+          item(
+            "spending_set_job_limit",
+            { change: { scope: "trigger", triggerId: "trg_new", cents: null }, before: 2000 },
+            { name: "New invoice", inherits: 500, pauses: { jobs: 1 } },
+          ),
         ],
       }}
     />,
@@ -787,10 +792,13 @@ test("ProposalItems › before and after lines", () => {
   expect(rows[1]).toContain("Set this workspace's budget to $250 a month (now none).");
   expect(rows[2]).toContain("Remove New invoice's budget (now $40 a day).");
   expect(rows[3]).toContain("Lower this workspace's limit per Job from $5 to $2.");
-  expect(rows[3]).toContain("2 running Jobs have already spent more: they pause at their next model call.");
+  expect(rows[3]).toContain("2 running Jobs you can see have already spent more: they can pause at their next model call.");
   expect(rows[4]).toContain("Count the budgets' days and months in Europe/Paris (now UTC).");
   expect(rows[5]).toMatch(/Its \$40 a day budget is reached: its 2 paused Jobs stay paused until .+\./);
   expect(rows[5]).toContain("5 items waiting for it go with it.");
+  // A removed override says the limit its Jobs go from and to, and what that pauses.
+  expect(rows[6]).toContain("Remove New invoice's limit per Job: its Jobs' limit goes from $20 to $5, the one they inherit.");
+  expect(rows[6]).toContain("1 running Job you can see has already spent more: it can pause at its next model call.");
   // The change's raw input is never shown as a row of its own.
   expect(rows[0]).not.toContain("agent_mail");
 });
