@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import "../../test/jsdom-shims.ts";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -37,9 +38,7 @@ const read = (over: Partial<Read> = {}): Read =>
       waiting: null,
     },
     jobLimit: { cents: null, workspaceCents: 500 },
-    others: [
-      { scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 40_000_000, reached: false, resetsAt: new Date(2027, 0, 1) },
-    ],
+    others: [{ scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 40_000_000, reached: false, resetsAt: new Date(2027, 0, 1) }],
     ...over,
   }) as Read;
 
@@ -95,8 +94,7 @@ test("a reached budget heads the section with when, and what it holds as counts"
     }),
   );
   mount();
-  const callout = await screen.findByRole("status", { name: "" });
-  expect(callout.textContent).toContain("Mail triage reached its daily budget at 2:02 PM");
+  const callout = (await screen.findByText("Mail triage reached its daily budget at 2:02 PM")).closest('[role="status"]')!;
   expect(callout.textContent).toContain("Paused: 3 Jobs and 1 chat.");
   expect(callout.textContent).toContain("Waiting: 23 items.");
 });
