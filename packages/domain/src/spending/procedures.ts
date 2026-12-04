@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { agents, BUDGET_PERIODS, runs } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs, triggers } from "../db/schema.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -11,6 +11,7 @@ import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
+import { NOTHING_WAITS, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -222,6 +223,43 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
+/**
+ * What a reached budget holds now, in groups, as the reader may see it (`waits.ts`): the
+ * workspace's, an agent's, a trigger's, or the reader's own Stem's. The marks name a budget by its
+ * subject alone, whatever its period.
+ */
+const waits = memberProcedure
+  .input(
+    z.object({
+      subject: z.discriminatedUnion("scope", [
+        z.object({ scope: z.literal("workspace") }),
+        z.object({ scope: z.literal("agent"), agentId: z.string() }),
+        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+        z.object({ scope: z.literal("stem") }),
+      ]),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const who = await reader(context);
+    const { subject } = input;
+    const workspaceId = context.access.workspaceId;
+    // Another person's Stem, or its trigger, holds nothing to this reader, exactly as an id that names nothing: never told apart. A deleted trigger's budget outlives it.
+    const privateStem = (agentIds: SQL) =>
+      context.db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(agentIds, eq(agents.workspaceId, workspaceId), isNotNull(agents.builtIn), ne(agents.ownerId, who.id)));
+    const ofAgent =
+      subject.scope === "agent"
+        ? eq(agents.id, subject.agentId)
+        : subject.scope === "trigger"
+          ? inArray(agents.id, context.db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId)))
+          : null;
+    if (ofAgent && (await privateStem(ofAgent)).length > 0) return NOTHING_WAITS;
+    const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : subject.scope === "stem" ? who.id : undefined;
+    return whatWaits(context.db, workspaceId, { scope: subject.scope, id, period: "month" }, who);
+  });
+
 /** Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */
 const topUp = managerProcedure
   .use(notJob)
@@ -248,4 +286,4 @@ const topUp = managerProcedure
     context.engine.questionChanged(at.workspaceId);
   });
 
-export const spending = { workspace, month, job, agent, trigger, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice, topUp };
+export const spending = { workspace, month, job, agent, trigger, waits, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice, topUp };
