@@ -11,7 +11,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { privateViewer, readableRun } from "../workspace/access.ts";
 import type { HeldBy } from "./audit.ts";
 import { jobsPast } from "./past.ts";
-import { claimDecided, topUp as topUpBudget } from "./items.ts";
+import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
@@ -67,6 +67,7 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
     if (change.setting === "triggerBudget" && change.after)
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
+    if (change.setting === "stemBudget") await rearmStems(tx, at.workspaceId, change.after, now(context));
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");

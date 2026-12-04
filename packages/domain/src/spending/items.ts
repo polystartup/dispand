@@ -442,9 +442,6 @@ async function muted(db: Db | Tx, workspaceId: string, subject: Subject, now: Da
   return !!row;
 }
 
-/** Lets the period of spending row `spendingId` be told reached again (`recordReached`): its item was let go by a top-up or a raise. */
-const rearm = (db: Db | Tx, spendingId: string) => db.update(spending).set({ reachedAt: null }).where(eq(spending.id, spendingId));
-
 /** A budget's period as a reach tells it: its row, instants, limit and spend, what the next call could cost, and when the period was first told reached. */
 type Reach = {
   spendingId: string;
@@ -471,7 +468,17 @@ export async function openReached(
   r: Reach,
   { now = new Date(), reopened, to }: { now?: Date; reopened?: ReachedPayload["reopened"]; to?: string } = {},
 ): Promise<string | null> {
-  if ((await itemsOn(tx, r.spendingId)).some((i) => i.status === "pending")) return null;
+  // One still open grows; one from before a raise (a smaller budget) closes as raised, and this reach opens its own.
+  for (const open of (await itemsOn(tx, r.spendingId)).filter((i) => i.status === "pending")) {
+    if ((open.payload as ReachedPayload).budgetCents >= b.budget.cents) return null;
+    const [limit] = await tx
+      .select({ setBy: spendingLimits.setBy })
+      .from(spendingLimits)
+      .where(and(eq(spendingLimits.workspaceId, workspaceId), limitOf(b)));
+    const by: AnsweredBy = limit?.setBy ? { type: "user", userId: limit.setBy } : { type: "nobody" };
+    if (await close(tx, open.id, { kind: "notice", action: "raised", budget: b.budget }, by))
+      await recordAudit(tx, closedBy(workspaceId, open.id, open.payload as ReachedPayload, "raised", by));
+  }
   if (await muted(tx, workspaceId, b, now)) return null;
   const subscriptionMicros = Math.min(r.subscriptionMicros, r.settledMicros);
   const payload: ReachedPayload = {
@@ -618,14 +625,8 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
     // Closed and its period let go together, its period's row taken first, as a top-up takes it:
     // a reach told meanwhile waits for both, and finds the period to tell.
     const done = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({ settled: spending.settledMicros, topUp: spending.topUpCents })
-        .from(spending)
-        .where(eq(spending.id, q.spendingId!))
-        .for("update");
+      // Its period's reach was let go, or kept, by the budget's write itself (`claimDecided`): this only closes it.
       if (!(await close(tx, q.id, { kind: "notice", action: "raised", budget }, by))) return false;
-      // Its period told again only once the budget leaves room: one set at or below its spend is a person's decision (`claimDecided`).
-      if (!budget || !row || row.settled < (budget.cents + row.topUp) * MICROS_PER_CENT) await rearm(tx, q.spendingId!);
       await recordAudit(tx, closedBy(workspaceId, q.id, p, budget ? "raised" : "removed", by));
       return true;
     });
@@ -686,24 +687,21 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
 }
 
 /**
- * A budget a person just set, against what its period spent. At or below it, they decided its work
- * pauses, as their `budget.set` records, so its reach is claimed now on its row and opens no item.
- * Above it, a reach claimed with no pending item (their earlier decision, or an item closed) is let
- * go, so the period's next reach opens one.
+ * A budget a person just set, against what its period spent at this write. At or below it, they
+ * decided its work pauses, as their `budget.set` records, so its reach is claimed now on its row and
+ * opens no item. Above it, its period's reach is let go, so its next reach opens an item.
  */
 export async function claimDecided(tx: Tx, workspaceId: string, subject: Exclude<Subject, { scope: "stem" }>, budget: Budget, now = new Date()) {
   // No row yet: nothing spent this period, nothing to claim, but under a $0 budget, whose row is made to be claimed.
   const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone: await lockedZone(tx, workspaceId), now, lock: budget.cents === 0 });
   if (state.id === null) return;
   if (state.settledMicros < state.limitMicros) {
-    const item = tx
-      .select({ id: questions.id })
-      .from(questions)
-      .where(and(noticeOf("reached", sql`${questions.spendingId} = ${spending.id}`), eq(questions.status, "pending")));
+    // Room now, at this write: its period may be told reached again; an item still open from before
+    // closes as raised then (`openReached`), or once the Inbox reads it (`closeRelieved`).
     await tx
       .update(spending)
       .set({ reachedAt: null })
-      .where(and(eq(spending.id, state.id), isNotNull(spending.reachedAt), not(exists(item))));
+      .where(and(eq(spending.id, state.id), isNotNull(spending.reachedAt)));
     return;
   }
   await tx
@@ -732,7 +730,8 @@ export async function topUp(
   const zone = await lockedZone(tx, at.workspaceId);
   const state = await periodState(tx, at.workspaceId, { ...subject, budget }, { zone, now, lock: true });
   const [item] = (await pendingOf(tx, at.workspaceId, "reached", eq(questions.spendingId, state.id!)).for("update")).filter(isNotice);
-  if (questionId && item?.id !== questionId) return "notPending";
+  // From its item: only while it is open on this period, and about the budget as it is (not one raised since).
+  if (questionId && (item?.id !== questionId || (item.payload as ReachedPayload).budgetCents !== budget.cents)) return "notPending";
   await tx
     .update(spending)
     .set({ topUpCents: sql`${spending.topUpCents} + ${cents}`, toppedUpBy: at.by, reachedAt: null })
@@ -808,4 +807,25 @@ export async function toldOf(
   if (chose && !chooser) return row.name ? { name: row.name, answer: null, period, end, timeZone } : null;
   const name = chooser?.name ?? row.name;
   return name ? { name, answer, period, end, timeZone } : null;
+}
+
+/**
+ * Stem's budget for each person just set: every person's Stem's period with room at this write may
+ * be told reached again, as `claimDecided` lets an agent's go. Its rows locked one by one, each alone.
+ */
+export async function rearmStems(tx: Tx, workspaceId: string, budget: Budget, now = new Date()) {
+  const { start } = await periodOf(tx, budget.period, await lockedZone(tx, workspaceId), now);
+  await tx
+    .update(spending)
+    .set({ reachedAt: null })
+    .where(
+      and(
+        eq(spending.workspaceId, workspaceId),
+        eq(spending.scope, "stem"),
+        eq(spending.period, budget.period),
+        eq(spending.periodStart, start),
+        isNotNull(spending.reachedAt),
+        sql`${spending.settledMicros} < (${budget.cents} + ${spending.topUpCents}) * ${MICROS_PER_CENT}`,
+      ),
+    );
 }
