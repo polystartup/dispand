@@ -151,7 +151,7 @@ async function mayAnswer(db: Db | Tx, workspaceId: string, subject: Subject, use
 }
 
 /** Whose budget a notice is about: a reached budget's subject (a person's Stem's by its spending row), else the workspace's. */
-async function subjectOf(db: Db | Tx, q: Pick<NoticeRow, "payload" | "spendingId">): Promise<Subject> {
+export async function subjectOf(db: Db | Tx, q: Pick<NoticeRow, "payload" | "spendingId">): Promise<Subject> {
   const p = q.payload;
   if (p.notice !== "reached" || p.scope === "workspace") return { scope: "workspace" };
   if (p.scope === "agent") return { scope: "agent", agentId: p.agentId! };

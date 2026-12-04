@@ -29,6 +29,56 @@ function useReset() {
   };
 }
 
+type Other = NonNullable<NoticeEntry["others"]>[number];
+
+/**
+ * The other limits on a reached budget's work, as its open item reads them now: one line each
+ * ("This workspace: $8.10 of $10 this month · resets on December 1", or "…: reached · pauses until
+ * midnight"), the trigger spending most, and, when another is reached too, what a top-up of this
+ * one leaves held: "Its work still waits: the workspace budget is reached too, until December 1."
+ */
+function useOthers() {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const resetOf = useReset();
+  return (entry: NoticeEntry, notice: Reached, timeZone: string) => {
+    const others = entry.others ?? [];
+    // Midnight in the budget time zone, named when it isn't the reader's.
+    const zone = timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone ? "" : ` (${timeZone})`;
+    const named = (o: Other) =>
+      o.scope === "agent" ? o.name : o.scope === "trigger" ? t("budget.others.trigger", { name: o.name }) : t(`budget.others.${o.scope}`);
+    const lines = others.map((o) => {
+      if (o.scope === "another") return t("budget.others.another");
+      const { reset, date } = resetOf({ period: o.period, end: new Date(o.resetsAt).toISOString(), timeZone });
+      return o.reached
+        ? t(`budget.others.reached.${o.period}`, { name: named(o), date, zone })
+        : t("budget.others.under", {
+            name: named(o),
+            spent: format.money.spend(o.limitMicros - o.leftMicros),
+            limit: format.money.spend(o.limitMicros),
+            period: t(`budget.others.period.${o.period}`),
+            reset,
+          });
+    });
+    // The limits that hold all of this budget's work (the workspace's over an agent's or a trigger's,
+    // an agent's over its trigger's), spent: a top-up of this one leaves it held until the latest of their resets.
+    const contains = (o: Other) =>
+      (o.scope === "workspace" && (notice.scope === "agent" || notice.scope === "trigger")) || (o.scope === "agent" && notice.scope === "trigger");
+    const holding = others.filter((o): o is Exclude<Other, { scope: "another" }> => o.scope !== "another" && contains(o) && o.leftMicros === 0);
+    const last = holding.reduce<(typeof holding)[number] | null>((l, o) => (!l || new Date(o.resetsAt) > new Date(l.resetsAt) ? o : l), null);
+    const still = last
+      ? t(`budget.still.${last.period}`, {
+          count: holding.length,
+          list: format.list(holding.map((o) => t(`budget.still.names.${o.scope}`, { name: o.scope === "agent" || o.scope === "trigger" ? o.name : "" }))),
+          date: resetOf({ period: last.period, end: new Date(last.resetsAt).toISOString(), timeZone }).date,
+          zone,
+        })
+      : null;
+    const top = entry.topTrigger ? t("budget.topTrigger", { name: entry.topTrigger.name, amount: format.money.spend(entry.topTrigger.spentMicros) }) : null;
+    return { lines, still, top, last };
+  };
+}
+
 /** What a reached budget holds, as counts naming nothing: "Paused: 3 Jobs and 1 chat. Waiting: 23 items.", each part left out when empty. */
 function useHeld() {
   const { t } = useTranslation("questions");
@@ -71,6 +121,7 @@ function useNoticeWords() {
   const resetDate = useResetDate();
   const resetOf = useReset();
   const heldOf = useHeld();
+  const othersOf = useOthers();
   const acknowledged = (notice: NoticeEntry) => t(notice.answeredBy?.type === "user" ? "notice.acknowledgedByYou" : "notice.acknowledged");
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
@@ -93,12 +144,22 @@ function useNoticeWords() {
           act: t("notice.acknowledge"),
           acted: t("notice.acknowledged"),
           mute: null,
+          others: [] as string[],
+          still: null,
           failed: t("notice.acknowledgeFailed"),
           done: acknowledged(entry),
         };
       }
       case "reached": {
-        const { reset, until } = resetOf(notice);
+        const { lines: others, still, top, last } = othersOf(entry, notice, entry.timeZone ?? notice.timeZone);
+        // Its work goes on at the latest reset of the limits holding it: this one's, or a later one's.
+        const goesOnAt =
+          last && new Date(last.resetsAt) > new Date(notice.end)
+            ? { period: last.period, end: new Date(last.resetsAt).toISOString(), timeZone: entry.timeZone ?? notice.timeZone }
+            : notice;
+        const { reset } = resetOf(goesOnAt);
+        // Its own reset for what a person chooses: what its answer keeps.
+        const { until } = resetOf(notice);
         const title =
           notice.scope === "workspace"
             ? t("budget.title.workspace")
@@ -138,10 +199,13 @@ function useNoticeWords() {
           title,
           text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset })],
           // The subscription-use line once, when the amount holds some.
-          lines: [...(spent?.split ? [spent.split] : []), ...(a && a.subscriptionMicros > 0 ? [ts("subscriptionUse")] : [])],
+          lines: [...(spent?.split ? [spent.split] : []), ...(a && a.subscriptionMicros > 0 ? [ts("subscriptionUse")] : []), ...(top ? [top] : [])],
+          others,
+          still,
           link: stem ? null : t("notice.changeBudget"),
           act: until("wait"),
-          acted: t(`budget.done.waited.${notice.period}`, { date: resetOf(notice).date }),
+          // What the work does now: it waits until the latest reset holding it, whatever this budget's own.
+          acted: t(`budget.done.waited.${goesOnAt.period}`, { date: resetOf(goesOnAt).date }),
           // An agent's or a trigger's: not told again this month.
           mute: notice.scope === "agent" || notice.scope === "trigger" ? t("budget.mute") : null,
           failed: t("budget.waitFailed"),
@@ -160,6 +224,8 @@ function useNoticeWords() {
           act: t("notice.acknowledge"),
           acted: t("notice.acknowledged"),
           mute: null,
+          others: [] as string[],
+          still: null,
           failed: t("notice.acknowledgeFailed"),
           done: acknowledged(entry),
         };
@@ -175,10 +241,13 @@ function useNoticeWords() {
 function TopUp({
   questionId,
   notice,
+  still,
   onDone,
 }: {
   questionId: string;
   notice: Reached & { amounts: NonNullable<Reached["amounts"]> };
+  /** What still holds its work once it is topped up, said before it is, and in what it announces. */
+  still: string | null;
   onDone?: (said: string) => void;
 }) {
   const { t, i18n } = useTranslation("questions");
@@ -192,7 +261,17 @@ function TopUp({
   const invalid = ts("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) });
   const topUp = useMutation(
     orpc.spending.topUp.mutationOptions({
-      onSuccess: (_, input) => onDone?.(t(`budget.done.toppedUp.${notice.period}`, { amount: format.money.limit(input.cents) })),
+      // What it did, as the server found it once the top-up let go what it could: some of its work may still wait on another limit.
+      onSuccess: (done, input) => {
+        const amount = format.money.limit(input.cents);
+        onDone?.(
+          !done.stillWaits
+            ? t(`budget.done.toppedUp.${notice.period}`, { amount })
+            : still
+              ? t(`budget.done.toppedUpHeld.${notice.period}`, { amount, still })
+              : t(`budget.done.toppedUpWaits.${notice.period}`, { amount }),
+        );
+      },
       onSettled: () => {
         void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
         void queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
@@ -206,41 +285,48 @@ function TopUp({
         ? { scope: "trigger" as const, triggerId: notice.triggerId ?? "" }
         : { scope: "workspace" as const };
   return (
-    <form
-      className="flex flex-col gap-2 sm:flex-row sm:items-end"
-      onSubmit={(e) => {
-        e.preventDefault();
-        // Bound to this item: refused once it was answered, or if its period ended meanwhile.
-        if (valid) topUp.mutate({ subject, cents, questionId });
-      }}
-    >
-      <div className="flex flex-col gap-1">
-        <label htmlFor={id} className="text-[13px] text-muted">
-          {t(`budget.topUpLabel.${notice.period}`)}
-        </label>
-        <MoneyInput
-          id={id}
-          value={value}
-          onChange={setValue}
-          aria-invalid={!valid || undefined}
-          aria-describedby={valid ? undefined : `${id}-invalid`}
-          className="w-full sm:w-32"
-        />
-      </div>
-      <Button type="submit" className={control} disabled={!valid || topUp.isPending}>
-        {t(`budget.topUp.${notice.period}`, { amount: format.money.limit(valid ? cents : 0) })}
-      </Button>
-      {!valid && (
-        <p id={`${id}-invalid`} className="text-[13px] text-danger">
-          {invalid}
+    <>
+      {still && (
+        <p id={`${id}-still`} className="text-[13px]">
+          {still}
         </p>
       )}
-      {topUp.isError && (
-        <p role="alert" className="text-[13px] text-danger">
-          {t("budget.topUpFailed")}
-        </p>
-      )}
-    </form>
+      <form
+        className="flex flex-col gap-2 sm:flex-row sm:items-end"
+        onSubmit={(e) => {
+          e.preventDefault();
+          // Bound to this item: refused once it was answered, or if its period ended meanwhile.
+          if (valid) topUp.mutate({ subject, cents, questionId });
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <label htmlFor={id} className="text-[13px] text-muted">
+            {t(`budget.topUpLabel.${notice.period}`)}
+          </label>
+          <MoneyInput
+            id={id}
+            value={value}
+            onChange={setValue}
+            aria-invalid={!valid || undefined}
+            aria-describedby={valid ? undefined : `${id}-invalid`}
+            className="w-full sm:w-32"
+          />
+        </div>
+        <Button type="submit" className={control} disabled={!valid || topUp.isPending} aria-describedby={still ? `${id}-still` : undefined}>
+          {t(`budget.topUp.${notice.period}`, { amount: format.money.limit(valid ? cents : 0) })}
+        </Button>
+        {!valid && (
+          <p id={`${id}-invalid`} className="text-[13px] text-danger">
+            {invalid}
+          </p>
+        )}
+        {topUp.isError && (
+          <p role="alert" className="text-[13px] text-danger">
+            {t("budget.topUpFailed")}
+          </p>
+        )}
+      </form>
+    </>
   );
 }
 
@@ -288,9 +374,19 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
           {line}
         </p>
       ))}
+      {open && words.others.length > 0 && (
+        <div className="mt-2 text-[13px] text-muted">
+          <p>{t("budget.others.title")}</p>
+          <ul className="list-disc pl-5">
+            {words.others.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {open ? (
         <div className="mt-4 flex flex-col gap-3">
-          {topUp && <TopUp questionId={notice.id} notice={topUp} onDone={onDone} />}
+          {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
               {words.act}

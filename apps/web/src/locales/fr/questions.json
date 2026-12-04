@@ -549,6 +549,14 @@
     "topUpFailed": "Impossible de lui laisser dépenser plus. Réessayez.",
     "waitFailed": "Impossible d’enregistrer votre choix. Réessayez.",
     "done": {
+      "toppedUpWaits": {
+        "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. Une partie de son travail attend encore.",
+        "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. Une partie de son travail attend encore."
+      },
+      "toppedUpHeld": {
+        "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. {{still}}",
+        "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. {{still}}"
+      },
       "toppedUp": {
         "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. Son travail reprend.",
         "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. Son travail reprend."
@@ -558,6 +566,29 @@
     "mute": "Ne plus me prévenir ce mois-ci",
     "muted": "Plus d’avis ce mois-ci",
     "reopened": { "chat": "Une conversation est en pause depuis {{time}}.", "job": "Un Job est en pause depuis {{time}}." },
+    "others": {
+      "title": "Également limité par :",
+      "workspace": "Cet espace de travail",
+      "stem": "Votre Stem",
+      "trigger": "{{name}} (un déclencheur)",
+      "another": "Une autre limite",
+      "under": "{{name}} : {{spent}} sur {{limit}} {{period}} · se réinitialise {{reset}}",
+      "reached": { "day": "{{name}} : atteint · en pause jusqu’à minuit{{zone}}", "month": "{{name}} : atteint · en pause jusqu’au {{date}}" },
+      "period": { "day": "aujourd’hui", "month": "ce mois-ci" }
+    },
+    "still": {
+      "day_one": "Son travail attend encore : {{list}} est atteint aussi, jusqu’à minuit{{zone}}.",
+      "day_other": "Son travail attend encore : {{list}} sont atteints aussi, jusqu’à minuit{{zone}}.",
+      "month_one": "Son travail attend encore : {{list}} est atteint aussi, jusqu’au {{date}}.",
+      "month_other": "Son travail attend encore : {{list}} sont atteints aussi, jusqu’au {{date}}.",
+      "names": {
+        "workspace": "le budget de l’espace de travail",
+        "agent": "le budget de {{name}}",
+        "trigger": "le budget de {{name}}",
+        "stem": "le budget de votre Stem"
+      }
+    },
+    "topTrigger": "Dépense le plus : {{name}} ({{amount}})",
     "told": "L’avis a été envoyé à {{name}}.",
     "chose": {
       "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },
