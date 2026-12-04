@@ -92,7 +92,7 @@ async function agentBudgets(db: Db | Tx, workspaceId: string) {
         isNotNull(spendingLimits.period),
       ),
     )
-    .orderBy(agents.name);
+    .orderBy(agents.name, agents.id);
   return set.map((a) => ({ agentId: a.agentId, name: a.name, budget: { cents: a.cents!, period: a.period! } satisfies Budget }));
 }
 
@@ -139,7 +139,7 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
         or(and(isNotNull(triggers.id), isNull(agents.builtIn)), gt(spendingLimits.endsAt, now)),
       ),
     )
-    .orderBy(agents.name, triggers.name, spendingLimits.name);
+    .orderBy(agents.name, triggers.name, spendingLimits.name, spendingLimits.id);
   return set.flatMap((t) =>
     t.triggerId && t.cents !== null && t.period
       ? [
@@ -243,14 +243,14 @@ export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: Wor
     .from(spendingLimits)
     .innerJoin(agents, eq(agents.id, spendingLimits.agentId))
     .where(and(own, eq(spendingLimits.scope, "agent")))
-    .orderBy(agents.name);
+    .orderBy(agents.name, agents.id);
   const ofTriggers = await db
     .select({ triggerId: triggers.id, name: triggers.name, agentId: agents.id, agentName: agents.name, cents: spendingLimits.amountCents })
     .from(spendingLimits)
     .innerJoin(triggers, eq(triggers.id, spendingLimits.triggerId))
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(own, eq(spendingLimits.scope, "trigger")))
-    .orderBy(agents.name, triggers.name);
+    .orderBy(agents.name, triggers.name, triggers.id);
   const paused = await db
     .select({ id: stepRuns.id })
     .from(stepRuns)

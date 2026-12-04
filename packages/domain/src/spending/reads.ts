@@ -142,7 +142,14 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
       outputTokens: Number(r.outputTokens),
       spend: spendOf(r),
     }))
-    .sort((a, b) => Number(b.notSet) - Number(a.notSet) || total(b.spend) - total(a.spend));
+    .sort(
+      (a, b) =>
+        Number(b.notSet) - Number(a.notSet) ||
+        total(b.spend) - total(a.spend) ||
+        (a.harnessName ?? "").localeCompare(b.harnessName ?? "") ||
+        a.model.localeCompare(b.model) ||
+        Number(a.planLogin) - Number(b.planLogin),
+    );
 
   // The budgets, and the limits per Job with the Jobs paused at each.
   const { month } = await workspaceSpending(db, workspaceId, now);
@@ -160,7 +167,13 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
     );
 
   return {
-    byAgent: [...byAgent.values()].sort((a, b) => total(b.spend) - total(a.spend)),
+    // Most spent first, then by name: equal spend never comes out in the database's order.
+    byAgent: [...byAgent.values()]
+      .sort((a, b) => total(b.spend) - total(a.spend) || a.name.localeCompare(b.name) || (a.agentId ?? "").localeCompare(b.agentId ?? ""))
+      .map((a) => ({
+        ...a,
+        triggers: a.triggers.sort((x, y) => total(y.spend) - total(x.spend) || x.name.localeCompare(y.name) || x.triggerId.localeCompare(y.triggerId)),
+      })),
     stem: {
       people: stemRows.length,
       total: foldsOthers ? stemRows.map(spendOf).reduce(add, NONE) : null,
