@@ -41,7 +41,7 @@ function useOthers() {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const resetOf = useReset();
-  return (entry: NoticeEntry, timeZone: string) => {
+  return (entry: NoticeEntry, notice: Reached, timeZone: string) => {
     const others = entry.others ?? [];
     // Midnight in the budget time zone, named when it isn't the reader's.
     const zone = timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone ? "" : ` (${timeZone})`;
@@ -60,8 +60,11 @@ function useOthers() {
             reset,
           });
     });
-    // The other limits holding this budget's work now, as the gate reads it: a top-up of this one leaves it held until the latest of their resets.
-    const holding = others.filter((o): o is Exclude<Other, { scope: "another" }> => o.scope !== "another" && o.holds);
+    // The limits that hold all of this budget's work (the workspace's over an agent's or a trigger's,
+    // an agent's over its trigger's), spent: a top-up of this one leaves it held until the latest of their resets.
+    const contains = (o: Other) =>
+      (o.scope === "workspace" && (notice.scope === "agent" || notice.scope === "trigger")) || (o.scope === "agent" && notice.scope === "trigger");
+    const holding = others.filter((o): o is Exclude<Other, { scope: "another" }> => o.scope !== "another" && contains(o) && o.leftMicros === 0);
     const last = holding.reduce<(typeof holding)[number] | null>((l, o) => (!l || new Date(o.resetsAt) > new Date(l.resetsAt) ? o : l), null);
     const still = last
       ? t(`budget.still.${last.period}`, {
@@ -148,13 +151,15 @@ function useNoticeWords() {
         };
       }
       case "reached": {
-        const { lines: others, still, top, last } = othersOf(entry, entry.timeZone ?? notice.timeZone);
+        const { lines: others, still, top, last } = othersOf(entry, notice, entry.timeZone ?? notice.timeZone);
         // Its work goes on at the latest reset of the limits holding it: this one's, or a later one's.
         const goesOnAt =
           last && new Date(last.resetsAt) > new Date(notice.end)
             ? { period: last.period, end: new Date(last.resetsAt).toISOString(), timeZone: entry.timeZone ?? notice.timeZone }
             : notice;
-        const { reset, until } = resetOf(goesOnAt);
+        const { reset } = resetOf(goesOnAt);
+        // Its own reset for what a person chooses: what its answer keeps.
+        const { until } = resetOf(notice);
         const title =
           notice.scope === "workspace"
             ? t("budget.title.workspace")
@@ -199,7 +204,7 @@ function useNoticeWords() {
           still,
           link: stem ? null : t("notice.changeBudget"),
           act: until("wait"),
-          acted: t(`budget.done.waited.${goesOnAt.period}`, { date: resetOf(goesOnAt).date }),
+          acted: t(`budget.done.waited.${notice.period}`, { date: resetOf(notice).date }),
           // An agent's or a trigger's: not told again this month.
           mute: notice.scope === "agent" || notice.scope === "trigger" ? t("budget.mute") : null,
           failed: t("budget.waitFailed"),

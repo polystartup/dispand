@@ -197,7 +197,6 @@ test("an open item lists its other limits and the trigger spending most, and say
           leftMicros: 0,
           reached: true,
           resetsAt: new Date("2027-01-01T00:00:00.000Z"),
-          holds: true,
         },
         {
           scope: "trigger",
@@ -209,9 +208,8 @@ test("an open item lists its other limits and the trigger spending most, and say
           leftMicros: 1_900_000,
           reached: false,
           resetsAt: new Date("2026-12-05T00:00:00.000Z"),
-          holds: false,
         },
-        { scope: "another", holds: false },
+        { scope: "another" },
       ],
       topTrigger: { name: "New mail", deleted: false, spentMicros: 3_100_000 },
     },

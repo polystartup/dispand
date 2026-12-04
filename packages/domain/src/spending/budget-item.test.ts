@@ -668,12 +668,11 @@ test("an open item lists every other limit on its work, the reached ones among t
   const items = await reachedItems(context);
   const byScope = (scope: string) => items.find((i) => i.notice.notice === "reached" && i.notice.scope === scope)!;
   expect(byScope("agent")).toMatchObject({
-    others: [{ scope: "workspace", period: "month", reached: true, limitMicros: 10_000_000, holds: true }],
+    others: [{ scope: "workspace", period: "month", reached: true, limitMicros: 10_000_000, leftMicros: 0 }],
     topTrigger: { name: "New mail", deleted: false, spentMicros: 5_000_000 },
   });
   expect(byScope("workspace")).toMatchObject({
-    // No step is held at the workspace's: what the agent's holds isn't its to tell.
-    others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true, holds: false }],
+    others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true }],
     topTrigger: { name: "New mail" },
   });
   expect(JSON.stringify(items)).not.toContain("Pat's mail");
