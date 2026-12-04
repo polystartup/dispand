@@ -36,6 +36,7 @@ test("creates a manual chat trigger on the owner's agent", async () => {
     concurrency: "parallel",
     rateCap: 60,
     config: { kind: "manual", placement: "chat" },
+    waitingForBudget: false,
     lastFires: [],
     lastEvents: [],
     lastPolls: [],
@@ -223,4 +224,21 @@ test("a trigger on another workspace's table is refused", async () => {
   await expect(
     checkConfig(context.db, await requireAgent(context.db, context.workspaceId, context.ownerId, agent.id), { ...config, tableId: there.id }),
   ).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.tableNotFound" } });
+});
+
+test("a trigger whose new Jobs a budget holds says so in the list, read at use", async () => {
+  const { context, agent } = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const listed = async () => (await call(router.triggers.list, { agentId: agent.id }, { context }))[0]!.waitingForBudget;
+  expect(await listed()).toBe(false);
+  // A day's budget of $0 for its agent: spent before any call.
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 0 } }, { context });
+  expect(await listed()).toBe(true);
+  expect((await call(router.triggers.get, { id: trigger.id }, { context })).waitingForBudget).toBe(true);
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: null }, { context });
+  expect(await listed()).toBe(false);
 });

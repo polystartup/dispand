@@ -8,7 +8,11 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { widgetRow, homePage, triggerRow } = await import("../../test/fixtures.ts");
 const navigate = vi.hoisted(() => vi.fn());
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children, useNavigate: () => navigate }));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ children }: { children: unknown }) => children,
+  useNavigate: () => navigate,
+}));
 const { TriggerList } = await import("./TriggerList.tsx");
 
 afterEach(() => {
@@ -94,4 +98,12 @@ test("TriggerList starts a manual button trigger and not a chat one", async () =
   expect(fake.jobs.start.mock.calls[0]![0]).toMatchObject({ triggerId: "trigger_3" });
   // The started Job's page opens.
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_1" } }));
+});
+
+test("TriggerList › a trigger whose work a budget holds says it waits for a budget, never that it is paused", async () => {
+  fake.triggers.list.mockResolvedValue([{ ...daily, waitingForBudget: true }]);
+  mount();
+  const row = (await screen.findByText("Morning mail")).closest("li")!;
+  expect(within(row).getByText("Waiting for a budget")).toBeTruthy();
+  expect(within(row).queryByText(/Paused/)).toBeNull();
 });
