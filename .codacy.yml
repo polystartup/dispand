@@ -8,3 +8,7 @@ engines:
     exclude_paths:
       - "*.{js,mjs,cjs,mts,ts,tsx}"
       - "**/*.{js,mjs,cjs,mts,ts,tsx}"
+  # TSQLLint checks SQL Server's dialect; our migrations are PostgreSQL, written by drizzle-kit.
+  tsqllint:
+    exclude_paths:
+      - "packages/*/drizzle/**"
