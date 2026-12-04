@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, modelPrices, questions, runs, spending, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { audit, modelPrices, questions, runs, spending, spendingLimits, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -213,4 +213,43 @@ test("the item counts what waits and names no Job, chat or person", async () => 
   const said = JSON.stringify(item);
   for (const named of ["run_1", "step_1", context.ownerId, "Ada"]) expect(said).not.toContain(named);
   expect(await context.db.select().from(questions).where(eq(questions.runId, "run_1"))).toEqual([]);
+});
+
+test("a trigger's budget opens its item, named by the trigger and its agent, and its push names the agent", async () => {
+  const context = await ownerContext();
+  const { sent, sender } = await device(context);
+  const { agent } = await spender(context);
+  await context.db.insert(triggers).values({
+    id: "trg_mail",
+    ownerId: context.ownerId,
+    agentId: agent.id,
+    kind: "poll",
+    name: "New mail",
+    config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
+  } as never);
+  await context.db
+    .insert(spendingLimits)
+    .values({
+      id: "lim_trg",
+      workspaceId: context.workspaceId,
+      kind: "budget",
+      scope: "trigger",
+      triggerId: "trg_mail",
+      period: "day",
+      amountCents: 100,
+      setBy: context.ownerId,
+    });
+  await reach(context, { scope: "trigger", triggerId: "trg_mail", name: "New mail", budget: { cents: 100, period: "day" } }, 2_000_000);
+
+  const [item] = await notices(context);
+  expect(item).toMatchObject({ notice: { scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" } });
+  await sender.flush();
+  expect(sent.map((p) => p.text)).toEqual(["A trigger of Mail triage reached its budget: its work waits."]);
+});
+
+test("a budget a person sets at $0 pauses its work without an item: they decided it", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 0 }, { context });
+  await reach(context, workspaceBudget(0));
+  expect(await notices(context)).toEqual([]);
 });

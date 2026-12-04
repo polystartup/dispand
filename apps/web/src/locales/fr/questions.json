@@ -508,6 +508,10 @@
     "title": {
       "workspace": "Cet espace de travail a atteint son budget mensuel",
       "agent": { "day": "{{agent}} a atteint son budget quotidien", "month": "{{agent}} a atteint son budget mensuel" },
+      "trigger": {
+        "day": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget quotidien",
+        "month": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget mensuel"
+      },
       "stem": { "day": "Votre Stem a atteint son budget quotidien", "month": "Votre Stem a atteint son budget mensuel" }
     },
     "reset": { "day": "à minuit", "dayZoned": "à minuit ({{zone}})", "month": "le {{date}}" },

@@ -918,6 +918,8 @@
         "workspace_other": "This workspace reached its monthly budget: its work waits, and {{count}} items wait in all.",
         "agent_one": "{{agent}} reached its budget: its work waits.",
         "agent_other": "{{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
+        "trigger_one": "A trigger of {{agent}} reached its budget: its work waits.",
+        "trigger_other": "A trigger of {{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
         "stem_one": "Your Stem reached its budget: its work waits.",
         "stem_other": "Your Stem reached its budget: its work waits, and {{count}} items wait in all."
       }

@@ -2,7 +2,19 @@ import { and, eq, exists, isNotNull, isNull, not, type SQL, sql } from "drizzle-
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { type AnsweredBy, type BudgetPeriod, organizations, questions, runs, spending, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
+import {
+  agents,
+  type AnsweredBy,
+  type BudgetPeriod,
+  organizations,
+  questions,
+  runs,
+  spending,
+  spendingLimits,
+  stepRuns,
+  triggers,
+  workspaces,
+} from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { orgOwner } from "../engine/routing.ts";
 import type { StoredQuestion } from "../engine/views.ts";
@@ -10,7 +22,7 @@ import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
-import { agentLimitsOf, type Budget, limitsOf } from "./limits.ts";
+import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone } from "./periods.ts";
 import { agentNameOf, type Applying, periodState, type Subject } from "./scopes.ts";
 import { workspaceSpending } from "./settings.ts";
@@ -46,17 +58,20 @@ export type NoticePayload =
   | ReachedPayload;
 
 /**
- * A budget reached in its period (`reached`): whose (an agent's by its id and its name then), its
- * period's instants and time zone, and, but on a person's Stem's item, which tells its person no
- * amount: the limit (a top-up of the period added), the spend by kind and what the next call could cost.
+ * A budget reached in its period (`reached`): whose (an agent's by its id and its name then, a
+ * trigger's by its id, its name and its agent's name then), its period's instants and time zone,
+ * and, but on a person's Stem's item, which tells its person no amount: the limit (a top-up of the
+ * period added), the spend by kind and what the next call could cost.
  */
 export type ReachedPayload = {
   kind: "notice";
   notice: "reached";
-  scope: "workspace" | "agent" | "stem";
+  scope: "workspace" | "agent" | "trigger" | "stem";
   period: BudgetPeriod;
   agentId?: string;
+  triggerId?: string;
   name?: string;
+  agentName?: string;
   start: string;
   end: string;
   timeZone: string;
@@ -88,6 +103,15 @@ export function noticeView(q: NoticeRow) {
   return { id, kind: q.kind, status, notice: payload, answer, createdAt, answeredAt, answeredBy };
 }
 
+/** The `spending_limits` row of `subject`'s budget, in its workspace. */
+const limitOf = (subject: Subject) =>
+  and(
+    eq(spendingLimits.kind, "budget"),
+    eq(spendingLimits.scope, subject.scope),
+    subject.scope === "agent" ? eq(spendingLimits.agentId, subject.agentId) : isNull(spendingLimits.agentId),
+    subject.scope === "trigger" ? eq(spendingLimits.triggerId, subject.triggerId) : isNull(spendingLimits.triggerId),
+  );
+
 /**
  * Where a budget's items go, read at use: a person's Stem's to that person while they may open the
  * workspace; any other to whoever last set it while they manage the workspace, else the organization's owner.
@@ -96,15 +120,7 @@ export async function budgetRecipient(db: Db | Tx, workspaceId: string, subject:
   const [ws] = await db
     .select({ organizationId: workspaces.organizationId, setBy: spendingLimits.setBy })
     .from(workspaces)
-    .leftJoin(
-      spendingLimits,
-      and(
-        eq(spendingLimits.workspaceId, workspaces.id),
-        eq(spendingLimits.kind, "budget"),
-        eq(spendingLimits.scope, subject.scope),
-        subject.scope === "agent" ? eq(spendingLimits.agentId, subject.agentId) : isNull(spendingLimits.agentId),
-      ),
-    )
+    .leftJoin(spendingLimits, and(eq(spendingLimits.workspaceId, workspaces.id), limitOf(subject)))
     .where(eq(workspaces.id, workspaceId));
   if (!ws) return null;
   if (subject.scope === "stem") return (await authorize(db, subject.personId, ws.organizationId, workspaceId)) ? subject.personId : null;
@@ -127,6 +143,7 @@ async function subjectOf(db: Db | Tx, q: Pick<NoticeRow, "payload" | "spendingId
   const p = q.payload;
   if (p.notice !== "reached" || p.scope === "workspace") return { scope: "workspace" };
   if (p.scope === "agent") return { scope: "agent", agentId: p.agentId! };
+  if (p.scope === "trigger") return { scope: "trigger", triggerId: p.triggerId!, name: p.name ?? null };
   const [row] = await db.select({ personId: spending.personId }).from(spending).where(eq(spending.id, q.spendingId!));
   return { scope: "stem", personId: row?.personId ?? "" };
 }
@@ -356,11 +373,18 @@ const answered = (workspaceId: string, subject: Subject, period: BudgetPeriod, u
   details: { scope: subject.scope, period, ...details },
 });
 
-/** `subject`'s budget in force now: none once removed (a workspace's or an agent's). */
-async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subject): Promise<Budget | null> {
+/** `subject`'s budget in force now: none once removed (a workspace's, an agent's or a trigger's). */
+async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subject, now = new Date()): Promise<Budget | null> {
   if (subject.scope === "agent") return (await agentLimitsOf(db, workspaceId, subject.agentId)).budget;
+  if (subject.scope === "trigger") return (await triggerLimitsOf(db, workspaceId, subject.triggerId, now)).budget;
   const limits = await limitsOf(db, workspaceId);
   return subject.scope === "stem" ? limits.stem : limits.budget;
+}
+
+/** A trigger's agent, by its name now, for its budget's item: none once the trigger is gone (its budget outlives it). */
+async function triggerAgentName(db: Db | Tx, triggerId: string): Promise<{ agentName?: string }> {
+  const [row] = await db.select({ name: agents.name }).from(triggers).innerJoin(agents, eq(agents.id, triggers.agentId)).where(eq(triggers.id, triggerId));
+  return row ? { agentName: row.name } : {};
 }
 
 /**
@@ -379,7 +403,9 @@ export async function openReached(
     .select({ id: questions.id })
     .from(questions)
     .where(noticeOf("reached", sql`${questions.spendingId} = ${r.spendingId}`));
-  if (told) return null;
+  // Already told this period, or let go meanwhile (a top-up or a raise committed since the hold): no item.
+  const roomLeft = r.settledMicros < r.limitMicros && r.settledMicros + (r.needMicros ?? 0) <= r.limitMicros;
+  if (told || roomLeft) return null;
   const subscriptionMicros = Math.min(r.subscriptionMicros, r.settledMicros);
   const payload: ReachedPayload = {
     kind: "notice",
@@ -387,6 +413,7 @@ export async function openReached(
     scope: b.scope,
     period: b.budget.period,
     ...(b.scope === "agent" ? { agentId: b.agentId, ...(await agentNameOf(tx, b)) } : {}),
+    ...(b.scope === "trigger" ? { triggerId: b.triggerId, ...(b.name ? { name: b.name } : {}), ...(await triggerAgentName(tx, b.triggerId)) } : {}),
     start: r.start.toISOString(),
     end: r.end.toISOString(),
     timeZone: await lockedZone(tx, workspaceId),
@@ -426,18 +453,12 @@ export async function closeRelieved(db: Db, workspaceId: string, now = new Date(
     }
     const subject = await subjectOf(db, q);
     const budget = await budgetOf(db, workspaceId, subject);
-    if (budget && budget.period === p.period && budget.cents <= p.budgetCents) continue;
+    // Another period kind is another budget: this one goes on at its reset.
+    if (budget && (budget.period !== p.period || budget.cents <= p.budgetCents)) continue;
     const [limit] = await db
       .select({ setBy: spendingLimits.setBy })
       .from(spendingLimits)
-      .where(
-        and(
-          eq(spendingLimits.workspaceId, workspaceId),
-          eq(spendingLimits.kind, "budget"),
-          eq(spendingLimits.scope, subject.scope),
-          subject.scope === "agent" ? eq(spendingLimits.agentId, subject.agentId) : isNull(spendingLimits.agentId),
-        ),
-      );
+      .where(and(eq(spendingLimits.workspaceId, workspaceId), limitOf(subject)));
     const by: AnsweredBy = limit?.setBy ? { type: "user", userId: limit.setBy } : { type: "nobody" };
     if (await close(db, q.id, { kind: "notice", action: "raised", budget }, by)) closed++;
   }
@@ -447,19 +468,35 @@ export async function closeRelieved(db: Db, workspaceId: string, now = new Date(
 /**
  * A pending notice of the workspace whose addressee lost the role it reached them by (a person's
  * Stem's: no longer in the workspace; any other: no longer managing it) goes to whoever it goes to
- * now (`budgetRecipient`). One whose addressee still may answer it stays with them.
+ * now (`budgetRecipient`), with `question.rerouted`. One whose addressee still may answer it stays
+ * with them. How many moved.
  */
-export async function readdressNotices(db: Db, workspaceId: string): Promise<void> {
+export async function readdressNotices(db: Db, workspaceId: string): Promise<number> {
+  let moved = 0;
   for (const q of (await pendingOf(db, workspaceId)).filter(isNotice)) {
     const subject = await subjectOf(db, q);
     if (q.addresseeId && (await mayAnswer(db, workspaceId, subject, q.addresseeId))) continue;
     const to = await budgetRecipient(db, workspaceId, subject);
-    if (to && to !== q.addresseeId)
-      await db
+    if (!to || to === q.addresseeId) continue;
+    await db.transaction(async (tx) => {
+      const [done] = await tx
         .update(questions)
         .set({ addresseeId: to, ownerId: to })
-        .where(and(eq(questions.id, q.id), eq(questions.status, "pending")));
+        .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
+        .returning({ id: questions.id });
+      if (!done) return;
+      moved++;
+      await recordAudit(tx, {
+        workspaceId,
+        ownerId: null,
+        actor: { type: "scheduler" },
+        action: "question.rerouted",
+        resource: { type: "question", id: q.id },
+        details: { questionKind: "notice", to, ...(q.addresseeId ? { from: q.addresseeId } : {}) },
+      });
+    });
   }
+  return moved;
 }
 
 /**
@@ -467,8 +504,8 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<voi
  * their `budget.set` records, so its reach is claimed now on its row and opens no item.
  */
 export async function claimDecided(tx: Tx, workspaceId: string, subject: Exclude<Subject, { scope: "stem" }>, budget: Budget, now = new Date()) {
-  // No row yet: nothing spent this period, nothing to claim.
-  const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone: await lockedZone(tx, workspaceId), now });
+  // No row yet: nothing spent this period, nothing to claim, but under a $0 budget, whose row is made to be claimed.
+  const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone: await lockedZone(tx, workspaceId), now, lock: budget.cents === 0 });
   if (state.id === null || state.settledMicros < state.limitMicros) return;
   await tx
     .update(spending)

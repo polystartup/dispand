@@ -54,7 +54,7 @@ async function checkListed(context: {
   db: Db;
   actorId: string;
   access: { workspaceId: string };
-  engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null> };
+  engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
 }) {
   const escalations = await context.db
     .select({ id: questionsTable.id })
@@ -62,8 +62,8 @@ async function checkListed(context: {
     .where(and(inbox(context.db, context.actorId, context.access.workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route)));
   for (const { id } of escalations) await context.engine.checkEscalation(id, { type: "user", userId: context.actorId });
   // The workspace's notices too: a reached budget's item closes once nothing holds it, and each goes to whoever it goes to now.
-  await closeRelieved(context.db, context.access.workspaceId);
-  await readdressNotices(context.db, context.access.workspaceId);
+  const changed = (await closeRelieved(context.db, context.access.workspaceId)) + (await readdressNotices(context.db, context.access.workspaceId));
+  if (changed > 0) context.engine.questionChanged(context.access.workspaceId);
 }
 
 /** How an escalation reached the caller: its hop, why, and who could no longer be asked before them (by name), for the Inbox's line. */
@@ -273,9 +273,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
     const by =
       q.status !== "pending" || p.notice !== "reached" || p.scope === "stem"
         ? null
-        : p.scope === "agent"
-          ? { scope: "agent" as const, id: p.agentId!, period: p.period }
-          : { scope: "workspace" as const, period: p.period };
+        : p.scope === "workspace"
+          ? { scope: "workspace" as const, period: p.period }
+          : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
     out.push({ ...noticeView(q), ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by) } : {}) });
   }
   return out;

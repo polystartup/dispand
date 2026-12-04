@@ -254,7 +254,10 @@ export class PushSender {
           // A reached budget's item: whose, by its agent's name then, never an amount.
           const budget = newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "reached" ? newest.payload : null;
           const text = budget
-            ? rendered(language, `inbox.budget.push.${budget.scope}`, { agent: budget.name ?? "", count: items.length })
+            ? rendered(language, `inbox.budget.push.${budget.scope}`, {
+                agent: (budget.scope === "trigger" ? budget.agentName : budget.name) ?? "",
+                count: items.length,
+              })
             : rendered(language, `push.${kind}`, { agent, count: items.length });
           const payload: PushPayload = { text, count: items.length, itemId: newest.itemId };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];

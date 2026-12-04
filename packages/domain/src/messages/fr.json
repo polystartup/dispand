@@ -918,6 +918,8 @@
         "workspace_other": "Cet espace de travail a atteint son budget mensuel : son travail attend, et {{count}} éléments attendent en tout.",
         "agent_one": "{{agent}} a atteint son budget : son travail attend.",
         "agent_other": "{{agent}} a atteint son budget : son travail attend, et {{count}} éléments attendent en tout.",
+        "trigger_one": "Un déclencheur de {{agent}} a atteint son budget : son travail attend.",
+        "trigger_other": "Un déclencheur de {{agent}} a atteint son budget : son travail attend, et {{count}} éléments attendent en tout.",
         "stem_one": "Votre Stem a atteint son budget : son travail attend.",
         "stem_other": "Votre Stem a atteint son budget : son travail attend, et {{count}} éléments attendent en tout."
       }

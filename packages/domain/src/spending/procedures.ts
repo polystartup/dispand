@@ -221,6 +221,8 @@ const topUp = managerProcedure
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
     });
     await release();
+    // Its item closed with it: the streams count again.
+    context.engine.questionChanged(at.workspaceId);
   });
 
 export const spending = { workspace, month, job, agent, trigger, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice, topUp };

@@ -508,6 +508,10 @@
     "title": {
       "workspace": "This workspace reached its monthly budget",
       "agent": { "day": "{{agent}} reached its daily budget", "month": "{{agent}} reached its monthly budget" },
+      "trigger": {
+        "day": "{{trigger}}, a trigger of {{agent}}, reached its daily budget",
+        "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
+      },
       "stem": { "day": "Your Stem reached its daily budget", "month": "Your Stem reached its monthly budget" }
     },
     "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },

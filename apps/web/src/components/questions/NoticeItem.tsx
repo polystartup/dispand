@@ -59,7 +59,12 @@ function useNoticeWords() {
       case "reached": {
         const { reset, until } = resetOf(notice);
         const title =
-          notice.scope === "workspace" ? t("budget.title.workspace") : t(`budget.title.${notice.scope}.${notice.period}`, { agent: notice.name ?? "" });
+          notice.scope === "workspace"
+            ? t("budget.title.workspace")
+            : t(`budget.title.${notice.scope}.${notice.period}`, {
+                agent: (notice.scope === "trigger" ? notice.agentName : notice.name) ?? "",
+                trigger: notice.name ?? "",
+              });
         const answer = entry.answer;
         const done =
           answer?.action === "waited"
