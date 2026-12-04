@@ -98,15 +98,17 @@ export function ScheduleTriggerPanel({
   // What is typed, kept while it can't be saved.
   const [cron, setCron] = useState(field.cron);
   const [timezone, setTimezone] = useState(field.timezone);
-  // The next runs count from when the panel opened: reading the clock while rendering isn't pure.
-  const [opened] = useState(() => new Date());
+  // The next runs count from the last change, read when it is made: reading the clock while rendering isn't pure.
+  const [changedAt, setChangedAt] = useState(() => new Date());
   const text = useText();
   const cronIssue = kind === "custom" ? cronProblem(cron, field.timezone) : null;
   const tzIssue = knownTimezone(timezone) ? null : say("workflows.schedule.unknownTimezone");
 
   function save(patch: Partial<ScheduleField>) {
     const next = { ...field, ...patch };
-    if (cronProblem(next.cron, next.timezone) === null) onChange(next);
+    if (cronProblem(next.cron, next.timezone) !== null) return;
+    setChangedAt(new Date());
+    onChange(next);
   }
   function pick(next: Kind) {
     setKind(next);
@@ -118,7 +120,7 @@ export function ScheduleTriggerPanel({
   }
 
   const shown = kind !== "custom" && preset?.kind === kind ? preset : null;
-  const next = cronProblem(field.cron, field.timezone) === null ? nextFires(field.cron, field.timezone, now ?? opened, 3) : [];
+  const next = cronProblem(field.cron, field.timezone) === null ? nextFires(field.cron, field.timezone, now ?? changedAt, 3) : [];
 
   return (
     <>
