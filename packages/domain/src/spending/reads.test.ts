@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
+import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { periodOf } from "./periods.ts";
@@ -114,9 +114,24 @@ async function agentsOf(owner: Owner, harnessId: string, ...stems: string[]) {
     ]);
 }
 
-/** A running Job of `agentId` (`status` else), its one step marked `pendingAction`. */
-async function job(owner: Owner, id: string, agentId: string, pendingAction: unknown, status: "running" | "succeeded" = "running") {
-  await owner.db.insert(runs).values({ id, workspaceId: owner.workspaceId, ownerId: owner.ownerId, source: "agent", agentId, version: 1, status });
+/** A running Job of `agentId` (`status` else), its one step marked `pendingAction`, made from `trigger` (its kept id and name). */
+async function job(
+  owner: Owner,
+  id: string,
+  agentId: string,
+  pendingAction: unknown,
+  { status = "running", trigger }: { status?: "running" | "succeeded"; trigger?: { id: string; name: string } } = {},
+) {
+  await owner.db.insert(runs).values({
+    id,
+    workspaceId: owner.workspaceId,
+    ownerId: owner.ownerId,
+    source: "agent",
+    agentId,
+    version: 1,
+    status,
+    ...(trigger ? { triggerId: trigger.id, jobTriggerId: trigger.id, jobTriggerName: trigger.name } : {}),
+  });
   await owner.db.insert(stepRuns).values({ id: `${id}_step`, runId: id, nodeId: "job", status, pendingAction: pendingAction as never });
 }
 
@@ -251,11 +266,174 @@ test("each limit per Job counts the Jobs paused at it now: an agent's own, else 
   await job(owner, "run_reader", "agent_reader", atLimit);
   // Held by a budget, or ended: not at a limit per Job now.
   await job(owner, "run_budget", "agent_reader", { kind: "deliver", paused: "budget" });
-  await job(owner, "run_done", "agent_reader", atLimit, "succeeded");
+  await job(owner, "run_done", "agent_reader", atLimit, { status: "succeeded" });
   expect((await call(router.spending.month, undefined, { context: owner })).jobLimits).toEqual([
     { scope: "workspace", cents: 500, paused: 1 },
     { scope: "agent", agentId: "agent_writer", name: "Writer", cents: 100, paused: 1 },
   ]);
+});
+
+/** A trigger of `agentId`: a button, or a chat. */
+const triggerOf = async (owner: Owner, agentId: string, name: string, placement: "button" | "chat" = "button") =>
+  (await call(router.triggers.create, { name, agentId, instructions: "Go", config: { kind: "manual", placement } }, { context: owner })).id;
+
+test("the budget rows: each trigger's own, with its subscription use, and a deleted one's under the name it kept until its reset", async () => {
+  const owner = await ownerContext();
+  await people(owner, "mia");
+  await agentsOf(owner, await harness(owner), "mia");
+  const mail = await triggerOf(owner, "agent_writer", "Mail");
+  await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 1 } }, { context: owner });
+  // A row a Stem's trigger was given, which nothing reads.
+  await owner.db
+    .insert(triggers)
+    .values({ id: "trg_stem", agentId: "stem_mia", kind: "manual", name: "Stem chat", config: { kind: "manual", placement: "chat" } });
+  await owner.db
+    .insert(spendingLimits)
+    .values({ id: "limit_stray", workspaceId: owner.workspaceId, kind: "budget", scope: "trigger", triggerId: "trg_stem", period: "day", amountCents: 1 });
+  const day = await periodOf(owner.db, "day", "UTC", new Date());
+  await owner.db
+    .insert(spendingCalls)
+    .values([
+      call$(owner, "c_key", 8_000, { agentId: "agent_writer", triggerId: mail }),
+      call$(owner, "c_plan", 4_000, { agentId: "agent_writer", triggerId: mail, planLogin: true }),
+      call$(owner, "c_other", 2_000, { agentId: "agent_writer", planLogin: true }),
+    ]);
+  await owner.db.insert(spending).values({
+    id: "spend_mail",
+    workspaceId: owner.workspaceId,
+    scope: "trigger",
+    triggerId: mail,
+    period: "day",
+    periodStart: day.start,
+    periodEnd: day.end,
+    settledMicros: 12_000,
+  });
+  const triggerRows = async (context: Owner & { now?: () => Date }) =>
+    (await call(router.spending.month, undefined, { context })).budgets.filter((b) => b.scope === "trigger");
+  const read = { spend: { estimatedMicros: 8_000, subscriptionMicros: 4_000 }, limitMicros: 10_000, leftMicros: 0, reached: true, reachedAt: null };
+  expect(await triggerRows(owner)).toEqual([
+    {
+      scope: "trigger",
+      triggerId: mail,
+      name: "Mail",
+      deleted: false,
+      agentId: "agent_writer",
+      agentName: "Writer",
+      period: "day",
+      ...read,
+      resetsAt: day.end,
+    },
+  ]);
+  // Deleted, it stays under its name until the end of its day, then goes.
+  await call(router.triggers.delete, { id: mail }, { context: owner });
+  expect(await triggerRows(owner)).toEqual([
+    { scope: "trigger", triggerId: mail, name: "Mail", deleted: true, agentId: null, agentName: null, period: "day", ...read, resetsAt: day.end },
+  ]);
+  expect(await triggerRows({ ...owner, now: () => day.end })).toEqual([]);
+});
+
+test("each trigger's limit per Job counts the Jobs paused at it; a deleted trigger's is listed while Jobs paused at it keep it", async () => {
+  const owner = await ownerContext();
+  await agentsOf(owner, await harness(owner));
+  const mail = await triggerOf(owner, "agent_writer", "Mail");
+  const weekly = await triggerOf(owner, "agent_writer", "Weekly");
+  const ask = await triggerOf(owner, "agent_writer", "Ask");
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: "agent_writer", cents: 100 }, { context: owner });
+  await call(router.spending.setJobLimit, { scope: "trigger", triggerId: mail, cents: 50 }, { context: owner });
+  await call(router.spending.setJobLimit, { scope: "trigger", triggerId: ask, cents: 70 }, { context: owner });
+  const atLimit = { kind: "deliver", paused: "jobLimit" };
+  await job(owner, "run_mail", "agent_writer", atLimit, { trigger: { id: mail, name: "Mail" } });
+  await job(owner, "run_weekly", "agent_writer", atLimit, { trigger: { id: weekly, name: "Weekly" } });
+  await job(owner, "run_ask", "agent_writer", atLimit, { trigger: { id: ask, name: "Ask" } });
+  await job(owner, "run_reader", "agent_reader", atLimit);
+  const jobLimits = async () => (await call(router.spending.month, undefined, { context: owner })).jobLimits;
+  const of = (triggerId: string, name: string, cents: number) => ({
+    scope: "trigger",
+    triggerId,
+    name,
+    agentId: "agent_writer",
+    agentName: "Writer",
+    cents,
+    paused: 1,
+  });
+  const askRow = { ...of(ask, "Ask", 70), deleted: false };
+  // Each trigger's own limit holds its Job; the agent's holds the Jobs of its triggers that set none.
+  expect(await jobLimits()).toEqual([
+    { scope: "workspace", cents: 500, paused: 1 },
+    { scope: "agent", agentId: "agent_writer", name: "Writer", cents: 100, paused: 1 },
+    askRow,
+    { ...of(mail, "Mail", 50), deleted: false },
+  ]);
+  // Deleted, its Job keeps its limit, listed under the name it kept while it is paused there.
+  await call(router.triggers.delete, { id: mail }, { context: owner });
+  expect((await jobLimits()).slice(2)).toEqual([askRow, { ...of(mail, "Mail", 50), deleted: true }]);
+  await owner.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, "run_mail"));
+  expect((await jobLimits()).slice(2)).toEqual([askRow]);
+  // A button's own limit still holds the Jobs it made once it is a chat: counted on its row, and on its sheet to be taken back.
+  const asChat = { id: ask, name: "Ask", instructions: "Go", config: { kind: "manual", placement: "chat" } };
+  await call(router.triggers.update, asChat as never, { context: owner });
+  expect((await jobLimits()).slice(2)).toEqual([askRow]);
+  expect((await call(router.spending.trigger, { triggerId: ask }, { context: owner })).jobLimit).toEqual({ cents: 70, agentCents: 100, workspaceCents: 500 });
+});
+
+test("a trigger's sheet reads its budget, its limit per Job, own or inherited, and the other limits on its work", async () => {
+  const owner = await ownerContext();
+  await people(owner, "mia");
+  const lea = await personContext(owner, "lea", "member");
+  await agentsOf(owner, await harness(owner), "mia", "lea");
+  const mail = await triggerOf(owner, "agent_writer", "Mail");
+  const chat = await triggerOf(owner, "agent_writer", "Chat", "chat");
+  await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "month", cents: 2000 } }, { context: owner });
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: "agent_writer", cents: 300 }, { context: owner });
+  await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 100 } }, { context: owner });
+  const now = new Date();
+  const day = await periodOf(owner.db, "day", "UTC", now);
+  const month = await periodOf(owner.db, "month", "UTC", now);
+  const sheet = (triggerId: string) => call(router.spending.trigger, { triggerId }, { context: lea });
+  const none = { estimatedMicros: 0, subscriptionMicros: 0 };
+  expect(await sheet(mail)).toEqual({
+    budget: {
+      cents: 100,
+      period: "day",
+      spend: none,
+      limitMicros: 1_000_000,
+      leftMicros: 1_000_000,
+      reached: false,
+      reachedAt: null,
+      resetsAt: day.end,
+      waiting: null,
+    },
+    jobLimit: { cents: null, agentCents: 300, workspaceCents: 500 },
+    others: [
+      { scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 50_000_000, reached: false, resetsAt: month.end },
+      {
+        scope: "agent",
+        agentId: "agent_writer",
+        name: "Writer",
+        period: "month",
+        limitMicros: 20_000_000,
+        leftMicros: 20_000_000,
+        reached: false,
+        resetsAt: month.end,
+      },
+    ],
+  });
+  // Reached, it says what it holds; a chat has no limit per Job, and a trigger with no budget of its own none.
+  await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 0 } }, { context: owner });
+  expect((await sheet(mail)).budget).toMatchObject({ reached: true, waiting: { jobs: 0, chats: 0, pollItems: 0 } });
+  expect(await sheet(chat)).toMatchObject({ budget: null, jobLimit: null });
+  // The agent's page names its triggers' budgets among the other limits on its work.
+  expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context: lea })).others).toMatchObject([
+    { scope: "workspace" },
+    { scope: "trigger", triggerId: mail, name: "Mail", deleted: false, reached: true },
+  ]);
+  // Lea's own Stem's trigger reads as her Stem, with no limit per Job; Mia's is hers alone, as is a missing one.
+  await owner.db.insert(triggers).values([
+    { id: "trg_lea", agentId: "stem_lea", kind: "manual", name: "Chat", config: { kind: "manual", placement: "chat" } },
+    { id: "trg_mia", agentId: "stem_mia", kind: "manual", name: "Chat", config: { kind: "manual", placement: "chat" } },
+  ]);
+  expect(await sheet("trg_lea")).toMatchObject({ budget: { cents: 500, period: "day" }, jobLimit: null });
+  for (const id of ["trg_mia", "trg_missing"]) await expect(sheet(id)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
 });
 
 test("a deleted person's Stem's calls stay among the Stems, never under an agent", async () => {

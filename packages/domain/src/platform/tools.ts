@@ -955,6 +955,7 @@ export const NOT_TOOLS: string[] = [
   "spending.month",
   "spending.job",
   "spending.agent",
+  "spending.trigger",
   "spending.prices",
   "spending.pastJobLimit",
   "spending.setBudget",

@@ -16,7 +16,7 @@ export type JobLimitSubject = { scope: "workspace" } | { scope: "agent"; agentId
  * Whose limit holds a step's Job, as `limitsFor` resolves it: the one it kept from a deleted trigger
  * (no subject's), else its trigger's own, its agent's own, the workspace's.
  */
-async function limitOwner(db: Db | Tx, workspaceId: string, s: NonNullable<Awaited<ReturnType<typeof stepOf>>>) {
+export async function limitOwner(db: Db | Tx, workspaceId: string, s: NonNullable<Awaited<ReturnType<typeof stepOf>>>) {
   if (s.jobLimitCents !== null) return null;
   if (s.trigger && (await triggerLimitsOf(db, workspaceId, s.trigger.id, new Date())).jobLimitCents !== null)
     return { scope: "trigger" as const, id: s.trigger.id };

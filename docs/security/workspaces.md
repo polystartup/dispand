@@ -59,7 +59,9 @@
   Assistant keeps private (its chats, triggers and memory). Among the limits on some work, another
   person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
   holds now, naming none: in a workspace of two, that count tells a member whether the other
-  person's Stem is held, which we accept for the same reason.
+  person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
+  triggers aren't found by the agent and trigger reads, and no Stem's trigger has a row of its own
+  in the Budgets or Limits per Job tables.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   A shared job link allows inspection of an agent job and the messages committed to its transcript,
