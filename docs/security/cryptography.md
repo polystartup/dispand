@@ -53,17 +53,19 @@ count and the newest item's id ([services.md](services.md)).
 ## Post-quantum readiness
 
 - **Keys and random tokens:** the secret box's AES-256 key and the 256-bit random tokens above need
-  no post-quantum change. Grover's algorithm at most halves the work of searching for them, which
-  leaves them ample margin. A SHA-256 digest protects what it hashes only as far as that value is
-  hard to guess: for these tokens, their 256 random bits.
+  no post-quantum change. Grover's algorithm at most takes the square root of the work of searching
+  for them (about 2^256 tries become about 2^128), which leaves them ample margin. A SHA-256
+  digest protects what it hashes only as far as that value is hard to guess: for these tokens,
+  their 256 random bits.
 - **Passwords:** a stored password hash resists guessing only as far as the password does, and
   each guess costs what scrypt's parameters make it cost; the hash's size adds nothing. Better Auth
   (1.7) hashes with scrypt at N=16384, r=16 and p=1 (about 32 MiB of memory per guess), a 64-byte
   key and a random 16-byte salt per password. For password guidance, see
   [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html).
 - **The runner pairing code:** 8 characters from a 31-symbol alphabet, about 40 bits. What protects
-  it is its limits, not cryptographic strength: it works once and expires 15 minutes after it is
-  made. Its SHA-256 digest adds nothing to that, as 40 bits are quickly searched.
+  it is its limits, not cryptographic strength: about 40 bits to guess within the 15 minutes before
+  it expires, and it works once. Its SHA-256 digest keeps it out of the database in the clear, but
+  adds nothing against someone who reads that digest: 40 bits are quickly searched offline.
 - TLS key exchange is hybrid post-quantum wherever both ends offer it (above). Post-quantum server
   authentication needs post-quantum certificates, which depend on certificate authorities and
   browsers: the reverse proxy takes them up when they exist, and Dispand's code doesn't change.
