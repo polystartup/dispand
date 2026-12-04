@@ -26,6 +26,7 @@ export function AgentSpending({ agentId, name }: { agentId: string; name: string
   const read = useQuery(orpc.spending.agent.queryOptions({ input: { agentId } }));
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
+  const [saved, setSaved] = useState(false);
   if (read.error)
     return (
       <p role="alert" className="text-[13px] text-danger">
@@ -40,7 +41,18 @@ export function AgentSpending({ agentId, name }: { agentId: string; name: string
       {read.data.budget?.reached && <Reached name={name} budget={read.data.budget} />}
       {manages && !stem ? (
         // Saved values in its key: once saved, or changed elsewhere, the fields start again from them.
-        <Fields key={JSON.stringify([read.data.budget?.cents, read.data.budget?.period, read.data.jobLimit])} agentId={agentId} read={read.data} />
+        <>
+          <Fields
+            key={JSON.stringify([read.data.budget?.cents, read.data.budget?.period, read.data.jobLimit])}
+            agentId={agentId}
+            read={read.data}
+            onSaved={setSaved}
+          />
+          {/* Outside the keyed fields, which start again from what was saved. */}
+          <p role="status" className="text-[13px] text-muted">
+            {saved ? t("spending:workspace.saved") : ""}
+          </p>
+        </>
       ) : (
         <Values read={read.data} />
       )}
@@ -151,7 +163,7 @@ function Values({ read }: { read: Read }) {
 }
 
 /** A manager's fields: the budget and the limit per Job, saved together with their own button. */
-function Fields({ agentId, read }: { agentId: string; read: Read }) {
+function Fields({ agentId, read, onSaved }: { agentId: string; read: Read; onSaved: (saved: boolean) => void }) {
   const { t, i18n } = useTranslation(["agents", "spending"]);
   const format = useFormat();
   const client = useQueryClient();
@@ -161,21 +173,19 @@ function Fields({ agentId, read }: { agentId: string; read: Read }) {
   const [budget, setBudget] = useState(text(read.budget?.cents ?? 1000));
   const [own, setOwn] = useState(jobLimit.cents !== null);
   const [limit, setLimit] = useState(text(jobLimit.cents ?? jobLimit.workspaceCents));
-  const [saved, setSaved] = useState(false);
   const cents = { budget: parseCents(budget), limit: parseCents(limit) };
   const valid = (period === "none" || cents.budget !== null) && (!own || (cents.limit !== null && cents.limit > 0));
   const save = useMutation({
-    // Each settles before the section reads them again, a refused one too.
+    // Only what was changed, one after the other: each write lets held work go on with what it changed.
     mutationFn: async () => {
-      const results = await Promise.allSettled([
-        api.spending.setBudget({ scope: "agent", agentId, budget: period === "none" ? null : { period, cents: cents.budget! } }),
-        api.spending.setJobLimit({ scope: "agent", agentId, cents: own ? cents.limit! : null }),
-      ]);
-      const refused = results.find((r) => r.status === "rejected");
-      if (refused) throw refused.reason;
+      const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
+      const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
+      if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore)) await api.spending.setBudget({ scope: "agent", agentId, budget: budgetNow });
+      const limitNow = own ? cents.limit! : null;
+      if (limitNow !== jobLimit.cents) await api.spending.setJobLimit({ scope: "agent", agentId, cents: limitNow });
     },
-    onMutate: () => setSaved(false),
-    onSuccess: () => setSaved(true),
+    onMutate: () => onSaved(false),
+    onSuccess: () => onSaved(true),
     onSettled: () => client.invalidateQueries({ queryKey: orpc.spending.agent.key({ input: { agentId } }) }),
   });
   // Enter in an amount saves these, not the agent's other fields.
@@ -233,9 +243,6 @@ function Fields({ agentId, read }: { agentId: string; read: Read }) {
       <Button type="button" variant="outline" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
         {t("spending.save")}
       </Button>
-      <p role="status" className="text-[13px] text-muted">
-        {saved ? t("spending:workspace.saved") : ""}
-      </p>
       {save.error && (
         <p role="alert" className="text-[13px] text-danger">
           {refusal(save.error, t("spending.saveFailed"), ["FORBIDDEN", "BAD_REQUEST"])}
