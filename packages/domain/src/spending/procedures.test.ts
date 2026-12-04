@@ -524,25 +524,26 @@ test("the form counts a trigger's running Jobs past a lower limit, and a trigger
   const context = await ownerContext();
   const harness = await step(context);
   const [agent] = await context.db.select({ id: agents.id }).from(agents).where(eq(agents.name, "Mail triage"));
-  const mail = await triggerOn(context, agent!.id);
+  if (!agent) throw new Error("no agent");
+  const mail = await triggerOn(context, agent.id);
   // The running Job was made from the trigger, and spent 2 cents.
   await context.db.update(runs).set({ triggerId: mail, jobTriggerId: mail, jobTriggerName: "Mail" }).where(eq(runs.id, "run_1"));
   await recordCall(context.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 20_000, output: 0 } });
   const past = async (subject: { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string }, cents = 2) =>
     (await call(router.spending.pastJobLimit, { subject, cents }, { context })).jobs;
   // The trigger's first limit of its own would hold it, as its agent's or the workspace's would.
-  expect([await past({ scope: "trigger", triggerId: mail }), await past({ scope: "agent", agentId: agent!.id }), await past({ scope: "workspace" })]).toEqual([
+  expect([await past({ scope: "trigger", triggerId: mail }), await past({ scope: "agent", agentId: agent.id }), await past({ scope: "workspace" })]).toEqual([
     1, 1, 1,
   ]);
   // Once the trigger sets one, neither its agent's (set too) nor the workspace's holds it.
   await call(router.spending.setJobLimit, { scope: "trigger", triggerId: mail, cents: 1000 }, { context });
-  await call(router.spending.setJobLimit, { scope: "agent", agentId: agent!.id, cents: 1000 }, { context });
-  expect([await past({ scope: "trigger", triggerId: mail }), await past({ scope: "agent", agentId: agent!.id }), await past({ scope: "workspace" })]).toEqual([
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: agent.id, cents: 1000 }, { context });
+  expect([await past({ scope: "trigger", triggerId: mail }), await past({ scope: "agent", agentId: agent.id }), await past({ scope: "workspace" })]).toEqual([
     1, 0, 0,
   ]);
   // A Job that kept a deleted trigger's limit is no subject's to lower.
   await context.db.update(runs).set({ jobLimitCents: 1000 }).where(eq(runs.id, "run_1"));
-  expect([await past({ scope: "trigger", triggerId: mail }), await past({ scope: "agent", agentId: agent!.id }), await past({ scope: "workspace" })]).toEqual([
+  expect([await past({ scope: "trigger", triggerId: mail }), await past({ scope: "agent", agentId: agent.id }), await past({ scope: "workspace" })]).toEqual([
     0, 0, 0,
   ]);
   await context.db.update(runs).set({ jobLimitCents: null }).where(eq(runs.id, "run_1"));

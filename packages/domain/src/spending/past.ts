@@ -20,7 +20,7 @@ async function limitOwner(db: Db | Tx, workspaceId: string, s: NonNullable<Await
   if (s.jobLimitCents !== null) return null;
   if (s.trigger && (await triggerLimitsOf(db, workspaceId, s.trigger.id, new Date())).jobLimitCents !== null)
     return { scope: "trigger" as const, id: s.trigger.id };
-  if ((await agentLimitsOf(db, workspaceId, s.agentId!)).jobLimitCents !== null) return { scope: "agent" as const, id: s.agentId! };
+  if (s.agentId && (await agentLimitsOf(db, workspaceId, s.agentId)).jobLimitCents !== null) return { scope: "agent" as const, id: s.agentId };
   return { scope: "workspace" as const };
 }
 
