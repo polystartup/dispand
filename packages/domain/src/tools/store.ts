@@ -91,7 +91,8 @@ function toView(row: Row, plugin: PluginRef | null, pluginServer: PluginServerVi
     id: row.id,
     name: row.name,
     kind: row.kind,
-    url: row.url,
+    // Checked at use: a URL still holding a secret in plain (one the start-up pass couldn't seal) shows as its template too.
+    url: row.url === null ? null : splitSecretUrl(row.url).url,
     urlSet: row.urlSealed !== null,
     transport: row.transport,
     headerNames: Object.keys(row.headersSealed).sort(),
@@ -168,8 +169,9 @@ export function normalize(headers: Record<string, string>): Record<string, strin
  */
 /** A query parameter whose name says it holds a secret: its value is sealed with the URL. */
 const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session|^code$/i;
-/** Whether `name` holds a secret: an author's field (`author_id`) doesn't, unless the rest of its name says so. */
-const secretName = (name: string) => SECRET_PARAM.test(name.replace(/^authors?(?=$|_)/i, ""));
+/** The names that match it but hold no secret, exactly: an author's metadata. Any other `auth` name is one. */
+const NOT_SECRET = /^authors?(_?(id|name))?$/i;
+const secretName = (name: string) => SECRET_PARAM.test(name) && !NOT_SECRET.test(name);
 /** A value already shown as its placeholder (`${name}`), in a template. */
 const PLACEHOLDER = /^\$\{[^}]*\}$/;
 

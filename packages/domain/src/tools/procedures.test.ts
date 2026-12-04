@@ -566,6 +566,9 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
       disabled: ["echo_abc123"],
     })
     .where(eq(tools.id, tool.id));
+  // A row the pass couldn't seal yet is still shown as its template: checked at use.
+  await context.db.update(tools).set({ url: typed }).where(eq(tools.id, tool.id));
+  expect((await call(router.tools.get, { id: tool.id }, { context })).url).toBe(`${server.url}?access_token=\${access_token}`);
   // An OAuth tool: an ordinary parameter stays as it is; a secret is sealed, and the tool stops until a manager gives it a URL without one.
   const oauth = async (name: string, url: string) => {
     const made = await call(router.tools.create, { name, url: server.url, transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
@@ -601,8 +604,9 @@ test("a URL's secrets: its user name and password, and the query parameters whos
   // A function key (`code`), but not a parameter that only ends in it.
   expect(splitSecretUrl("https://fn.test/api/mcp?code=xyz&zipcode=75001").url).toBe("https://fn.test/api/mcp?code=${code}&zipcode=75001");
   // An author is no secret, whatever its suffix; an authorization is.
-  expect(splitSecretUrl("https://api.test/mcp?author=ana&author_exclude=b&authorization=t&authorizer=v&authtoken=u&author_token=w").url).toBe(
-    "https://api.test/mcp?author=ana&author_exclude=b&authorization=${authorization}&authorizer=${authorizer}&authtoken=${authtoken}&author_token=${author_token}",
+  // Only an author's exact metadata names are no secret; any other auth name is one.
+  expect(splitSecretUrl("https://api.test/mcp?author=ana&authorId=42&author_name=b&authorization=t&authorizer=v&author_code=w").url).toBe(
+    "https://api.test/mcp?author=ana&authorId=42&author_name=b&authorization=${authorization}&authorizer=${authorizer}&author_code=${author_code}",
   );
   // A template's placeholder is no value to seal again.
   expect(splitSecretUrl("https://api.test/mcp?api_key=${api_key}")).toEqual({ url: "https://api.test/mcp?api_key=${api_key}" });
