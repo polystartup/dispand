@@ -168,8 +168,10 @@ export function normalize(headers: Record<string, string>): Record<string, strin
  */
 /** A query parameter whose name says it holds a secret: its value is sealed with the URL. */
 const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session|^code$/i;
-/** The names that match it but hold no secret, exactly: an author's metadata, never a credential's name narrowed away. */
-const NOT_SECRET = /^author(s|_?id|_?name)?$/i;
+/** Whether `name` holds a secret: an author's field (`author_id`) doesn't, unless the rest of its name says so. */
+const secretName = (name: string) => SECRET_PARAM.test(name.replace(/^authors?(?=$|_)/i, ""));
+/** A value already shown as its placeholder (`${name}`), in a template. */
+const PLACEHOLDER = /^\$\{[^}]*\}$/;
 
 const decoded = (part: string) => {
   try {
@@ -196,7 +198,7 @@ export function splitSecretUrl(url: string): { url: string; secretUrl?: { url: s
     .filter(Boolean)
     .map((pair) => {
       const [name = "", value] = pair.split(/=(.*)/s);
-      if (!value || !SECRET_PARAM.test(decoded(name)) || NOT_SECRET.test(decoded(name))) return pair;
+      if (!value || PLACEHOLDER.test(value) || !secretName(decoded(name))) return pair;
       secrets.push(value, decoded(value));
       return `${name}=\${${name}}`;
     });
@@ -236,6 +238,8 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
   const request = entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth } : {};
   if (row.urlSealed === null) return { url: row.url, transport: row.transport, headers, ...request };
   const secret = JSON.parse(secrets.open(row.urlSealed, urlAad(row.id))) as { url: string; secrets: string[] };
+  // A URL holding secrets goes only where a new one may (`https`, or this machine): one sealed at start from before fails closed.
+  checkTarget(secret.url, true);
   return { url: secret.url, transport: row.transport, headers, urlSecrets: secret.secrets, ...request };
 }
 

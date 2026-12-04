@@ -5,7 +5,7 @@ import { agentTools, organizations, runners, tools, user, workspaces } from "../
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { secretAad, SecretError } from "../secrets.ts";
-import { headerAad, insertTool, MAX_HEADERS, retarget, splitSecretUrl, toolTarget } from "./store.ts";
+import { headerAad, insertTool, MAX_HEADERS, retarget, splitSecretUrl, toolTarget, urlAad } from "./store.ts";
 import { resealToolHeaders, sealToolUrls } from "./reseal.ts";
 import { startFakeMcp, type FakeAction, type FakeMcp } from "./test-server.ts";
 import { stored, storedSentence, storedText } from "../messages/index.ts";
@@ -601,9 +601,36 @@ test("a URL's secrets: its user name and password, and the query parameters whos
   // A function key (`code`), but not a parameter that only ends in it.
   expect(splitSecretUrl("https://fn.test/api/mcp?code=xyz&zipcode=75001").url).toBe("https://fn.test/api/mcp?code=${code}&zipcode=75001");
   // An author is no secret, whatever its suffix; an authorization is.
-  expect(splitSecretUrl("https://api.test/mcp?author=ana&author_id=42&authorization=t&authorizer=v&authtoken=u").url).toBe(
-    "https://api.test/mcp?author=ana&author_id=42&authorization=${authorization}&authorizer=${authorizer}&authtoken=${authtoken}",
+  expect(splitSecretUrl("https://api.test/mcp?author=ana&author_exclude=b&authorization=t&authorizer=v&authtoken=u&author_token=w").url).toBe(
+    "https://api.test/mcp?author=ana&author_exclude=b&authorization=${authorization}&authorizer=${authorizer}&authtoken=${authtoken}&author_token=${author_token}",
   );
+  // A template's placeholder is no value to seal again.
+  expect(splitSecretUrl("https://api.test/mcp?api_key=${api_key}")).toEqual({ url: "https://api.test/mcp?api_key=${api_key}" });
   // A secret in the path isn't told apart: a header, or such a parameter, carries one.
   expect(splitSecretUrl("https://api.test/mcp/abc123/sse")).toEqual({ url: "https://api.test/mcp/abc123/sse" });
+});
+
+test("at start, a sealed URL whose template still shows a secret is narrowed, its address kept; a plain-http one fails closed", async () => {
+  const context = await ownerContext();
+  const server = await fake();
+  const tool = await call(router.tools.create, { name: "Echo", url: `${server.url}?api_key=abc`, transport: "streamable-http", headers: {} }, { context });
+  // As an older matcher sealed it: its template still shows a value now told to be a secret.
+  const real = `${server.url}?api_key=abc&authorizer=v`;
+  await context.db
+    .update(tools)
+    .set({
+      url: `${server.url}?api_key=\${api_key}&authorizer=v`,
+      urlSealed: context.secrets.seal(JSON.stringify({ url: real, secrets: ["abc"] }), urlAad(tool.id)),
+    })
+    .where(eq(tools.id, tool.id));
+  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 1 });
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(row!.url).toBe(`${server.url}?api_key=\${api_key}&authorizer=\${authorizer}`);
+  expect(toolTarget(row!, context.secrets)).toMatchObject({ url: real, urlSecrets: ["abc", "v"] });
+  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 0 });
+  // A key saved before on plain http to another machine: sealed, and never sent until a manager gives it an https address.
+  await context.db.update(tools).set({ url: "http://example.com/mcp?api_key=k", urlSealed: null }).where(eq(tools.id, tool.id));
+  expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 1 });
+  const [plain] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(() => toolTarget(plain!, context.secrets)).toThrow("Headers are only sent to an https:// URL.");
 });

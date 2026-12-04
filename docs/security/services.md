@@ -83,7 +83,9 @@
   (`splitSecretUrl`); URLs saved with one in plain before are sealed once, at server start
   (`sealToolUrls`), with their cached listing redacted; an OAuth tool found so stops
   (`reauthorize`) until a manager gives it a URL without one, as an OAuth tool can't hold a secret
-  URL. They are for the server they
+  URL. A sealed URL is opened only under the rule a new one is saved under (`https`, or this
+  machine), so a plain-http one sealed at start fails closed; a sealed URL's template still showing
+  a secret, as a later matcher tells one apart, is narrowed at start too. They are for the server they
   were entered for: changing a tool's origin (scheme, host, port) or its transport drops
   every saved header, and only those given with that change are kept, so the owner enters
   them again for the new address. The cryptography holds it too: a header's AAD also names

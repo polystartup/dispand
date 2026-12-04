@@ -79,11 +79,8 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
   return inSpan(traces, "tools.seal_urls", {}, errorKind, async (span) => {
     let sealed = 0;
     await eachScope(db, workspaceScopes, async () => {
-      // Their URLs only: a full row (with its listing) is read only for one holding a secret.
-      const rows = await db
-        .select({ id: toolsTable.id, url: toolsTable.url })
-        .from(toolsTable)
-        .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
+      // Their URLs only (a sealed one's template too: a secret it still shows, as a later matcher tells one apart); a full row is read only for one holding a secret.
+      const rows = await db.select({ id: toolsTable.id, url: toolsTable.url }).from(toolsTable).where(isNotNull(toolsTable.url));
       for (const { id } of rows.filter((r) => splitSecretUrl(r.url!).secretUrl)) {
         try {
           sealed += await sealOne(db, secrets, id);
@@ -102,7 +99,7 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
 }
 
 /**
- * Seals tool `id`'s URL if it still holds a secret in plain: 1 when sealed. Its cached listing and
+ * Seals tool `id`'s URL if it, or its template, still shows a secret in plain: 1 when sealed. Its cached listing and
  * disabled action names are redacted field by field, as a listing is (`listActions`), and an OAuth
  * tool is marked to re-authorize. The write holds only while the row is as read; a concurrent change
  * (a refreshed listing) is read again, a few times at most.
@@ -110,15 +107,18 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
 async function sealOne(db: Db, secrets: SecretBox, id: string): Promise<number> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const [row] = await db.select().from(toolsTable).where(eq(toolsTable.id, id));
-    if (!row?.url || row.urlSealed !== null) return 0;
+    if (!row?.url) return 0;
     const split = splitSecretUrl(row.url);
     if (!split.secretUrl) return 0;
-    const clean = <T>(value: T) => redact(value, {}, split.secretUrl!.secrets);
+    // A sealed URL keeps the address it calls; only the secrets its template still showed are added.
+    const before = row.urlSealed === null ? null : (JSON.parse(secrets.open(row.urlSealed, urlAad(row.id))) as { url: string; secrets: string[] });
+    const sealedNow = before ? { url: before.url, secrets: [...new Set([...before.secrets, ...split.secretUrl.secrets])] } : split.secretUrl;
+    const clean = <T>(value: T) => redact(value, {}, sealedNow.secrets);
     const updated = await db
       .update(toolsTable)
       .set({
         url: split.url,
-        urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)),
+        urlSealed: secrets.seal(JSON.stringify(sealedNow), urlAad(row.id)),
         // A server that echoed the secret back had it kept unredacted.
         actions: row.actions.map((a) => ({
           ...a,
@@ -136,7 +136,7 @@ async function sealOne(db: Db, secrets: SecretBox, id: string): Promise<number> 
         and(
           eq(toolsTable.id, row.id),
           eq(toolsTable.url, row.url),
-          isNull(toolsTable.urlSealed),
+          row.urlSealed === null ? isNull(toolsTable.urlSealed) : eq(toolsTable.urlSealed, row.urlSealed),
           sql`${toolsTable.actions} = ${JSON.stringify(row.actions)}::jsonb`,
           sql`${toolsTable.disabled} = ${JSON.stringify(row.disabled)}::jsonb`,
         ),
