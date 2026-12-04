@@ -3,14 +3,14 @@ import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } f
 import { recordAudit } from "../audit/record.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
+import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits, triggers, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { workspaceMonth } from "./holds.ts";
-import { agentLimitsOf, type Budget, limitsOf } from "./limits.ts";
+import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 import { listPrice, type Rates } from "./prices.ts";
 
@@ -76,6 +76,9 @@ export type Change =
   /** An agent's budget (null: none, its default) and its own limit per Job (null: the workspace's), by its name then. */
   | { setting: "agentBudget"; agentId: string; agentName: string; before: Budget | null; after: Budget | null }
   | { setting: "agentJobLimit"; agentId: string; agentName: string; before: number | null; after: number | null }
+  /** A trigger's budget and its own limit per Job (null: its agent's, else the workspace's), filed under its agent, by its name then. */
+  | { setting: "triggerBudget"; agentId: string; triggerId: string; triggerName: string; before: Budget | null; after: Budget | null }
+  | { setting: "triggerJobLimit"; agentId: string; triggerId: string; triggerName: string; before: number | null; after: number | null }
   | { setting: "timeZone"; before: string; after: string }
   | { setting: "price"; harnessId: string; model: string; before: ModelPrice; after: ModelPrice };
 
@@ -110,6 +113,15 @@ function detailsOf(change: Change): AuditDetails {
     }
     case "agentJobLimit":
       return { setting: "job-limit", scope: "agent", agentName: change.agentName, before: change.before ?? undefined, after: change.after ?? undefined };
+    case "triggerBudget": {
+      const period = (change.after ?? change.before)?.period;
+      const { triggerId, triggerName } = change;
+      return { setting: "budget", scope: "trigger", triggerId, triggerName, period, before: change.before?.cents, after: change.after?.cents };
+    }
+    case "triggerJobLimit": {
+      const { triggerId, triggerName } = change;
+      return { setting: "job-limit", scope: "trigger", triggerId, triggerName, before: change.before ?? undefined, after: change.after ?? undefined };
+    }
     case "timeZone":
       return { setting: "time-zone", timeZone: change.after, timeZoneBefore: change.before };
     case "price":
@@ -133,14 +145,31 @@ async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
   return change;
 }
 
-/** A limit of the workspace, or of one of its agents (`agentId`): `cents` null is none. */
-type Limit = { kind: "budget" | "jobLimit"; scope: "workspace" | "stem" | "agent"; agentId?: string; period: BudgetPeriod | null; cents: number | null };
+/** A limit of the workspace, or of one of its agents (`agentId`) or triggers (`triggerId`): `cents` null is none. */
+type Limit = {
+  kind: "budget" | "jobLimit";
+  scope: "workspace" | "stem" | "agent" | "trigger";
+  agentId?: string;
+  triggerId?: string;
+  period: BudgetPeriod | null;
+  cents: number | null;
+};
 
 /** Writes `limit` as `at.by` set it. */
-async function putLimit(tx: Tx, at: Setter, { kind, scope, agentId, period, cents }: Limit) {
+async function putLimit(tx: Tx, at: Setter, { kind, scope, agentId, triggerId, period, cents }: Limit) {
   await tx
     .insert(spendingLimits)
-    .values({ id: newId("limit"), workspaceId: at.workspaceId, kind, scope, agentId: agentId ?? null, period, amountCents: cents, setBy: at.by })
+    .values({
+      id: newId("limit"),
+      workspaceId: at.workspaceId,
+      kind,
+      scope,
+      agentId: agentId ?? null,
+      triggerId: triggerId ?? null,
+      period,
+      amountCents: cents,
+      setBy: at.by,
+    })
     .onConflictDoUpdate({
       target: [spendingLimits.workspaceId, spendingLimits.kind, spendingLimits.scope, spendingLimits.agentId, spendingLimits.triggerId],
       set: { period, amountCents: cents, setBy: at.by },
@@ -182,16 +211,20 @@ async function limitedAgent(tx: Tx, at: Setter, agentId: string) {
   return agent;
 }
 
-/** Takes an agent's own `kind` limit back: no budget, or the workspace's limit per Job. */
-async function dropAgentLimit(tx: Tx, at: Setter, kind: "budget" | "jobLimit", agentId: string) {
+/**
+ * Takes an agent's or a trigger's own `kind` limit back: no budget, or the limit per Job it inherits.
+ * A deleted trigger's kept budget (`ends_at`) is never a live trigger's, so it is left to its reset.
+ */
+async function dropOwnLimit(tx: Tx, at: Setter, kind: "budget" | "jobLimit", own: { agentId: string } | { triggerId: string }) {
   await tx
     .delete(spendingLimits)
     .where(
       and(
         eq(spendingLimits.workspaceId, at.workspaceId),
         eq(spendingLimits.kind, kind),
-        eq(spendingLimits.scope, "agent"),
-        eq(spendingLimits.agentId, agentId),
+        "agentId" in own
+          ? and(eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, own.agentId))
+          : and(eq(spendingLimits.scope, "trigger"), eq(spendingLimits.triggerId, own.triggerId), isNull(spendingLimits.endsAt)),
       ),
     );
 }
@@ -201,7 +234,7 @@ export async function setAgentBudget(tx: Tx, at: Setter, agentId: string, budget
   const agent = await limitedAgent(tx, at, agentId);
   const before = (await agentLimitsOf(tx, at.workspaceId, agent.id)).budget;
   if (budget) await putLimit(tx, at, { kind: "budget", scope: "agent", agentId: agent.id, period: budget.period, cents: budget.cents });
-  else await dropAgentLimit(tx, at, "budget", agent.id);
+  else await dropOwnLimit(tx, at, "budget", { agentId: agent.id });
   return changed(tx, at, { setting: "agentBudget", agentId: agent.id, agentName: agent.name, before, after: budget });
 }
 
@@ -210,8 +243,47 @@ export async function setAgentJobLimit(tx: Tx, at: Setter, agentId: string, cent
   const agent = await limitedAgent(tx, at, agentId);
   const before = (await agentLimitsOf(tx, at.workspaceId, agent.id)).jobLimitCents;
   if (cents !== null) await putLimit(tx, at, { kind: "jobLimit", scope: "agent", agentId: agent.id, period: null, cents });
-  else await dropAgentLimit(tx, at, "jobLimit", agent.id);
+  else await dropOwnLimit(tx, at, "jobLimit", { agentId: agent.id });
   return changed(tx, at, { setting: "agentJobLimit", agentId: agent.id, agentName: agent.name, before, after: cents });
+}
+
+/**
+ * The workspace's trigger `triggerId` whose limit `at.by` sets, shared-locked until the write commits
+ * so a deletion that would keep its limits waits for it. Another person's Stem's trigger isn't found;
+ * a Stem's trigger is refused (only Stem's budget for each person holds a Stem), and so is a new limit
+ * per Job on a Chat trigger (`chatRefused`: a chat has none). One set while it was a button can
+ * always be taken back.
+ */
+async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused: boolean) {
+  const [trigger] = await tx
+    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id, builtIn: agents.builtIn })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, at.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, at.by))))
+    .for("share", { of: triggers });
+  if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+  if (trigger.builtIn) throw new ORPCError("BAD_REQUEST", message("spending.stemTrigger"));
+  if (chatRefused && trigger.config.kind === "manual" && trigger.config.placement === "chat")
+    throw new ORPCError("BAD_REQUEST", message("spending.chatTrigger"));
+  return trigger;
+}
+
+/** A trigger's budget, per day or per month, holding its Jobs only; `budget` null: none, a trigger's default. */
+export async function setTriggerBudget(tx: Tx, at: Setter, triggerId: string, budget: Budget | null): Promise<Change> {
+  const trigger = await limitedTrigger(tx, at, triggerId, false);
+  const before = (await triggerLimitsOf(tx, at.workspaceId, trigger.id, new Date())).budget;
+  if (budget) await putLimit(tx, at, { kind: "budget", scope: "trigger", triggerId: trigger.id, period: budget.period, cents: budget.cents });
+  else await dropOwnLimit(tx, at, "budget", { triggerId: trigger.id });
+  return changed(tx, at, { setting: "triggerBudget", agentId: trigger.agentId, triggerId: trigger.id, triggerName: trigger.name, before, after: budget });
+}
+
+/** A trigger's own limit per Job, for its Jobs; `cents` null: its agent's, else the workspace's. */
+export async function setTriggerJobLimit(tx: Tx, at: Setter, triggerId: string, cents: number | null): Promise<Change> {
+  const trigger = await limitedTrigger(tx, at, triggerId, cents !== null);
+  const before = (await triggerLimitsOf(tx, at.workspaceId, trigger.id, new Date())).jobLimitCents;
+  if (cents !== null) await putLimit(tx, at, { kind: "jobLimit", scope: "trigger", triggerId: trigger.id, period: null, cents });
+  else await dropOwnLimit(tx, at, "jobLimit", { triggerId: trigger.id });
+  return changed(tx, at, { setting: "triggerJobLimit", agentId: trigger.agentId, triggerId: trigger.id, triggerName: trigger.name, before, after: cents });
 }
 
 /**

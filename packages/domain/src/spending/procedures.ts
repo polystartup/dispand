@@ -20,6 +20,8 @@ import {
   setPrice as writePrice,
   setStemBudget,
   setTimeZone as writeTimeZone,
+  setTriggerBudget,
+  setTriggerJobLimit,
   setWorkspaceBudget,
   type Setter,
   workspaceSpending,
@@ -48,7 +50,7 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
-    const removed = (change.setting === "budget" || change.setting === "agentBudget") && change.after === null;
+    const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
   });
   await release();
@@ -77,9 +79,12 @@ const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async
 /** Its cloud harnesses' models with their prices. */
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
 
+/** A budget per day or per month, or null: none. */
+const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
+
 /**
  * The workspace's monthly budget (null: none); Stem's budget for each person, per day or per month,
- * which is never none; or an agent's budget, per day or per month (null: none).
+ * which is never none; or an agent's or a trigger's budget, per day or per month (null: none).
  */
 const setBudget = managerProcedure
   .use(notJob)
@@ -87,30 +92,49 @@ const setBudget = managerProcedure
     z.discriminatedUnion("scope", [
       z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
       z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
-      z.object({ scope: z.literal("agent"), agentId: z.string(), budget: z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable() }),
+      z.object({ scope: z.literal("agent"), agentId: z.string(), budget: OwnBudget }),
+      z.object({ scope: z.literal("trigger"), triggerId: z.string(), budget: OwnBudget }),
     ]),
   )
   .handler(({ input, context }) =>
-    changing(context, (tx, at) =>
-      input.scope === "workspace"
-        ? setWorkspaceBudget(tx, at, input.cents)
-        : input.scope === "stem"
-          ? setStemBudget(tx, at, { cents: input.cents, period: input.period })
-          : setAgentBudget(tx, at, input.agentId, input.budget),
-    ),
+    changing(context, (tx, at) => {
+      switch (input.scope) {
+        case "workspace":
+          return setWorkspaceBudget(tx, at, input.cents);
+        case "stem":
+          return setStemBudget(tx, at, { cents: input.cents, period: input.period });
+        case "agent":
+          return setAgentBudget(tx, at, input.agentId, input.budget);
+        case "trigger":
+          return setTriggerBudget(tx, at, input.triggerId, input.budget);
+      }
+    }),
   );
 
-/** The workspace's limit per Job, for the Jobs whose agent and trigger set none; or an agent's own (null: the workspace's). */
+/**
+ * The workspace's limit per Job, for the Jobs whose agent and trigger set none; or an agent's or a
+ * trigger's own (null: inherited, the agent's else the workspace's).
+ */
 const setJobLimit = managerProcedure
   .use(notJob)
   .input(
     z.discriminatedUnion("scope", [
       z.object({ scope: z.literal("workspace"), cents: Cents }),
       z.object({ scope: z.literal("agent"), agentId: z.string(), cents: Cents.nullable() }),
+      z.object({ scope: z.literal("trigger"), triggerId: z.string(), cents: Cents.nullable() }),
     ]),
   )
   .handler(({ input, context }) =>
-    changing(context, (tx, at) => (input.scope === "workspace" ? writeJobLimit(tx, at, input.cents) : setAgentJobLimit(tx, at, input.agentId, input.cents))),
+    changing(context, (tx, at) => {
+      switch (input.scope) {
+        case "workspace":
+          return writeJobLimit(tx, at, input.cents);
+        case "agent":
+          return setAgentJobLimit(tx, at, input.agentId, input.cents);
+        case "trigger":
+          return setTriggerJobLimit(tx, at, input.triggerId, input.cents);
+      }
+    }),
   );
 
 /**
@@ -121,7 +145,11 @@ const setJobLimit = managerProcedure
 const pastJobLimit = memberProcedure
   .input(
     z.object({
-      subject: z.discriminatedUnion("scope", [z.object({ scope: z.literal("workspace") }), z.object({ scope: z.literal("agent"), agentId: z.string() })]),
+      subject: z.discriminatedUnion("scope", [
+        z.object({ scope: z.literal("workspace") }),
+        z.object({ scope: z.literal("agent"), agentId: z.string() }),
+        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+      ]),
       cents: Cents,
     }),
   )
