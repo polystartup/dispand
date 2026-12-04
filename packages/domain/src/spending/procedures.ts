@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { agents, BUDGET_PERIODS, runs } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs, triggers } from "../db/schema.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -242,8 +242,22 @@ const waits = memberProcedure
   .handler(async ({ input, context }) => {
     const who = await reader(context);
     const { subject } = input;
+    const workspaceId = context.access.workspaceId;
+    // Another person's Stem, or its trigger, isn't found, as the agent and trigger reads find them; a deleted trigger's budget outlives it.
+    const privateStem = (agentIds: SQL) =>
+      context.db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(agentIds, eq(agents.workspaceId, workspaceId), isNotNull(agents.builtIn), ne(agents.ownerId, who.id)));
+    if (subject.scope === "agent" && (await privateStem(eq(agents.id, subject.agentId))).length > 0)
+      throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    if (
+      subject.scope === "trigger" &&
+      (await privateStem(inArray(agents.id, context.db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId))))).length > 0
+    )
+      throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : subject.scope === "stem" ? who.id : undefined;
-    return whatWaits(context.db, context.access.workspaceId, { scope: subject.scope, id, period: "month" }, who);
+    return whatWaits(context.db, workspaceId, { scope: subject.scope, id, period: "month" }, who);
   });
 
 /** Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */

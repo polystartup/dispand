@@ -132,25 +132,29 @@ export async function whatWaits(
     when ${runs.cause}->>'kind' = 'consult' then 'consult'
     when ${runs.jobTriggerId} is not null then 'trigger'
     else 'started' end`;
+  const heldHere = and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by));
   const held = await db
     .select({ runId: runs.id, group, triggerId: runs.jobTriggerId, triggerName: runs.jobTriggerName, live: triggers.name })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
-    .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by)))
+    .where(heldHere)
     .groupBy(runs.id, triggers.name);
-  // When each visible Job last paused, from its `job.paused`.
-  const visible = held.filter((h) => h.group !== "other").map((h) => h.runId);
+  // When each held Job last paused, from its `job.paused`: only the visible ones' are read.
   const paused = new Map(
-    visible.length
-      ? (
-          await db
-            .select({ jobId: audit.jobId, at: max(audit.at) })
-            .from(audit)
-            .where(and(eq(audit.workspaceId, workspaceId), eq(audit.action, "job.paused"), inArray(audit.jobId, visible)))
-            .groupBy(audit.jobId)
-        ).map((r) => [r.jobId, r.at])
-      : [],
+    (
+      await db
+        .select({ jobId: audit.jobId, at: max(audit.at) })
+        .from(audit)
+        .where(
+          and(
+            eq(audit.workspaceId, workspaceId),
+            eq(audit.action, "job.paused"),
+            inArray(audit.jobId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere)),
+          ),
+        )
+        .groupBy(audit.jobId)
+    ).map((r) => [r.jobId, r.at]),
   );
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;

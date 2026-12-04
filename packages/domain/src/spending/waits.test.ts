@@ -144,6 +144,9 @@ test("what waits › an agent's, a trigger's and the reader's Stem's budget hold
   // Nothing waits at Mail's own budget, nor at the owner's Stem's.
   expect(await waits(owner, { scope: "trigger", triggerId: "trg_mail" })).toMatchObject({ started: null, triggers: [], other: { jobs: 0 } });
   expect(await waits(owner, { scope: "stem" })).toMatchObject({ started: null, other: { jobs: 0 } });
+  // Mia's Stem and its trigger aren't found by anyone else.
+  await expect(waits(owner, { scope: "agent", agentId: "stem_mia" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(waits(owner, { scope: "trigger", triggerId: "trg_mia" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await owner.db
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
