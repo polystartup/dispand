@@ -68,7 +68,9 @@ test("a cron no preset matches opens on Custom", () => {
 
 test("without `now`, the next runs count from the last change, not from when the panel opened", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   // Opened on Thursday 5 Nov 2026 at 09:59 in Paris, changed to every hour at 10:01.
   vi.setSystemTime(new Date("2026-11-05T08:59:00Z"));
   const { user } = setup({ systemClock: true });
