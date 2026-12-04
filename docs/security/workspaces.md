@@ -61,7 +61,11 @@
   holds now, naming none: in a workspace of two, that count tells a member whether the other
   person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, and no Stem's trigger has a row of its own
-  in the Budgets or Limits per Job tables.
+  in the Budgets or Limits per Job tables. Agents with `configure` read the same figures through
+  read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
+  person their Job runs for, except that only that person's own Stem is told their Stem apart: the
+  workspace reads any other agent's Job, so to it every Stem is another person's
+  (`spending/procedures.ts`, `reader`).
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   A shared job link allows inspection of an agent job and the messages committed to its transcript,

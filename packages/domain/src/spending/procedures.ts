@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { BUDGET_PERIODS } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs } from "../db/schema.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -39,11 +40,24 @@ const Rate = z.number().int().min(0).max(1_000_000_000_000);
 
 const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
 
-/** The person reading, and the runs they may read: another person's workflow runs and Assistant are theirs alone. */
-const reader = (context: InitialContext & Admitted) => ({
-  id: context.actorId,
-  readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
-});
+/** No person's id: whose Stem a Job reads as, when it isn't one. */
+const NO_ONE = "";
+
+/**
+ * The person reading, and the runs they may read: another person's workflow runs and Assistant are
+ * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
+ * the workspace reads any other agent's Job, so to it every Stem is another person's.
+ */
+async function reader(context: InitialContext & Admitted) {
+  const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
+  if (!context.job) return { id: context.actorId, readable };
+  const [agent] = await context.db
+    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(eq(runs.id, context.job.runId));
+  return { id: agent?.builtIn === "assistant" && agent.ownerId === context.actorId ? context.actorId : NO_ONE, readable };
+}
 
 /** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
 async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
@@ -66,18 +80,18 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
 
 /** This month by agent, Stem, harness and model, and every budget and limit per Job, under the visibility rule (`reads.ts`). */
-const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, reader(context), now(context)));
+const month = memberProcedure.handler(async ({ context }) => monthReads(context.db, context.access.workspaceId, await reader(context), now(context)));
 
 /** One agent's limits, for its page: another person's Stem isn't found (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  const read = await agentSpending(context.db, context.access.workspaceId, reader(context), input.agentId, now(context));
+  const read = await agentSpending(context.db, context.access.workspaceId, await reader(context), input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return read;
 });
 
 /** One trigger's limits, for its sheet: another person's Stem's trigger isn't found (`rows.ts`). */
 const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handler(async ({ input, context }) => {
-  const read = await triggerSpending(context.db, context.access.workspaceId, reader(context), input.triggerId, now(context));
+  const read = await triggerSpending(context.db, context.access.workspaceId, await reader(context), input.triggerId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return read;
 });
