@@ -289,11 +289,11 @@ test("every procedure called into a refused organization answers its refusal, bu
   const { runId } = await jobIdentity(s.a);
   const step = await jobStepOf(s.owner.db, runId);
   // A fixed test chart: no input reaches it.
-  const chart = "<svg/>";
+  const chartHtml = "<svg/>";
   await s.owner.db.insert(messages).values({ id: "msg_refused", runId, stepRunId: step.id, role: "assistant", text: "Here." });
   await s.owner.db
     .insert(artifacts)
-    .values({ id: "art_refused", runId, stepRunId: step.id, messageId: "msg_refused", title: "Chart", format: "svg", code: chart });
+    .values({ id: "art_refused", runId, stepRunId: step.id, messageId: "msg_refused", title: "Chart", format: "svg", code: chartHtml });
   const scope = { organizationId: s.a.organizationId, workspaceId: s.a.workspaceId };
   // One for a new account (Grace), one addressed to the owner who calls.
   const { token } = await call(router.workspace.invite, { ...scope, email: "grace@example.com", role: "member" }, { context: s.a });
