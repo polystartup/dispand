@@ -33,6 +33,8 @@ async function setup(script: Script[]) {
   );
   const { runnerId } = await runnerWithClis(context);
   const cli = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  // The test endpoint doesn't charge: what these tests read is never held at Stem's budget, however long the tools' texts grow.
+  await call(router.spending.setPrice, { harnessId: cloud.id, model: "m-large", price: { free: true } }, { context });
   const assistant = await call(router.agents.ensureAssistant, { harnessId: cloud.id }, { context });
   const until = async (runId: string, status: string) => expect((await runEnded(engine, runId)).status).toBe(status);
   /** Sends the Assistant one message, in a new conversation, and waits for its model's `turns` calls. */

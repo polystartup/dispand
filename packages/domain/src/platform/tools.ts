@@ -165,7 +165,9 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   const applying = { scope: "trigger" as const, triggerId, name: null, budget };
   const row = await budgetRow(app.db, job.workspaceId, applying, (await limitsOf(app.db, job.workspaceId)).timeZone, now);
   if (!row.reached) return { budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
-  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), { id: job.ownerId, readable: readableRun({ db: app.db, ownerId: job.ownerId }) });
+  // The person the proposal goes to: only what they may read is counted.
+  const person = job.ownerId;
+  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), { id: person, readable: readableRun({ db: app.db, ownerId: person }) });
   return {
     budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },
   };
@@ -187,6 +189,19 @@ async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readab
       ),
     );
   return row?.n ?? 0;
+}
+
+/**
+ * An agent's deletion: refused for the Job's own agent, whose deletion would stop the Job in the
+ * middle of its call. Its paused Jobs stop with it: the person reads how many, among the runs they may read.
+ */
+async function deletedAgentHolds(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
+  const agentId = (input as { id: string }).id;
+  if (agentId === job.agentId) return "An agent can't delete itself: the owner deletes it on its page";
+  // The person the proposal goes to.
+  const person = job.ownerId;
+  const paused = await pausedJobsOf(app.db, job.workspaceId, agentId, readableRun({ db: app.db, ownerId: person }));
+  return paused > 0 ? { pausedJobs: paused } : undefined;
 }
 
 /** The tables of these rows; `null` for each id that isn't a row of the workspace's. */
@@ -257,9 +272,10 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 }
 
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
-/** What every spending read says of its figures. */
+/** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
   "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
+const SPENDING_SAME = "Figures as spending_month says. Only reads.";
 
 /** The id of what a create returned: its view's `id`. */
 const idOf = (output: unknown): string | null => {
@@ -509,16 +525,16 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "spending.agent",
     "configure",
-    `Gives one agent's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or the workspace's; and the other budgets on its work. ${SPENDING}`,
+    `Gives one agent's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or the workspace's; and the other budgets on its work. ${SPENDING_SAME}`,
     { tables: none },
   ),
   tool(
     "spending.trigger",
     "configure",
-    `Gives one trigger's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or what it inherits; and the other budgets on its work. ${SPENDING}`,
+    `Gives one trigger's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or what it inherits; and the other budgets on its work. ${SPENDING_SAME}`,
     { tables: none },
   ),
-  tool("spending.job", "configure", `Gives what one Job spent so far, and the limit per Job it runs under (null: none). ${SPENDING}`, { tables: none }),
+  tool("spending.job", "configure", `Gives what one Job spent so far, and the limit per Job it runs under (null: none). ${SPENDING_SAME}`, { tables: none }),
   tool("agents.setToolPermission", "configure", `Sets one action of an agent's tool to run without asking, ask before use, or be off. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
@@ -628,13 +644,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     {
       tables: none,
       grant: true,
-      // Its own deletion would stop the Job in the middle of its call. Its paused Jobs stop with it: the person reads how many.
-      shown: async (app, job, input) => {
-        const agentId = (input as { id: string }).id;
-        if (agentId === job.agentId) return "An agent can't delete itself: the owner deletes it on its page";
-        const paused = await pausedJobsOf(app.db, job.workspaceId, agentId, readableRun({ db: app.db, ownerId: job.ownerId }));
-        return paused > 0 ? { pausedJobs: paused } : undefined;
-      },
+      shown: deletedAgentHolds,
     },
   ),
   tool("agents.update", "configure", `Changes an agent: give every field, as agents_get shows them. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),

@@ -90,8 +90,8 @@ async function manages(db: Db | Tx, place: Place, personId: string): Promise<boo
   return role === "owner" || role === "manager";
 }
 
-/** Refuses a change: its words, for the agent. */
-const refused = (text: string) => new ORPCError("CONFLICT", { message: text });
+/** A change refused at apply: its words, for the agent, as a tool's result. */
+class Refusal extends Error {}
 
 /** What a change's `before` reads when it no longer is the setting. */
 const moved = (before: unknown) => `It is ${JSON.stringify(before)} now: propose it again with before: ${JSON.stringify(before)}`;
@@ -104,13 +104,15 @@ type Input = { change: Record<string, unknown>; before: unknown };
  * Stem's person couldn't make it, or when `before` isn't the setting now.
  */
 async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Input): Promise<unknown> {
-  if (!(await manages(app.db, await placeOfRun(app.db, job.runId), job.ownerId))) return NOT_MANAGER;
+  // The person the proposal goes to, who approves it as their own change.
+  const person = job.ownerId;
+  if (!(await manages(app.db, await placeOfRun(app.db, job.runId), person))) return NOT_MANAGER;
   let made: Change;
   // The write itself, undone: it reads the before and refuses what applying would, with the same code.
   // shortcut: `dispand.audit.rows` counts the undone `budget.set` row, as for any write rolled back; count after commit if it matters.
   try {
     await KINDS[name].write(
-      { ...app, at: { workspaceId: job.workspaceId, by: job.ownerId }, check: (_tx, change) => Promise.reject(new Undone(change)) },
+      { ...app, at: { workspaceId: job.workspaceId, by: person }, check: (_tx, change) => Promise.reject(new Undone(change)) },
       input.change,
       app.now?.() ?? new Date(),
     );
@@ -123,7 +125,7 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
   if (canonical(made.before) !== canonical(input.before)) return moved(made.before);
   if (made.setting === "price") return { ...(await endpointOf(app.db, made.harnessId)) };
   const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : null;
-  const pauses = await pausesOf(app.db, job, made);
+  const pauses = await pausesOf(app.db, job.workspaceId, person, made);
   return { ...(named ? { name: named } : {}), ...(pauses ? { pauses } : {}) };
 }
 
@@ -139,8 +141,8 @@ async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
 }
 
 /** What a lowered limit would pause now: the running Jobs past a limit per Job, or a budget's work once its spend reaches it. */
-async function pausesOf(db: Db, job: JobIdentity, made: Change): Promise<{ jobs: number } | { spentMicros: number; resetsAt: Date } | null> {
-  const readable = readableRun({ db, ownerId: job.ownerId });
+async function pausesOf(db: Db, workspaceId: string, person: string, made: Change): Promise<{ jobs: number } | { spentMicros: number; resetsAt: Date } | null> {
+  const readable = readableRun({ db, ownerId: person });
   switch (made.setting) {
     case "jobLimit":
     case "agentJobLimit":
@@ -152,7 +154,7 @@ async function pausesOf(db: Db, job: JobIdentity, made: Change): Promise<{ jobs:
           : made.setting === "agentJobLimit"
             ? { scope: "agent" as const, agentId: made.agentId }
             : { scope: "trigger" as const, triggerId: made.triggerId };
-      const jobs = await jobsPast(db, job.workspaceId, subject, made.after, readable);
+      const jobs = await jobsPast(db, workspaceId, subject, made.after, readable);
       return jobs > 0 ? { jobs } : null;
     }
     case "budget":
@@ -165,8 +167,8 @@ async function pausesOf(db: Db, job: JobIdentity, made: Change): Promise<{ jobs:
           : made.setting === "agentBudget"
             ? { scope: "agent" as const, agentId: made.agentId }
             : { scope: "trigger" as const, triggerId: made.triggerId, name: made.triggerName };
-      const { timeZone } = await limitsOf(db, job.workspaceId);
-      const row = await budgetRow(db, job.workspaceId, { ...subject, budget: made.after }, timeZone, new Date());
+      const { timeZone } = await limitsOf(db, workspaceId);
+      const row = await budgetRow(db, workspaceId, { ...subject, budget: made.after }, timeZone, new Date());
       return row.reached ? { spentMicros: row.spend.estimatedMicros + row.spend.subscriptionMicros, resetsAt: row.resetsAt } : null;
     }
     default:
@@ -189,23 +191,29 @@ async function applied(
   const approvedBy = approved?.by;
   if (!approvedBy || !(await isTheirStem(app.db, job.runId, approvedBy))) return { ok: false, error: NOT_THEIRS };
   const place = await placeOfRun(app.db, job.runId);
-  const change = await KINDS[name].write(
-    {
-      ...app,
-      at: { workspaceId: job.workspaceId, by: approvedBy, via: "stem" },
-      check: async (tx, made) => {
-        if (!(await manages(tx, place, approvedBy))) throw refused(NOT_MANAGER);
-        if (canonical(made.before) !== canonical(input.before)) throw refused(moved(made.before));
-        if (
-          made.setting === "price" &&
-          (await endpointOf(tx, made.harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint
-        )
-          throw refused(MOVED_ENDPOINT);
+  let change: Change;
+  try {
+    change = await KINDS[name].write(
+      {
+        ...app,
+        at: { workspaceId: job.workspaceId, by: approvedBy, via: "stem" },
+        check: async (tx, made) => {
+          if (!(await manages(tx, place, approvedBy))) throw new Refusal(NOT_MANAGER);
+          if (canonical(made.before) !== canonical(input.before)) throw new Refusal(moved(made.before));
+          if (
+            made.setting === "price" &&
+            (await endpointOf(tx, made.harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint
+          )
+            throw new Refusal(MOVED_ENDPOINT);
+        },
       },
-    },
-    input.change,
-    app.now?.() ?? new Date(),
-  );
+      input.change,
+      app.now?.() ?? new Date(),
+    );
+  } catch (err) {
+    if (err instanceof Refusal) return { ok: false, error: err.message };
+    throw err;
+  }
   return { ok: true, output: change };
 }
 
@@ -217,7 +225,7 @@ export const STEM_SPENDING: PlatformTool[] = (Object.keys(KINDS) as Name[]).map(
   name,
   bundle: "configure",
   available: (rights) => rights.assistant === true && rights.bundles.includes("configure"),
-  description: `${KINDS[name].description} Only your person approves it, and only while they manage the workspace: list it first in a proposal (propose), ask with request_approval, then apply it.`,
+  description: `${KINDS[name].description} Propose it for your person to approve while they manage the workspace.`,
   input: KINDS[name].input,
   tables: none,
   grant: true,
