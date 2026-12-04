@@ -4,7 +4,7 @@ import { harnesses } from "../db/schema.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
 import type { CloudKind } from "./model.ts";
 
-export { CLOUD_KINDS, type CloudKind } from "./model.ts";
+export type { CloudKind } from "./model.ts";
 
 /** What a cloud session needs from its harness, without the key. */
 export type CloudHarnessConfig = {
