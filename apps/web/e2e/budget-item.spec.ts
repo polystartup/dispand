@@ -50,6 +50,8 @@ test("a Job paused by its agent's budget goes on once the item a push opens is t
       instructions: "File it.",
       config: { kind: "manual", placement: "button" },
     });
+    // Its trigger's own budget, with room: the item lists it among the other limits on its work.
+    await rpc(page, "spending/setBudget", { scope: "trigger", triggerId: trigger.id, budget: { period: "day", cents: 500 } });
     model.script(() => ({ text: "Filed." }));
     const { runId } = await rpc<{ runId: string }>(page, "jobs/start", { triggerId: trigger.id });
     // Held before its first call: its agent's budget opens one item, the one its push opens.
@@ -69,6 +71,7 @@ test("a Job paused by its agent's budget goes on once the item a push opens is t
     await hydrated(page);
     const card = page.getByRole("article", { name: "Notice: Budget clerk reached its daily budget" });
     await expect(card).toBeInViewport();
+    await expect(card.getByRole("listitem").filter({ hasText: /^File it \(a trigger\): \$0\.00 of \$5\.00 today · resets at midnight/ })).toBeVisible();
     expect((await new AxeBuilder({ page }).include(`#item-${item!.id}`).withTags(WCAG).analyze()).violations).toEqual([]);
     await shoot(page, "budget-item-phone");
 

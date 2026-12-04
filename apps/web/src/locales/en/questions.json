@@ -599,12 +599,40 @@
     "topUpFailed": "Couldn't let it spend more. Try again.",
     "waitFailed": "Couldn't save your choice. Try again.",
     "done": {
+      "toppedUpWaits": {
+        "day": "Let it spend {{amount}} more today. Some of its work still waits.",
+        "month": "Let it spend {{amount}} more this month. Some of its work still waits."
+      },
+      "toppedUpHeld": { "day": "Let it spend {{amount}} more today. {{still}}", "month": "Let it spend {{amount}} more this month. {{still}}" },
       "toppedUp": { "day": "Let it spend {{amount}} more today. Its work goes on.", "month": "Let it spend {{amount}} more this month. Its work goes on." },
       "waited": { "day": "Its work waits until midnight.", "month": "Its work waits until {{date}}." }
     },
     "mute": "Don't tell me again this month",
     "muted": "Not told again this month",
     "reopened": { "chat": "A chat has been paused since {{time}}.", "job": "A Job has been paused since {{time}}." },
+    "others": {
+      "title": "Also limited by:",
+      "workspace": "This workspace",
+      "stem": "Your Stem",
+      "trigger": "{{name}} (a trigger)",
+      "another": "Another limit",
+      "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
+      "reached": { "day": "{{name}}: reached · pauses until midnight{{zone}}", "month": "{{name}}: reached · pauses until {{date}}" },
+      "period": { "day": "today", "month": "this month" }
+    },
+    "still": {
+      "day_one": "Its work still waits: {{list}} is reached too, until midnight{{zone}}.",
+      "day_other": "Its work still waits: {{list}} are reached too, until midnight{{zone}}.",
+      "month_one": "Its work still waits: {{list}} is reached too, until {{date}}.",
+      "month_other": "Its work still waits: {{list}} are reached too, until {{date}}.",
+      "names": {
+        "workspace": "the workspace budget",
+        "agent": "{{name}}'s budget",
+        "trigger": "{{name}}'s budget",
+        "stem": "your Stem's budget"
+      }
+    },
+    "topTrigger": "Spending most: {{name}} ({{amount}})",
     "told": "{{name}} has been told.",
     "chose": {
       "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },

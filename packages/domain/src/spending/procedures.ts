@@ -2,14 +2,15 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import { z } from "zod";
-import { agents, BUDGET_PERIODS, triggers } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs, stepRuns, triggers } from "../db/schema.ts";
+import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { privateViewer, readableRun } from "../workspace/access.ts";
-import type { HeldBy } from "./audit.ts";
+import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
@@ -363,7 +364,11 @@ const dropItems = managerProcedure
     return { items };
   });
 
-/** Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */
+/**
+ * Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period
+ * only, then lets go on what it no longer holds (`spending/items.ts`); and says whether any of what
+ * it held still waits, another limit holding it (`stillWaits`).
+ */
 const topUp = managerProcedure
   .use(notJob)
   .input(
@@ -380,9 +385,24 @@ const topUp = managerProcedure
   )
   .handler(async ({ input, context }) => {
     const at = { workspaceId: context.access.workspaceId, by: context.actorId };
+    let held: string[] = [];
     const release = await context.db.transaction(async (tx) => {
       // A trigger's budget outlives its trigger's name: its row is found by id.
       const subject = input.subject.scope === "trigger" ? { ...input.subject, name: null } : input.subject;
+      // The steps this budget holds now, to tell afterwards whether any still waits.
+      const by: Exclude<HeldBy, { scope: "job" }> =
+        subject.scope === "workspace"
+          ? { scope: "workspace", period: "month" }
+          : { scope: subject.scope, id: subject.scope === "agent" ? subject.agentId : subject.triggerId, period: "day" };
+      held = (
+        await tx
+          .select({ id: stepRuns.id })
+          .from(stepRuns)
+          .innerJoin(runs, eq(runs.id, stepRuns.runId))
+          .where(and(eq(runs.workspaceId, at.workspaceId), activeRun, heldByMark(by)))
+          // Enough to tell whether its work still waits.
+          .limit(MAX_IDS)
+      ).map((r) => r.id);
       const done = await topUpBudget(tx, at, subject, input.cents, { now: now(context), ...(input.questionId ? { questionId: input.questionId } : {}) });
       if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
       if (done === "notPending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
@@ -391,6 +411,16 @@ const topUp = managerProcedure
     await release();
     // Its item closed with it: the streams count again.
     context.engine.questionChanged(at.workspaceId);
+    // Whether any of what it held still waits, another limit holding it (counted, never named).
+    const [waits] = held.length
+      ? await context.db
+          .select({ id: stepRuns.id })
+          .from(stepRuns)
+          .innerJoin(runs, eq(runs.id, stepRuns.runId))
+          .where(and(inArray(stepRuns.id, held), activeRun, sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
+          .limit(1)
+      : [];
+    return { stillWaits: !!waits };
   });
 
 export const spending = {

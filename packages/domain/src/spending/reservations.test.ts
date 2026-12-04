@@ -335,3 +335,19 @@ test("job limit › in a workflow run, each agent step has its own limit, and th
   expect(await gate(context, first, 1, "cloud_1")).toEqual({ kind: "held", hold: "jobLimit", need: 1 });
   expect((await gate(context, "step_second", 1, "cloud_1")).kind).toBe("go");
 });
+
+test("budget › a top-up says whether what it held still waits, as the release left it", async () => {
+  // $10 per million tokens: each call costs $1; a $3 budget holds the Job before its fourth.
+  const { context, agent } = await workspace(10, 300);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 10_000 }, { context });
+  const model = fakeModel(paid, paid, paid, paid, paid, paid, say("Done."));
+  const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
+  await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("budget"));
+  await engine.idle();
+  // $0.10 more can't hold its next call (its worst case is its 16,000-token cap, $0.16, and its input): it still waits.
+  expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 10 }, { context: withEngine })).toEqual({ stillWaits: true });
+  expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("budget");
+  // $20 more lets it go on.
+  expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 2000 }, { context: withEngine })).toEqual({ stillWaits: false });
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+});

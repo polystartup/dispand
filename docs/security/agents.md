@@ -333,8 +333,9 @@
   more than any agent given those bundles: its writes that grant go through proposals.
 - **The server calls no address an agent chose before a person approved it, and an agent
   never handles a tool's credentials.** An agent adds a tool only as a proposal item:
-  `tools.add` (a name, a URL and a transport, nothing else; a URL with credentials or any
-  header is refused when proposed), or `tools.addFromCatalog` (a catalog entry's id and a name:
+  `tools.add` (a name, a URL and a transport, nothing else; a URL with credentials (a user
+  name and password, or a query parameter holding a secret) or any header is refused when
+  proposed), or `tools.addFromCatalog` (a catalog entry's id and a name:
   the entry's own address, with no header value; a runner entry is refused when proposed).
   Making the proposal fetches nothing: the address is first contacted, to list its actions,
   when the approved call runs. The owner reads the address whole with the host set apart (a

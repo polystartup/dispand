@@ -108,7 +108,7 @@ test("a reached budget's item tells its amount by kind, what the next call could
 });
 
 test("a manager tops it up for this period only, prefilled with a quarter of its limit rounded up to a dollar, and hears what it did", async () => {
-  fake.spending.topUp.mockResolvedValue(undefined);
+  fake.spending.topUp.mockResolvedValue({ stillWaits: false });
   const onDone = vi.fn();
   show(notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" })), onDone);
   const item = screen.getByRole("article", { name: "Notice: Mail triage reached its daily budget" });
@@ -181,4 +181,73 @@ test("an item opened again for a person's own work says what paused and since wh
   show(notice(reached({ reopened: { kind: "chat", since: "2026-12-04T15:00:00.000Z" } })));
   const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
   expect(within(item).getByText(/^A chat has been paused since .+\.$/)).toBeTruthy();
+});
+
+test("an open item lists its other limits and the trigger spending most, and says before a top-up what still holds its work", async () => {
+  fake.spending.topUp.mockResolvedValue({ stillWaits: true });
+  const onDone = vi.fn();
+  show(
+    {
+      ...notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" })),
+      others: [
+        {
+          scope: "workspace",
+          period: "month",
+          limitMicros: 10_000_000,
+          leftMicros: 0,
+          reached: true,
+          resetsAt: new Date("2027-01-01T00:00:00.000Z"),
+        },
+        {
+          scope: "trigger",
+          triggerId: "trg_mail",
+          name: "New mail",
+          deleted: false,
+          period: "day",
+          limitMicros: 5_000_000,
+          leftMicros: 1_900_000,
+          reached: false,
+          resetsAt: new Date("2026-12-05T00:00:00.000Z"),
+        },
+        { scope: "another" },
+      ],
+      topTrigger: { name: "New mail", deleted: false, spentMicros: 3_100_000 },
+    },
+    onDone,
+  );
+  const item = screen.getByRole("article", { name: "Notice: Mail triage reached its daily budget" });
+  expect(within(item).getByText("Spending most: New mail ($3.10)")).toBeTruthy();
+  expect(within(item).getByText("Also limited by:")).toBeTruthy();
+  expect(
+    within(item)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["This workspace: reached · pauses until January 1", "New mail (a trigger): $3.10 of $5.00 today · resets at midnight", "Another limit"]);
+  const still = "Its work still waits: the workspace budget is reached too, until January 1.";
+  const button = within(item).getByRole("button", { name: "Let it spend $3 more today" });
+  expect(button.getAttribute("aria-describedby")).toBe(within(item).getByText(still).id);
+  await userEvent.click(button);
+  expect(onDone).toHaveBeenCalledWith(`Let it spend $3 more today. ${still}`);
+});
+
+test("a workspace's item lists a spent agent budget among its other limits, but never says its work still waits on it", () => {
+  show({
+    ...notice(reached()),
+    others: [
+      {
+        scope: "agent",
+        agentId: "agent_mail",
+        name: "Mail triage",
+        period: "day",
+        limitMicros: 1_000_000,
+        leftMicros: 0,
+        reached: true,
+        resetsAt: new Date("2026-12-05T00:00:00.000Z"),
+      },
+    ],
+    topTrigger: null,
+  });
+  const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
+  expect(within(item).getByRole("listitem").textContent).toMatch(/^Mail triage: reached · pauses until midnight/);
+  expect(within(item).queryByText(/^Its work still waits/)).toBeNull();
 });

@@ -260,7 +260,7 @@ test("after an action on a notice, its result is a polite status and focus moves
     .mockResolvedValueOnce([mail(false), invoices(false)])
     .mockResolvedValueOnce([invoices(false), mail(true)])
     .mockResolvedValue([invoices(true), mail(true)]);
-  fake.spending.topUp.mockResolvedValue(undefined);
+  fake.spending.topUp.mockResolvedValue({ stillWaits: false });
   fake.questions.acknowledge.mockResolvedValue(undefined);
   const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
   render(

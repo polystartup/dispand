@@ -1,7 +1,22 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, spendingLimits, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  modelPrices,
+  pollItems,
+  questions,
+  runs,
+  spending,
+  spendingCalls,
+  spendingLimits,
+  stepRuns,
+  triggers,
+  user,
+  workspaceMembers,
+} from "../db/schema.ts";
+
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -614,6 +629,70 @@ test("a Stem's item its reset closes is told in the Audit by the stem actor, nam
       .where(eq(audit.action, "budget.answered")),
   ).toEqual([{ actor: { type: "stem" }, ownerId: null, resourceId: null, details: { scope: "stem", period: "day", answer: "reset" } }]);
   expect(await owner.db.select({ id: audit.id }).from(audit).where(eq(audit.action, "question.answered"))).toEqual([]);
+});
+
+test("an open item lists every other limit on its work, the reached ones among them, and the trigger spending most, never a Stem's", async () => {
+  const context = await ownerContext();
+  await personContext(context, "pat", "member");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { agent, spend } = await spender(context);
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(10);
+  // Its Job held at the agent's budget (not its limit per Job), whose next call the workspace's has no room for either.
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 100_000 }, { context });
+  await context.db
+    .update(stepRuns)
+    .set({ harnessId: agent.harnessId, pendingAction: { paused: "budget", need: 720_000, by: { scope: "agent", id: agent.id, period: "day" } } as never })
+    .where(eq(stepRuns.id, "step_1"));
+  await reach(context, { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } });
+  await reach(context, workspaceBudget(1000));
+  await context.db.insert(triggers).values({
+    id: "trg_mail",
+    ownerId: context.ownerId,
+    agentId: agent.id,
+    kind: "poll",
+    name: "New mail",
+    config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
+  } as never);
+  const ledger = (id: string, micros: number, over: Partial<typeof spendingCalls.$inferInsert>) => ({
+    id,
+    workspaceId: context.workspaceId,
+    at: new Date(),
+    runId: "run_gone",
+    stepRunId: "step_gone",
+    model: "m",
+    inputTokens: 1,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    cacheWrite1hTokens: 0,
+    outputTokens: 1,
+    costMicros: micros,
+    ...over,
+  });
+  await context.db.insert(spendingCalls).values([
+    ledger("c_mail", 3_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "New mail" }),
+    // Its Jobs before a rename kept the old name: one trigger, $5 in all, ahead of another's $4.
+    ledger("c_mail_before", 2_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "Old mail" }),
+    ledger("c_digest", 4_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_digest", triggerName: "Digest" }),
+    // A person's Stem's trigger spent more: no one else may see it.
+    ledger("c_stem", 6_000_000, { agentId: "stem_pat", agentName: "Stem", personId: "pat", stem: true, triggerId: "trg_pat", triggerName: "Pat's mail" }),
+  ]);
+
+  const items = await reachedItems(context);
+  const byScope = (scope: string) => items.find((i) => i.notice.notice === "reached" && i.notice.scope === scope)!;
+  expect(byScope("agent")).toMatchObject({
+    others: [{ scope: "workspace", period: "month", reached: true, limitMicros: 10_000_000, leftMicros: 0 }],
+    topTrigger: { name: "New mail", deleted: false, spentMicros: 5_000_000 },
+  });
+  expect(byScope("workspace")).toMatchObject({
+    others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true }],
+    topTrigger: { name: "New mail" },
+  });
+  expect(JSON.stringify(items)).not.toContain("Pat's mail");
+  // Answered, it says only what it was.
+  await call(router.questions.acknowledge, { questionId: byScope("agent").id }, { context });
+  const answered = (await reachedItems(context)).find((i) => i.notice.notice === "reached" && i.notice.scope === "agent");
+  expect(answered).not.toHaveProperty("others");
 });
 
 test("a raise still at or below the spend closes the item and opens no other: its pause is its setter's decision", async () => {
