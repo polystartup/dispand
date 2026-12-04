@@ -589,7 +589,10 @@ const closedBy = (workspaceId: string, id: string, p: ReachedPayload, decision: 
  */
 export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new Date()): Promise<number> {
   let closed = 0;
-  for (const q of (await pendingOf(db, workspaceId, "reached")).filter(isNotice)) {
+  // Their spending rows locked in the gate's order (the workspace's, then agents', triggers', Stems'),
+  // as a call being recorded locks them, in a budget's write that may lock several.
+  const rank = (q: NoticeRow) => ["workspace", "agent", "trigger", "stem"].indexOf((q.payload as ReachedPayload).scope);
+  for (const q of (await pendingOf(db, workspaceId, "reached")).filter(isNotice).sort((a, b) => rank(a) - rank(b))) {
     const p = q.payload as ReachedPayload;
     const [row] = await db.select({ end: spending.periodEnd }).from(spending).where(eq(spending.id, q.spendingId!));
     const end = row?.end ?? new Date(p.end);
