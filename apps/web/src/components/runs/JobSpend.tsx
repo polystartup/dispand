@@ -23,10 +23,10 @@ function useResetWords() {
  * What holds work, as lines: one "Paused: …" line per limit, then, unless a call needs more than a
  * whole budget (its line says so), `goesOn` with when (`reset`, the latest of the budgets holding it)
  * or, held only at its limit per Job, with none; and whom that budget's Inbox item went to, and
- * `until` when they chose to wait.
+ * whether they chose to wait, in the Inbox item's own words (`questions:budget.told`, `.chose`).
  */
 export function useHoldLines() {
-  const { t } = useTranslation("runs");
+  const { t } = useTranslation(["runs", "questions"]);
   const format = useFormat();
   const resetWords = useResetWords();
   const resetDate = useResetDate();
@@ -47,9 +47,13 @@ export function useHoldLines() {
           ? {
               reset: resetWords(last, zone),
               told: last.told?.name ? { person: last.told.name, waited: last.told.waited } : null,
-              until: last.period === "month" ? t("until.date", { date: resetDate(last.resetsAt, zone) }) : t("until.midnight"),
+              said: !last.told?.name
+                ? ""
+                : last.told.waited
+                  ? t(`questions:budget.chose.waited.${last.period}`, { name: last.told.name, date: resetDate(last.resetsAt, zone) })
+                  : t("questions:budget.told", { name: last.told.name }),
             }
-          : { reset: null, told: null, until: "" },
+          : { reset: null, told: null, said: "" },
     };
   };
 }
@@ -62,11 +66,11 @@ export function useGoesOn() {
     goesOn: NonNullable<ReturnType<ReturnType<typeof useHoldLines>>["goesOn"]>,
     manages: boolean,
   ) => {
-    const { reset, told, until } = goesOn;
+    const { reset, told, said } = goesOn;
     if (!reset) return what === "chat:budgetPaused" ? null : t(`${what}.jobLimit`);
     if (manages) return t(`${what}.manager`, { reset });
     if (!told) return t(`${what}.member`, { reset });
-    return t(`${what}.${told.waited ? "memberWaited" : "memberTold"}`, { reset, person: told.person, until });
+    return `${t(`${what}.memberPerson`, { reset, person: told.person })} ${said}`;
   };
 }
 

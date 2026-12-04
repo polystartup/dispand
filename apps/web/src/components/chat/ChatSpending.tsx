@@ -92,7 +92,7 @@ function topUpOf(holds: Hold[]): Budget | null {
  * prefilled with a quarter of its amount rounded up to a dollar, naming what else it lets go on.
  */
 function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
-  const { t, i18n } = useTranslation("chat");
+  const { t, i18n } = useTranslation(["chat", "questions"]);
   const format = useFormat();
   const id = useId();
   const [text, setText] = useState(() => amountText(Math.ceil(hold.cents / 4 / 100) * 100 || 100, i18n.language));
@@ -110,16 +110,14 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
       }),
     onSuccess: onDone,
   });
-  // What else goes on: this chat aside.
-  const w = hold.waiting;
+  // What else goes on, in the budget item's counts: this chat aside.
+  const w = hold.waiting && { ...hold.waiting, chats: hold.waiting.chats - 1 };
   const parts = w
-    ? [
-        w.jobs + w.consults + w.workflowRuns && t("topUp.jobs", { count: w.jobs + w.consults + w.workflowRuns }),
-        w.chats - 1 > 0 && t("topUp.chats", { count: w.chats - 1 }),
-        w.pollItems + w.tableChanges && t("topUp.items", { count: w.pollItems + w.tableChanges }),
-      ].filter((p): p is string => !!p)
+    ? (["jobs", "chats", "consults", "workflowRuns", "pollItems", "tableChanges"] as const)
+        .filter((k) => w[k] > 0)
+        .map((k) => t(`questions:budget.count.${k}`, { count: w[k] }))
     : [];
-  const list = new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(parts);
+  const list = format.list(parts);
   const amount = cents === null ? "" : format.money.limit(cents);
   return (
     <form
@@ -131,16 +129,16 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
     >
       <div className="flex flex-col gap-1">
         <label htmlFor={id} className="text-[13px] font-medium">
-          {t(`topUp.label_${hold.period}`)}
+          {t(`questions:budget.topUpLabel.${hold.period}`)}
         </label>
         <MoneyInput id={id} value={text} onChange={setText} aria-invalid={cents === null || cents === 0} />
       </div>
       <Button type="submit" className="w-full sm:w-auto" disabled={!cents || top.isPending}>
-        {parts.length ? t(`topUp.releases_${hold.period}`, { amount, list }) : t(`topUp.button_${hold.period}`, { amount })}
+        {parts.length ? t(`topUp.releases_${hold.period}`, { amount, list }) : t(`questions:budget.topUp.${hold.period}`, { amount })}
       </Button>
       {top.error && (
         <p role="alert" className="w-full text-[13px] text-danger">
-          {top.error.message}
+          {t("questions:budget.topUpFailed")}
         </p>
       )}
     </form>

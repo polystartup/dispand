@@ -124,7 +124,7 @@ test("a manager tops up the budget holding the chat, naming what else goes on, a
   expect((field as HTMLInputElement).value).toBe("3");
   fireEvent.change(field, { target: { value: "10" } });
   fake.spending.job.mockResolvedValue(read());
-  fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today: 3 Jobs and 23 items go on too" }));
+  fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today: 3 Jobs, 20 items, and 3 table changes go on too" }));
   await vi.waitFor(() => expect(fake.spending.topUp).toHaveBeenCalledWith({ subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000 }));
   // Read again: no longer paused, the notice goes.
   await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());

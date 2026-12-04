@@ -138,7 +138,7 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   expect(await told()).toEqual([null, { name: owner$!.name, waited: false }]);
   await owner.db
     .update(questions)
-    .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never })
+    .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never, answeredBy: { type: "user", userId: owner.ownerId } })
     .where(eq(questions.id, "q_reached"));
   expect(await told()).toEqual([null, { name: owner$!.name, waited: true }]);
   // A next call bigger than Writer's whole day: no reset lets it go.
