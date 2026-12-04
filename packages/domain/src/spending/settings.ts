@@ -342,7 +342,7 @@ export async function cloudHarness(db: Db | Tx, workspaceId: string, id: string)
 }
 
 /** The price `model` has on `harnessId` as a manager set it, or null for the list price. */
-export async function setPriceOf(tx: Db | Tx, harnessId: string, model: string): Promise<ModelPrice> {
+async function setPriceOf(tx: Db | Tx, harnessId: string, model: string): Promise<ModelPrice> {
   const [row] = await tx
     .select()
     .from(modelPrices)
