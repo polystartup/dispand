@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { rpc } from "./fixtures.ts";
+import { rpc, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -56,5 +56,41 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
     }
   } finally {
     await rpc(page, "spending/setBudget", { scope: "workspace", cents: before.budget?.cents ?? null });
+  }
+});
+
+type Rates = { input: number; output: number; cacheRead: number; cacheWrite: number };
+type HarnessPrices = { id: string; name: string; models: { model: string; rates: Rates; set: boolean; free: boolean }[] }[];
+
+// Writer's harness, an OpenAI-compatible endpoint the shared workspace keeps: what this spec sets, it puts back.
+test("a manager sets a model's prices under Prices", async ({ page }) => {
+  const { harnessId } = await writer(page);
+  const harness = (await rpc<HarnessPrices>(page, "spending/prices")).find((h) => h.id === harnessId)!;
+  const before = harness.models[0]!;
+  try {
+    await page.goto("/settings/spending");
+    await hydrated(page);
+    const prices = page.getByRole("table", { name: `Prices on ${harness.name}` });
+    await prices.getByRole("button", { name: new RegExp(`^(Set|Edit) the prices of ${before.model} on `) }).click();
+    const dialog = page.getByRole("dialog", { name: `Prices of ${before.model}, per million tokens` });
+    await dialog.getByRole("radio", { name: "Its own prices" }).click();
+    for (const [name, value] of [
+      ["Input", "3"],
+      ["Output", "15"],
+      ["Cache read", "0.30"],
+      ["Cache write", "3.75"],
+    ] as const)
+      await dialog.getByRole("textbox", { name }).fill(value);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(prices.getByRole("row", { name: new RegExp(`^${before.model}`) }).getByRole("cell")).toHaveText(["$3", "$15", "$0.30", "$3.75", "Edit"]);
+    const saved = (await rpc<HarnessPrices>(page, "spending/prices")).find((h) => h.id === harnessId)!.models.find((m) => m.model === before.model)!;
+    expect(saved.rates).toEqual({ input: 3_000_000, output: 15_000_000, cacheRead: 300_000, cacheWrite: 3_750_000 });
+  } finally {
+    await rpc(page, "spending/setPrice", {
+      harnessId,
+      model: before.model,
+      price: before.free ? { free: true } : before.set ? before.rates : null,
+    });
   }
 });
