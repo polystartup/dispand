@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { spendingLimits, workspaces, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
+import { runs, spendingLimits, workspaces, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 
 // A workspace's limits, read at use. No row is the default, as `checkpointOf` reads the checkpoint,
 // so every workspace, however it was made, has them with nothing written.
@@ -30,67 +30,93 @@ export type WorkspaceLimits = {
   stem: Budget;
 };
 
-export async function limitsOf(db: Db | Tx, workspaceId: string): Promise<WorkspaceLimits> {
-  const [workspace] = await db
-    .select({ since: workspaces.budgetsSince, timeZone: workspaceSettings.budgetTimeZone })
-    .from(workspaces)
-    .leftJoin(workspaceSettings, eq(workspaceSettings.workspaceId, workspaces.id))
-    .where(eq(workspaces.id, workspaceId));
-  const set = await db
-    .select({ kind: spendingLimits.kind, scope: spendingLimits.scope, period: spendingLimits.period, cents: spendingLimits.amountCents })
-    .from(spendingLimits)
-    .where(and(eq(spendingLimits.workspaceId, workspaceId), inArray(spendingLimits.scope, ["workspace", "stem"])));
-  const budget = set.find((l) => l.kind === "budget" && l.scope === "workspace");
-  const jobLimit = set.find((l) => l.kind === "jobLimit" && l.scope === "workspace");
-  const stem = set.find((l) => l.kind === "budget" && l.scope === "stem");
-  return {
-    timeZone: workspace?.timeZone ?? DEFAULT_TIME_ZONE,
-    budget: !budget ? { cents: DEFAULT_BUDGET_CENTS, period: "month" } : budget.cents === null ? null : { cents: budget.cents, period: "month" },
-    budgetSet: !!budget,
-    since: workspace?.since ?? null,
-    jobLimitCents: jobLimit?.cents ?? DEFAULT_JOB_LIMIT_CENTS,
-    stem: stem?.cents != null && stem.period ? { cents: stem.cents, period: stem.period } : DEFAULT_STEM_BUDGET,
-  };
-}
-
 /** An agent's own limits: its budget (none until a person sets one), and its limit per Job (null: the workspace's). */
 export type AgentLimits = { budget: Budget | null; jobLimitCents: number | null };
 
-export async function agentLimitsOf(db: Db | Tx, workspaceId: string, agentId: string): Promise<AgentLimits> {
-  const set = await db
-    .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents })
-    .from(spendingLimits)
-    .where(and(eq(spendingLimits.workspaceId, workspaceId), eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, agentId)));
-  const budget = set.find((l) => l.kind === "budget");
-  const jobLimit = set.find((l) => l.kind === "jobLimit");
+/** A trigger's own limits, as an agent's, and when a deleted trigger's budget stops holding (`ends_at`, set by `keepTriggerLimits`). */
+export type TriggerLimits = AgentLimits & { endsAt: Date | null };
+
+/**
+ * The limits that apply to work, in one statement: the workspace's; with `agentId`, the agent's own;
+ * with `triggerId`, the trigger's (a deleted trigger's budget while its period lasts); with `runId`,
+ * the limit per Job its Job kept from a deleted trigger. Read at one moment, a write that moves a
+ * limit from one place to another (a trigger deleted, its limit per Job written onto its Jobs) is
+ * seen whole or not at all.
+ */
+export async function appliedLimits(
+  db: Db | Tx,
+  q: { workspaceId: string; agentId?: string | null; triggerId?: string | null; runId?: string },
+  now = new Date(),
+): Promise<{ workspace: WorkspaceLimits; agent: AgentLimits | null; trigger: TriggerLimits | null; kept: number | null }> {
+  const rows = await db
+    .select({
+      since: workspaces.budgetsSince,
+      timeZone: workspaceSettings.budgetTimeZone,
+      kept: runs.jobLimitCents,
+      kind: spendingLimits.kind,
+      scope: spendingLimits.scope,
+      period: spendingLimits.period,
+      cents: spendingLimits.amountCents,
+      endsAt: spendingLimits.endsAt,
+    })
+    .from(workspaces)
+    .leftJoin(workspaceSettings, eq(workspaceSettings.workspaceId, workspaces.id))
+    .leftJoin(runs, and(eq(runs.id, q.runId ?? ""), eq(runs.workspaceId, workspaces.id)))
+    .leftJoin(
+      spendingLimits,
+      and(
+        eq(spendingLimits.workspaceId, workspaces.id),
+        or(
+          inArray(spendingLimits.scope, ["workspace", "stem"]),
+          q.agentId ? and(eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, q.agentId)) : undefined,
+          q.triggerId
+            ? and(
+                eq(spendingLimits.scope, "trigger"),
+                eq(spendingLimits.triggerId, q.triggerId),
+                or(isNull(spendingLimits.endsAt), gt(spendingLimits.endsAt, now)),
+              )
+            : undefined,
+        ),
+      ),
+    )
+    .where(eq(workspaces.id, q.workspaceId));
+  const find = (scope: string, kind: string) => rows.find((r) => r.scope === scope && r.kind === kind);
+  const ownOf = (scope: "agent" | "trigger"): TriggerLimits => {
+    const budget = find(scope, "budget");
+    return {
+      budget: budget?.cents != null && budget.period ? { cents: budget.cents, period: budget.period } : null,
+      jobLimitCents: find(scope, "jobLimit")?.cents ?? null,
+      // A deleted trigger's budget: it holds until then, no longer.
+      endsAt: budget?.endsAt ?? null,
+    };
+  };
+  const budget = find("workspace", "budget");
+  const stem = find("stem", "budget");
+  const agent = q.agentId ? ownOf("agent") : null;
   return {
-    budget: budget?.cents != null && budget.period ? { cents: budget.cents, period: budget.period } : null,
-    jobLimitCents: jobLimit?.cents ?? null,
+    workspace: {
+      timeZone: rows[0]?.timeZone ?? DEFAULT_TIME_ZONE,
+      budget: !budget ? { cents: DEFAULT_BUDGET_CENTS, period: "month" } : budget.cents === null ? null : { cents: budget.cents, period: "month" },
+      budgetSet: !!budget,
+      since: rows[0]?.since ?? null,
+      jobLimitCents: find("workspace", "jobLimit")?.cents ?? DEFAULT_JOB_LIMIT_CENTS,
+      stem: stem?.cents != null && stem.period ? { cents: stem.cents, period: stem.period } : DEFAULT_STEM_BUDGET,
+    },
+    agent: agent && { budget: agent.budget, jobLimitCents: agent.jobLimitCents },
+    trigger: q.triggerId ? ownOf("trigger") : null,
+    kept: rows[0]?.kept ?? null,
   };
 }
 
-/**
- * A trigger's own limits, as an agent's: its budget, a deleted trigger's while its period lasts
- * (`ends_at`, set by `keepTriggerLimits`), and its limit per Job (null: the agent's, else the workspace's).
- */
-export async function triggerLimitsOf(db: Db | Tx, workspaceId: string, triggerId: string, now: Date): Promise<AgentLimits & { endsAt: Date | null }> {
-  const set = await db
-    .select({ kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents, endsAt: spendingLimits.endsAt })
-    .from(spendingLimits)
-    .where(
-      and(
-        eq(spendingLimits.workspaceId, workspaceId),
-        eq(spendingLimits.scope, "trigger"),
-        eq(spendingLimits.triggerId, triggerId),
-        or(isNull(spendingLimits.endsAt), gt(spendingLimits.endsAt, now)),
-      ),
-    );
-  const budget = set.find((l) => l.kind === "budget");
-  const jobLimit = set.find((l) => l.kind === "jobLimit");
-  return {
-    budget: budget?.cents != null && budget.period ? { cents: budget.cents, period: budget.period } : null,
-    jobLimitCents: jobLimit?.cents ?? null,
-    // A deleted trigger's budget: it holds until then, no longer.
-    endsAt: budget?.endsAt ?? null,
-  };
+export async function limitsOf(db: Db | Tx, workspaceId: string): Promise<WorkspaceLimits> {
+  return (await appliedLimits(db, { workspaceId })).workspace;
+}
+
+export async function agentLimitsOf(db: Db | Tx, workspaceId: string, agentId: string): Promise<AgentLimits> {
+  return (await appliedLimits(db, { workspaceId, agentId })).agent ?? { budget: null, jobLimitCents: null };
+}
+
+/** A trigger's own limits (`TriggerLimits`): a deleted trigger's budget while its period lasts. */
+export async function triggerLimitsOf(db: Db | Tx, workspaceId: string, triggerId: string, now: Date): Promise<TriggerLimits> {
+  return (await appliedLimits(db, { workspaceId, triggerId }, now)).trigger ?? { budget: null, jobLimitCents: null, endsAt: null };
 }
