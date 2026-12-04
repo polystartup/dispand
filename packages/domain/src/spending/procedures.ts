@@ -11,6 +11,7 @@ import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
+import { whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -222,6 +223,29 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
+/**
+ * What a reached budget holds now, in groups, as the reader may see it (`waits.ts`): the
+ * workspace's, an agent's, a trigger's, or the reader's own Stem's. The marks name a budget by its
+ * subject alone, whatever its period.
+ */
+const waits = memberProcedure
+  .input(
+    z.object({
+      subject: z.discriminatedUnion("scope", [
+        z.object({ scope: z.literal("workspace") }),
+        z.object({ scope: z.literal("agent"), agentId: z.string() }),
+        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+        z.object({ scope: z.literal("stem") }),
+      ]),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const who = await reader(context);
+    const { subject } = input;
+    const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : subject.scope === "stem" ? who.id : undefined;
+    return whatWaits(context.db, context.access.workspaceId, { scope: subject.scope, id, period: "month" }, who);
+  });
+
 /** Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */
 const topUp = managerProcedure
   .use(notJob)
@@ -248,4 +272,4 @@ const topUp = managerProcedure
     context.engine.questionChanged(at.workspaceId);
   });
 
-export const spending = { workspace, month, job, agent, trigger, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice, topUp };
+export const spending = { workspace, month, job, agent, trigger, waits, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice, topUp };

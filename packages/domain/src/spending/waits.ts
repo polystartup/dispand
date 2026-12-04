@@ -1,6 +1,6 @@
-import { and, countDistinct, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, inArray, isNull, max, min, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, audit, eventFires, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { stored } from "../messages/index.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
@@ -91,5 +91,140 @@ export async function waitingCounts(
     workflowRuns: of((h) => h.source === "workflow" && !h.chat),
     pollItems: items?.n ?? 0,
     tableChanges: changes?.n ?? 0,
+  };
+}
+
+/** A group of paused Jobs a reader may see: how many, and since when the first of them paused (none known for a workflow run, or a Stem's, which write no `job.paused` with their Job). */
+export type JobGroup = { count: number; since: Date | null };
+
+/** What a reached budget holds, as a reader may see it, in groups; the rest only as counts (`other`). */
+export type WhatWaits = {
+  /** People's paused chats and the Jobs they started (a button, a message). */
+  started: JobGroup | null;
+  /** Paused Jobs, by the trigger they were made from: a deleted one's under the name they kept. */
+  triggers: ({ triggerId: string; name: string; deleted: boolean } & JobGroup)[];
+  workflowRuns: JobGroup | null;
+  consults: JobGroup | null;
+  /** Waiting poll items and table changes, by trigger, with when the first and the last were seen. */
+  items: { triggerId: string; name: string; pollItems: number; tableChanges: number; firstSeen: Date; lastSeen: Date }[];
+  /** What the reader may not see: another person's workflow runs, chats and Assistant's work, and its items. */
+  other: { jobs: number; items: number };
+};
+
+/**
+ * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
+ * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,
+ * and a Job that kept no trigger (made before Jobs kept theirs) with the started ones; and its
+ * waiting items by trigger. Runs and triggers the reader may not see are only counted. Read
+ * from the same marks and waiting items as `waitingCounts`, so the groups and `other` add up to it.
+ */
+export async function whatWaits(
+  db: Db | Tx,
+  workspaceId: string,
+  by: Exclude<HeldBy, { scope: "job" }>,
+  reader: { id: string; readable: SQL | undefined },
+): Promise<WhatWaits> {
+  const chat = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
+  const group = sql<string>`case
+    when not coalesce(${reader.readable ?? sql`true`}, false) then 'other'
+    when bool_or(${chat}) or ${runs.cause}->>'kind' in ('user', 'stem') then 'started'
+    when ${runs.source} = 'workflow' then 'workflow'
+    when ${runs.cause}->>'kind' = 'consult' then 'consult'
+    when ${runs.jobTriggerId} is not null then 'trigger'
+    else 'started' end`;
+  const held = await db
+    .select({ runId: runs.id, group, triggerId: runs.jobTriggerId, triggerName: runs.jobTriggerName, live: triggers.name })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
+    .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by)))
+    .groupBy(runs.id, triggers.name);
+  // When each visible Job last paused, from its `job.paused`.
+  const visible = held.filter((h) => h.group !== "other").map((h) => h.runId);
+  const paused = new Map(
+    visible.length
+      ? (
+          await db
+            .select({ jobId: audit.jobId, at: max(audit.at) })
+            .from(audit)
+            .where(and(eq(audit.workspaceId, workspaceId), eq(audit.action, "job.paused"), inArray(audit.jobId, visible)))
+            .groupBy(audit.jobId)
+        ).map((r) => [r.jobId, r.at])
+      : [],
+  );
+  const groupOf = (rows: typeof held): JobGroup | null => {
+    if (rows.length === 0) return null;
+    const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
+    return { count: rows.length, since: times.length ? new Date(Math.min(...times)) : null };
+  };
+  const byTrigger = new Map<string, typeof held>();
+  for (const h of held) if (h.group === "trigger" && h.triggerId) byTrigger.set(h.triggerId, [...(byTrigger.get(h.triggerId) ?? []), h]);
+
+  // Waiting items, by trigger, the triggers the reader may not see counted apart.
+  const ofBudget = db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        by.scope === "agent"
+          ? eq(agents.id, by.id!)
+          : by.scope === "trigger"
+            ? eq(triggers.id, by.id!)
+            : by.scope === "stem"
+              ? and(eq(agents.builtIn, "assistant"), eq(agents.ownerId, by.id!))
+              : undefined,
+      ),
+    );
+  const waiting = (table: typeof pollItems | typeof eventFires) =>
+    and(inArray(table.triggerId, ofBudget), eq(table.status, "deferred"), eq(table.message, WAITING_FOR_BUDGET));
+  const seen = (table: typeof pollItems | typeof eventFires, at: typeof pollItems.firstSeen | typeof eventFires.createdAt) =>
+    db
+      .select({
+        triggerId: table.triggerId,
+        name: triggers.name,
+        shown: sql<boolean>`${triggers.agentId} in (select ${agents.id} from ${agents} where ${agents.builtIn} is null or ${agents.ownerId} = ${reader.id})`,
+        n: count(),
+        first: min(at),
+        last: max(at),
+      })
+      .from(table)
+      .innerJoin(triggers, eq(triggers.id, table.triggerId))
+      .where(waiting(table))
+      .groupBy(table.triggerId, triggers.name, triggers.agentId);
+  const [polled, changed] = await Promise.all([seen(pollItems, pollItems.firstSeen), seen(eventFires, eventFires.createdAt)]);
+  const items = new Map<string, WhatWaits["items"][number]>();
+  let otherItems = 0;
+  for (const [rows, kind] of [
+    [polled, "pollItems"],
+    [changed, "tableChanges"],
+  ] as const)
+    for (const r of rows) {
+      if (!r.shown) {
+        otherItems += r.n;
+        continue;
+      }
+      const at = items.get(r.triggerId) ?? { triggerId: r.triggerId, name: r.name, pollItems: 0, tableChanges: 0, firstSeen: r.first!, lastSeen: r.last! };
+      at[kind] += r.n;
+      if (r.first! < at.firstSeen) at.firstSeen = r.first!;
+      if (r.last! > at.lastSeen) at.lastSeen = r.last!;
+      items.set(r.triggerId, at);
+    }
+
+  return {
+    started: groupOf(held.filter((h) => h.group === "started")),
+    triggers: [...byTrigger.entries()]
+      .map(([triggerId, rows]) => ({
+        triggerId,
+        name: rows[0]!.live ?? rows[0]!.triggerName ?? "",
+        deleted: rows[0]!.live === null,
+        ...groupOf(rows)!,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    workflowRuns: groupOf(held.filter((h) => h.group === "workflow")),
+    consults: groupOf(held.filter((h) => h.group === "consult")),
+    items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
+    other: { jobs: held.filter((h) => h.group === "other").length, items: otherItems },
   };
 }
