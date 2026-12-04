@@ -97,7 +97,15 @@ export async function waitingCounts(
 }
 
 /** A group of paused Jobs a reader may see: how many, and since when the first of them paused (none known for a workflow run, or a Stem's, which write no `job.paused` with their Job). */
-export type JobGroup = { count: number; since: Date | null };
+export type JobGroup = {
+  count: number;
+  since: Date | null;
+  /** The ones the reader may stop (`stoppable`): what "Stop these Jobs" names. */
+  runIds: string[];
+};
+
+/** At most this many ids a group names, as an action takes (`spending.stopJobs`, `spending.dropItems`). */
+export const MAX_IDS = 10_000;
 
 /** What a reached budget holds, as a reader may see it, in groups; the rest only as counts (`other`). */
 export type WhatWaits = {
@@ -108,7 +116,17 @@ export type WhatWaits = {
   workflowRuns: JobGroup | null;
   consults: JobGroup | null;
   /** Waiting poll items and table changes, by trigger, with when the first and the last were seen. */
-  items: { triggerId: string; name: string; pollItems: number; tableChanges: number; firstSeen: Date; lastSeen: Date }[];
+  items: {
+    triggerId: string;
+    name: string;
+    pollItems: number;
+    tableChanges: number;
+    firstSeen: Date;
+    lastSeen: Date;
+    /** To a person who manages the workspace, the ones "Drop these items" names; to anyone else, none. */
+    pollItemIds: string[];
+    tableChangeIds: string[];
+  }[];
   /** What the reader may not see: another person's workflow runs, chats and Assistant's work, and its items. */
   other: { jobs: number; items: number };
 };
@@ -222,7 +240,7 @@ export async function whatWaits(
   db: Db | Tx,
   workspaceId: string,
   by: Exclude<HeldBy, { scope: "job" }>,
-  reader: { id: string; readable: SQL | undefined },
+  reader: { id: string; readable: SQL | undefined; manages: boolean },
 ): Promise<WhatWaits> {
   const group = sql<string>`case
     when not coalesce(${reader.readable ?? sql`true`}, false) then 'other'
@@ -233,7 +251,15 @@ export async function whatWaits(
     else 'started' end`;
   const heldHere = and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by));
   const held = await db
-    .select({ runId: runs.id, group, triggerId: runs.jobTriggerId, triggerName: runs.jobTriggerName, live: triggers.name })
+    .select({
+      runId: runs.id,
+      group,
+      triggerId: runs.jobTriggerId,
+      triggerName: runs.jobTriggerName,
+      live: triggers.name,
+      ownerId: runs.ownerId,
+      chat: sql<boolean>`bool_or(${chatStep})`,
+    })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
@@ -258,7 +284,12 @@ export async function whatWaits(
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
-    return { count: rows.length, since: times.length ? new Date(Math.min(...times)) : null };
+    // As `stoppable` reads them: the reader's own, or, for a manager, any but another person's chat.
+    const runIds = rows
+      .filter((r) => r.ownerId === reader.id || (reader.manages && !r.chat))
+      .map((r) => r.runId)
+      .sort();
+    return { count: rows.length, since: times.length ? new Date(Math.min(...times)) : null, runIds: runIds.slice(0, MAX_IDS) };
   };
   const byTrigger = new Map<string, typeof held>();
   for (const h of held) {
@@ -281,6 +312,7 @@ export async function whatWaits(
         n: count(),
         first: min(at),
         last: max(at),
+        ids: sql<string[]>`array_agg(${table.id} order by ${at})`,
       })
       .from(table)
       .innerJoin(triggers, eq(triggers.id, table.triggerId))
@@ -298,8 +330,19 @@ export async function whatWaits(
         otherItems += r.n;
         continue;
       }
-      const at = items.get(r.triggerId) ?? { triggerId: r.triggerId, name: r.name, pollItems: 0, tableChanges: 0, firstSeen: r.first!, lastSeen: r.last! };
+      const at = items.get(r.triggerId) ?? {
+        triggerId: r.triggerId,
+        name: r.name,
+        pollItems: 0,
+        tableChanges: 0,
+        firstSeen: r.first!,
+        lastSeen: r.last!,
+        pollItemIds: [],
+        tableChangeIds: [],
+      };
       at[kind] += r.n;
+      // Only a manager drops items (`spending.dropItems`).
+      if (reader.manages) at[kind === "pollItems" ? "pollItemIds" : "tableChangeIds"] = r.ids.slice(0, MAX_IDS);
       if (r.first! < at.firstSeen) at.firstSeen = r.first!;
       if (r.last! > at.lastSeen) at.lastSeen = r.last!;
       items.set(r.triggerId, at);

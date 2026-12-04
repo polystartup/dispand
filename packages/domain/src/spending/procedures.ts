@@ -14,7 +14,7 @@ import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
-import { dropWaiting, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
+import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -235,8 +235,8 @@ const WaitsSubject = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
   z.object({ scope: z.literal("stem") }),
 ]);
-/** At most this many ids an action names: what its confirmation counted. */
-const Ids = z.array(z.string()).max(10_000);
+/** At most this many ids an action names: what its confirmation counted (`MAX_IDS`, as the groups name them). */
+const Ids = z.array(z.string()).max(MAX_IDS);
 
 /**
  * The budget `subject` names, as the steps' marks name it (by its subject alone, whatever its
@@ -269,7 +269,8 @@ async function heldByOf(
 const waits = memberProcedure.input(z.object({ subject: WaitsSubject })).handler(async ({ input, context }) => {
   const who = await reader(context);
   const by = await heldByOf(context, who.id, input.subject);
-  return by ? whatWaits(context.db, context.access.workspaceId, by, who) : NOTHING_WAITS;
+  const manages = context.access.role === "owner" || context.access.role === "manager";
+  return by ? whatWaits(context.db, context.access.workspaceId, by, { ...who, manages }) : NOTHING_WAITS;
 });
 
 /** `budget.stopped` about `by`'s budget, by `userId`: what it stopped or dropped. A person's Stem's by the `stem` actor, naming no one. */

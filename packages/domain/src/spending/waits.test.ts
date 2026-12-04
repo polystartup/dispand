@@ -115,17 +115,27 @@ const waits = (context: Owner, subject: object = { scope: "workspace" }) => call
 
 test("what waits › a reached budget's work in groups, and what the reader may not see folded into unnamed counts", async () => {
   const { owner } = await flood();
+  // Each group names what the reader may act on: a manager, any Job but another person's chat, and the items.
   expect(await waits(owner)).toEqual({
-    started: { count: 2, since: null },
+    started: { count: 2, since: null, runIds: ["run_button", "run_chat"] },
     triggers: [
-      { triggerId: "trg_mail", name: "Mail", deleted: false, count: 2, since: null },
-      { triggerId: "trg_gone", name: "Old mail", deleted: true, count: 1, since: null },
+      { triggerId: "trg_mail", name: "Mail", deleted: false, count: 2, since: null, runIds: ["run_mail_1", "run_mail_2"] },
+      { triggerId: "trg_gone", name: "Old mail", deleted: true, count: 1, since: null, runIds: ["run_gone"] },
     ],
     workflowRuns: null,
-    consults: { count: 1, since: null },
+    consults: { count: 1, since: null, runIds: ["run_consult"] },
     items: [
-      { triggerId: "trg_invoice", name: "New invoice", pollItems: 2, tableChanges: 0, firstSeen: T1, lastSeen: T2 },
-      { triggerId: "trg_mail", name: "Mail", pollItems: 0, tableChanges: 1, firstSeen: T3, lastSeen: T3 },
+      {
+        triggerId: "trg_invoice",
+        name: "New invoice",
+        pollItems: 2,
+        tableChanges: 0,
+        firstSeen: T1,
+        lastSeen: T2,
+        pollItemIds: ["item_1", "item_2"],
+        tableChangeIds: [],
+      },
+      { triggerId: "trg_mail", name: "Mail", pollItems: 0, tableChanges: 1, firstSeen: T3, lastSeen: T3, pollItemIds: [], tableChangeIds: ["fire"] },
     ],
     // Mia's workflow run and her Stem's chat; her Stem's trigger's item.
     other: { jobs: 2, items: 1 },
@@ -144,7 +154,10 @@ test("what waits › folded groups name nothing, and every reader's groups add u
     expect(itemsOf(w)).toBe(total.pollItems + total.tableChanges);
   }
   // Mia sees her own workflow run and her Stem's chat and trigger; to the owner, they are only counts.
+  // She may stop only her own Jobs, not the owner's chat, and drops no items.
   const own = await waits(mia);
+  expect(own.started?.runIds).toEqual(["run_button", "run_stem"]);
+  expect(own.items.flatMap((i) => [...i.pollItemIds, ...i.tableChangeIds])).toEqual([]);
   expect(own).toMatchObject({ started: { count: 3 }, workflowRuns: { count: 1 }, other: { jobs: 0, items: 0 } });
   expect(own.items.map((i) => i.name)).toContain("Mia's inbox");
   expect(JSON.stringify(await waits(owner))).not.toMatch(/mia|Mia/);
