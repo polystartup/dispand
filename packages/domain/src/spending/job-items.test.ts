@@ -227,6 +227,10 @@ test("job limit item › a former manager can't answer it, and it moves to the o
     .set({ role: "member" })
     .where(and(eq(workspaceMembers.userId, "pat")));
   await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_pat"], cents: 1000 }, { context: pat })).rejects.toThrow();
+  // Still addressed to Pat until the next reconcile: stopping a trigger's Jobs takes a manager, read now.
+  await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_pat"] }, { context: pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
   expect((await items(owner)).map((i) => i.id)).toEqual([item!.id]);
   expect(await items(ana)).toEqual([]);
   expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });

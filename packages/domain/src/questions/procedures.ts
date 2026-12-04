@@ -493,6 +493,9 @@ const stopJobLimit = memberProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     const q = await jobLimitItem(context, input.questionId);
+    // A member stops only their own workflow run; others' Jobs take a manager, read now (a demoted addressee's item hasn't moved yet).
+    const own = (q.payload as JobLimitPayload).source.kind === "workflowRun";
+    if (!own && context.access.role !== "owner" && context.access.role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     const ids = await answerable(context.db, workspaceId, q, input.runIds, readable);
     if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
