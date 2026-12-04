@@ -184,25 +184,13 @@ test("the Budgets family lists budget rows only, and a Stem's rows by their acto
 test("a price's row names its model only to a reader who may see that price: whoever set it, or one who sees an agent using it", async () => {
   const owner = await ownerContext();
   const max = await personContext(owner, "max", "manager");
-  const harness = await call(
-    router.harnesses.create,
-    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
-    { context: owner },
-  );
-  // The owner's own Stem picks a model no shared agent uses, and the owner prices it.
-  await owner.db.insert(agents).values({
-    id: "agent_own_stem",
-    workspaceId: owner.workspaceId,
-    ownerId: owner.ownerId,
-    name: "Stem",
-    harnessId: harness.id,
-    systemPrompt: "",
-    builtIn: "assistant",
-    model: "owners-pick",
-  });
+  const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
+  const harness = await call(router.harnesses.create, cloud as never, { context: owner });
+  // The owner's own Stem picks a model no shared agent uses, and the owner prices it and the harness's model.
+  const stem = { id: "agent_own_stem", name: "Stem", builtIn: "assistant" as const, model: "owners-pick" };
+  await owner.db.insert(agents).values({ ...stem, workspaceId: owner.workspaceId, ownerId: owner.ownerId, harnessId: harness.id, systemPrompt: "" });
   const $1 = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 };
-  await call(router.spending.setPrice, { harnessId: harness.id, model: "owners-pick", price: $1 }, { context: owner });
-  await call(router.spending.setPrice, { harnessId: harness.id, model: "m", price: $1 }, { context: owner });
+  for (const model of ["owners-pick", "m"]) await call(router.spending.setPrice, { harnessId: harness.id, model, price: $1 }, { context: owner });
   const prices = async (context: typeof owner | (typeof owner & { job: Awaited<ReturnType<typeof jobIdentity>> })) =>
     (await call(router.audit.list, { action: "budget.set" }, { context })).rows.map((r) => [r.details?.model, r.details?.inputPrice]);
   // The owner reads both; Max reads the harness's own model, and the other price without its model.
