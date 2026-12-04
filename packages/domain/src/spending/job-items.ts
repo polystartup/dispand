@@ -255,8 +255,10 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
         ).map((r) => [r.id, r] as const)
       : [],
   );
-  // One per Job: a workflow run's agent steps held at once are one Job.
-  const shown = [...new Map(ofSource.filter((m) => may.has(m.runId)).map((m) => [m.runId, m] as const)).values()];
+  // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
+  const byRun = new Map<string, Member>();
+  for (const m of ofSource) if (may.has(m.runId) && (byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
+  const shown = [...byRun.values()];
   return {
     jobs: shown.flatMap(({ runId, limitCents, spentMicros }) => {
       const run = may.get(runId);

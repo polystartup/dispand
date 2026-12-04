@@ -537,8 +537,8 @@
     "open": "Ouvrir les Jobs",
     "changeLimit": "Modifier la limite par Job",
     "said": {
-      "letGoOn_one": "1 Job continue, jusqu’à {{amount}}.",
-      "letGoOn_other": "{{count}} Jobs continuent, jusqu’à {{amount}} chacun.",
+      "letGoOn_one": "1 Job peut maintenant dépenser jusqu’à {{amount}}.",
+      "letGoOn_other": "{{count}} Jobs peuvent maintenant dépenser jusqu’à {{amount}} chacun.",
       "stopped_one": "1 Job arrêté.",
       "stopped_other": "{{count}} Jobs arrêtés."
     },

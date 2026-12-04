@@ -51,7 +51,7 @@ test("JobLimitItem › the answer names only the shown Jobs, for them only, and 
   // Prefilled with twice the limit.
   await userEvent.click(within(card).getByRole("button", { name: "Let them go on, up to $10 each" }));
   expect(fake.questions.letGoOn).toHaveBeenCalledWith({ questionId: "q_jobs", runIds: ["run_a", "run_b"], cents: 1000 }, expect.anything());
-  expect(onDone).toHaveBeenCalledWith("2 Jobs go on, up to $10 each.");
+  expect(onDone).toHaveBeenCalledWith("2 Jobs may now spend up to $10 each.");
 });
 
 test("JobLimitItem › an amount at or below their limit is refused", async () => {
@@ -60,13 +60,13 @@ test("JobLimitItem › an amount at or below their limit is refused", async () =
   await userEvent.clear(field);
   await userEvent.type(field, "5");
   expect(screen.getByText("Enter more than $5, up to $1,000,000.")).toBeTruthy();
-  expect((screen.getByRole("button", { name: "Let it go on, up to $0" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Let it go on, up to $0" }).disabled).toBe(true);
 });
 
 test("JobLimitItem › the confirmation opens on keeping them paused, returns focus when cancelled, and stops only the shown Jobs", async () => {
   fake.questions.stopJobLimit.mockResolvedValue({ jobs: 2 });
   const onDone = vi.fn();
-  render(ui(item(["run_a", "run_b"]), onDone));
+  const { rerender } = render(ui(item(["run_a", "run_b"]), onDone));
   const stop = screen.getByRole("button", { name: "Stop these 2 Jobs" });
   await userEvent.click(stop);
   const dialog = screen.getByRole("dialog", { name: "Stop these 2 Jobs?" });
@@ -77,6 +77,9 @@ test("JobLimitItem › the confirmation opens on keeping them paused, returns fo
   expect(fake.questions.stopJobLimit).not.toHaveBeenCalled();
 
   await userEvent.click(stop);
+  // A Job that joins while it is open isn't one the confirmation named.
+  rerender(ui(item(["run_a", "run_b", "run_c"]), onDone));
+  expect(screen.getByRole("dialog", { name: "Stop these 2 Jobs?" })).toBeTruthy();
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop them" }));
   expect(fake.questions.stopJobLimit).toHaveBeenCalledWith({ questionId: "q_jobs", runIds: ["run_a", "run_b"] }, expect.anything());
   expect(onDone).toHaveBeenCalledWith("Stopped 2 Jobs.");

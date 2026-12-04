@@ -28,15 +28,18 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
   const id = useId();
   // The Jobs it showed when the person opened it: any that joined since are marked as new.
   const [first] = useState(() => new Set(jobs.map((j) => j.runId)));
-  const limitCents = jobs[0]?.limitCents ?? 0;
+  // Above the highest limit shown: a Job's own raised limit is never lowered.
+  const limitCents = Math.max(0, ...jobs.map((j) => j.limitCents));
   const limit = format.money.limit(limitCents);
   const [value, setValue] = useState(() => amountText(Math.max(100, Math.ceil(limitCents / 50) * 100), i18n.language));
-  const [confirming, setConfirming] = useState(false);
+  // The Jobs the confirmation names, frozen as it opens: a Job that joins meanwhile is never stopped unseen.
+  const [stopping, setStopping] = useState<string[] | null>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const cents = parseCents(value);
   const valid = cents !== null && cents > limitCents && cents <= MAX_CENTS;
   const count = jobs.length;
   const runIds = jobs.map((j) => j.runId);
+  const frozen = stopping?.length ?? count;
   const settled = () => {
     void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.runs.key() });
@@ -50,7 +53,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
   const stop = useMutation(
     orpc.questions.stopJobLimit.mutationOptions({
       onSuccess: (done) => {
-        setConfirming(false);
+        setStopping(null);
         onDone?.(t("jobLimit.said.stopped", { count: done.jobs }));
       },
       onSettled: settled,
@@ -116,7 +119,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
         </p>
       )}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <Dialog open={confirming} onOpenChange={setConfirming}>
+        <Dialog open={stopping !== null} onOpenChange={(open) => setStopping(open ? runIds : null)}>
           <DialogTrigger asChild>
             <Button variant="outline" className={control}>
               {t("jobLimit.stop", { count })}
@@ -129,8 +132,8 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
               keep.current?.focus();
             }}
           >
-            <DialogTitle>{t("jobLimit.confirm.title", { count })}</DialogTitle>
-            <DialogDescription>{t("jobLimit.confirm.text", { count })}</DialogDescription>
+            <DialogTitle>{t("jobLimit.confirm.title", { count: frozen })}</DialogTitle>
+            <DialogDescription>{t("jobLimit.confirm.text", { count: frozen })}</DialogDescription>
             {stop.isError && (
               <p role="alert" className="text-[13px] text-danger">
                 {t("jobLimit.failed")}
@@ -139,11 +142,16 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
               <DialogClose asChild>
                 <Button ref={keep} variant="outline" className={control}>
-                  {t("jobLimit.confirm.keep", { count })}
+                  {t("jobLimit.confirm.keep", { count: frozen })}
                 </Button>
               </DialogClose>
-              <Button variant="destructive" className={control} disabled={stop.isPending} onClick={() => stop.mutate({ questionId, runIds })}>
-                {t("jobLimit.confirm.stop", { count })}
+              <Button
+                variant="destructive"
+                className={control}
+                disabled={stop.isPending}
+                onClick={() => stopping && stop.mutate({ questionId, runIds: stopping })}
+              >
+                {t("jobLimit.confirm.stop", { count: frozen })}
               </Button>
             </div>
           </DialogContent>

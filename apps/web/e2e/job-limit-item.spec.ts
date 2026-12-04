@@ -81,7 +81,7 @@ test("a Job paused at its limit per Job goes on once its Approval lets it, on a 
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
     await letGoOn.click();
-    await expect(page.getByRole("status").filter({ hasText: "1 Job goes on, up to $1." })).toBeAttached();
+    await expect(page.getByRole("status").filter({ hasText: "1 Job may now spend up to $1." })).toBeAttached();
     await expect.poll(async () => (await rpc<{ status: string }>(page, "jobs/get", { id: runId })).status).toBe("succeeded");
     expect(model.requests).toHaveLength(1);
   } finally {

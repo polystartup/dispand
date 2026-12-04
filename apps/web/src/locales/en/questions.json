@@ -537,8 +537,8 @@
     "open": "Open the Jobs",
     "changeLimit": "Change the limit per Job",
     "said": {
-      "letGoOn_one": "1 Job goes on, up to {{amount}}.",
-      "letGoOn_other": "{{count}} Jobs go on, up to {{amount}} each.",
+      "letGoOn_one": "1 Job may now spend up to {{amount}}.",
+      "letGoOn_other": "{{count}} Jobs may now spend up to {{amount}} each.",
       "stopped_one": "Stopped 1 Job.",
       "stopped_other": "Stopped {{count}} Jobs."
     },
