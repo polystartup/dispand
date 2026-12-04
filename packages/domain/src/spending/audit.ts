@@ -122,11 +122,11 @@ export async function recordReached(
     .update(spending)
     .set({ reachedAt: sql`now()` })
     .where(and(eq(spending.id, state.id!), isNull(spending.reachedAt)))
-    .returning({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd });
+    .returning({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd, reachedAt: spending.reachedAt });
   const [row] = claimed
     ? [claimed]
     : await tx
-        .select({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd })
+        .select({ settled: spending.settledMicros, start: spending.periodStart, end: spending.periodEnd, reachedAt: spending.reachedAt })
         .from(spending)
         .where(eq(spending.id, state.id!));
   const reach = async () => {
@@ -156,6 +156,7 @@ export async function recordReached(
       settledMicros: row!.settled,
       subscriptionMicros: Number(plan?.micros ?? 0),
       needMicros: needMicros ?? null,
+      reachedAt: row!.reachedAt,
     };
   };
   if (!claimed) {

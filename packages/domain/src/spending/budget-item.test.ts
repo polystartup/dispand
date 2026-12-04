@@ -564,18 +564,12 @@ test("an item moved to another recipient drops its reopened line: they may not r
   await reachFor(owner, workspaceBudget(1000), "chat_pat");
   expect((await reachedItems(pat))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "chat" } } });
 
-  console.log(
-    "DEBUG before",
-    JSON.stringify((await owner.db.select({ p: questions.payload }).from(questions)).map((r) => (r.p as { reopened?: unknown }).reopened ?? null)),
-  );
   await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
   const [moved] = await reachedItems(owner);
-  console.log(
-    "DEBUG after",
-    JSON.stringify((await owner.db.select({ p: questions.payload }).from(questions)).map((r) => (r.p as { reopened?: unknown }).reopened ?? null)),
-  );
   expect(moved).toMatchObject({ status: "pending" });
   expect(moved!.notice).not.toHaveProperty("reopened");
+  // Nothing of the chat that reopened it: the period's first reach, and no next call's cost.
+  expect(moved!.notice).toMatchObject({ reachedAt: (first!.notice as { reachedAt: string }).reachedAt, amounts: { reserveMicros: null } });
   // Still once per person: Pat's next chat this period opens nothing more.
   await call(router.questions.acknowledge, { questionId: moved!.id }, { context: owner });
   await owner.db
@@ -584,17 +578,6 @@ test("an item moved to another recipient drops its reopened line: they may not r
   await owner.db
     .insert(stepRuns)
     .values({ id: "step_chat_pat_2", runId: "chat_pat_2", nodeId: "job", status: "running", start: { interactive: true } as never });
-  console.log(
-    "DEBUG payloads",
-    JSON.stringify(
-      (await owner.db.select({ p: questions.payload, a: questions.addresseeId, s: questions.status }).from(questions)).map((r) => [
-        (r.p as { notice: string }).notice,
-        (r.p as { reopened?: unknown }).reopened ?? null,
-        r.a,
-        r.s,
-      ]),
-    ),
-  );
   await reachFor(owner, workspaceBudget(1000), "chat_pat_2");
   expect(await reachedItems(owner)).toHaveLength(1);
 });

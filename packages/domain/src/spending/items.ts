@@ -110,10 +110,11 @@ export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notic
 /** A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. */
 export function noticeView(q: NoticeRow) {
   const { id, status, payload, answer, createdAt, answeredAt, answeredBy } = q;
-  const notice: NoticePayload =
-    payload.notice === "reached" && payload.reopened
-      ? (({ reopened, ...rest }) => (reopened.kind && reopened.since ? { ...rest, reopened: { kind: reopened.kind, since: reopened.since } } : rest))(payload)
-      : payload;
+  let notice: NoticePayload = payload;
+  if (payload.notice === "reached" && payload.reopened) {
+    const { reopened, ...rest } = payload;
+    notice = reopened.kind && reopened.since ? { ...rest, reopened: { kind: reopened.kind, since: reopened.since } } : rest;
+  }
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy };
 }
 
@@ -447,7 +448,17 @@ async function muted(db: Db | Tx, workspaceId: string, subject: Subject, now: Da
 /** Lets the period of spending row `spendingId` be told reached again (`recordReached`): its item was let go by a top-up or a raise. */
 const rearm = (db: Db | Tx, spendingId: string) => db.update(spending).set({ reachedAt: null }).where(eq(spending.id, spendingId));
 
-type Reach = { spendingId: string; start: Date; end: Date; limitMicros: number; settledMicros: number; subscriptionMicros: number; needMicros: number | null };
+/** A budget's period as a reach tells it: its row, instants, limit and spend, what the next call could cost, and when the period was first told reached. */
+type Reach = {
+  spendingId: string;
+  start: Date;
+  end: Date;
+  limitMicros: number;
+  settledMicros: number;
+  subscriptionMicros: number;
+  needMicros: number | null;
+  reachedAt: Date | null;
+};
 
 /**
  * Opens the item of budget `b`, reached in its period: to its recipient, pushed once
@@ -476,7 +487,7 @@ export async function openReached(
     start: r.start.toISOString(),
     end: r.end.toISOString(),
     timeZone: await lockedZone(tx, workspaceId),
-    reachedAt: now.toISOString(),
+    reachedAt: (r.reachedAt ?? now).toISOString(),
     budgetCents: b.budget.cents,
     ...(b.scope === "stem"
       ? {}
@@ -531,7 +542,8 @@ export async function reopenFor(
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
   // To whom its run was checked against: the line it carries is theirs to read.
-  const id = await openReached(tx, workspaceId, b, r, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
+  // Only the period's figures, as it was first told: nothing of the run that reopened it but its line, which a move hides.
+  const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
   await recordAudit(tx, {
     workspaceId,
