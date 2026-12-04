@@ -12,11 +12,19 @@ vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
+  Link: ({ children, to, params, "aria-label": label }: { children: React.ReactNode; to: string; params?: { id: string }; "aria-label"?: string }) => (
+    <a href={params ? to.replace("$id", params.id) : to} aria-label={label}>
+      {children}
+    </a>
+  ),
 }));
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { ThisMonth } = await import("../components/spending/ThisMonth.tsx");
 const { Route } = await import("./_app.settings.spending.tsx");
 type Spending = Awaited<ReturnType<typeof fake.spending.workspace>>;
+type Month = Awaited<ReturnType<typeof fake.spending.month>>;
+type Budget = Month["budgets"][number];
+type Prices = Awaited<ReturnType<typeof fake.spending.prices>>;
 
 afterEach(() => {
   cleanup();
@@ -49,9 +57,72 @@ const spendingOf = (over: Partial<Spending> = {}, month: Partial<Spending["month
   },
 });
 
-/** The page, opened by a person with `role` in the workspace. */
-function open(spending: Spending, role: "owner" | "manager" | "member" = "owner") {
+const NONE = { estimatedMicros: 0, subscriptionMicros: 0 };
+const dayEnd = new Date("2026-12-05T00:00:00Z");
+// January 1 at midnight in the test host's time zone, in which the reset words name it.
+const monthEnd = new Date(2027, 0, 1);
+
+/** The workspace's budget row: $50 this month, nothing spent. */
+const workspaceRow = {
+  scope: "workspace",
+  period: "month",
+  spend: NONE,
+  limitMicros: 50_000_000,
+  reached: false,
+  reachedAt: null,
+  resetsAt: monthEnd,
+} as const satisfies Budget;
+
+/** An agent's budget row: $10 a day, nothing spent. */
+const agentRow = (over: Partial<Extract<Budget, { scope: "agent" }>> = {}): Budget => ({
+  scope: "agent",
+  agentId: "agent_mail",
+  name: "Mail triage",
+  period: "day",
+  spend: NONE,
+  limitMicros: 10_000_000,
+  leftMicros: 10_000_000,
+  reached: false,
+  reachedAt: null,
+  resetsAt: dayEnd,
+  ...over,
+});
+
+/** A trigger's budget row: $40 a day, nothing spent. */
+const triggerRow = (over: Partial<Extract<Budget, { scope: "trigger" }>> = {}): Budget => ({
+  scope: "trigger",
+  triggerId: "trg_invoice",
+  name: "New invoice",
+  deleted: false,
+  agentId: "agent_clerk",
+  agentName: "Invoice clerk",
+  period: "day",
+  spend: NONE,
+  limitMicros: 40_000_000,
+  leftMicros: 40_000_000,
+  reached: false,
+  reachedAt: null,
+  resetsAt: dayEnd,
+  ...over,
+});
+
+const stemRow = (heldPeople = 0): Budget => ({ scope: "stem", period: "day", limitCents: 500, heldPeople });
+
+/** This month's reads: nothing spent, the workspace's budget and Stem's, and the workspace's limit per Job. */
+const monthOf = (over: Partial<Month> = {}): Month => ({
+  byAgent: [],
+  stem: { people: 0, total: null, own: null },
+  byModel: [],
+  budgets: [workspaceRow, stemRow()],
+  jobLimits: [{ scope: "workspace", cents: 500, paused: 0 }],
+  ...over,
+});
+
+/** The page, opened by a person with `role` in the workspace, with this month's reads and the prices. */
+function open(spending: Spending, role: "owner" | "manager" | "member" = "owner", { month = monthOf(), prices = [] }: { month?: Month; prices?: Prices } = {}) {
   fake.spending.workspace.mockResolvedValue(spending);
+  fake.spending.month.mockResolvedValue(month);
+  fake.spending.prices.mockResolvedValue(prices);
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role }]} w="w">
@@ -246,4 +317,294 @@ test("the checkpoint, moved here from Harnesses, changes in the same save within
   await screen.findByText("Managers change these.");
   expect(await screen.findByText("Ask every 100 Jobs")).toBeTruthy();
   expect(screen.queryByRole("spinbutton")).toBeNull();
+});
+
+/** A table's rows below its header, each as its cells' text. */
+async function tableRows(name: string) {
+  const table = await screen.findByRole("table", { name });
+  return within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => [...row.querySelectorAll("th, td")].map((c) => c.textContent));
+}
+
+/** "2:02 PM", as the page writes a time. */
+const time = (at: Date) => new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(at);
+
+test("Spending tables › each budget's state in words; Stem's names no one, and a removed workspace budget has none", async () => {
+  const reachedAt = new Date("2026-12-04T14:02:00Z");
+  open(spendingOf(), "owner", {
+    month: monthOf({
+      budgets: [
+        { ...workspaceRow, spend: { estimatedMicros: 12_000_000, subscriptionMicros: 0 } },
+        agentRow({ spend: { estimatedMicros: 10_000_000, subscriptionMicros: 0 }, leftMicros: 0, reached: true, reachedAt }),
+        agentRow({ agentId: "agent_clerk", name: "Invoice clerk", period: "month", reached: true, resetsAt: monthEnd }),
+        triggerRow(),
+        triggerRow({ triggerId: "trg_gone", name: "Old mail", deleted: true, agentId: null, agentName: null }),
+        stemRow(),
+      ],
+    }),
+  });
+  expect(await tableRows("Budgets")).toEqual([
+    ["This workspace", "Month", "$12.00", "$50", "Under its limit", "Edit"],
+    ["Mail triage", "Day", "$10.00", "$10", `Reached at ${time(reachedAt)} · pauses until midnight`, "Edit"],
+    ["Invoice clerk", "Month", "$0.00", "$10", "Reached · pauses until January 1", "Edit"],
+    ["New invoice, a trigger of Invoice clerk", "Day", "$0.00", "$40", "Under its limit", "Edit"],
+    ["Old mail (Deleted)", "Day", "$0.00", "$40", "Under its limit", ""],
+    ["Stem, for each person", "Day", "—", "$5", "Under its limit for everyone", "Edit"],
+  ]);
+  cleanup();
+
+  open(spendingOf({ budget: null, budgetSet: true }, { limitMicros: null, leftMicros: null }), "owner", {
+    month: monthOf({ budgets: [{ ...workspaceRow, limitMicros: null }, stemRow(2)] }),
+  });
+  expect(await tableRows("Budgets")).toEqual([
+    ["This workspace", "Month", "$0.00", "None", "", "Edit"],
+    ["Stem, for each person", "Day", "—", "$5", "Reached for 2 people today", "Edit"],
+  ]);
+});
+
+test("Spending tables › a Spend cell holding subscription use gives the split under its amount", async () => {
+  open(spendingOf(), "owner", {
+    month: monthOf({
+      byAgent: [
+        {
+          agentId: "agent_weekly",
+          name: "Weekly report",
+          deleted: false,
+          spend: { estimatedMicros: 6_310_000, subscriptionMicros: 13_000_000 },
+          triggers: [],
+          other: { estimatedMicros: 6_310_000, subscriptionMicros: 13_000_000 },
+        },
+      ],
+    }),
+  });
+  expect(await tableRows("By agent")).toEqual([["Weekly report", "$19.31$6.31 estimated, $13.00 subscription use"]]);
+});
+
+test("Spending tables › each agent opens to its triggers and the rest of its work; a deleted one keeps its name", async () => {
+  const user = userEvent.setup();
+  const spend = (dollars: number) => ({ estimatedMicros: dollars * 1_000_000, subscriptionMicros: 0 });
+  open(spendingOf(), "owner", {
+    month: monthOf({
+      byAgent: [
+        {
+          agentId: "agent_mail",
+          name: "Mail triage",
+          deleted: false,
+          spend: spend(5),
+          triggers: [
+            { triggerId: "trg_mail", name: "New mail", deleted: false, spend: spend(3) },
+            { triggerId: "trg_gone", name: "Old mail", deleted: true, spend: spend(1) },
+          ],
+          other: spend(1),
+        },
+        { agentId: "agent_gone", name: "Archivist", deleted: true, spend: spend(2), triggers: [], other: spend(2) },
+        { agentId: null, name: "", deleted: true, spend: spend(1), triggers: [], other: spend(1) },
+      ],
+    }),
+  });
+  expect(await tableRows("By agent")).toEqual([
+    ["Mail triage", "$5.00"],
+    ["Archivist (Deleted)", "$2.00"],
+    ["Steps with no agent", "$1.00"],
+  ]);
+  await user.click(screen.getByRole("button", { name: "Mail triage" }));
+  expect(screen.getByRole("button", { name: "Mail triage" }).getAttribute("aria-expanded")).toBe("true");
+  expect((await tableRows("By agent")).slice(1, 4)).toEqual([
+    ["New mail", "$3.00"],
+    ["Old mail (Deleted)", "$1.00"],
+    ["Chats, consults and other work", "$1.00"],
+  ]);
+});
+
+test("Spending tables › the Stems' row shows only once it covers three people besides the reader; until then, the reader's own", async () => {
+  const own = { estimatedMicros: 4_000_000, subscriptionMicros: 0 };
+  open(spendingOf(), "member", { month: monthOf({ stem: { people: 3, total: null, own } }) });
+  expect(await tableRows("By agent")).toEqual([["Your Stem", "$4.00"]]);
+  cleanup();
+  open(spendingOf(), "member", { month: monthOf({ stem: { people: 4, total: { estimatedMicros: 15_000_000, subscriptionMicros: 0 }, own } }) });
+  expect(await tableRows("By agent")).toEqual([["Stem (4 people)", "$15.00"]]);
+});
+
+/** Harness "Anthropic" with an unpriced model and a priced one, and an OpenAI-compatible endpoint with its own prices. */
+const pricesOf = (): Prices => [
+  {
+    id: "h_anthropic",
+    name: "Anthropic",
+    kind: "anthropic",
+    models: [
+      {
+        model: "claude-x-preview",
+        rates: { input: 4_000_000, output: 20_000_000, cacheRead: 400_000, cacheWrite: 5_000_000 },
+        set: false,
+        free: false,
+        notSet: true,
+      },
+      { model: "claude-x", rates: { input: 2_000_000, output: 10_000_000, cacheRead: 200_000, cacheWrite: 2_500_000 }, set: false, free: false, notSet: false },
+    ],
+  },
+  {
+    id: "h_local",
+    name: "Local",
+    kind: "openai-compatible",
+    models: [{ model: "local-model", rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, set: true, free: true, notSet: false }],
+  },
+];
+
+test('Spending tables › an unpriced model reads "Price not set: estimated at …" in the breakdown and in Prices', async () => {
+  const model = (over: Partial<Month["byModel"][number]>): Month["byModel"][number] => ({
+    harnessId: "h_anthropic",
+    harnessName: "Anthropic",
+    model: "claude-x-preview",
+    planLogin: false,
+    notSet: true,
+    sizeEstimated: false,
+    inputTokens: 1_100_000,
+    cachedTokens: 900_000,
+    outputTokens: 40_000,
+    spend: { estimatedMicros: 2_420_000, subscriptionMicros: 0 },
+    ...over,
+  });
+  open(spendingOf(), "owner", {
+    month: monthOf({
+      byModel: [
+        model({}),
+        // A CLI harness's model the list doesn't price: no prices to tell.
+        model({
+          harnessId: "h_cli",
+          harnessName: "Codex on studio",
+          model: "gpt-x",
+          planLogin: true,
+          spend: { estimatedMicros: 0, subscriptionMicros: 13_000_000 },
+        }),
+        model({ model: "claude-x", notSet: false, sizeEstimated: true }),
+      ],
+    }),
+    prices: pricesOf(),
+  });
+  expect(await tableRows("By harness and model")).toEqual([
+    ["Anthropic · claude-x-previewPrice not set: estimated at $4 / $20", "1.1M (900K) / 40K", "$2.42"],
+    [
+      "Codex on studio · gpt-xPrice not set: estimated at the list's highest ratesSubscription use",
+      "1.1M (900K) / 40K",
+      "$13.00$0.00 estimated, $13.00 subscription use",
+    ],
+    ["Anthropic · claude-xEstimated from size", "1.1M (900K) / 40K", "$2.42"],
+  ]);
+  expect(await tableRows("Prices on Anthropic")).toEqual([
+    ["claude-x-previewPrice not set: estimated at $4 / $20", "—", "—", "—", "—", "Set"],
+    ["claude-x", "$2", "$10", "$0.20", "$2.50", "Edit"],
+  ]);
+  expect(await tableRows("Prices on Local")).toEqual([["local-model", "This endpoint doesn’t charge", "Edit"]]);
+});
+
+test("Spending tables › edit buttons are named for their subject", async () => {
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow(), triggerRow(), stemRow()] }), prices: pricesOf() });
+  const link = async (name: string) => (await screen.findByRole("link", { name })).getAttribute("href");
+  expect(await link("Edit this workspace's budget")).toBe("#spending-budget");
+  expect(await link("Edit Mail triage's budget")).toBe("/settings/agents/agent_mail");
+  expect(await link("Edit New invoice's budget")).toBe("/settings/agents/agent_clerk");
+  expect(await link("Edit Stem's budget")).toBe("#spending-stem");
+  expect(screen.getByRole("button", { name: "Set the prices of claude-x-preview on Anthropic" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit the prices of claude-x on Anthropic" })).toBeTruthy();
+});
+
+test("Spending tables › members read prices and limits as text", async () => {
+  open(spendingOf(), "member", {
+    month: monthOf({
+      budgets: [workspaceRow, agentRow(), stemRow()],
+      jobLimits: [
+        { scope: "workspace", cents: 500, paused: 3 },
+        { scope: "agent", agentId: "agent_weekly", name: "Weekly report", cents: 2000, paused: 0 },
+        {
+          scope: "trigger",
+          triggerId: "trg_invoice",
+          name: "New invoice",
+          deleted: false,
+          agentId: "agent_clerk",
+          agentName: "Invoice clerk",
+          cents: 300,
+          paused: 1,
+        },
+        { scope: "trigger", triggerId: "trg_gone", name: "Old mail", deleted: true, agentId: "agent_mail", agentName: "Mail triage", cents: 100, paused: 2 },
+      ],
+    }),
+    prices: pricesOf(),
+  });
+  expect((await tableRows("Budgets"))[1]).toEqual(["Mail triage", "Day", "$0.00", "$10", "Under its limit"]);
+  expect(await tableRows("Limits per Job")).toEqual([
+    ["Workspace default", "$5", "3"],
+    ["Weekly report", "$20", "0"],
+    ["New invoice, a trigger of Invoice clerk", "$3", "1"],
+    ["Old mail (Deleted)", "$1", "2"],
+  ]);
+  expect(await tableRows("Prices on Anthropic")).toEqual([
+    ["claude-x-previewPrice not set: estimated at $4 / $20", "—", "—", "—", "—"],
+    ["claude-x", "$2", "$10", "$0.20", "$2.50"],
+  ]);
+  expect(screen.queryAllByRole("link", { name: /^Edit / })).toEqual([]);
+  expect(screen.queryAllByRole("button", { name: /prices of/ })).toEqual([]);
+});
+
+test("Spending tables › the month's bar is hidden from screen readers", async () => {
+  const { container } = render(<ThisMonth spending={spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 })} />);
+  const bar = container.querySelector("[data-slot='spending-bar']");
+  expect(bar?.getAttribute("aria-hidden")).toBe("true");
+  expect((bar?.firstElementChild as HTMLElement).style.width).toBe("24%");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+test("Spending tables › a manager sets a model's own prices, says an endpoint doesn't charge, or takes the list price back", async () => {
+  const user = userEvent.setup();
+  open(spendingOf(), "owner", { prices: pricesOf() });
+  await user.click(await screen.findByRole("button", { name: "Set the prices of claude-x-preview on Anthropic" }));
+  const dialog = await screen.findByRole("dialog", { name: "Prices of claude-x-preview, per million tokens" });
+  // Not on an Anthropic harness: only an OpenAI-compatible endpoint may not charge. Nor is there a price of its own to reset.
+  expect(within(dialog).queryByRole("radio", { name: "This endpoint doesn’t charge" })).toBeNull();
+  expect(within(dialog).queryByRole("radio", { name: "Reset to list price" })).toBeNull();
+  await user.click(within(dialog).getByRole("radio", { name: "Its own prices" }));
+  for (const [name, value] of [
+    ["Input", "3"],
+    ["Output", "15"],
+    ["Cache read", "0.30"],
+    ["Cache write", "3,75"],
+  ] as const)
+    await user.type(within(dialog).getByRole("textbox", { name }), value);
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  // Closed, and back to the button that opened it, which Radix does a tick later.
+  await vi.waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set the prices of claude-x-preview on Anthropic" }));
+  });
+  expect(fake.spending.setPrice.mock.calls[0]![0]).toEqual({
+    harnessId: "h_anthropic",
+    model: "claude-x-preview",
+    price: { input: 3_000_000, output: 15_000_000, cacheRead: 300_000, cacheWrite: 3_750_000 },
+  });
+
+  // The local endpoint doesn't charge, which it may take back for the list price.
+  await user.click(screen.getByRole("button", { name: "Edit the prices of local-model on Local" }));
+  const local = await screen.findByRole("dialog", { name: "Prices of local-model, per million tokens" });
+  expect(within(local).getByRole<HTMLButtonElement>("radio", { name: "This endpoint doesn’t charge" }).getAttribute("aria-checked")).toBe("true");
+  await user.click(within(local).getByRole("radio", { name: "Reset to list price" }));
+  await user.click(within(local).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(fake.spending.setPrice).toHaveBeenCalledTimes(2));
+  expect(fake.spending.setPrice.mock.calls[1]![0]).toEqual({ harnessId: "h_local", model: "local-model", price: null });
+});
+
+test("Spending tables › a failed read of the month or the prices is said, and the rest of the page stays", async () => {
+  fake.spending.workspace.mockResolvedValue(spendingOf());
+  fake.spending.month.mockRejectedValue(new Error("down"));
+  fake.spending.prices.mockResolvedValue([]);
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load all of this page. Reload it to try again.");
+  expect(screen.getByRole("heading", { name: "This workspace" })).toBeTruthy();
 });
