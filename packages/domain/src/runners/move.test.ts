@@ -23,7 +23,7 @@ import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { discoverUnlisted } from "../tools/store.ts";
-import { ownerContext, personContext, refusing, runnerWithClis, secondWorkspace } from "./test-support.ts";
+import { jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace } from "./test-support.ts";
 
 // A manager moves a runner's harnesses to another runner of the workspace, so the old one can be
 // revoked: steps not started yet and a chat's next session follow; live sessions stay.
@@ -204,7 +204,7 @@ test("runners.move › a start the dead source never got runs on the target, kee
     { agentId: agent.id, name: "Go", instructions: "Sort the mail.", config: { kind: "manual", placement: "button" } },
     { context },
   );
-  const stepOf = async (runId: string) => (await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  const stepOf = (runId: string) => jobStepOf(s.context.db, runId);
   const first = await engine.startJob(triggerId, s.context.ownerId);
   await vi.waitFor(async () => expect(await stepOf(first)).toMatchObject({ status: "running", runnerId: s.source, working: true, startDeliveredAt: null }));
   const second = await engine.startJob(triggerId, s.context.ownerId);

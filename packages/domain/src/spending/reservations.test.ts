@@ -5,10 +5,9 @@ import { agents, audit, harnesses, modelPrices, runs, spending, spendingLimits, 
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
-import type { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, recordingDb } from "../runners/test-support.ts";
+import { jobStepOf, ownerContext, recordingDb } from "../runners/test-support.ts";
 import { budgetHolds, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, type Gate, jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
@@ -105,8 +104,8 @@ test("reservations › a call blocked only by other calls' reservations runs onc
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: { ...context, engine } });
   await new Promise((resolve) => setTimeout(resolve, 1_500));
   expect(model.inputs).toHaveLength(0);
-  const [waiting] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  expect(waiting!.pendingAction?.paused).toBeUndefined();
+  const waiting = await jobStepOf(context.db, runId);
+  expect(waiting.pendingAction?.paused).toBeUndefined();
   // Repointed meanwhile: the call that waited goes to where the harness now points.
   await context.db.update(harnesses).set({ baseUrl: "https://moved.test/v1" }).where(eq(harnesses.id, harness.id));
   // Settled there, which wakes nothing here: the waiting call asks again on its timer.
@@ -200,17 +199,15 @@ async function startJob(context: Context, agentId: string, model: ReturnType<typ
   return { engine, runId, context: withEngine };
 }
 
-const jobStep = async (engine: Engine, runId: string) => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
-
 test("job limit › a Job pauses before a call that could pass $5, and a reset doesn't release it; raising the default lets it go on", async () => {
   // $10 per million tokens: each call costs $1, and the next one's worst case is its 16,000-token cap, $0.16, and its input.
   const { context, agent } = await workspace(10);
   const model = fakeModel(paid, paid, paid, paid, paid, paid, say("Done."));
   const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
-  await vi.waitFor(async () => expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit"));
+  await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("jobLimit"));
   await engine.idle();
   expect(model.inputs).toHaveLength(5);
-  expect((await jobStep(engine, runId)).working).toBe(false);
+  expect((await jobStepOf(engine.db, runId)).working).toBe(false);
   const rows = await engine.db
     .select({ action: audit.action, details: audit.details })
     .from(audit)
@@ -223,7 +220,7 @@ test("job limit › a Job pauses before a call that could pass $5, and a reset d
   // A new month: the workspace's budget resets, the Job's limit doesn't.
   await engine.db.update(spending).set({ periodStart: new Date("2020-01-01T00:00:00Z"), periodEnd: new Date("2020-02-01T00:00:00Z") });
   expect(await engine.releaseBudgets()).toBe(0);
-  expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit");
+  expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("jobLimit");
 
   await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context: withEngine });
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
@@ -241,7 +238,7 @@ test("job limit › a Job held for a model with no price goes on once a manager 
   const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
   const model = fakeModel(say("Done."));
   const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
-  await vi.waitFor(async () => expect((await jobStep(engine, runId)).pendingAction?.paused).toBe("jobLimit"));
+  await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("jobLimit"));
   expect(model.inputs).toHaveLength(0);
   await call(
     router.spending.setPrice,
