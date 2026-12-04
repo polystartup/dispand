@@ -218,8 +218,7 @@
       "pollPaused": "Interrogation · En pause",
       "schedule": "Planification",
       "schedulePaused": "Planification · En pause",
-      "scheduleNext": "Planification · Prochaine : {{when}} ({{timezone}})",
-      "waitingForBudget": "En attente d’un budget"
+      "scheduleNext": "Planification · Prochaine : {{when}} ({{timezone}})"
     },
     "fire": {
       "started": "lancé",
@@ -416,12 +415,6 @@
     "another": "une autre limite",
     "other_workspace_day": "Le budget quotidien de cet espace de travail",
     "other_trigger_day": "Le budget quotidien de {{name}}",
-    "other_trigger_month": "Le budget mensuel de {{name}}",
-    "atOnce": "Ces réglages s’appliquent tout de suite, aux Jobs déjà en cours.",
-    "scheduleHint": "Une fois atteint, sa planification attend, puis se déclenche une fois, pour sa dernière heure prévue.",
-    "agentDefault": "Limite de l’agent ({{amount}}, la valeur par défaut de l’espace)",
-    "agentLimit": "Limite de l’agent ({{amount}})",
-    "lowered_day": "{{name}} a dépensé {{spent}} aujourd’hui. À {{limit}}, son travail est mis en pause jusqu’à minuit.",
-    "lowered_month": "{{name}} a dépensé {{spent}} ce mois-ci. À {{limit}}, son travail est mis en pause jusqu’au {{date}}."
+    "other_trigger_month": "Le budget mensuel de {{name}}"
   }
 }
