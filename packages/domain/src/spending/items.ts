@@ -519,8 +519,8 @@ export async function reopenFor(
     .limit(1);
   // A chat before its start too: its Job's chat trigger.
   const kind = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
-  if (!run?.ownerId || !kind) return null;
-  const person = run.ownerId;
+  const person = run?.ownerId;
+  if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
   const id = await openReached(tx, workspaceId, b, r, { now, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
@@ -586,9 +586,10 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
     const to = await budgetRecipient(db, workspaceId, subject);
     if (!to || to === q.addresseeId) continue;
     await db.transaction(async (tx) => {
+      // Whose work reopened it stays with whom it was told to: the new addressee may not read it.
       const [done] = await tx
         .update(questions)
-        .set({ addresseeId: to, ownerId: to })
+        .set({ addresseeId: to, ownerId: to, payload: sql`${questions.payload} - 'reopened'` })
         .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
         .returning({ id: questions.id });
       if (!done) return;

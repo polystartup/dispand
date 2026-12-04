@@ -503,7 +503,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,
   naming no one. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
-  that budget's later reaches to the Audit until its month ends in the budget time zone.
+  that budget's later reaches to the Audit until its month ends in the budget time zone (or until
+  the Audit sweep removes its period's record, under an Audit period shorter than that). An item
+  moved to another recipient drops its reopened line, which that person may not be allowed to read.
 - **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
   so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
   Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for

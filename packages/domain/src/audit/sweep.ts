@@ -25,14 +25,12 @@ const pastCalls = (now: Date) => lt(spendingCalls.at, cutoff(now, spendingCalls.
 
 /**
  * A budget's period that ended past it, or a limit per Job's source whose items closed past it:
- * kept while an item about it is open, or mutes its budget still (`spending/items.ts`), since its
- * items go with it.
+ * kept while an item about it is open, since its items go with it.
  */
 const pastSpending = (now: Date) => {
   const items = (where: SQL) => sql`(select ${where} from ${questions} where ${questions.spendingId} = ${spending.id})`;
   return and(
     sql`not exists (select 1 from ${questions} where ${questions.spendingId} = ${spending.id} and ${questions.status} = 'pending')`,
-    sql`not exists (select 1 from ${questions} where ${questions.spendingId} = ${spending.id} and ${questions.answer}->>'action' = 'muted' and (${questions.answer}->>'until')::timestamptz > ${now.toISOString()}::timestamptz)`,
     or(
       lt(spending.periodEnd, cutoff(now, spending.workspaceId)),
       and(isNull(spending.periodEnd), lt(items(sql`max(${questions.answeredAt})`), cutoff(now, spending.workspaceId))),

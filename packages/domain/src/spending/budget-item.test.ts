@@ -1,8 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, organizations, pollItems, questions, runs, spending, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
-import { sweepAudit } from "../audit/sweep.ts";
+import { agents, audit, modelPrices, pollItems, questions, runs, spending, stepRuns, triggers, user, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -462,11 +461,7 @@ test("a muted item closes as waited, writes budget.answered as muted, and its bu
   expect(await reachedItems(context)).toHaveLength(1);
   await sender.flush();
   expect(sent).toHaveLength(1);
-  // Kept while it mutes, however short the Audit's period: the sweep leaves its row and item.
   const until = new Date((muted!.answer as { until: string }).until);
-  await context.db.update(organizations).set({ auditRetentionDays: 1 });
-  await sweepAudit(context.db, new Date(until.getTime() - 1000));
-  expect(await context.db.select({ id: questions.id }).from(questions).where(eq(questions.id, item!.id))).toHaveLength(1);
   // Once its month has ended, a reach opens its item again.
   await context.db.transaction((tx) => recordReached(tx, context.workspaceId, agentBudget(200), 9_000_000, { now: new Date(until.getTime() + 1000) }));
   expect(await reachedItems(context)).toHaveLength(2);
@@ -551,4 +546,26 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   await sender.flush();
   expect(sent).toHaveLength(3);
   expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(2);
+});
+
+test("an item moved to another recipient drops its reopened line: they may not read that work", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context: pat });
+  const { agent, spend } = await spender(owner);
+  await spend(10);
+  await reach(owner, workspaceBudget(1000));
+  const [first] = await reachedItems(pat);
+  await call(router.questions.acknowledge, { questionId: first!.id }, { context: pat });
+  await owner.db
+    .insert(runs)
+    .values({ id: "chat_pat", workspaceId: owner.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: agent.id, status: "running" });
+  await owner.db.insert(stepRuns).values({ id: "step_chat_pat", runId: "chat_pat", nodeId: "job", status: "running", start: { interactive: true } as never });
+  await reachFor(owner, workspaceBudget(1000), "chat_pat");
+  expect((await reachedItems(pat))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "chat" } } });
+
+  await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
+  const [moved] = await reachedItems(owner);
+  expect(moved).toMatchObject({ status: "pending" });
+  expect(moved!.notice).not.toHaveProperty("reopened");
 });
