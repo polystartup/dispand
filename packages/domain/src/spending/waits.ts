@@ -139,7 +139,7 @@ function triggersOf(db: Db | Tx, workspaceId: string, by: Exclude<HeldBy, { scop
 /**
  * Of `runIds`, those budget `by` still holds now that `reader` may stop: runs they may read
  * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
- * chat (their Stem's and workflow runs aren't theirs to read). Called under the runs' locks
+ * chat (their Stem's and workflow runs aren't theirs to read). Called before the runs are locked, and again under their locks
  * (`Engine.stopRuns`), so it holds until the stop commits.
  */
 export async function stoppable(

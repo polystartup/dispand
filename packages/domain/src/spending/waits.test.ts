@@ -50,19 +50,17 @@ async function flood() {
     { id: "trg_mia", agentId: "stem_mia", kind: "poll", name: "Mia's inbox", config: button },
   ]);
   const job = async (id: string, over: Partial<typeof runs.$inferInsert>, pendingAction = held(), start?: object) => {
-    await owner.db
-      .insert(runs)
-      .values({
-        id,
-        workspaceId: owner.workspaceId,
-        ownerId: owner.ownerId,
-        source: "agent",
-        agentId: "agent_writer",
-        version: 1,
-        def: DEF,
-        status: "running",
-        ...over,
-      });
+    await owner.db.insert(runs).values({
+      id,
+      workspaceId: owner.workspaceId,
+      ownerId: owner.ownerId,
+      source: "agent",
+      agentId: "agent_writer",
+      version: 1,
+      def: DEF,
+      status: "running",
+      ...over,
+    });
     await owner.db.insert(stepRuns).values({
       id: `${id}_step`,
       runId: id,
@@ -208,18 +206,16 @@ test("waits › a member can't stop another person's Job through a group, and no
   expect(await statusOf(owner, "run_button")).toBe("failed");
   expect(await statusOf(owner, "run_mail_1")).toBe("running");
   // A manager stops any Job of a group, but not Mia's chat with a shared agent, her Stem's or her workflow run, even by id.
-  await owner.db
-    .insert(runs)
-    .values({
-      id: "run_mia_chat",
-      workspaceId: owner.workspaceId,
-      ownerId: "mia",
-      source: "agent",
-      agentId: "agent_writer",
-      version: 1,
-      def: DEF,
-      status: "running",
-    });
+  await owner.db.insert(runs).values({
+    id: "run_mia_chat",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    source: "agent",
+    agentId: "agent_writer",
+    version: 1,
+    def: DEF,
+    status: "running",
+  });
   await owner.db.insert(stepRuns).values({
     id: "run_mia_chat_step",
     runId: "run_mia_chat",

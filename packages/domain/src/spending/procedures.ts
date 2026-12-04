@@ -298,7 +298,9 @@ const stopJobs = memberProcedure
     const workspaceId = context.access.workspaceId;
     const manages = context.access.role === "owner" || context.access.role === "manager";
     const { stopped, out } = await context.db.transaction(async (tx) => {
-      const done = await context.engine.stopRuns(tx, input.runIds, (locked) => stoppable(tx, workspaceId, by, { ...who, manages }, locked));
+      // Only runs the reader may stop are locked, then checked again under the locks.
+      const named = await stoppable(tx, workspaceId, by, { ...who, manages }, input.runIds);
+      const done = await context.engine.stopRuns(tx, named, (locked) => stoppable(tx, workspaceId, by, { ...who, manages }, locked));
       if (done.stopped.length) await recordAudit(tx, stoppedRow(workspaceId, by, context.actorId, { jobs: done.stopped.length }));
       return done;
     });
