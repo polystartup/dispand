@@ -48,7 +48,7 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
           ))}
           <p className="mt-1">
             {t("budgetPaused.kept")}
-            {hold.goesOn?.reset && ` ${goesOn("chat:budgetPaused", hold.goesOn, manages)}`}
+            {hold.goesOn?.reset && <> {goesOn(NOTICE, hold.goesOn, manages)}</>}
           </p>
         </div>
       )}
@@ -77,6 +77,9 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
 }
 
 type Budget = Extract<Hold, { period: string }>;
+
+/** The notice's goes-on words (`useGoesOn`). */
+const NOTICE = "chat:budgetPaused";
 
 /** The budget a manager tops up from the chat: of those holding it, the one that resets last; none for a person's Stem's, which only resets. */
 function topUpOf(holds: Hold[]): Budget | null {

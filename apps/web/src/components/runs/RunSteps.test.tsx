@@ -314,8 +314,28 @@ test("a workflow run's paused step says each limit holding it and when it goes o
     [
       "s0",
       [
-        { scope: "agent" as const, period: "day" as const, name: "Writer", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null, id: null, waiting: null },
-        { scope: "trigger" as const, period: "month" as const, name: "New mail", cents: 4_000, resetsAt: new Date(2026, 11, 1), never: false, told: null, id: null, waiting: null },
+        {
+          scope: "agent" as const,
+          period: "day" as const,
+          name: "Writer",
+          cents: 1_000,
+          resetsAt: new Date(2026, 10, 30),
+          never: false,
+          told: null,
+          id: null,
+          waiting: null,
+        },
+        {
+          scope: "trigger" as const,
+          period: "month" as const,
+          name: "New mail",
+          cents: 4_000,
+          resetsAt: new Date(2026, 11, 1),
+          never: false,
+          told: null,
+          id: null,
+          waiting: null,
+        },
       ],
     ],
   ]);

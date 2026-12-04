@@ -29,7 +29,19 @@ const read = (over: Partial<Read> = {}): Read => ({
   timeZone: zone,
   ...over,
 });
-const atBudget = [{ scope: "agent" as const, period: "day" as const, name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null, id: null, waiting: null }];
+const atBudget = [
+  {
+    scope: "agent" as const,
+    period: "day" as const,
+    name: "Mail triage",
+    cents: 1_000,
+    resetsAt: new Date(2026, 10, 30),
+    never: false,
+    told: null,
+    id: null,
+    waiting: null,
+  },
+];
 
 function mount(paused: boolean) {
   render(
@@ -94,7 +106,12 @@ test("another step's hold isn't the chat's: its reply waits for another reason",
 
 type Budget = Extract<Read["holds"][number], { period: string }>;
 const held = (over: Partial<Budget> = {}) => {
-  const hold: Budget = { ...atBudget[0]!, id: "agent_mail", waiting: { jobs: 3, chats: 1, consults: 0, workflowRuns: 0, pollItems: 20, tableChanges: 3 }, ...over };
+  const hold: Budget = {
+    ...atBudget[0]!,
+    id: "agent_mail",
+    waiting: { jobs: 3, chats: 1, consults: 0, workflowRuns: 0, pollItems: 20, tableChanges: 3 },
+    ...over,
+  };
   return read({ paused: "step", holds: [hold], held: [{ stepRunId: "step_chat", holds: [hold] }] });
 };
 
@@ -117,7 +134,9 @@ test("a member reads whom the item went to and what they chose, and gets no top-
   workspace.role = "member";
   fake.spending.job.mockResolvedValue(held({ told: { name: "Ana", waited: false } }));
   mount(true);
-  expect((await screen.findByRole("status")).textContent).toContain("The reply comes at midnight, or sooner if Ana lets the budget spend more. Ana has been told.");
+  expect((await screen.findByRole("status")).textContent).toContain(
+    "The reply comes at midnight, or sooner if Ana lets the budget spend more. Ana has been told.",
+  );
   expect(screen.queryByRole("button")).toBeNull();
   cleanup();
   fake.spending.job.mockResolvedValue(held({ told: { name: "Ana", waited: true } }));
