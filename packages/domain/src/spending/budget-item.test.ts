@@ -175,7 +175,8 @@ test("a Stem's item reaches only its person, names its period, tells no amount a
   const pat = await personContext(owner, "pat", "manager");
   const { spend } = await spender(owner);
   await spend(1);
-  await reach(owner, { scope: "stem", personId: "pat", budget: { cents: 500, period: "day" } });
+  // Pat's Stem spent nothing yet: a call its $5 can't hold reaches it.
+  await reach(owner, { scope: "stem", personId: "pat", budget: { cents: 500, period: "day" } }, 6_000_000);
   // Held with its spend below its limit, as a call that could pass it is: read at use, the item still waits.
   await owner.db.update(spending).set({ settledMicros: 4_500_000 }).where(eq(spending.scope, "stem"));
 
@@ -227,24 +228,31 @@ test("a trigger's budget opens its item, named by the trigger and its agent, and
     name: "New mail",
     config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
   } as never);
-  await context.db
-    .insert(spendingLimits)
-    .values({
-      id: "lim_trg",
-      workspaceId: context.workspaceId,
-      kind: "budget",
-      scope: "trigger",
-      triggerId: "trg_mail",
-      period: "day",
-      amountCents: 100,
-      setBy: context.ownerId,
-    });
+  await context.db.insert(spendingLimits).values({
+    id: "lim_trg",
+    workspaceId: context.workspaceId,
+    kind: "budget",
+    scope: "trigger",
+    triggerId: "trg_mail",
+    period: "day",
+    amountCents: 100,
+    setBy: context.ownerId,
+  });
   await reach(context, { scope: "trigger", triggerId: "trg_mail", name: "New mail", budget: { cents: 100, period: "day" } }, 2_000_000);
 
   const [item] = await notices(context);
   expect(item).toMatchObject({ notice: { scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" } });
   await sender.flush();
   expect(sent.map((p) => p.text)).toEqual(["A trigger of Mail triage reached its budget: its work waits."]);
+});
+
+test("a reach with room left for its call opens no item: a top-up or a raise came first", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(9);
+  await reach(context, workspaceBudget(1000), 500_000);
+  expect((await notices(context)).filter((n) => n.notice.notice === "reached")).toEqual([]);
 });
 
 test("a budget a person sets at $0 pauses its work without an item: they decided it", async () => {

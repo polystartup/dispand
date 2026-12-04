@@ -2335,7 +2335,7 @@ export class Engine {
     if (mark?.paused === holds.hold && sameBy(mark.by, by)) {
       // Its mark is right; a period that holds it but was never told reached (it began since) is told now.
       if (holds.hold === "budget" && first && !holds.by[0]!.state.reachedAt)
-        this.publish([{ type: "reached", runId, workspaceId, budgets: [first], ...(mark.need !== undefined ? { need: mark.need } : {}) }]);
+        this.publish([{ type: "reached", runId, workspaceId, budgets: [first], ...(holds.need ? { need: holds.need } : {}) }]);
       return;
     }
     const [step] = await this.db
@@ -2353,7 +2353,7 @@ export class Engine {
               runId: step.runId,
               workspaceId,
               budgets: holds.by.slice(0, 1),
-              ...(mark?.need !== undefined ? { need: mark.need } : {}),
+              ...(holds.need ? { need: holds.need } : {}),
             },
           ]
         : []),
