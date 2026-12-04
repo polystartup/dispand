@@ -8,6 +8,8 @@ and a change that weakens it is a vulnerability.
 
 Who can attack, and how far each reaches today: [attackers.md](attackers.md).
 
+The cryptography Dispand uses, and what it leaves to the reverse proxy: [cryptography.md](cryptography.md).
+
 | Boundary | File |
 |---|---|
 | The browser and the network, to the app: authorization gates, input, pages, agent text, artifacts, downloads, first-run setup, the reverse proxy | [browser.md](browser.md) |

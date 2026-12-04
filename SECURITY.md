@@ -29,6 +29,9 @@ environment, and what a runner does with the sessions it is given: their content
 on its machine. Keep the list true as the product grows: a reviewer judges a
 finding by whether its attacker is in it.
 
+**The cryptography it uses**, and what it leaves to the operator's reverse proxy, is in
+[`docs/security/cryptography.md`](docs/security/cryptography.md).
+
 A change that weakens an invariant here or in `docs/security/` is a vulnerability.
 
 Each invariant names the test that enforces it, or says that none does. A test covers what its

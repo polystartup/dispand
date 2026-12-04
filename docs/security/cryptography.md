@@ -1,0 +1,55 @@
+# The cryptography Dispand uses
+
+What Dispand's own code encrypts, hashes and signs, and what it leaves to others: the reverse
+proxy's TLS, Node's defaults and the Web Push standard. A change that adds or changes one of them
+updates this page.
+
+## Secrets, tokens and passwords
+
+- **The secrets the app stores** (API keys, tool headers and addresses, OAuth sign-ins, push keys,
+  Job tokens) are sealed with AES-256-GCM under `DISPAND_SECRET_KEY`, a 256-bit key, and the key is
+  rotated by sealing each of them again under a new one. How both work:
+  [secrets-and-telemetry.md](secrets-and-telemetry.md) and `deploy/README.md`.
+- **The tokens Dispand makes are 256 random bits, found by their SHA-256 digest, never stored in
+  the clear**: a runner's token, a workspace invitation, a subscription enrollment challenge, an
+  OAuth tool's `state` and a Job's token (the last two are also kept sealed, as the server needs
+  them again). A runner pairing code, which a person types, is short on purpose: 8 characters
+  (about 40 bits), stored as its SHA-256 digest too, single use and valid 15 minutes.
+- **Passwords are hashed with scrypt** and a random salt, by Better Auth at its default cost.
+- **Browser sessions are Better Auth's**: a random token, stored in the database as issued, travels
+  in a cookie signed with HMAC-SHA256 under `BETTER_AUTH_SECRET` (`DISPAND_AUTH_SECRET` in
+  `deploy/`), so a token alone makes no cookie without that secret.
+
+## Web Push
+
+**Web Push is the only public-key cryptography in the app and the runner, outside TLS.** The
+install has one ECDSA P-256 key pair, made the first time it is needed, its private key sealed like
+the other secrets; it signs each push request (VAPID, ES256). Each payload is encrypted to the
+browser's subscription keys (RFC 8291: ECDH on P-256, then AES-128-GCM). The Web Push standard
+fixes both and defines no post-quantum variant yet. A push carries no question text: only a
+sentence naming the agent or workflow, a count and a random id ([services.md](services.md)).
+
+## Transport
+
+- **The app terminates no TLS.** It serves plain HTTP on port 3000 behind the operator's reverse
+  proxy ([browser.md](browser.md)), so the proxy's TLS library decides whether browsers and runners
+  get the hybrid post-quantum key exchange X25519MLKEM768 (`deploy/README.md` says which proxies
+  offer it). Traffic recorded now, to be decrypted once a quantum computer can, stays safe only where
+  both ends agreed on that exchange; a client that doesn't offer it gets a classical one.
+- **Outbound connections use Node's TLS defaults**: the app's and the runner's code set no TLS
+  option. Node 26 as the images ship it (with OpenSSL 3.5) offers X25519MLKEM768 first, so each
+  model provider, tool server, push service or Dispand server that accepts it gets it; a Node build
+  linked to an older system OpenSSL offers classical exchanges only. The shell installers ask curl
+  for https and TLS 1.2 or later. PostgreSQL is reached over TLS only when `DATABASE_URL` asks for
+  it: the reference Compose project keeps the database on its internal network.
+
+## Post-quantum readiness
+
+- The symmetric ciphers and hashes above (AES-256-GCM, HMAC-SHA256, SHA-256, scrypt) need no
+  post-quantum change: the known quantum speed-up against them is a square root, which 256-bit keys
+  and digests absorb.
+- TLS key exchange is hybrid post-quantum wherever both ends offer it (above). Post-quantum server
+  authentication needs post-quantum certificates, which depend on certificate authorities and
+  browsers: the reverse proxy takes them up when they exist, and Dispand's code doesn't change.
+- Web Push stays on P-256 until its standard defines a post-quantum variant, which we'll adopt.
+  Until then, a recorded push gives away only the sentence, count and id it carries.

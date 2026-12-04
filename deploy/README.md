@@ -256,6 +256,10 @@ the same SQL with its data directory opened exclusively by the administrator.
 The app listens on port 3000 over plain HTTP. Put a reverse proxy in front of it that:
 
 - terminates TLS for `DISPAND_HOST` and forwards to port 3000;
+- uses TLS 1.3 (1.2 at the least) with the hybrid post-quantum key exchange X25519MLKEM768, which
+  TLS libraries offer by default from OpenSSL 3.5 and Go 1.24 on (current Caddy releases, or nginx
+  and HAProxy built against OpenSSL 3.5 or later, left at their default groups), and sends
+  `Strict-Transport-Security` ([the cryptography Dispand uses](../docs/security/cryptography.md));
 - sets `X-Real-IP` to the client address it saw, overwriting any value the client sent: the app
   reads that header alone for its sign-in rate limit;
 - supports WebSockets on `/runner/ws`, where runners connect, and passes their `Authorization`
