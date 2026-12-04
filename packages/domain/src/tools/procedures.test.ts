@@ -560,7 +560,11 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
   const typed = `${server.url}?access_token=abc123`;
   await context.db
     .update(tools)
-    .set({ url: typed, actions: [{ name: "echo", description: `Calls ${typed}`, inputSchema: { type: "object" } }] })
+    .set({
+      url: typed,
+      actions: [{ name: "echo_abc123", description: `Calls ${typed}`, inputSchema: { type: "object" } }],
+      disabled: ["echo_abc123"],
+    })
     .where(eq(tools.id, tool.id));
   // An OAuth tool: an ordinary parameter stays as it is; a secret is sealed, and the tool stops until a manager gives it a URL without one.
   const oauth = async (name: string, url: string) => {
@@ -574,11 +578,15 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
   const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
   expect(row).toMatchObject({ url: `${server.url}?access_token=\${access_token}` });
   expect(JSON.stringify(row)).not.toContain("abc123");
-  expect(row!.actions[0]!.description).toBe(`Calls ${server.url}?access_token=••••`);
+  // Redacted field by field: the listing keeps its shape, and the disabled name still matches its action.
+  expect(row!.actions).toEqual([{ name: "echo_••••", description: `Calls ${server.url}?access_token=••••`, inputSchema: { type: "object" } }]);
+  expect(row!.disabled).toEqual(["echo_••••"]);
   expect(toolTarget(row!, context.secrets)).toMatchObject({ url: typed, headers: { authorization: SECRET } });
   const rowOf = async (id: string) => (await context.db.select().from(tools).where(eq(tools.id, id)))[0]!;
   expect(await rowOf(plain)).toMatchObject({ url: `${server.url}?author=ana`, urlSealed: null, oauthStatus: "connected" });
   expect(await rowOf(keyed)).toMatchObject({ url: `${server.url}?api_key=\${api_key}`, oauthStatus: "reauthorize" });
+  // Its sign-in isn't started: it would open the sealed URL.
+  await expect(call(router.tools.authorize, { id: keyed }, { context })).rejects.toMatchObject({ data: { key: "tools.oauthNoSecretUrl" } });
   // Again: nothing left to seal.
   expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 0 });
 });
@@ -592,6 +600,8 @@ test("a URL's secrets: its user name and password, and the query parameters whos
   });
   // A function key (`code`), but not a parameter that only ends in it.
   expect(splitSecretUrl("https://fn.test/api/mcp?code=xyz&zipcode=75001").url).toBe("https://fn.test/api/mcp?code=${code}&zipcode=75001");
+  // An author is no secret; an authorization is.
+  expect(splitSecretUrl("https://api.test/mcp?author=ana&authorization=t").url).toBe("https://api.test/mcp?author=ana&authorization=${authorization}");
   // A secret in the path isn't told apart: a header, or such a parameter, carries one.
   expect(splitSecretUrl("https://api.test/mcp/abc123/sse")).toEqual({ url: "https://api.test/mcp/abc123/sse" });
 });

@@ -80,37 +80,14 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
     let sealed = 0;
     await eachScope(db, workspaceScopes, async () => {
       const rows = await db
-        .select({ id: toolsTable.id, url: toolsTable.url, auth: toolsTable.auth, actions: toolsTable.actions, actionsError: toolsTable.actionsError })
+        .select({ id: toolsTable.id })
         .from(toolsTable)
         .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
-      for (const row of rows) {
-        const split = splitSecretUrl(row.url!);
-        if (!split.secretUrl) continue;
+      for (const { id } of rows) {
         try {
-          const updated = await db
-            .update(toolsTable)
-            // Its cached listing too: a server that echoed the secret back had it kept unredacted.
-            .set({
-              url: split.url,
-              urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)),
-              actions: redact(row.actions, {}, split.secretUrl.secrets),
-              actionsError: row.actionsError === null ? null : redact(row.actionsError, {}, split.secretUrl.secrets),
-              // An OAuth tool can't hold a secret URL: it stops until a manager gives it a URL without one.
-              ...(row.auth === "oauth" ? { oauthStatus: "reauthorize" as const } : {}),
-            })
-            // Only as read: another instance's change (a new URL, a refreshed listing) wins.
-            .where(
-              and(
-                eq(toolsTable.id, row.id),
-                eq(toolsTable.url, row.url!),
-                isNull(toolsTable.urlSealed),
-                sql`${toolsTable.actions} = ${JSON.stringify(row.actions)}::jsonb`,
-              ),
-            )
-            .returning({ id: toolsTable.id });
-          sealed += updated.length;
+          sealed += await sealOne(db, secrets, id);
         } catch (err) {
-          logError("tools.seal_urls failed", err, { ref: row.id });
+          logError("tools.seal_urls failed", err, { ref: id });
         }
       }
     });
@@ -121,4 +98,50 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
     }
     return { sealed };
   });
+}
+
+/**
+ * Seals tool `id`'s URL if it still holds a secret in plain: 1 when sealed. Its cached listing and
+ * disabled action names are redacted field by field, as a listing is (`listActions`), and an OAuth
+ * tool is marked to re-authorize. The write holds only while the row is as read; a concurrent change
+ * (a refreshed listing) is read again, a few times at most.
+ */
+async function sealOne(db: Db, secrets: SecretBox, id: string): Promise<number> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [row] = await db.select().from(toolsTable).where(eq(toolsTable.id, id));
+    if (!row?.url || row.urlSealed !== null) return 0;
+    const split = splitSecretUrl(row.url);
+    if (!split.secretUrl) return 0;
+    const clean = <T>(value: T) => redact(value, {}, split.secretUrl!.secrets);
+    const updated = await db
+      .update(toolsTable)
+      .set({
+        url: split.url,
+        urlSealed: secrets.seal(JSON.stringify(split.secretUrl), urlAad(row.id)),
+        // A server that echoed the secret back had it kept unredacted.
+        actions: row.actions.map((a) => ({
+          ...a,
+          name: clean(a.name),
+          description: clean(a.description),
+          inputSchema: clean(a.inputSchema),
+          ...(a.outputSchema ? { outputSchema: clean(a.outputSchema) } : {}),
+        })),
+        disabled: row.disabled.map(clean),
+        actionsError: row.actionsError === null ? null : clean(row.actionsError),
+        // An OAuth tool can't hold a secret URL: it stops until a manager gives it a URL without one.
+        ...(row.auth === "oauth" ? { oauthStatus: "reauthorize" as const } : {}),
+      })
+      .where(
+        and(
+          eq(toolsTable.id, row.id),
+          eq(toolsTable.url, row.url),
+          isNull(toolsTable.urlSealed),
+          sql`${toolsTable.actions} = ${JSON.stringify(row.actions)}::jsonb`,
+          sql`${toolsTable.disabled} = ${JSON.stringify(row.disabled)}::jsonb`,
+        ),
+      )
+      .returning({ id: toolsTable.id });
+    if (updated.length) return 1;
+  }
+  return 0;
 }

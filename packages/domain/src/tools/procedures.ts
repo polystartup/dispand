@@ -411,6 +411,8 @@ const authorize = memberProcedure
       throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const row = await find(context.db, context.access.workspaceId, input.id);
     if (row.kind !== "http" || row.auth !== "oauth") bad("tools.notOauth");
+    // An OAuth tool can't hold a secret URL (one sealed at start): it stops until a manager gives it another.
+    if (row.urlSealed !== null) bad("tools.oauthNoSecretUrl");
     const store = oauthStore(context.db, context.secrets, row);
     if (input.client !== undefined) {
       const client = input.client;
