@@ -1787,7 +1787,6 @@ export type ToolTransport = (typeof TRANSPORTS)[number];
 export const AUTHS = ["none", "headers", "oauth"] as const;
 export type ToolAuth = (typeof AUTHS)[number];
 export const OAUTH_STATUSES = ["authorize", "connected", "reauthorize"] as const;
-export type OAuthStatus = (typeof OAUTH_STATUSES)[number];
 /**
  * Tools: MCP servers agents and Tool steps call (`tools/`). `http` tools are called by URL from
  * the server (and by the CLIs), with headers sealed one by one (`headerAad(id, name, url)`, bound to the URL's origin);

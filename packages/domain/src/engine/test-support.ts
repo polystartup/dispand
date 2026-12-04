@@ -25,7 +25,10 @@ type Written = {
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
 };
 type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-// Fails to compile when a member of the adapter's differs from `Written`, or is added or removed.
+/**
+ * Fails to compile when a member of the adapter's differs from `Written`, or is added or removed.
+ * @public exported only so the unused-variable lint leaves this check alone.
+ */
 export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof Members & keyof Written ? Exact<Members[K], Written[K]> : never } = {
   start: true,
   send: true,

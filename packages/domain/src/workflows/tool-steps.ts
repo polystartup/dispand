@@ -5,8 +5,6 @@ import { nearestAgentNode, outputNameFor, type WiredInput } from "./data-steps.t
 import type { WorkflowIssue } from "./derive.ts";
 import { nodesOf, readsOf, type Source, type ToolStep, type WorkflowDef } from "./model.ts";
 
-export { actionParams, typeHint, type ActionParam } from "../tools/arguments.ts";
-
 /** An installed tool as the workflow model sees it (from `tools.list`, or `loadToolSchemas`). `kind` is read as text. */
 export type ToolSchema = { id: string; name: string; kind: string; actions: ToolAction[]; disabled?: string[] };
 
