@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, pollItems, questions, runs, spending, spendingLimits, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, pollItems, questions, runs, spending, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -275,22 +275,21 @@ test("a trigger's budget opens its item, named by the trigger and its agent, and
     name: "New mail",
     config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
   } as never);
-  await context.db.insert(spendingLimits).values({
-    id: "lim_trg",
-    workspaceId: context.workspaceId,
-    kind: "budget",
-    scope: "trigger",
-    triggerId: "trg_mail",
-    period: "day",
-    amountCents: 100,
-    setBy: context.ownerId,
-  });
+  await call(router.spending.setBudget, { scope: "trigger", triggerId: "trg_mail", budget: { period: "day", cents: 100 } }, { context });
   await reach(context, { scope: "trigger", triggerId: "trg_mail", name: "New mail", budget: { cents: 100, period: "day" } }, 2_000_000);
 
   const [item] = await notices(context);
   expect(item).toMatchObject({ notice: { scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" } });
   await sender.flush();
   expect(sent.map((p) => p.text)).toEqual(["A trigger of Mail triage reached its budget: its work waits."]);
+  // Its top-up, for this period only, closes it.
+  await call(router.spending.topUp, { subject: { scope: "trigger", triggerId: "trg_mail" }, cents: 200 }, { context });
+  expect((await notices(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "topped-up", cents: 200 } });
+
+  // A trigger's budget a person sets at or below what it spent pauses its work without an item: they decided it.
+  await call(router.spending.setBudget, { scope: "trigger", triggerId: "trg_mail", budget: { period: "month", cents: 0 } }, { context });
+  await reach(context, { scope: "trigger", triggerId: "trg_mail", name: "New mail", budget: { cents: 0, period: "month" } }, 2_000_000);
+  expect((await notices(context)).filter((n) => n.status === "pending")).toEqual([]);
 });
 
 test("a reach with room left for its call opens no item: a top-up or a raise came first", async () => {

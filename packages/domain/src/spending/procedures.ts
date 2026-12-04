@@ -53,6 +53,8 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
+    if (change.setting === "triggerBudget" && change.after)
+      await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
@@ -205,19 +207,25 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
-/** Lets the workspace's or an agent's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */
+/** Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */
 const topUp = managerProcedure
   .use(notJob)
   .input(
     z.object({
-      subject: z.discriminatedUnion("scope", [z.object({ scope: z.literal("workspace") }), z.object({ scope: z.literal("agent"), agentId: z.string() })]),
+      subject: z.discriminatedUnion("scope", [
+        z.object({ scope: z.literal("workspace") }),
+        z.object({ scope: z.literal("agent"), agentId: z.string() }),
+        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+      ]),
       cents: Cents.min(1),
     }),
   )
   .handler(async ({ input, context }) => {
     const at = { workspaceId: context.access.workspaceId, by: context.actorId };
     const release = await context.db.transaction(async (tx) => {
-      if (!(await topUpBudget(tx, at, input.subject, input.cents, now(context)))) throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
+      // A trigger's budget outlives its trigger's name: its row is found by id.
+      const subject = input.subject.scope === "trigger" ? { ...input.subject, name: null } : input.subject;
+      if (!(await topUpBudget(tx, at, subject, input.cents, now(context)))) throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
     });
     await release();
