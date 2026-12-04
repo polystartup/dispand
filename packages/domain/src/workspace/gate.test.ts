@@ -25,7 +25,7 @@ import { handleJobMcp } from "../platform/mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, jobIdentity, jobStepOf, ownerContext, personContext, refusing, runnerWithClis, testDb } from "../runners/test-support.ts";
+import { approveAs, asCli, jobIdentity, ownerContext, personContext, refusing, runnerWithClis, testDb } from "../runners/test-support.ts";
 import { installedToolCaller } from "../tools/cloud.ts";
 import type { InstalledTools } from "../tools/executor.ts";
 import { handleToolOAuthCallback } from "../tools/oauth.ts";
@@ -287,13 +287,15 @@ test("what reaches into no organization still answers for a refused organization
 test("every procedure called into a refused organization answers its refusal, but those that reach into none", async () => {
   const s = await setup();
   const { runId } = await jobIdentity(s.a);
-  const step = await jobStepOf(s.owner.db, runId);
-  // A fixed test chart: no input reaches it.
-  const chartHtml = "<svg/>";
-  await s.owner.db.insert(messages).values({ id: "msg_refused", runId, stepRunId: step.id, role: "assistant", text: "Here." });
+  // The Job's own step: it has its trigger's too, in no set order.
+  const [step] = await s.owner.db
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
+  await s.owner.db.insert(messages).values({ id: "msg_refused", runId, stepRunId: step!.id, role: "assistant", text: "Here." });
   await s.owner.db
     .insert(artifacts)
-    .values({ id: "art_refused", runId, stepRunId: step.id, messageId: "msg_refused", title: "Chart", format: "svg", code: chartHtml });
+    .values({ id: "art_refused", runId, stepRunId: step!.id, messageId: "msg_refused", title: "Chart", format: "svg", code: "<svg/>" });
   const scope = { organizationId: s.a.organizationId, workspaceId: s.a.workspaceId };
   // One for a new account (Grace), one addressed to the owner who calls.
   const { token } = await call(router.workspace.invite, { ...scope, email: "grace@example.com", role: "member" }, { context: s.a });
