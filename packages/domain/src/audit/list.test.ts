@@ -3,7 +3,8 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { agents, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, emptyContext, ownerContext, personContext } from "../runners/test-support.ts";
+import { runnerWithClis, emptyContext, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { privateViewer } from "../workspace/access.ts";
 import { AUDIT_PAGE, listAudit } from "./list.ts";
 import { recordAudit } from "./record.ts";
 
@@ -214,7 +215,18 @@ test("a price's row names its model only to a reader who may see that price: who
     ["m", 1e6],
     [undefined, 1e6],
   ]);
+  // A shared Job started by the owner reads as no one's: it doesn't see the owner's private model.
+  const job = await jobIdentity(owner);
+  const sees = await privateViewer({ db: owner.db, job, ownerId: owner.ownerId });
+  expect(sees).toBe("");
+  const asJob = await listAudit(owner.db, owner.ownerId, owner.workspaceId, { action: "budget.set" }, undefined, "all", sees);
+  expect(asJob.rows.map((r) => r.details?.model)).toEqual(["m", undefined]);
+  // Its price taken back and its Stem on another model, the owner still reads what they set; Max still doesn't.
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "owners-pick", price: null }, { context: owner });
+  await owner.db.update(agents).set({ model: null }).where(eq(agents.id, "agent_own_stem"));
+  expect((await prices(owner)).map((p) => p[0])).toEqual(["owners-pick", "m", "owners-pick"]);
+  expect((await prices(max)).map((p) => p[0])).toEqual([undefined, "m", undefined]);
   // Once a shared agent picks it, Max reads it too.
   await call(router.agents.create, { name: "Writer", harnessId: harness.id, model: "owners-pick", systemPrompt: "" }, { context: owner });
-  expect((await prices(max))[1]).toEqual(["owners-pick", 1e6]);
+  expect((await prices(max)).map((p) => p[0])).toEqual(["owners-pick", "m", "owners-pick"]);
 });

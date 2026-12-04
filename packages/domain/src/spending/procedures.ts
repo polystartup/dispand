@@ -2,13 +2,13 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import { z } from "zod";
-import { agents, BUDGET_PERIODS, runs, triggers } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, triggers } from "../db/schema.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-import { readableRun } from "../workspace/access.ts";
+import { privateViewer, readableRun } from "../workspace/access.ts";
 import type { HeldBy } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
@@ -47,23 +47,14 @@ const counts = meter("spending");
 
 const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
 
-/** No person's id: whose Stem a Job reads as, when it isn't one. */
-const NO_ONE = "";
-
 /**
  * The person reading, and the runs they may read: another person's workflow runs and Assistant are
  * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
  * the workspace reads any other agent's Job, so to it every Stem is another person's.
  */
 async function reader(context: InitialContext & Admitted) {
-  const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
-  if (!context.job) return { id: context.actorId, readable };
-  const [agent] = await context.db
-    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
-    .from(runs)
-    .innerJoin(agents, eq(agents.id, runs.agentId))
-    .where(eq(runs.id, context.job.runId));
-  return { id: agent?.builtIn === "assistant" && agent.ownerId === context.actorId ? context.actorId : NO_ONE, readable };
+  const at = { db: context.db, job: context.job, ownerId: context.actorId };
+  return { id: await privateViewer(at), readable: readableRun(at) };
 }
 
 /** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */

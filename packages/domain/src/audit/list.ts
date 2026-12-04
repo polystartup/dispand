@@ -72,6 +72,8 @@ export async function listAudit(
   filter: AuditFilter,
   cursor?: string,
   tables: TableScope = "all",
+  /** Whose private prices the reader sees (`privateViewer`): the person, or no one for a shared Job. */
+  sees = viewerId,
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
   const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables)];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
@@ -109,11 +111,11 @@ export async function listAudit(
   // model, those of the agents the reader sees, the prices they set), or set it: never a model only
   // another person's Stem uses.
   const priced = page.some(({ row }) => row.action === "budget.set" && row.details?.setting === "price");
-  const seen = priced ? new Set((await harnessPrices(db, workspaceId, viewerId)).flatMap((h) => h.models.map((m) => `${h.id}\n${m.model}`))) : null;
+  const seen = priced ? new Set((await harnessPrices(db, workspaceId, sees)).flatMap((h) => h.models.map((m) => `${h.id}\n${m.model}`))) : null;
   const shown = (row: (typeof page)[number]["row"]) => {
     const d = row.details;
     if (!seen || row.action !== "budget.set" || d?.setting !== "price" || !d.model) return row;
-    if ((row.actor.type === "user" && row.actor.userId === viewerId) || seen.has(`${d.harnessId}\n${d.model}`)) return row;
+    if ((row.actor.type === "user" && row.actor.userId === sees) || seen.has(`${d.harnessId}\n${d.model}`)) return row;
     const { model: _model, ...details } = d;
     return { ...row, details };
   };
