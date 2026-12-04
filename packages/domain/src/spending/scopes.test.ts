@@ -6,10 +6,9 @@ import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { heldScopes } from "../engine/discovery.ts";
-import { JOB_STEP } from "../engine/job-def.ts";
 import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { jobIdentity, jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed, sameBy } from "./audit.ts";
 import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
@@ -206,7 +205,7 @@ test("scopes › a Stem's pause writes no person, Job or amount in the workspace
     { context: withEngine },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
-  const held = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  const held = () => jobStepOf(engine.db, runId);
   // $0.10 spent of Stem's $0.05 a day: its next call is held, by Stem's budget.
   await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day" }));
   expect(model.inputs).toHaveLength(1);
@@ -276,7 +275,7 @@ test("scopes › a call that needs more than Stem's whole daily budget is held a
     { context: withEngine },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
-  const held = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  const held = () => jobStepOf(engine.db, runId);
   await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day", never: true }));
   expect(model.inputs).toHaveLength(0);
   expect(stepView(await held()).pausedBy).toEqual({ scope: "stem", period: "day", never: true });
@@ -301,9 +300,7 @@ test("scopes › a step held by two budgets is told reached by the one its mark 
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
   // Its call's worst case passes both $0.01: the workspace's holds it first, in lock order.
-  await vi.waitFor(async () =>
-    expect((await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!.pendingAction?.by?.scope).toBe("workspace"),
-  );
+  await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.by?.scope).toBe("workspace"));
   await engine.idle();
   expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
     "workspace",
@@ -361,14 +358,7 @@ test("scopes › a step that ends while held keeps no hold mark: the release swe
   const { runId } = await jobIdentity(context, stem);
   const { engine } = context;
   // The Job's own step: it has its trigger's too, in no set order.
-  const step = async () => {
-    const [own] = await engine.db
-      .select()
-      .from(stepRuns)
-      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
-    if (!own) throw new Error("no Job step");
-    return own;
-  };
+  const step = () => jobStepOf(engine.db, runId);
   await vi.waitFor(async () => expect((await step()).pendingAction?.paused).toBe("budget"));
   await engine.stopRun(runId);
   await engine.idle();
