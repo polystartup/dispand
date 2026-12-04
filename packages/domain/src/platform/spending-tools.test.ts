@@ -133,6 +133,6 @@ test("tool › it can't be listed in a proposal", async () => {
     for (const name of READS)
       expect(await s.tool(as, "propose", { items: [{ tool: name, input: {} }] }), name).toMatchObject({
         ok: false,
-        error: expect.stringMatching(new RegExp(`${name} is not a write you can propose`)),
+        error: expect.stringContaining(`${name} is not a write you can propose`),
       });
 });
