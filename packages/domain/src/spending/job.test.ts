@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents, roots, runs, spending, spendingCalls, stepRuns, user } from "../db/schema.ts";
+import { agents, questions, roots, runs, spending, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { periodOf } from "./periods.ts";
@@ -98,9 +98,28 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   // Two steps held by the same budgets: each told once.
   await job(owner, "run_held", harnessId, [{ pendingAction: atBudget }, { pendingAction: atBudget }]);
   expect((await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds).toEqual([
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: month.end, never: false },
-    { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end, never: false },
+    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: month.end, never: false, told: null },
+    { scope: "agent", period: "day", name: "Writer", cents: 1, resetsAt: day.end, never: false, told: null },
   ]);
+  // Writer's day reached its Inbox item, to the owner: told, then waiting.
+  const [owner$] = await owner.db.select({ name: user.name }).from(user).where(eq(user.id, owner.ownerId));
+  await owner.db.insert(questions).values({
+    id: "q_reached",
+    ownerId: owner.ownerId,
+    addresseeId: owner.ownerId,
+    spendingId: "spend_day",
+    placement: "notifications",
+    kind: "notice",
+    payload: { kind: "notice", notice: "reached" } as never,
+    status: "pending",
+  });
+  const told = async () => (await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds.map((h) => ("told" in h ? h.told : null));
+  expect(await told()).toEqual([null, { name: owner$!.name, waited: false }]);
+  await owner.db
+    .update(questions)
+    .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never })
+    .where(eq(questions.id, "q_reached"));
+  expect(await told()).toEqual([null, { name: owner$!.name, waited: true }]);
   // A next call bigger than Writer's whole day: no reset lets it go.
   // Its two steps' next calls differ: Writer's day is told once, as never fitting.
   await job(owner, "run_never", harnessId, [{ pendingAction: atBudget }, { pendingAction: { ...atBudget, need: 20_000 } }]);

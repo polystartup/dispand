@@ -22,6 +22,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   marketplaces: "marketplace",
   // Audit's own list: the workspace's record.
   audit: "workspace",
+  // The spending reads: the workspace's budgets.
+  spending: "budget",
   propose: "proposal",
   proposal: "proposal",
   questions: "question",

@@ -16,6 +16,7 @@ import { router } from "../rpc/router.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
 import { createSecretBox } from "../secrets.ts";
 import { pgliteClient } from "../db/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
@@ -306,6 +307,20 @@ export async function launchedStep(db: Db, runId: string) {
     },
     { timeout: 15_000 },
   );
+}
+
+/**
+ * A Job's own step, by its node (`JOB_STEP`). A Job made from a trigger has its trigger's step too,
+ * and a select without an order gives either first: on PostgreSQL, the trigger's once the table has
+ * statistics and is read in a sequential scan.
+ */
+export async function jobStepOf(db: Db, runId: string) {
+  const [step] = await db
+    .select()
+    .from(schema.stepRuns)
+    .where(and(eq(schema.stepRuns.runId, runId), eq(schema.stepRuns.nodeId, JOB_STEP)));
+  if (!step) throw new Error(`no Job step in ${runId}`);
+  return step;
 }
 
 /** Makes a test Job one a schedule fired: no person stands behind it, so it has no person's rights. */

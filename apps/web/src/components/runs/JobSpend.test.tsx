@@ -45,8 +45,8 @@ test("a step on a personal subscription is included in the reader's, or in its s
 
 test("a paused Job has one line per limit holding it, then when it goes on, for a manager or a member", () => {
   const holds = [
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false },
-    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false },
+    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null },
+    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null },
   ] satisfies JobSpending["holds"];
   const { rerender } = render(<JobSpend spending={read({ holds })} manages />);
   expect(screen.getByText("Paused: this workspace reached its monthly budget ($50).")).toBeTruthy();
@@ -57,6 +57,17 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   expect(screen.getByText("This Job goes on at midnight, or sooner if a manager lets the budget spend more.")).toBeTruthy();
   rerender(<JobSpend spending={read({ holds: holds.slice(1), timeZone: zone === "Asia/Tokyo" ? "Europe/Paris" : "Asia/Tokyo" })} manages={false} />);
   expect(screen.getByText(/^This Job goes on at midnight \((Asia\/Tokyo|Europe\/Paris)\), or sooner/)).toBeTruthy();
+  // A member reads whom the budget's item went to, then that they chose to wait.
+  const told = (waited: boolean) => [{ ...holds[1]!, told: { name: "Ana", waited } }];
+  rerender(<JobSpend spending={read({ holds: told(false) })} manages={false} />);
+  expect(screen.getByText("This Job goes on at midnight, or sooner if Ana lets the budget spend more. Ana has been told.")).toBeTruthy();
+  rerender(<JobSpend spending={read({ holds: told(true) })} manages={false} />);
+  expect(screen.getByText("This Job goes on at midnight, or sooner if Ana lets the budget spend more. Ana chose to wait until midnight.")).toBeTruthy();
+  rerender(<JobSpend spending={read({ holds: [{ ...holds[0]!, told: { name: "Ana", waited: true } }] })} manages={false} />);
+  expect(screen.getByText("This Job goes on from December 1, or sooner if Ana lets the budget spend more. Ana chose to wait until December 1.")).toBeTruthy();
+  // A manager reads the manager's line whoever was told.
+  rerender(<JobSpend spending={read({ holds: told(false) })} manages />);
+  expect(screen.getByText("This Job goes on at midnight, or as soon as a manager lets the budget spend more.")).toBeTruthy();
   rerender(<JobSpend spending={read({ holds: [{ scope: "jobLimit", cents: 500 }] })} manages />);
   expect(screen.getByText("Paused: this Job reached its $5 limit per Job.")).toBeTruthy();
   expect(screen.getByText("This Job goes on once a manager raises its limit per Job.")).toBeTruthy();

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, messages, roots, runs, stepRuns, workflowVersions } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -43,11 +43,14 @@ export async function openIteration(db: Db, run: RunRow, def: WorkflowDef, loopI
   return rows.length > 0;
 }
 
+/** An ended step is held by no limit any more: its mark goes (`spending/holds.ts`), or the release sweep would keep looking at it. */
+export const noHold = sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'`;
+
 /** A step on a branch the run didn't take: it never runs. */
 export async function skip(db: Db, step: StepRow, out: Out[]): Promise<boolean> {
   const [row] = await db
     .update(stepRuns)
-    .set({ status: "skipped", finishedAt: new Date() })
+    .set({ status: "skipped", finishedAt: new Date(), pendingAction: noHold })
     .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
     .returning();
   if (row) out.push({ type: "step", step: stepView(row) });

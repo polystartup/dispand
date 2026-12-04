@@ -5,7 +5,7 @@
 # Its state (pairing, CLI logins, run state) is the volume at /var/lib/dispand-runner.
 
 # The docker client the supervisor starts its workers with (the daemon stays the host's).
-FROM docker:29-cli@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d AS docker-cli
+FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS docker-cli
 
 FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39 AS build
 ARG PNPM_VERSION=12.17.0
@@ -33,7 +33,7 @@ RUN apt-get update \
 COPY apps/runner/clis/package.json apps/runner/clis/package-lock.json /opt/dispand-clis/
 COPY apps/runner/clis/claude-code/package.json apps/runner/clis/claude-code/package-lock.json /opt/dispand-clis/claude-code/
 RUN cd /opt/dispand-clis \
- && npm ci --omit=dev --no-audit --no-fund \
+ && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && ln -s /opt/dispand-clis/node_modules/.bin/codex /usr/local/bin/ \
  && ln -s /var/lib/dispand-runner/clis/claude-code/node_modules/.bin/claude /usr/local/bin/claude \
  && npm cache clean --force

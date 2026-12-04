@@ -2,9 +2,9 @@ import { STOPPED } from "../engine/errors.ts";
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { account, organizationMembers, messages, questions, runs as runsTable, stepRuns, user, workspaceMembers } from "../db/schema.ts";
+import { account, organizationMembers, messages, questions, runs as runsTable, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 
 async function setup() {
@@ -120,16 +120,14 @@ test("deleting an agent keeps its Jobs, their transcripts and Questions, named a
   const { context, agent, trigger } = await setup();
   const button = await trigger({ kind: "manual", placement: "button" });
   const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context });
-  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  await context.db
-    .insert(messages)
-    .values({ id: "msg_1", ownerId: context.ownerId, runId, stepRunId: step!.id, role: "assistant", text: "Drafted the order." });
+  const step = await jobStepOf(context.db, runId);
+  await context.db.insert(messages).values({ id: "msg_1", ownerId: context.ownerId, runId, stepRunId: step.id, role: "assistant", text: "Drafted the order." });
   await context.db.insert(questions).values({
     id: "q_1",
     ownerId: context.ownerId,
     addresseeId: context.ownerId,
     runId,
-    stepRunId: step!.id,
+    stepRunId: step.id,
     placement: "notifications",
     kind: "question",
     payload: {

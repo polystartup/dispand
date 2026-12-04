@@ -17,6 +17,7 @@ import {
   heldWork,
   idleChat,
   lapsedEscalation,
+  limitHeldStep,
   pendingChat,
   queuedStep,
   queuedWithRoom,
@@ -166,6 +167,7 @@ import {
   recordResumed,
   type ResumedWhy,
 } from "../spending/audit.ts";
+import { closeRelieved } from "../spending/items.ts";
 import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
@@ -2281,16 +2283,7 @@ export class Engine {
       .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, workspaceId: runs.workspaceId, mark: stepRuns.pendingAction })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(
-        and(
-          workspaceId ? eq(runs.workspaceId, workspaceId) : undefined,
-          activeRun,
-          inArray(stepRuns.status, OPEN_STEP),
-          sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
-          eq(stepRuns.working, false),
-          isNull(stepRuns.queuedAt),
-        ),
-      );
+      .where(and(workspaceId ? eq(runs.workspaceId, workspaceId) : undefined, limitHeldStep));
     let resumed = 0;
     const advanced = new Set<string>();
     // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
@@ -2382,6 +2375,8 @@ export class Engine {
         .set({ nextFireAt: now })
         .where(and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace)));
       await this.releaseBudgets(workspaceId, why);
+      // The items of the budgets that hold nothing any more close (`spending/items.ts`).
+      if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
     };
   }
 
@@ -5015,7 +5010,7 @@ export class Engine {
           this.db.transaction(async (tx) => {
             for (const b of budgets) await recordReached(tx, workspaceId, b, need);
           }),
-        );
+        ).then(() => this.questionChanged(workspaceId));
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
       } else this.events.publish(runOf(e), e);
     }

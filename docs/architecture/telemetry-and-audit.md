@@ -128,7 +128,8 @@
   person finds their Stem's pauses on its chat and Job pages, not in the Audit, and nothing finds a
   Stem's row by its Job. A change to Stem's budget setting is a person's ordinary `budget.set`; one
   to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
-  (`agentName`).
+  (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
+  (`triggerId`, `triggerName`).
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
   `audit_list`, which gets only rows naming no table or one of its own; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,

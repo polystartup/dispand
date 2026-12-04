@@ -33,11 +33,11 @@ done
 
 node_bin="$(command -v node || true)"
 if [ -z "$node_bin" ]; then
-  echo "install.sh: Node.js 22 or later is needed (node is not on PATH)" >&2
+  echo "install.sh: Node.js 26 or later is needed (node is not on PATH)" >&2
   exit 1
 fi
-if ! "$node_bin" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'; then
-  echo "install.sh: Node.js 22 or later is needed (found $("$node_bin" --version))" >&2
+if ! "$node_bin" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; then
+  echo "install.sh: Node.js 26 or later is needed (found $("$node_bin" --version))" >&2
   exit 1
 fi
 

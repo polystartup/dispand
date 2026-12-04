@@ -29,7 +29,16 @@ export function JobSpend({ spending, manages }: { spending: JobSpending; manages
   const { t } = useTranslation(["runs", "spending"]);
   const format = useFormat();
   const resetWords = useResetWords();
+  const resetDate = useResetDate();
   const { spend, limitCents, holds } = spending;
+  // To a member, whom the budget's Inbox item went to, and whether they chose to wait; with none, any manager.
+  const goesOn = (b: Extract<Hold, { period: string }>) => {
+    const reset = resetWords(b, spending.timeZone);
+    if (manages) return t("goesOn.manager", { reset });
+    if (!b.told?.name) return t("goesOn.member", { reset });
+    const until = b.period === "month" ? t("until.date", { date: resetDate(b.resetsAt, spending.timeZone) }) : t("until.midnight");
+    return t(b.told.waited ? "goesOn.memberWaited" : "goesOn.memberTold", { reset, person: b.told.name, until });
+  };
   const budgets = holds.filter((h): h is Extract<Hold, { period: string }> => h.scope !== "jobLimit");
   const never = budgets.some((b) => b.never);
   // It goes on once the last budget holding it resets.
@@ -53,11 +62,7 @@ export function JobSpend({ spending, manages }: { spending: JobSpending; manages
                   : t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) })}
             </p>
           ))}
-          {!never && (
-            <p className="mt-1 text-muted">
-              {last ? t(manages ? "goesOn.manager" : "goesOn.member", { reset: resetWords(last, spending.timeZone) }) : t("goesOn.jobLimit")}
-            </p>
-          )}
+          {!never && <p className="mt-1 text-muted">{last ? goesOn(last) : t("goesOn.jobLimit")}</p>}
         </div>
       )}
       {spending.subscription && (

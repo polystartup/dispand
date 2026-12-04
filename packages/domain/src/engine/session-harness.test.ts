@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { harnesses, organizationMembers, runners, runs, stepRuns, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { harnesses, organizationMembers, runners, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, jobIdentity, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { runnerForRun, sessionHarness } from "./session-harness.ts";
 import { STATE_UNREADABLE } from "./errors.ts";
 import type { AgentSnapshot } from "../db/jsonb.ts";
@@ -22,8 +22,9 @@ async function setup() {
   await db.insert(workspaceMembers).values({ workspaceId, userId: "user_bo", role: "member" });
   await db.update(runs).set({ ownerId: "user_bo" }).where(eq(runs.id, runId));
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
-  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  return { context, runnerId, harnessId: harness.id, run: run!, step: step!, node: { id: step!.nodeId, agentId: agent.id } as WorkflowNode };
+  if (!run) throw new Error(`no run ${runId}`);
+  const step = await jobStepOf(db, runId);
+  return { context, runnerId, harnessId: harness.id, run, step, node: { id: step.nodeId, agentId: agent.id } as WorkflowNode };
 }
 
 test("a member's Job runs on the workspace's harness and runner, whoever made them", async () => {

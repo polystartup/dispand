@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import type { Tx } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { authorize } from "../workspace/authorize.ts";
@@ -82,7 +82,7 @@ function starterOf(run: {
 }
 
 /** The organization's owner: whom an item goes to when nobody nearer may answer it. */
-export async function orgOwner(tx: Tx, organizationId: string): Promise<string | null> {
+export async function orgOwner(tx: Db | Tx, organizationId: string): Promise<string | null> {
   const [owner] = await tx
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)

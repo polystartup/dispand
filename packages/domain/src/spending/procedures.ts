@@ -1,15 +1,17 @@
 import { ORPCError } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { BUDGET_PERIODS } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs } from "../db/schema.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { readableRun } from "../workspace/access.ts";
 import { jobsPast } from "./past.ts";
+import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
-import { agentSpending } from "./rows.ts";
+import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
   type Change,
@@ -21,6 +23,8 @@ import {
   setPrice as writePrice,
   setStemBudget,
   setTimeZone as writeTimeZone,
+  setTriggerBudget,
+  setTriggerJobLimit,
   setWorkspaceBudget,
   type Setter,
   workspaceSpending,
@@ -37,19 +41,37 @@ const Rate = z.number().int().min(0).max(1_000_000_000_000);
 
 const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
 
-/** The person reading, and the runs they may read: another person's workflow runs and Assistant are theirs alone. */
-const reader = (context: InitialContext & Admitted) => ({
-  id: context.actorId,
-  readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
-});
+/** No person's id: whose Stem a Job reads as, when it isn't one. */
+const NO_ONE = "";
+
+/**
+ * The person reading, and the runs they may read: another person's workflow runs and Assistant are
+ * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
+ * the workspace reads any other agent's Job, so to it every Stem is another person's.
+ */
+async function reader(context: InitialContext & Admitted) {
+  const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
+  if (!context.job) return { id: context.actorId, readable };
+  const [agent] = await context.db
+    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(eq(runs.id, context.job.runId));
+  return { id: agent?.builtIn === "assistant" && agent.ownerId === context.actorId ? context.actorId : NO_ONE, readable };
+}
 
 /** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
 async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
   const at = { workspaceId: context.access.workspaceId, by: context.actorId };
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
+    // Set at or below what it spent: its pause is this person's decision, and opens no item.
+    if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
+    if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
+    if (change.setting === "triggerBudget" && change.after)
+      await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
-    const removed = (change.setting === "budget" || change.setting === "agentBudget") && change.after === null;
+    const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
   });
   await release();
@@ -59,18 +81,25 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
 
 /** This month by agent, Stem, harness and model, and every budget and limit per Job, under the visibility rule (`reads.ts`). */
-const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, reader(context), now(context)));
+const month = memberProcedure.handler(async ({ context }) => monthReads(context.db, context.access.workspaceId, await reader(context), now(context)));
 
 /** One agent's limits, for its page: another person's Stem isn't found (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  const read = await agentSpending(context.db, context.access.workspaceId, reader(context), input.agentId, now(context));
+  const read = await agentSpending(context.db, context.access.workspaceId, await reader(context), input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+  return read;
+});
+
+/** One trigger's limits, for its sheet: another person's Stem's trigger isn't found (`rows.ts`). */
+const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handler(async ({ input, context }) => {
+  const read = await triggerSpending(context.db, context.access.workspaceId, await reader(context), input.triggerId, now(context));
+  if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return read;
 });
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
 const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context));
+  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context));
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });
@@ -78,9 +107,12 @@ const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async
 /** Its cloud harnesses' models with their prices. */
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
 
+/** A budget per day or per month, or null: none. */
+const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
+
 /**
  * The workspace's monthly budget (null: none); Stem's budget for each person, per day or per month,
- * which is never none; or an agent's budget, per day or per month (null: none).
+ * which is never none; or an agent's or a trigger's budget, per day or per month (null: none).
  */
 const setBudget = managerProcedure
   .use(notJob)
@@ -88,30 +120,49 @@ const setBudget = managerProcedure
     z.discriminatedUnion("scope", [
       z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
       z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
-      z.object({ scope: z.literal("agent"), agentId: z.string(), budget: z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable() }),
+      z.object({ scope: z.literal("agent"), agentId: z.string(), budget: OwnBudget }),
+      z.object({ scope: z.literal("trigger"), triggerId: z.string(), budget: OwnBudget }),
     ]),
   )
   .handler(({ input, context }) =>
-    changing(context, (tx, at) =>
-      input.scope === "workspace"
-        ? setWorkspaceBudget(tx, at, input.cents)
-        : input.scope === "stem"
-          ? setStemBudget(tx, at, { cents: input.cents, period: input.period })
-          : setAgentBudget(tx, at, input.agentId, input.budget),
-    ),
+    changing(context, (tx, at) => {
+      switch (input.scope) {
+        case "workspace":
+          return setWorkspaceBudget(tx, at, input.cents);
+        case "stem":
+          return setStemBudget(tx, at, { cents: input.cents, period: input.period });
+        case "agent":
+          return setAgentBudget(tx, at, input.agentId, input.budget);
+        case "trigger":
+          return setTriggerBudget(tx, at, input.triggerId, input.budget);
+      }
+    }),
   );
 
-/** The workspace's limit per Job, for the Jobs whose agent and trigger set none; or an agent's own (null: the workspace's). */
+/**
+ * The workspace's limit per Job, for the Jobs whose agent and trigger set none; or an agent's or a
+ * trigger's own (null: inherited, the agent's else the workspace's).
+ */
 const setJobLimit = managerProcedure
   .use(notJob)
   .input(
     z.discriminatedUnion("scope", [
       z.object({ scope: z.literal("workspace"), cents: Cents }),
       z.object({ scope: z.literal("agent"), agentId: z.string(), cents: Cents.nullable() }),
+      z.object({ scope: z.literal("trigger"), triggerId: z.string(), cents: Cents.nullable() }),
     ]),
   )
   .handler(({ input, context }) =>
-    changing(context, (tx, at) => (input.scope === "workspace" ? writeJobLimit(tx, at, input.cents) : setAgentJobLimit(tx, at, input.agentId, input.cents))),
+    changing(context, (tx, at) => {
+      switch (input.scope) {
+        case "workspace":
+          return writeJobLimit(tx, at, input.cents);
+        case "agent":
+          return setAgentJobLimit(tx, at, input.agentId, input.cents);
+        case "trigger":
+          return setTriggerJobLimit(tx, at, input.triggerId, input.cents);
+      }
+    }),
   );
 
 /**
@@ -122,7 +173,11 @@ const setJobLimit = managerProcedure
 const pastJobLimit = memberProcedure
   .input(
     z.object({
-      subject: z.discriminatedUnion("scope", [z.object({ scope: z.literal("workspace") }), z.object({ scope: z.literal("agent"), agentId: z.string() })]),
+      subject: z.discriminatedUnion("scope", [
+        z.object({ scope: z.literal("workspace") }),
+        z.object({ scope: z.literal("agent"), agentId: z.string() }),
+        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+      ]),
       cents: Cents,
     }),
   )
@@ -167,4 +222,30 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
-export const spending = { workspace, month, job, agent, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice };
+/** Lets the workspace's, an agent's or a trigger's budget spend `cents` more in its current period only, then lets go on what it no longer holds (`spending/items.ts`). */
+const topUp = managerProcedure
+  .use(notJob)
+  .input(
+    z.object({
+      subject: z.discriminatedUnion("scope", [
+        z.object({ scope: z.literal("workspace") }),
+        z.object({ scope: z.literal("agent"), agentId: z.string() }),
+        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+      ]),
+      cents: Cents.min(1),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const at = { workspaceId: context.access.workspaceId, by: context.actorId };
+    const release = await context.db.transaction(async (tx) => {
+      // A trigger's budget outlives its trigger's name: its row is found by id.
+      const subject = input.subject.scope === "trigger" ? { ...input.subject, name: null } : input.subject;
+      if (!(await topUpBudget(tx, at, subject, input.cents, now(context)))) throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
+      return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
+    });
+    await release();
+    // Its item closed with it: the streams count again.
+    context.engine.questionChanged(at.workspaceId);
+  });
+
+export const spending = { workspace, month, job, agent, trigger, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice, topUp };

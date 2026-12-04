@@ -16,7 +16,7 @@ const { metafile } = await build({
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node22",
+  target: "node26",
   // Bundled CommonJS code calls `require`, which ES modules don't have.
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   logLevel: "warning",

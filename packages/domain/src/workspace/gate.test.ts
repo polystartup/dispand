@@ -287,7 +287,11 @@ test("what reaches into no organization still answers for a refused organization
 test("every procedure called into a refused organization answers its refusal, but those that reach into none", async () => {
   const s = await setup();
   const { runId } = await jobIdentity(s.a);
-  const [step] = await s.owner.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
+  // The Job's own step: it has its trigger's too, in no set order.
+  const [step] = await s.owner.db
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
   await s.owner.db.insert(messages).values({ id: "msg_refused", runId, stepRunId: step!.id, role: "assistant", text: "Here." });
   await s.owner.db
     .insert(artifacts)

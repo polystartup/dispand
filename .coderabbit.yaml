@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+enable_free_tier: true
+# Keep organization-level repository links out of public reviews.
+inheritance: false
+reviews:
+  profile: quiet
+  auto_approvals:
+    enabled: false
+    allow_author_approval: false
+  merge_risk_instructions: >-
+    Give particular weight to concrete changes to authorization, runner execution
+    limits, secret handling, audit coverage, and budget enforcement. For migrations,
+    assess whether they can run on existing data under the prototype policy in AGENTS.md.
+  high_level_summary_in_walkthrough: true
+  review_details: true
+  in_progress_fortune: false
+  auto_review:
+    # Stacked PRs target the preceding branch.
+    base_branches: [".*"]
+  path_filters:
+    # A Codex upgrade can regenerate more files than one OSS review can cover.
+    - "!apps/runner/src/codex/protocol/**"
+    - "!apps/web/src/routeTree.gen.ts"
+    - "!packages/domain/drizzle/meta/*_snapshot.json"
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: Use a Conventional Commits title as described in README.md.
+    custom_checks:
+      - name: Security model documentation
+        mode: warning
+        instructions: >-
+          Warn when the change alters a trust boundary or security invariant and
+          neither SECURITY.md nor docs/security/ documents the new behavior.
+          Identify the changed boundary and the documentation that needs updating.
+          Pass when the change preserves the documented model.
+knowledge_base:
+  automatic_linking_mode: disabled
+  linked_repositories: []
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+  learnings:
+    scope: local
+  code_guidelines:
+    filePatterns:
+      - AGENTS.md
+      - SECURITY.md
+      - files: docs/security/runner.md
+        applyTo: "apps/runner/**, packages/runner-protocol/**"
+code_generation:
+  unit_tests:
+    path_instructions:
+      - path: "**/*.{ts,tsx}"
+        instructions: >-
+          Follow the nearest Vitest suite and reuse its fixtures. For a regression,
+          exercise the triggering input and assert the observable behavior.
+issue_enrichment:
+  planning:
+    auto_planning:
+      enabled: false
+  auto_enrich:
+    enabled: true

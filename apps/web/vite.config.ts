@@ -4,7 +4,7 @@ import viteReact from "@vitejs/plugin-react";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { runnerHub } from "./vite-plugin-hub.ts";
 
 // The web shell this build fills its places with (`src/shell/contract.ts`): a path relative to
@@ -15,6 +15,17 @@ if (shell && !existsSync(shell)) throw new Error(`DISPAND_WEB_SHELL names no fil
 // image built from the same commit (`src/server/build-id.ts`). Without it, Settings names `latest`.
 const commit = process.env.DISPAND_COMMIT ?? "";
 if (commit && !/^[0-9a-f]{40}$/.test(commit)) throw new Error("DISPAND_COMMIT must be a full commit hash (40 hex characters)");
+
+// The router's code splitting has route files import `lazyRouteComponent` from the router: they get
+// `src/lib/lazy-route.ts`'s, which doesn't reload a page being left, and the rest of the router through it.
+const lazyRoute: Plugin = {
+  name: "dispand-lazy-route",
+  enforce: "pre",
+  resolveId: (source, importer) =>
+    source === "@tanstack/react-router" && importer?.startsWith(resolve(import.meta.dirname, "src/routes") + "/")
+      ? resolve(import.meta.dirname, "src/lib/lazy-route.ts")
+      : null,
+};
 
 export default defineConfig(({ command }) => ({
   server: { port: 3000 },
@@ -35,5 +46,5 @@ export default defineConfig(({ command }) => ({
   ...(command === "build" && {
     define: { "import.meta.env.DISPAND_BUILD_ID": JSON.stringify(randomUUID()), "import.meta.env.DISPAND_COMMIT": JSON.stringify(commit) },
   }),
-  plugins: [tailwindcss(), tanstackStart(), viteReact(), runnerHub()],
+  plugins: [lazyRoute, tailwindcss(), tanstackStart(), viteReact(), runnerHub()],
 }));

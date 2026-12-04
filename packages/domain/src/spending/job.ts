@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
+import { questions, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { pausedFor } from "../engine/views.ts";
 import { heldBy } from "./holds.ts";
 import { limitsOf } from "./limits.ts";
@@ -28,6 +28,8 @@ export type JobHold =
       cents: number;
       resetsAt: Date;
       never: boolean;
+      /** Whom its Inbox item went to (a person's Stem's goes to its person: none told here), and whether they chose to wait. */
+      told: { name: string | null; waited: boolean } | null;
     }
   | { scope: "jobLimit"; cents: number };
 
@@ -114,6 +116,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           cents: b.budget.cents,
           resetsAt: b.state.end,
           never: exceeds(b, held.need),
+          told: b.scope === "stem" || !b.state.id ? null : await toldOf(db, b.state.id),
         });
   }
   const marks = (await runMarks(db, [runId])).get(runId)!;
@@ -125,4 +128,15 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     holds,
     timeZone: (await limitsOf(db, workspaceId)).timeZone,
   };
+}
+
+/** The reached item of a budget's period (`spending/items.ts`): whom it went to, by name, and whether they chose to wait. */
+async function toldOf(db: Db | Tx, spendingId: string) {
+  const [item] = await db
+    .select({ name: user.name, answer: questions.answer })
+    .from(questions)
+    .leftJoin(user, eq(user.id, questions.addresseeId))
+    .where(and(eq(questions.kind, "notice"), eq(questions.spendingId, spendingId), sql`${questions.payload}->>'notice' = 'reached'`));
+  if (!item) return null;
+  return { name: item.name, waited: (item.answer as { action?: string } | null)?.action === "waited" };
 }

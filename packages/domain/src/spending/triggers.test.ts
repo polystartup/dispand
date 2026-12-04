@@ -5,7 +5,7 @@ import { modelPrices, runs, spending, spendingCalls, spendingLimits, stepRuns } 
 import { fakeModel } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { subjectKey } from "./audit.ts";
 import { budgetHolds, heldBy } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
@@ -183,9 +183,9 @@ test("trigger budgets › a Job keeps its trigger; deleting the agent stops it, 
     id: t1,
     name: "Mail",
   });
-  const [step] = await context.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await jobStepOf(context.db, runId);
   await limit(context, t1, "budget", 500);
-  await bill(context, harness, step!.id, 1_000);
+  await bill(context, harness, step.id, 1_000);
   await call(router.agents.delete, { id: a }, { context: withEngine });
   expect((await context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).not.toBe("running");
   expect(await context.db.select().from(spendingLimits)).toEqual([]);

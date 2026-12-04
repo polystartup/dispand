@@ -11,7 +11,7 @@ RUN apt-get update \
 # supervisor's install, bound read-only at /opt/claude-code (src/sandbox/worker.ts).
 COPY apps/runner/clis/package.json apps/runner/clis/package-lock.json /opt/dispand-clis/
 RUN cd /opt/dispand-clis \
- && npm ci --omit=dev --no-audit --no-fund \
+ && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && ln -s /opt/dispand-clis/node_modules/.bin/codex /usr/local/bin/ \
  && mkdir /opt/claude-code \
  && ln -s /opt/claude-code/node_modules/.bin/claude /usr/local/bin/claude \

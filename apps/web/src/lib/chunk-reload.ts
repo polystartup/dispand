@@ -1,8 +1,25 @@
 const KEY = "dispand-chunk-reload";
 const WINDOW_MS = 60_000;
+const LEAVING_MS = 5_000;
+
+// Firefox and Safari stop a page's loads as soon as a navigation away starts, while the page still runs: a
+// module import cut short there fails like a missing file, and reloading for it would cancel the navigation.
+let leftAt = Number.NEGATIVE_INFINITY;
+if (typeof window !== "undefined") window.addEventListener("beforeunload", () => (leftAt = Date.now()));
+const leaving = () => Date.now() - leftAt < LEAVING_MS;
+
+/**
+ * Rejects with a failed import's error, a few seconds late when the page is being left: it is gone by then, or
+ * the navigation never left it (a download, a cancelled prompt) and the failure goes on to reload it.
+ */
+export async function failUnlessLeaving(error: unknown): Promise<never> {
+  if (leaving()) await new Promise((resolve) => setTimeout(resolve, leftAt + LEAVING_MS - Date.now()));
+  throw error;
+}
 
 /** Reloads the page, once a minute at most: a file that is really gone would reload it forever. Whether it does. */
 export function reloadOncePerMinute(): boolean {
+  if (leaving()) return false;
   try {
     if (Date.now() - Number(sessionStorage.getItem(KEY)) < WINDOW_MS) return false;
     sessionStorage.setItem(KEY, String(Date.now()));

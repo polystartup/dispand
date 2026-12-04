@@ -5,10 +5,10 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
-import { messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, stepRuns, tools } from "../db/schema.ts";
+import { messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, tools } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, jobIdentity, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { BUILT_IN_MARKETPLACES } from "./marketplace.ts";
 import { marketplaceUrl, packageName } from "./marketplace-procedures.ts";
 import { fixtureRepo, lawFirm, lawFirmMarket, removePlugin, skillMd, updatePlugin, installReviewed } from "./test-support.ts";
@@ -653,14 +653,14 @@ test("uninstall keeps its agents with their Jobs and its tools with their header
     { context: ctx },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: ctx });
-  const [step] = await ctx.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  await ctx.db.insert(messages).values({ id: newId("msg"), ownerId: ctx.ownerId, runId, stepRunId: step!.id, role: "assistant", text: "Reviewing." });
+  const step = await jobStepOf(ctx.db, runId);
+  await ctx.db.insert(messages).values({ id: newId("msg"), ownerId: ctx.ownerId, runId, stepRunId: step.id, role: "assistant", text: "Reviewing." });
   await ctx.db.insert(questions).values({
     id: newId("q"),
     ownerId: ctx.ownerId,
     addresseeId: ctx.ownerId,
     runId,
-    stepRunId: step!.id,
+    stepRunId: step.id,
     placement: "chat",
     payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
     status: "pending",
@@ -1168,9 +1168,9 @@ test("removal leaves active agents unticked in preview and preserves Jobs when e
       { context: ctx },
     );
     const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: ctx });
-    const [step] = await ctx.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+    const step = await jobStepOf(ctx.db, runId);
     const messageId = newId("msg");
-    await ctx.db.insert(messages).values({ id: messageId, ownerId: ctx.ownerId, runId, stepRunId: step!.id, role: "assistant", text: "Work already done" });
+    await ctx.db.insert(messages).values({ id: messageId, ownerId: ctx.ownerId, runId, stepRunId: step.id, role: "assistant", text: "Work already done" });
     expect((await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx })).elements.find((e) => e.kind === "agent")!.reasons).toContainEqual(
       say("plugins.reason.job"),
     );
