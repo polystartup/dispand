@@ -8,7 +8,7 @@ import type { Tx } from "../db/client.ts";
 import { readableRun } from "../workspace/access.ts";
 import { jobsPast } from "./past.ts";
 import { jobCost, monthReads } from "./reads.ts";
-import { agentSpending } from "./rows.ts";
+import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
   type Change,
@@ -66,6 +66,13 @@ const month = memberProcedure.handler(({ context }) => monthReads(context.db, co
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
   const read = await agentSpending(context.db, context.access.workspaceId, reader(context), input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+  return read;
+});
+
+/** One trigger's limits, for its sheet: another person's Stem's trigger isn't found (`rows.ts`). */
+const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handler(async ({ input, context }) => {
+  const read = await triggerSpending(context.db, context.access.workspaceId, reader(context), input.triggerId, now(context));
+  if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return read;
 });
 
@@ -194,4 +201,4 @@ const setPrice = managerProcedure
     await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
   });
 
-export const spending = { workspace, month, job, agent, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice };
+export const spending = { workspace, month, job, agent, trigger, prices, pastJobLimit, setBudget, setJobLimit, setTimeZone, setPrice };

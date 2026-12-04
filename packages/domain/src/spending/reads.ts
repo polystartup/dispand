@@ -4,7 +4,7 @@ import { agents, harnesses, runs, spending, spendingCalls, stepRuns, triggers } 
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { jobLimitOf } from "./reservations.ts";
-import { agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, stemRow, total } from "./rows.ts";
+import { agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, stemRow, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call, under the
@@ -27,7 +27,7 @@ const add = (a: Spend, b: Spend): Spend => ({
 /**
  * This month of the workspace, for `reader`: spend by agent (each with its triggers, and the rest
  * of its work), its Stems as one row, by harness and model, and every budget (the workspace's, each
- * agent's, Stem's for each person) and limit per Job. A person's own subscription costs nothing and isn't here.
+ * agent's, each trigger's, a deleted one's until its reset, Stem's for each person) and limit per Job. A person's own subscription costs nothing and isn't here.
  */
 export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reader, now: Date) {
   const readerId = reader.id;
@@ -178,6 +178,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
         resetsAt: month.end,
       },
       ...(await agentBudgetRows(db, workspaceId, limits.timeZone, now)),
+      ...(await triggerBudgetRows(db, workspaceId, limits.timeZone, now)),
       await stemRow(db, workspaceId, limits, now),
     ],
     jobLimits: await jobLimitRows(db, workspaceId, limits, reader.readable),
