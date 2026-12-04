@@ -302,11 +302,41 @@ test("a reach with room left for its call opens no item: a top-up or a raise cam
   await spend(9);
   await reach(context, workspaceBudget(1000), 500_000);
   expect((await notices(context)).filter((n) => n.notice.notice === "reached")).toEqual([]);
+  // The period's reach is still to be told: the next one opens its item.
+  await spend(1);
+  await reach(context, workspaceBudget(1000));
+  expect((await notices(context)).filter((n) => n.notice.notice === "reached")).toMatchObject([{ status: "pending" }]);
 });
 
-test("a budget a person sets at $0 pauses its work without an item: they decided it", async () => {
+test("a reach told after its budget was raised enough, or removed, claims nothing: the next reach opens its item", async () => {
+  const context = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(10);
+  // The hold read $10; a raise to $20 committed before its reach was told.
+  await call(router.spending.setBudget, { scope: "workspace", cents: 2000 }, { context });
+  await reach(context, workspaceBudget(1000));
+  const reached = async () => (await notices(context)).filter((n) => n.notice.notice === "reached");
+  expect(await reached()).toEqual([]);
+  await spend(10);
+  await reach(context, workspaceBudget(2000));
+  expect(await reached()).toMatchObject([{ status: "pending", notice: { budgetCents: 2000 } }]);
+
+  const other = await ownerContext();
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: other });
+  await reach(other, workspaceBudget(1000));
+  expect(await notices(other)).toEqual([]);
+});
+
+test("a budget a person sets at $0 pauses its work without an item: they decided it; raised, its next reach opens one", async () => {
   const context = await ownerContext();
   await call(router.spending.setBudget, { scope: "workspace", cents: 0 }, { context });
   await reach(context, workspaceBudget(0));
   expect(await notices(context)).toEqual([]);
+
+  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
+  const { spend } = await spender(context);
+  await spend(10);
+  await reach(context, workspaceBudget(1000));
+  expect((await notices(context)).filter((n) => n.notice.notice === "reached")).toMatchObject([{ status: "pending" }]);
 });

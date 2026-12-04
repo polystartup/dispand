@@ -375,7 +375,7 @@ const answered = (workspaceId: string, subject: Subject, period: BudgetPeriod, u
 });
 
 /** `subject`'s budget in force now: none once removed (a workspace's, an agent's or a trigger's). */
-async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subject, now = new Date()): Promise<Budget | null> {
+export async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subject, now = new Date()): Promise<Budget | null> {
   if (subject.scope === "agent") return (await agentLimitsOf(db, workspaceId, subject.agentId)).budget;
   if (subject.scope === "trigger") return (await triggerLimitsOf(db, workspaceId, subject.triggerId, now)).budget;
   const limits = await limitsOf(db, workspaceId);
@@ -404,9 +404,7 @@ export async function openReached(
     .select({ id: questions.id })
     .from(questions)
     .where(noticeOf("reached", sql`${questions.spendingId} = ${r.spendingId}`));
-  // Already told this period, or let go meanwhile (a top-up or a raise committed since the hold): no item.
-  const roomLeft = r.settledMicros < r.limitMicros && r.settledMicros + (r.needMicros ?? 0) <= r.limitMicros;
-  if (told || roomLeft) return null;
+  if (told) return null;
   const subscriptionMicros = Math.min(r.subscriptionMicros, r.settledMicros);
   const payload: ReachedPayload = {
     kind: "notice",
@@ -501,13 +499,26 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
 }
 
 /**
- * A budget a person just set at or below what its period spent: they decided its work pauses, as
- * their `budget.set` records, so its reach is claimed now on its row and opens no item.
+ * A budget a person just set, against what its period spent. At or below it, they decided its work
+ * pauses, as their `budget.set` records, so its reach is claimed now on its row and opens no item.
+ * Above it, a reach claimed with no item (their earlier decision) is let go, so the period's next
+ * reach opens one.
  */
 export async function claimDecided(tx: Tx, workspaceId: string, subject: Exclude<Subject, { scope: "stem" }>, budget: Budget, now = new Date()) {
   // No row yet: nothing spent this period, nothing to claim, but under a $0 budget, whose row is made to be claimed.
   const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone: await lockedZone(tx, workspaceId), now, lock: budget.cents === 0 });
-  if (state.id === null || state.settledMicros < state.limitMicros) return;
+  if (state.id === null) return;
+  if (state.settledMicros < state.limitMicros) {
+    const item = tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(noticeOf("reached", sql`${questions.spendingId} = ${spending.id}`));
+    await tx
+      .update(spending)
+      .set({ reachedAt: null })
+      .where(and(eq(spending.id, state.id), isNotNull(spending.reachedAt), not(exists(item))));
+    return;
+  }
   await tx
     .update(spending)
     .set({ reachedAt: now })
