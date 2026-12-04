@@ -39,8 +39,7 @@ import type { PlatformTool } from "./tools.ts";
 const NOT_MANAGER = "Only a person who manages the workspace changes what it may spend, and your person doesn't now: tell them who does.";
 const NOT_THEIRS = "Only an item your own person approved applies: propose it, and ask them with request_approval.";
 const MOVED_ENDPOINT = "The harness's provider or address changed since your person approved this price: propose it again.";
-const MOVED_INHERITED = (cents: number) =>
-  `The limit per Job it inherits is ${cents} cents now, not the one your person approved: propose it again.`;
+const MOVED_INHERITED = (cents: number) => `The limit per Job it inherits is ${cents} cents now, not the one your person approved: propose it again.`;
 
 /** A Settings › Spending change, with `before`, the setting as it is now (as `propose` says if it isn't). */
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
