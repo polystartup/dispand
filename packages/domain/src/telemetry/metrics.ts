@@ -138,6 +138,9 @@ export const METRICS = {
   "dispand.spending.stale_reservations": [],
   // A hold the server sent a CLI session at a limit (`spending/cli.ts`), by the limit's reason (`budget`, `jobLimit`).
   "dispand.spending.cli_holds": ["dispand.pause.reason"],
+  // Jobs a person stopped, and waiting items they dropped, from what a reached budget holds (`spending/procedures.ts`).
+  "dispand.spending.stopped": [],
+  "dispand.spending.dropped": [],
   // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.

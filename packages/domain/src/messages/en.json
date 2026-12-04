@@ -908,7 +908,8 @@
     "chatTrigger": "A chat has no limit per Job: give this trigger a budget instead.",
     "stemAgent": "Stem has no budget or limit per Job of its own: change Stem's budget for each person instead.",
     "stemTrigger": "Stem's triggers have no budget or limit per Job of their own: change Stem's budget for each person instead.",
-    "waitingForBudget": "Waiting: the workspace reached its monthly budget"
+    "waitingForBudget": "Waiting: the workspace reached its monthly budget",
+    "stoppedAtBudget": "its work was stopped at a budget"
   },
   "inbox": {
     "budget": {

@@ -218,6 +218,7 @@ test("TriggerSheet edits a table-change trigger as one, and shows what its lates
     config: { kind: "primitive", tableId: "tbl_1", operations: ["deleted"] },
     lastFires: [],
     lastEvents: [
+      { eventId: "evt_3", at: new Date(), status: "stopped", message: JSON.stringify({ key: "spending.stoppedAtBudget" }) },
       { eventId: "evt_2", at: new Date(), status: "stopped", message: "Stopped at a checkpoint" },
       { eventId: "evt_1", at: new Date(), status: "out-of-scope", message: "The agent may no longer read this table" },
     ],
@@ -226,6 +227,8 @@ test("TriggerSheet edits a table-change trigger as one, and shows what its lates
   expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Table change"]);
   const recent = screen.getByRole("list", { name: "Recent" }).textContent;
   expect(recent).toContain("Stopped: its work was declined at a checkpoint");
+  // One a person dropped while a budget held it says so instead.
+  expect(recent).toContain("Stopped: its work was stopped at a budget");
   expect(recent).toContain("Skipped: the agent may not read this");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toEqual({

@@ -2048,6 +2048,19 @@ export class Engine {
     this.questionChanges.publish(attentionKey(workspaceId, userId), true);
   }
 
+  /**
+   * Stops in `tx`, as a person's stop does (`stopRun`), those of these runs still going that `still`
+   * keeps once they are locked: a person stopping what a reached budget holds (`spending/waits.ts`),
+   * checked again under the locks. Returns the runs stopped, and what goes once `tx` commits (`settled`).
+   */
+  async stopRuns(tx: Tx, runIds: string[], still: (locked: string[]) => Promise<string[]>): Promise<{ stopped: string[]; out: Out[] }> {
+    const out: Out[] = [];
+    const locked = await this.lockRuns(tx, runIds);
+    const stopped = locked.length ? await still(locked) : [];
+    for (const id of stopped) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
+    return { stopped, out };
+  }
+
   /** Sends on what a transaction that ended consults left to do (`endConsults`), once it committed. */
   settled(out: Out[]): void {
     this.publish(out);

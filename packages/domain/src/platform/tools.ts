@@ -975,6 +975,8 @@ export const NOT_TOOLS: string[] = [
   // agents read it through the spending tools above.
   "spending.workspace",
   "spending.waits",
+  "spending.stopJobs",
+  "spending.dropItems",
   "spending.prices",
   "spending.pastJobLimit",
   "spending.setBudget",
