@@ -42,33 +42,36 @@ const NOT_THEIRS = "Only an item your own person approved applies: propose it, a
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
   z.object({ change: change.describe("The change, as Settings › Spending takes it"), before: before.describe("The setting as it is now") });
 
+/** A change's write, as `w` makes it, at `at`. */
+type Write = (w: Writer, change: unknown, at: Date) => Promise<Change>;
+type Name = "spending_set_budget" | "spending_set_job_limit" | "spending_set_price" | "spending_set_time_zone";
+
 /** Each tool: what it changes, what its `before` is, and its write. */
-const KINDS = {
+const KINDS: Record<Name, { input: z.ZodType; write: Write; description: string }> = {
   spending_set_budget: {
     input: proposal(BudgetInput, OwnBudget),
-    write: (w: Writer, change: unknown, _at?: Date) => changeBudget(w, change as z.infer<typeof BudgetInput>),
+    write: (w, change) => changeBudget(w, change as z.infer<typeof BudgetInput>),
     description:
       'Proposes a budget: the workspace\'s monthly one (scope "workspace", cents, null for none), Stem\'s budget for each person (scope "stem", per day or month, never none), or an agent\'s or a trigger\'s (scope "agent" or "trigger", budget null for none). Give before, the budget now: { period, cents } or null.',
   },
   spending_set_job_limit: {
     input: proposal(JobLimitInput, Cents.nullable()),
-    write: (w: Writer, change: unknown, _at?: Date) => changeJobLimit(w, change as z.infer<typeof JobLimitInput>),
+    write: (w, change) => changeJobLimit(w, change as z.infer<typeof JobLimitInput>),
     description:
       "Proposes a limit per Job, in cents: the workspace's (scope \"workspace\"), or an agent's or a trigger's own (null: it inherits). Give before, the limit now (null when it inherits).",
   },
   spending_set_price: {
     input: proposal(PriceInput, PriceOf),
-    write: (w: Writer, change: unknown, _at?: Date) => changePrice(w, change as z.infer<typeof PriceInput>),
+    write: (w, change) => changePrice(w, change as z.infer<typeof PriceInput>),
     description:
       "Proposes a model's prices on a cloud harness, in millionths of a dollar per million tokens: its four rates, { free: true } for an OpenAI-compatible endpoint that doesn't charge, or null for the list price. Give before, the price a manager set now (null: the list price).",
   },
   spending_set_time_zone: {
     input: proposal(TimeZoneInput, z.string().max(64)),
-    write: (w: Writer, change: unknown, at?: Date) => changeTimeZone(w, change as z.infer<typeof TimeZoneInput>, at ?? new Date()),
+    write: (w, change, at) => changeTimeZone(w, change as z.infer<typeof TimeZoneInput>, at),
     description: "Proposes the time zone the budgets' days and months are counted in: a named zone. Give before, the zone now.",
   },
-} as const;
-type Name = keyof typeof KINDS;
+};
 
 /** A proposed change's write, made then undone: it holds what applying it would find. */
 class Undone extends Error {
@@ -107,6 +110,7 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
     await KINDS[name].write(
       { ...app, at: { workspaceId: job.workspaceId, by: job.ownerId }, check: (_tx, change) => Promise.reject(new Undone(change)) },
       input.change,
+      app.now?.() ?? new Date(),
     );
     throw new Error("a proposed change was kept");
   } catch (err) {
@@ -183,7 +187,7 @@ async function applied(app: PlatformApp, job: JobIdentity, name: Name, input: In
       },
     },
     input.change,
-    app.now?.(),
+    app.now?.() ?? new Date(),
   );
   return { ok: true, output: change };
 }

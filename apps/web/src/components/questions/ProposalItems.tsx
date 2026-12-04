@@ -409,15 +409,15 @@ function SpendingLine({ item }: { item: Items[number] }) {
     line = say("timeZone", { after: String(change.timeZone), before: String(before) });
   }
   const pauses = shown.pauses;
+  const pausing = !pauses
+    ? null
+    : "jobs" in pauses
+      ? say("pausesJobs", { count: pauses.jobs })
+      : say("pausesBudget", { spent: format.money.spend(pauses.spentMicros), after, date: format.dateTime(pauses.resetsAt) });
   return (
     <div className="mt-1 text-[13px]">
       <p className="font-medium">{line}</p>
-      {pauses && "jobs" in pauses && <p className="mt-1 text-danger">{say("pausesJobs", { count: pauses.jobs })}</p>}
-      {pauses && "spentMicros" in pauses && (
-        <p className="mt-1 text-danger">
-          {say("pausesBudget", { spent: format.money.spend(pauses.spentMicros), after, date: format.dateTime(pauses.resetsAt) })}
-        </p>
-      )}
+      {pausing && <p className="mt-1 text-danger">{pausing}</p>}
     </div>
   );
 }
