@@ -10,6 +10,8 @@ import { type HeldBy, heldByMark } from "./audit.ts";
 
 /** What a waiting poll item or table change says while a budget holds its trigger (`Scheduler.room`). */
 export const WAITING_FOR_BUDGET = stored("spending.waitingForBudget");
+/** What one says once a person dropped it from what a budget holds: it starts no Job. */
+export const STOPPED_AT_BUDGET = stored("spending.stoppedAtBudget");
 
 export type Waiting = {
   /** Jobs held at a budget: a trigger's, a button's or a person's start. */
@@ -111,6 +113,101 @@ export type WhatWaits = {
   other: { jobs: number; items: number };
 };
 
+/** A step of a chat, as `Engine` tells one: started from a chat, or held before its start at the chat its Job's trigger names. */
+const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
+
+/** The triggers whose waiting items budget `by` holds (`waitingCounts` reads the same). */
+function triggersOf(db: Db | Tx, workspaceId: string, by: Exclude<HeldBy, { scope: "job" }>) {
+  return db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        by.scope === "agent"
+          ? eq(agents.id, by.id!)
+          : by.scope === "trigger"
+            ? eq(triggers.id, by.id!)
+            : by.scope === "stem"
+              ? and(eq(agents.builtIn, "assistant"), eq(agents.ownerId, by.id!))
+              : undefined,
+      ),
+    );
+}
+
+/**
+ * Of `runIds`, those budget `by` still holds now that `reader` may stop: runs they may read
+ * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
+ * chat (their Stem's and workflow runs aren't theirs to read). Called under the runs' locks
+ * (`Engine.stopRuns`), so it holds until the stop commits.
+ */
+export async function stoppable(
+  tx: Tx,
+  workspaceId: string,
+  by: Exclude<HeldBy, { scope: "job" }>,
+  reader: { id: string; readable: SQL | undefined; manages: boolean },
+  runIds: string[],
+): Promise<string[]> {
+  const rows = await tx
+    .select({ id: runs.id, ownerId: runs.ownerId, chat: sql<boolean>`bool_or(${chatStep})` })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(and(inArray(runs.id, runIds), eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable))
+    .groupBy(runs.id)
+    // Still held by this budget: a step of the run bears its mark.
+    .having(sql`bool_or(${heldByMark(by)})`);
+  return rows.filter((r) => r.ownerId === reader.id || (reader.manages && !r.chat)).map((r) => r.id);
+}
+
+/**
+ * Drops these waiting items, the ones budget `by` still holds of triggers `readerId` may see: they
+ * close as stopped (`STOPPED_AT_BUDGET`) and start no Job. Returns how many it dropped.
+ */
+export async function dropWaiting(
+  tx: Tx,
+  workspaceId: string,
+  by: Exclude<HeldBy, { scope: "job" }>,
+  readerId: string,
+  ids: { pollItemIds: string[]; tableChangeIds: string[] },
+): Promise<number> {
+  const seen = tx
+    .select({ id: triggers.id })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(inArray(triggers.id, triggersOf(tx, workspaceId, by)), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))));
+  const stop = { status: "stopped" as const, message: STOPPED_AT_BUDGET };
+  const items = ids.pollItemIds.length
+    ? await tx
+        .update(pollItems)
+        .set(stop)
+        .where(
+          and(
+            inArray(pollItems.id, ids.pollItemIds),
+            inArray(pollItems.triggerId, seen),
+            eq(pollItems.status, "deferred"),
+            eq(pollItems.message, WAITING_FOR_BUDGET),
+          ),
+        )
+        .returning({ id: pollItems.id })
+    : [];
+  const changes = ids.tableChangeIds.length
+    ? await tx
+        .update(eventFires)
+        .set(stop)
+        .where(
+          and(
+            inArray(eventFires.id, ids.tableChangeIds),
+            inArray(eventFires.triggerId, seen),
+            eq(eventFires.status, "deferred"),
+            eq(eventFires.message, WAITING_FOR_BUDGET),
+          ),
+        )
+        .returning({ id: eventFires.id })
+    : [];
+  return items.length + changes.length;
+}
+
 /** What a budget that holds nothing, or one the reader may not see, holds. */
 export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
 
@@ -127,10 +224,9 @@ export async function whatWaits(
   by: Exclude<HeldBy, { scope: "job" }>,
   reader: { id: string; readable: SQL | undefined },
 ): Promise<WhatWaits> {
-  const chat = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
   const group = sql<string>`case
     when not coalesce(${reader.readable ?? sql`true`}, false) then 'other'
-    when bool_or(${chat}) or ${runs.cause}->>'kind' in ('user', 'stem') then 'started'
+    when bool_or(${chatStep}) or ${runs.cause}->>'kind' in ('user', 'stem') then 'started'
     when ${runs.source} = 'workflow' then 'workflow'
     when ${runs.cause}->>'kind' = 'consult' then 'consult'
     when ${runs.jobTriggerId} is not null then 'trigger'
@@ -173,22 +269,7 @@ export async function whatWaits(
   }
 
   // Waiting items, by trigger, the triggers the reader may not see counted apart.
-  const ofBudget = db
-    .select({ id: triggers.id })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        by.scope === "agent"
-          ? eq(agents.id, by.id!)
-          : by.scope === "trigger"
-            ? eq(triggers.id, by.id!)
-            : by.scope === "stem"
-              ? and(eq(agents.builtIn, "assistant"), eq(agents.ownerId, by.id!))
-              : undefined,
-      ),
-    );
+  const ofBudget = triggersOf(db, workspaceId, by);
   const waiting = (table: typeof pollItems | typeof eventFires) =>
     and(inArray(table.triggerId, ofBudget), eq(table.status, "deferred"), eq(table.message, WAITING_FOR_BUDGET));
   const seen = (table: typeof pollItems | typeof eventFires, at: typeof pollItems.firstSeen | typeof eventFires.createdAt) =>

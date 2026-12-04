@@ -301,6 +301,7 @@
       "deferred": "En attente : le plafond horaire est atteint, ou un Job est encore en cours",
       "out-of-scope": "Ignoré : l’agent ne peut plus lire cette action",
       "refused": "Refusé",
+      "stopped": "Arrêté",
       "withMessage": "{{status}} : {{message}}"
     },
     "tool": "Outil",

@@ -66,7 +66,11 @@
   Stem uses (`harnessPrices`). What a reached budget holds (`spending.waits`) names to a reader only
   the runs and triggers they may see; another person's workflow runs, chats and Assistant's work and
   items are only counted, as "other", which in a quiet workspace can tell that such work waits: we
-  accept that for the same reason. Agents with `configure` read the same figures through
+  accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
+  own, and a manager any other but another person's chat (another person's Stem's and workflow runs
+  they can't read); only managers drop waiting items. Each action acts on the ids its confirmation
+  named, checked again under the runs' locks in its transaction, and never from a Job
+  (`spending.stopJobs`, `spending.dropItems`). Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
   person their Job runs for, except that only that person's own Stem is told their Stem apart: the
   workspace reads any other agent's Job, so to it every Stem is another person's

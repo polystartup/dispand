@@ -301,6 +301,7 @@
       "deferred": "Waiting: the hour's cap is reached, or a Job is still going",
       "out-of-scope": "Skipped: the agent may no longer read this action",
       "refused": "Refused",
+      "stopped": "Stopped",
       "withMessage": "{{status}}: {{message}}"
     },
     "tool": "Tool",
