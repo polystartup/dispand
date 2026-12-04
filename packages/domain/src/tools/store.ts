@@ -91,7 +91,8 @@ function toView(row: Row, plugin: PluginRef | null, pluginServer: PluginServerVi
     id: row.id,
     name: row.name,
     kind: row.kind,
-    url: row.url,
+    // Checked at use: a URL still holding a secret in plain (one the start-up pass couldn't seal) shows as its template too.
+    url: row.url === null ? null : splitSecretUrl(row.url).url,
     urlSet: row.urlSealed !== null,
     transport: row.transport,
     headerNames: Object.keys(row.headersSealed).sort(),
@@ -166,6 +167,48 @@ export function normalize(headers: Record<string, string>): Record<string, strin
  * The rules the schema can't say alone: credentials go in headers, and headers, a secret URL or
  * an OAuth token only over https (or to this machine).
  */
+/** A query parameter whose name says it holds a secret: its value is sealed with the URL. */
+const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session|^code$/i;
+/** The names that match it but hold no secret, exactly: an author's metadata. Any other `auth` name is one. */
+const NOT_SECRET = /^authors?(_?(id|name))?$/i;
+const secretName = (name: string) => SECRET_PARAM.test(name) && !NOT_SECRET.test(name);
+/** A value already shown as its placeholder (`${name}`), in a template. */
+const PLACEHOLDER = /^\$\{[^}]*\}$/;
+
+const decoded = (part: string) => {
+  try {
+    return decodeURIComponent(part.replaceAll("+", " "));
+  } catch {
+    return part;
+  }
+};
+
+/**
+ * `url` as every reader sees it, and what is sealed in its place when it holds secrets: its user
+ * name and password, and the values of its query parameters whose names say they hold one
+ * (`SECRET_PARAM`), each shown as a `${name}` placeholder in its template. A secret in the path
+ * isn't told apart: a header, or such a parameter, carries one.
+ */
+export function splitSecretUrl(url: string): { url: string; secretUrl?: { url: string; secrets: string[] } } {
+  const parsed = URL.parse(url);
+  if (!parsed) return { url };
+  // Each as the server gets it on the wire, and decoded: a server echoing either is redacted (`redact`).
+  const secrets = [parsed.username, parsed.password].filter(Boolean).flatMap((part) => [part, decoded(part)]);
+  const pairs = parsed.search
+    .slice(1)
+    .split("&")
+    .filter(Boolean)
+    .map((pair) => {
+      const [name = "", value] = pair.split(/=(.*)/s);
+      if (!value || PLACEHOLDER.test(value) || !secretName(decoded(name))) return pair;
+      secrets.push(value, decoded(value));
+      return `${name}=\${${name}}`;
+    });
+  if (secrets.length === 0) return { url };
+  const template = `${parsed.origin}${parsed.pathname}${pairs.length ? `?${pairs.join("&")}` : ""}${parsed.hash}`;
+  return { url: template, secretUrl: { url, secrets: [...new Set(secrets)] } };
+}
+
 export function checkTarget(url: string, hasSecrets: boolean) {
   const parsed = new URL(url);
   if (parsed.username || parsed.password) bad("tools.credentialsInUrl");
@@ -195,8 +238,14 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
   // A catalog entry's sign-in asks for its own scopes, not every one the server supports.
   const entry = row.auth === "oauth" ? catalogEntry(row.catalogId) : undefined;
   const request = entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth } : {};
-  if (row.urlSealed === null) return { url: row.url, transport: row.transport, headers, ...request };
+  if (row.urlSealed === null) {
+    // Checked at use: one still holding a secret in plain (not sealed yet) has it redacted from what the server sends back.
+    const plain = splitSecretUrl(row.url).secretUrl;
+    return { url: row.url, transport: row.transport, headers, ...(plain ? { urlSecrets: plain.secrets } : {}), ...request };
+  }
   const secret = JSON.parse(secrets.open(row.urlSealed, urlAad(row.id))) as { url: string; secrets: string[] };
+  // A URL holding secrets goes only where a new one may (`https`, or this machine): one sealed at start from before fails closed.
+  checkTarget(secret.url, true);
   return { url: secret.url, transport: row.transport, headers, urlSecrets: secret.secrets, ...request };
 }
 
@@ -340,7 +389,9 @@ export const NO_OAUTH = { oauthSealed: null, oauthStatus: null, oauthStateHash: 
  * Saves a new HTTP tool with its headers (and secret URL) sealed. The one way a tool row is
  * written; its actions are listed afterwards (`refreshActions`), outside any transaction.
  */
-export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: string, workspaceId: string, input: ToolFields): Promise<Row> {
+export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: string, workspaceId: string, typed: ToolFields): Promise<Row> {
+  // A URL typed with its secrets is sealed, and shown as its template (a plugin's comes split already).
+  const input = typed.secretUrl ? typed : { ...typed, ...splitSecretUrl(typed.url) };
   // Every path in (form, catalog, plugin) is held to the form's rules.
   if (!Name.safeParse(input.name).success) bad("tools.name");
   if (!Url.safeParse(input.secretUrl?.url ?? input.url).success || input.url.length > 2000) bad("tools.notUrl");

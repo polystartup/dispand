@@ -23,6 +23,7 @@ import {
   pushVia,
   resealSecrets,
   resealToolHeaders,
+  sealToolUrls,
   RunnerHub,
   starterHop,
   Scheduler,
@@ -183,6 +184,8 @@ async function startBackground(app: App): Promise<void> {
   await ensureAssistants(db);
   // Headers sealed before they were bound to their tool's origin, sealed again before any tool call.
   await resealToolHeaders(db, secrets);
+  // Tool URLs saved with their secrets in plain, sealed before any listing or tool call shows or uses them.
+  await sealToolUrls(db, secrets);
   // While a previous key is set, what it sealed is sealed again under the current key, before anything opens it.
   await resealSecrets(db, secrets);
   // Settle overdue chats before recovery or a runner reconnect can restart their sessions.

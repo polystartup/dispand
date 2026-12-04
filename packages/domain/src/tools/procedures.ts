@@ -13,6 +13,7 @@ import { AUTHS, TRANSPORTS } from "./mcp.ts";
 import { oauthStep, oauthStore } from "./oauth-store.ts";
 import { pollableActions } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
+import type { SecretBox } from "../secrets.ts";
 import { overriddenAfter, refuseOwnDelete } from "../plugins/overrides.ts";
 import {
   Row,
@@ -43,7 +44,18 @@ import {
   askAgain,
   toolColumn,
   createTool,
+  splitSecretUrl,
+  urlAad,
 } from "./store.ts";
+
+/** A tool's sealed URL, or null when it no longer opens. */
+function openedUrl(row: Row, secrets: SecretBox): string | null {
+  try {
+    return (JSON.parse(secrets.open(row.urlSealed!, urlAad(row.id))) as { url: string }).url;
+  } catch {
+    return null;
+  }
+}
 
 const RunnerTool = z.object({
   kind: z.literal("runner"),
@@ -103,10 +115,8 @@ const add = managerProcedure
   .input(
     z.strictObject({
       name: Name,
-      url: Url.refine((u) => {
-        const parsed = URL.parse(u);
-        return parsed !== null && parsed.username === "" && parsed.password === "";
-      }, "tools.urlCredentials" satisfies MessageKey),
+      // An agent never handles a tool's credentials: no user name and password, nor a query parameter holding a secret.
+      url: Url.refine((u) => URL.canParse(u) && splitSecretUrl(u).secretUrl === undefined, "tools.urlCredentials" satisfies MessageKey),
       transport: z.enum(TRANSPORTS),
     }),
   )
@@ -300,7 +310,13 @@ const update = managerProcedure
       return updateRunnerTool(context, current, input);
     }
     if (input.runnerId !== undefined || input.runnerTool !== undefined) bad("tools.httpNoRunner");
-    const url = input.url ?? current.url!;
+    // Its template sent back unchanged keeps the sealed URL; a new URL typed with secrets is sealed, and shown as its template.
+    // Unchanged: as stored, or as views show it (`toView`, checked at use).
+    const kept = input.url === undefined || input.url === current.url || (current.url !== null && input.url === splitSecretUrl(current.url).url);
+    // A changed URL that still shows a secret's placeholder would seal the placeholder in its place.
+    if (!kept && /\$\{[^}]*\}/.test(input.url!)) bad("tools.urlPlaceholder");
+    const split = kept ? null : splitSecretUrl(input.url!);
+    const url = split?.url ?? current.url!;
     const transport = input.transport ?? current.transport!;
     // Headers are for the server they were entered for: at another origin, or over another
     // transport, the tool starts without them, and only those given with the change are kept.
@@ -314,11 +330,14 @@ const update = managerProcedure
       else delete headersSealed[name];
     }
     if (Object.keys(headersSealed).length > MAX_HEADERS) bad("tools.headersMax");
-    // A new URL replaces the secret one; the same template keeps it.
-    const urlSealed = url === current.url ? current.urlSealed : null;
+    const urlSealed = kept ? current.urlSealed : split!.secretUrl ? context.secrets.seal(JSON.stringify(split!.secretUrl), urlAad(current.id)) : null;
     if (oauth && urlSealed !== null) bad("tools.oauthNoSecretUrl");
-    checkTarget(urlSealed === null ? url : toolTarget(current, context.secrets).url, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
-    const moved = url !== current.url || transport !== current.transport;
+    const target = kept ? (urlSealed === null ? url : toolTarget(current, context.secrets).url) : (split!.secretUrl?.url ?? url);
+    checkTarget(target, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
+    // The URL it calls, not its template: another token on the same template is another target.
+    // One that no longer opens (another key) is replaced as another target.
+    const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
+    const moved = target !== was || transport !== current.transport;
     // A sign-in is for the server it was made with: another server, or another way, starts over.
     const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
     const [row] = await context.db
@@ -393,6 +412,8 @@ const authorize = memberProcedure
       throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const row = await find(context.db, context.access.workspaceId, input.id);
     if (row.kind !== "http" || row.auth !== "oauth") bad("tools.notOauth");
+    // An OAuth tool can't hold a secret URL, sealed at start or still in plain: it stops until a manager gives it another.
+    if (row.urlSealed !== null || splitSecretUrl(row.url!).secretUrl) bad("tools.oauthNoSecretUrl");
     const store = oauthStore(context.db, context.secrets, row);
     if (input.client !== undefined) {
       const client = input.client;
