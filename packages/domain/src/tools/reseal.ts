@@ -79,16 +79,16 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
   return inSpan(traces, "tools.seal_urls", {}, errorKind, async (span) => {
     let sealed = 0;
     await eachScope(db, workspaceScopes, async () => {
+      // Their URLs only: a full row (with its listing) is read only for one holding a secret.
       const rows = await db
-        .select()
+        .select({ id: toolsTable.id, url: toolsTable.url })
         .from(toolsTable)
         .where(and(isNotNull(toolsTable.url), isNull(toolsTable.urlSealed)));
-      // Only the rows holding a secret are written; the others cost nothing more.
-      for (const row of rows.filter((r) => splitSecretUrl(r.url!).secretUrl)) {
+      for (const { id } of rows.filter((r) => splitSecretUrl(r.url!).secretUrl)) {
         try {
-          sealed += await sealOne(db, secrets, row);
+          sealed += await sealOne(db, secrets, id);
         } catch (err) {
-          logError("tools.seal_urls failed", err, { ref: row.id });
+          logError("tools.seal_urls failed", err, { ref: id });
         }
       }
     });
@@ -102,15 +102,14 @@ export async function sealToolUrls(db: Db, secrets: SecretBox): Promise<{ sealed
 }
 
 /**
- * Seals the tool's URL (`read`) if it still holds a secret in plain: 1 when sealed. Its cached listing and
+ * Seals tool `id`'s URL if it still holds a secret in plain: 1 when sealed. Its cached listing and
  * disabled action names are redacted field by field, as a listing is (`listActions`), and an OAuth
  * tool is marked to re-authorize. The write holds only while the row is as read; a concurrent change
  * (a refreshed listing) is read again, a few times at most.
  */
-async function sealOne(db: Db, secrets: SecretBox, read: typeof toolsTable.$inferSelect): Promise<number> {
-  let row: typeof toolsTable.$inferSelect | undefined = read;
+async function sealOne(db: Db, secrets: SecretBox, id: string): Promise<number> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) [row] = await db.select().from(toolsTable).where(eq(toolsTable.id, read.id));
+    const [row] = await db.select().from(toolsTable).where(eq(toolsTable.id, id));
     if (!row?.url || row.urlSealed !== null) return 0;
     const split = splitSecretUrl(row.url);
     if (!split.secretUrl) return 0;

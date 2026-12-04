@@ -601,8 +601,8 @@ test("a URL's secrets: its user name and password, and the query parameters whos
   // A function key (`code`), but not a parameter that only ends in it.
   expect(splitSecretUrl("https://fn.test/api/mcp?code=xyz&zipcode=75001").url).toBe("https://fn.test/api/mcp?code=${code}&zipcode=75001");
   // An author is no secret, whatever its suffix; an authorization is.
-  expect(splitSecretUrl("https://api.test/mcp?author=ana&author_id=42&authorization=t&authtoken=u").url).toBe(
-    "https://api.test/mcp?author=ana&author_id=42&authorization=${authorization}&authtoken=${authtoken}",
+  expect(splitSecretUrl("https://api.test/mcp?author=ana&author_id=42&authorization=t&authorizer=v&authtoken=u").url).toBe(
+    "https://api.test/mcp?author=ana&author_id=42&authorization=${authorization}&authorizer=${authorizer}&authtoken=${authtoken}",
   );
   // A secret in the path isn't told apart: a header, or such a parameter, carries one.
   expect(splitSecretUrl("https://api.test/mcp/abc123/sse")).toEqual({ url: "https://api.test/mcp/abc123/sse" });

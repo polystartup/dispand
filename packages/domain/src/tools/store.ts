@@ -167,7 +167,9 @@ export function normalize(headers: Record<string, string>): Record<string, strin
  * an OAuth token only over https (or to this machine).
  */
 /** A query parameter whose name says it holds a secret: its value is sealed with the URL. */
-const SECRET_PARAM = /key|token|secret|pass|pwd|auth(?!or)|authori[sz]ation|sig|credential|session|^code$/i;
+const SECRET_PARAM = /key|token|secret|pass|pwd|auth|sig|credential|session|^code$/i;
+/** The names that match it but hold no secret, exactly: an author's metadata, never a credential's name narrowed away. */
+const NOT_SECRET = /^author(s|_?id|_?name)?$/i;
 
 const decoded = (part: string) => {
   try {
@@ -194,7 +196,7 @@ export function splitSecretUrl(url: string): { url: string; secretUrl?: { url: s
     .filter(Boolean)
     .map((pair) => {
       const [name = "", value] = pair.split(/=(.*)/s);
-      if (!value || !SECRET_PARAM.test(decoded(name))) return pair;
+      if (!value || !SECRET_PARAM.test(decoded(name)) || NOT_SECRET.test(decoded(name))) return pair;
       secrets.push(value, decoded(value));
       return `${name}=\${${name}}`;
     });
