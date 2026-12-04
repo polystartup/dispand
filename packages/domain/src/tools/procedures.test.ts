@@ -598,6 +598,12 @@ test("at start, a tool URL saved with its secrets in plain is sealed once, and i
   await expect(call(router.tools.authorize, { id: keyed }, { context })).rejects.toMatchObject({ data: { key: "tools.oauthNoSecretUrl" } });
   // Again: nothing left to seal.
   expect(await sealToolUrls(context.db, context.secrets)).toEqual({ sealed: 0 });
+  // Nor is its sign-in started while its secret is still in plain, not sealed yet.
+  await context.db
+    .update(tools)
+    .set({ url: `${server.url}?api_key=xyz`, urlSealed: null })
+    .where(eq(tools.id, keyed));
+  await expect(call(router.tools.authorize, { id: keyed }, { context })).rejects.toMatchObject({ data: { key: "tools.oauthNoSecretUrl" } });
 });
 
 test("a URL's secrets: its user name and password, and the query parameters whose names say they hold one", () => {
