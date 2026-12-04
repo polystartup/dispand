@@ -656,7 +656,7 @@ test("an open item lists every other limit on its work, the reached ones among t
     ledger("c_mail_before", 2_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "Old mail" }),
     ledger("c_digest", 4_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_digest", triggerName: "Digest" }),
     // A person's Stem's trigger spent more: no one else may see it.
-    ledger("c_stem", 5_000_000, { agentId: "stem_pat", agentName: "Stem", personId: "pat", stem: true, triggerId: "trg_pat", triggerName: "Pat's mail" }),
+    ledger("c_stem", 6_000_000, { agentId: "stem_pat", agentName: "Stem", personId: "pat", stem: true, triggerId: "trg_pat", triggerName: "Pat's mail" }),
   ]);
 
   const items = await reachedItems(context);
