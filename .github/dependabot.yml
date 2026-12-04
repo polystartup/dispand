@@ -63,6 +63,11 @@ updates:
     groups:
       compose:
         patterns: ["*"]
+    # Majors follow the version we deploy and test on (PostgreSQL 18): a new one needs the data
+    # upgraded, and every pin moved together.
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
 
   # The Oracle Cloud runner stack's provider. A bump also rebuilds stack.zip (deploy/runner/oracle/README.md).
   - package-ecosystem: terraform
