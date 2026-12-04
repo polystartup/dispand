@@ -74,3 +74,19 @@ test("JobList shows an asker waiting on the agent it consulted, and a consulted 
   expect(rows[1]!.textContent).toContain("Morning mail");
   expect(rows[1]!.textContent).toContain("waiting on Architect");
 });
+
+test("JobList shows each Job's spend, and paused, at a step or at a checkpoint", async () => {
+  fake.runs.list.mockResolvedValue([
+    runRow({ id: "run_3", status: "running", paused: "checkpoint" }),
+    runRow({ id: "run_2", status: "running", paused: "step", spend: { estimatedMicros: 190_000, subscriptionMicros: 0 } }),
+    runRow({ id: "run_1", status: "succeeded", finishedAt: new Date(), spend: { estimatedMicros: 0, subscriptionMicros: 20_000 } }),
+  ]);
+  fake.triggers.list.mockResolvedValue([]);
+  mount();
+  const rows = await screen.findAllByRole("listitem");
+  expect(rows[0]!.textContent).toContain("Paused at a checkpoint");
+  expect(rows[1]!.textContent).toContain("paused");
+  expect(rows[1]!.textContent).toContain("Estimated cost: $0.19 · ");
+  expect(rows[2]!.textContent).toContain("Subscription use: $0.02 · ");
+  expect(rows[2]!.textContent).toContain("succeeded");
+});

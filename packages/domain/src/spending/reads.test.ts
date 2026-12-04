@@ -510,6 +510,11 @@ test("a Job's cost by kind and its limit, and another person's Stem's Job isn't 
   expect(await call(router.spending.job, { runId: "run_job" }, { context: member })).toEqual({
     spend: { estimatedMicros: 190_000, subscriptionMicros: 10_000 },
     limitCents: 500,
+    steps: [{ stepRunId: "s_1", spend: { estimatedMicros: 190_000, subscriptionMicros: 10_000 }, sizeEstimated: false }],
+    subscription: null,
+    paused: null,
+    holds: [],
+    timeZone: "UTC",
   });
   // The limit the gate reads: its agent's own; a chat has none.
   await call(router.spending.setJobLimit, { scope: "agent", agentId: "agent_writer", cents: 100 }, { context: owner });
@@ -531,6 +536,11 @@ test("a Job's cost by kind and its limit, and another person's Stem's Job isn't 
   expect(await call(router.spending.job, { runId: "run_stem" }, { context: member })).toEqual({
     spend: { estimatedMicros: 70_000, subscriptionMicros: 0 },
     limitCents: null,
+    steps: [{ stepRunId: "step_gone", spend: { estimatedMicros: 70_000, subscriptionMicros: 0 }, sizeEstimated: false }],
+    subscription: null,
+    paused: null,
+    holds: [],
+    timeZone: "UTC",
   });
   await expect(call(router.spending.job, { runId: "run_stem" }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

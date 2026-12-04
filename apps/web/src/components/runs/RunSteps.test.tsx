@@ -285,3 +285,25 @@ test("a step's question waiting for its subscriber shows the consent prompt, ope
   expect(screen.getByRole("button", { name: "Continue with this answer" })).toBeTruthy();
   expect((screen.getByText("Questions (1)").closest("details") as HTMLDetailsElement).open).toBe(true);
 });
+
+test("a step's amount by kind comes before its tokens, with its size estimate, and never the subscription-use line", () => {
+  const spend = new Map([
+    ["s0", { stepRunId: "s0", spend: { estimatedMicros: 190_000, subscriptionMicros: 0 }, sizeEstimated: true }],
+    ["s1", { stepRunId: "s1", spend: { estimatedMicros: 0, subscriptionMicros: 190_000 }, sizeEstimated: false }],
+    ["s2", { stepRunId: "s2", spend: { estimatedMicros: 100_000, subscriptionMicros: 90_000 }, sizeEstimated: false }],
+  ]);
+  const usage = { input: 412_300, output: 3_940, cacheRead: 0, cacheWrite: 0 };
+  render(
+    <RunSteps
+      state={snapshot([row("s0", "n_brief", 0, { usage }), row("s1", "n_wrap", 0), row("s2", "n_each", 0)])}
+      def={workflow()}
+      agentNames={new Map()}
+      spend={spend}
+    />,
+  );
+  const estimated = screen.getByText("Estimated cost: $0.19 · Estimated from size");
+  expect(estimated.nextElementSibling?.textContent).toContain("Model tokens: 412,300 in");
+  expect(screen.getByText("Subscription use: $0.19")).toBeTruthy();
+  expect(screen.getByText("$0.19 · $0.10 estimated, $0.09 subscription use")).toBeTruthy();
+  expect(screen.queryByText(/It isn't charged/)).toBeNull();
+});

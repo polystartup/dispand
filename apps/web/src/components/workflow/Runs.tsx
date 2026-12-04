@@ -1,10 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Empty, List } from "../settings/parts.tsx";
 import { Tabs } from "../settings/Tabs.tsx";
+import { useAmount } from "../spending/ThisMonth.tsx";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useAgentName } from "../../lib/agent-name.ts";
@@ -55,6 +57,13 @@ export function Status({ status }: { status: string }) {
   return <span className={cn("text-[13px] font-medium capitalize", tones[status] ?? "text-muted")}>{word}</span>;
 }
 
+/** A run's status in a list, or "paused" while a step of it is, and "Paused at a checkpoint" while its root is. */
+export function RunPaused({ paused, children }: { paused: "checkpoint" | "step" | null; children: ReactNode }) {
+  const { t } = useTranslation("runs");
+  if (paused === "checkpoint") return <span className="shrink-0 text-[13px] font-medium text-fg">{t("list.pausedCheckpoint")}</span>;
+  return paused === "step" ? <Status status="paused" /> : children;
+}
+
 /** How long a loaded page of finished runs, after the first, is shown before a refetch reads it again. */
 const OLDER_PAGE_MS = 60_000;
 
@@ -64,6 +73,7 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
   const format = useFormat();
   const triggerText = useTriggerText();
   const agentName = useAgentName();
+  const amount = useAmount();
   const client = useQueryClient();
   const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) });
   const pages = useInfiniteQuery({
@@ -116,7 +126,9 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
             className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
           >
             <span className="flex min-w-0 items-center gap-3">
-              <Status status={r.queued && r.status === "running" ? "queued" : r.status} />
+              <RunPaused paused={r.finishedAt ? null : r.paused}>
+                <Status status={r.queued && r.status === "running" ? "queued" : r.status} />
+              </RunPaused>
               {!workflowId && (
                 <span className="truncate text-[15px] font-medium">
                   {r.workflowId ? (r.workflowName ?? t("list.workflow")) : (jobAgent(r, agentNames) ?? t("list.job"))}
@@ -127,6 +139,7 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
               {r.contentRemovedAt && <span className="shrink-0 text-[13px] text-muted">· {t("list.contentRemoved")}</span>}
             </span>
             <span className="shrink-0 text-[13px] text-muted">
+              {r.spend.estimatedMicros + r.spend.subscriptionMicros > 0 && `${amount({ ...r.spend, limitCents: null }).line} · `}
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("stillGoing")}
             </span>
           </Link>

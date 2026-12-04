@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
+import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
@@ -14,6 +15,7 @@ import { useAgentName } from "../lib/agent-name.ts";
 import { useFormat } from "../lib/format.ts";
 import { POLL_MS, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
+import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ component: RunPage });
 
@@ -44,6 +46,14 @@ function RunPage() {
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: canManage });
   // Whom the run's escalations went to, by name: asked before any early return, as every hook is.
   const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!state?.questions.some((q) => q.escalation) });
+  // Its spend and what holds it: read in this workspace, so a run opened from another one shows none.
+  const spending = useQuery({
+    ...orpc.spending.job.queryOptions({ input: { runId } }),
+    enabled: !!run,
+    retry: false,
+    refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
+  });
+  const { current } = useWorkspaces();
 
   if (check.error)
     return (
@@ -100,12 +110,13 @@ function RunPage() {
           {workflow.data?.name ?? job.data?.trigger.field.label ?? t("page.run")}
         </h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px] text-muted">
-          <Status status={run.status} />
+          <Status status={spending.data?.paused && !run.finishedAt ? "paused" : run.status} />
           <span>
             {run.workflowId ? ` · ${t("page.version", { version: run.version })}` : ""} · {t("page.started", { when: format.dateTimeSeconds(run.createdAt) })} ·{" "}
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
+        {spending.data && <JobSpend spending={spending.data} manages={current !== undefined && current.role !== "member"} />}
         {canManage && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
@@ -124,7 +135,13 @@ function RunPage() {
         )}
       </header>
       {canManage && run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
-      <RunSteps state={state} def={workflow.data?.def ?? job.data} agentNames={agentNames} peopleNames={peopleNames} />
+      <RunSteps
+        state={state}
+        def={workflow.data?.def ?? job.data}
+        agentNames={agentNames}
+        peopleNames={peopleNames}
+        spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
+      />
       {canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
     </>
   );

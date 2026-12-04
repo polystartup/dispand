@@ -103,7 +103,9 @@
   person loses their assignment (`removeAssignments`) or ends it (`runners.endSubscription`, only
   their own); `liveEnrollments` also checks the person's access and the runner at each read.
   `runners.subscriptions` shows a workspace's enrollments (runner, harness, whether it is the
-  caller's), never the digest, and the stored CLI inventory drops `subscriptions`. Placement
+  caller's), never the digest, and the stored CLI inventory drops `subscriptions`. A Job's page names the
+  subscriber of its personal steps (`spending.job`): only that person's own attended Jobs use
+  their subscription, so it is the Job's person, whom its readers already see. Placement
   (`runners/grants.ts`): when a step is authorized (started or queued) it is placed once, in
   `step_runs.placement`: the run's person's own attended Job (started by hand) on a runner where
   they hold a live enrollment for that CLI runs on their subscription, with its actor and

@@ -36,7 +36,8 @@
     "workflow": "Workflow",
     "job": "Job",
     "loadMore": "Charger plus",
-    "contentRemoved": "Contenu effacé"
+    "contentRemoved": "Contenu effacé",
+    "pausedCheckpoint": "En pause à un point de contrôle"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",
@@ -102,5 +103,40 @@
     "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez."
   },
   "transcriptRemoved_one": "{{count}} message, effacé par la conservation des données",
-  "transcriptRemoved_other": "{{count}} messages, effacés par la conservation des données"
+  "transcriptRemoved_other": "{{count}} messages, effacés par la conservation des données",
+  "cost": {
+    "estimatedOf": "Coût estimé : {{spent}} sur une limite de {{limit}}",
+    "subscriptionOf": "Usage d’abonnement : {{spent}} sur une limite de {{limit}}",
+    "bothOf": "{{spent}} sur une limite de {{limit}}",
+    "yourSubscription": "Inclus dans votre abonnement",
+    "theirSubscription": "Inclus dans l’abonnement de {{person}}",
+    "sizeEstimated": "Estimé d’après la taille"
+  },
+  "pausedLine": {
+    "workspace_day": "En pause : cet espace de travail a atteint son budget quotidien ({{amount}}).",
+    "workspace_month": "En pause : cet espace de travail a atteint son budget mensuel ({{amount}}).",
+    "agent_day": "En pause : {{name}} a atteint son budget quotidien ({{amount}}).",
+    "agent_month": "En pause : {{name}} a atteint son budget mensuel ({{amount}}).",
+    "trigger_day": "En pause : son déclencheur {{name}} a atteint son budget quotidien ({{amount}}).",
+    "trigger_month": "En pause : son déclencheur {{name}} a atteint son budget mensuel ({{amount}}).",
+    "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
+    "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
+    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
+  },
+  "goesOn": {
+    "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
+    "member": "Ce Job reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
+    "memberTold": "Ce Job reprend {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage. {{person}} a été prévenu·e.",
+    "memberWaited": "Ce Job reprend {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage. {{person}} a choisi d’attendre {{until}}.",
+    "jobLimit": "Ce Job reprend dès qu’un responsable relève sa limite par Job."
+  },
+  "reset": {
+    "midnight": "à minuit",
+    "midnightZoned": "à minuit ({{zone}})",
+    "on": "le {{date}}"
+  },
+  "until": {
+    "midnight": "minuit",
+    "date": "le {{date}}"
+  }
 }

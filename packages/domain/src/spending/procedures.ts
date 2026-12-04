@@ -9,7 +9,8 @@ import type { Tx } from "../db/client.ts";
 import { readableRun } from "../workspace/access.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
-import { jobCost, monthReads } from "./reads.ts";
+import { jobSpending } from "./job.ts";
+import { monthReads } from "./reads.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -96,9 +97,9 @@ const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handl
   return read;
 });
 
-/** What one Job spent, by kind, and its limit per Job: only a run the reader may open. */
+/** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
 const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  const cost = await jobCost(context.db, context.access.workspaceId, input.runId, readableRun({ db: context.db, job: context.job, ownerId: context.actorId }));
+  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context));
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });

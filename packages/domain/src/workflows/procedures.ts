@@ -43,6 +43,7 @@ import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
+import { runMarks } from "../spending/job.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
@@ -715,10 +716,13 @@ const listRuns = memberProcedure
           ).map((w) => [w.id, w.name])
         : [],
     );
+    // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
+    const spent = await runMarks(context.db, ids);
     return rows.map((r) => ({
       ...runView(r),
       workflowName: r.workflowId ? (names.get(r.workflowId) ?? null) : null,
       queued: queued.has(r.id),
+      ...spent.get(r.id)!,
       title: titles.get(r.id) ?? null,
       ...marks.get(r.id)!,
       ...(next && r.id === last!.run.id ? { next } : {}),
