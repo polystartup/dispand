@@ -8,8 +8,9 @@ const COLLECTOR = "http://127.0.0.1:3199";
 // port fails the run at once, with Playwright saying which port is already used.
 const reuseExistingServer = false;
 
+// Vite 8.4 refuses a second dev server for the same project, command and config; the servers differ by port only.
 const server = (port: number, extra: Record<string, string> = {}) => ({
-  command: `pnpm exec vite dev --port ${port} --strictPort`,
+  command: `pnpm exec vite dev --port ${port} --strictPort --bypass-lock`,
   url: `http://localhost:${port}`,
   env: {
     ...extra,
