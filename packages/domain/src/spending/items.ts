@@ -1,4 +1,4 @@
-import { and, eq, exists, isNotNull, isNull, not, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNotNull, isNull, not, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -13,6 +13,7 @@ import {
   spendingLimits,
   stepRuns,
   triggers,
+  user,
   workspaces,
 } from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
@@ -544,4 +545,39 @@ export async function topUp(tx: Tx, at: { workspaceId: string; by: string }, sub
   await recordAudit(tx, answered(at.workspaceId, subject, budget.period, at.by, { topUp: cents, answer: "topped-up" }));
   emitLog("spending", "info", "budget topped up", { "dispand.spending.scope": subject.scope });
   return true;
+}
+
+/**
+ * Who was told that the budget a held Job names (its mark's `by`) was reached in its current
+ * period, and what they chose, with that period's kind, end and time zone, for whoever reads that
+ * Job: "Ana has been told.", then "Ana chose to wait…". None for a person's Stem's budget, whose
+ * item is its person's own, nor before an item opened.
+ */
+export async function toldOf(
+  db: Db | Tx,
+  workspaceId: string,
+  by: { scope: "workspace" | "agent" | "trigger"; id?: string; period: BudgetPeriod },
+  now = new Date(),
+): Promise<{ name: string; answer: NoticeAnswer | null; period: BudgetPeriod; end: string; timeZone: string } | null> {
+  const [row] = await db
+    .select({ name: user.name, answer: questions.answer, payload: questions.payload })
+    .from(questions)
+    .innerJoin(spending, eq(spending.id, questions.spendingId))
+    .innerJoin(user, eq(user.id, questions.addresseeId))
+    .where(
+      and(
+        noticeOf("reached", sql`${questions.spendingId} = ${spending.id}`),
+        eq(spending.workspaceId, workspaceId),
+        eq(spending.scope, by.scope),
+        by.scope === "agent" ? eq(spending.agentId, by.id ?? "") : isNull(spending.agentId),
+        by.scope === "trigger" ? eq(spending.triggerId, by.id ?? "") : isNull(spending.triggerId),
+        by.scope === "workspace" ? isNull(spending.period) : eq(spending.period, by.period),
+        gt(spending.periodEnd, now),
+      ),
+    )
+    .orderBy(desc(questions.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const { period, end, timeZone } = row.payload as ReachedPayload;
+  return { name: row.name, answer: row.answer as NoticeAnswer | null, period, end, timeZone };
 }

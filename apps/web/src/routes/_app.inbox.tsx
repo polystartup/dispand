@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,6 @@ function Inbox() {
   const waiting = (q: NonNullable<typeof items.data>[number]) => q.status === "pending" || q.yoursToConsent === true;
   const open = items.data?.filter(waiting) ?? [];
   const done = items.data?.filter((q) => !waiting(q)) ?? [];
-  const loaded = !!items.data;
   // Your own failures and notices, not an agent's inbox's.
   const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
   const failed = actor ? [] : (failures.data ?? []);
@@ -56,9 +55,35 @@ function Inbox() {
     notices: notices[id],
     onNotices: (said: string[]) => setNotices((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), ...said] })),
   });
+  // Scrolled to once it shows, whichever list brings it (a notice comes with the notices).
+  const scrolled = useRef<string | null>(null);
   useEffect(() => {
-    if (loaded && item) document.getElementById(`item-${item}`)?.scrollIntoView({ block: "center" });
-  }, [loaded, item]);
+    const shown = item && scrolled.current !== item ? document.getElementById(`item-${item}`) : null;
+    if (!shown) return;
+    shown.scrollIntoView({ block: "center" });
+    scrolled.current = item ?? null;
+  }, [item, items.data, toldList.data]);
+  // After an action on a notice: what it did, said as a polite status, and focus on the next waiting
+  // item's heading, or on Done's once none is left (there once the lists are read again).
+  const [said, setSaid] = useState("");
+  const focusTo = useRef<string | null>(null);
+  const doneHeading = useRef<HTMLHeadingElement>(null);
+  const acted = (id: string) => (message: string) => {
+    const ids = waitingNow.map((e) => (e.q ?? e.n).id);
+    const at = ids.indexOf(id);
+    focusTo.current = ids[at + 1] ?? ids[at - 1] ?? "done";
+    setSaid(message);
+  };
+  useEffect(() => {
+    const to = focusTo.current;
+    if (!to) return;
+    const li = to === "done" ? null : document.getElementById(`item-${to}`);
+    const target = to === "done" ? doneHeading.current : (li?.querySelector<HTMLElement>("h3") ?? li?.querySelector<HTMLElement>("article"));
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus();
+    focusTo.current = null;
+  });
   return (
     <>
       <PageHeader title={t("inbox.title")} subtitle={t("inbox.subtitle")} />
@@ -93,12 +118,15 @@ function Inbox() {
           <ul className="flex flex-col gap-4">
             {waitingNow.map((e) => (
               <li key={(e.q ?? e.n).id} id={`item-${(e.q ?? e.n).id}`}>
-                {e.q ? <InboxItem item={e.q} {...noticesOf(e.q.id)} /> : <NoticeItem notice={e.n} />}
+                {e.q ? <InboxItem item={e.q} {...noticesOf(e.q.id)} /> : <NoticeItem notice={e.n} onDone={acted(e.n.id)} />}
               </li>
             ))}
           </ul>
         </section>
       )}
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       {!actor && failures.error && !failures.data && (
         <p role="alert" className="mt-6 text-[14px] text-danger">
           {t("failure.loadFailed")}
@@ -118,7 +146,9 @@ function Inbox() {
       )}
       {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
-          <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("inbox.done")}</h2>
+          <h2 ref={doneHeading} tabIndex={-1} className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
+            {t("inbox.done")}
+          </h2>
           <ul className="flex flex-col gap-4">
             {doneNow.map((e) => (
               <li key={(e.q ?? e.n).id} id={`item-${(e.q ?? e.n).id}`}>
