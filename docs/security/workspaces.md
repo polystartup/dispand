@@ -63,7 +63,8 @@
   triggers aren't found by the agent and trigger reads, and no Stem's trigger has a row of its own
   in the Budgets or Limits per Job tables. Prices list a harness's model, the models of the agents
   the reader sees and the prices the reader set, never another person's price on a model only their
-  Stem uses (`harnessPrices`). What a reached budget holds (`spending.waits`) names to a reader only
+  Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to
+  whoever set it (`listAudit`). What a reached budget holds (`spending.waits`) names to a reader only
   the runs and triggers they may see; another person's workflow runs, chats and Assistant's work and
   items are only counted, as "other", which in a quiet workspace can tell that such work waits: we
   accept that for the same reason. From it, a person stops the Jobs a budget holds that are their

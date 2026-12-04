@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { harnessPrices } from "../spending/settings.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
@@ -104,9 +105,21 @@ export async function listAudit(
     .limit(AUDIT_PAGE + 1);
   const page = rows.slice(0, AUDIT_PAGE);
   const last = page.at(-1);
+  // A price names its model only to whoever may see that price (`harnessPrices`: the harness's own
+  // model, those of the agents the reader sees, the prices they set), or set it: never a model only
+  // another person's Stem uses.
+  const priced = page.some(({ row }) => row.action === "budget.set" && row.details?.setting === "price");
+  const seen = priced ? new Set((await harnessPrices(db, workspaceId, viewerId)).flatMap((h) => h.models.map((m) => `${h.id}\n${m.model}`))) : null;
+  const shown = (row: (typeof page)[number]["row"]) => {
+    const d = row.details;
+    if (!seen || row.action !== "budget.set" || d?.setting !== "price" || !d.model) return row;
+    if ((row.actor.type === "user" && row.actor.userId === viewerId) || seen.has(`${d.harnessId}\n${d.model}`)) return row;
+    const { model: _model, ...details } = d;
+    return { ...row, details };
+  };
   return {
     rows: page.map(({ row, at, agentName, agentBuiltIn, actorName }) => ({
-      ...row,
+      ...shown(row),
       at,
       agentName,
       agentBuiltIn,
