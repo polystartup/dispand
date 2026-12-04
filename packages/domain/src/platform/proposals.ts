@@ -328,6 +328,11 @@ export async function createProposal(
       const writes = tools.filter(proposable).map((t) => t.name);
       return { error: `Item ${i + 1}: ${item.tool} is not a write you can propose. What you can propose: ${writes.join(", ") || "nothing"}.` };
     }
+    // What the workspace may spend leads, so a raise is never one line among many.
+    if (tool.spending && items.some((earlier) => !tools.find((t) => t.name === earlier.tool)?.spending))
+      return {
+        error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
+      };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, number>();
     // Set in mapRefs' callback, which TypeScript can't follow: typed so it isn't narrowed to null.

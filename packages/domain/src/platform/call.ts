@@ -14,6 +14,7 @@ import { approvedItems, approverOf, createProposal, issues, recordInPlugin, reco
 import type { TableScope } from "./bundles.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
+import { STEM_SPENDING } from "./stem-spending.ts";
 import {
   allowed,
   APPLY,
@@ -39,7 +40,7 @@ export type PlatformApp = Omit<InitialContext, "headers" | "resHeaders" | "job">
 export type ToolResult = { ok: true; output: unknown } | { ok: false; error: string };
 
 /** Every tool a Job may be given. */
-export const ALL_TOOLS = [...PLATFORM_TOOLS, PROPOSE, APPLY, ...INBOX_TOOLS, ...MEMORY_TOOLS, PLUGIN_DECIDE, ARTIFACT_SHOW, JOBS_SHOW];
+export const ALL_TOOLS = [...PLATFORM_TOOLS, PROPOSE, APPLY, ...INBOX_TOOLS, ...MEMORY_TOOLS, PLUGIN_DECIDE, ARTIFACT_SHOW, JOBS_SHOW, ...STEM_SPENDING];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
 const OVER = "This Job is over";
@@ -172,13 +173,13 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     seen.taken = taken;
     if (!taken && at) return refuse("item-used", ITEM_USED);
+    if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     if (tool.run) {
-      const result = await tool.run(app, job, parsed.data, rights);
+      const result = await tool.run(app, job, parsed.data, rights, taken ? await approverOf(app.db, taken.proposalId) : undefined);
       seen.details = tool.details?.(parsed.data);
       if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
       return done(result);
     }
-    if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     const approvedInput = taken?.toolPermissions ? { ...(parsed.data as object), toolPermissions: taken.toolPermissions } : parsed.data;
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
       context: {

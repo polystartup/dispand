@@ -7,7 +7,6 @@ import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { emitLog, meter } from "../telemetry/index.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
@@ -17,8 +16,6 @@ import { listPrice, type Rates } from "./prices.ts";
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
 // month, and its models' prices. Only a person who manages the workspace writes them
 // (`spending/procedures.ts`); each write returns what it changed.
-
-const counts = meter("spending");
 
 /** A workspace's limits and its month: spend by kind and what is left, in millionths of a dollar. */
 export async function workspaceSpending(db: Db | Tx, workspaceId: string, now: Date) {
@@ -65,8 +62,8 @@ export async function workspaceSpending(db: Db | Tx, workspaceId: string, now: D
   };
 }
 
-/** Who writes, where. */
-export type Setter = { workspaceId: string; by: string };
+/** Who writes, where; `via`: their Stem applied it, as they approved it. */
+export type Setter = { workspaceId: string; by: string; via?: "stem" };
 
 /** One setting a person changed, with its value before and after (amounts in cents, rates in millionths of a dollar). */
 export type Change =
@@ -129,7 +126,7 @@ function detailsOf(change: Change): AuditDetails {
   }
 }
 
-/** Records a change in its transaction: `budget.set` by the person who made it (an agent's, filed under it), and its count and log by kind. */
+/** Records a change in its transaction: `budget.set` by the person who made it (an agent's, filed under it). Its count and log come once it commits (`spending/procedures.ts`). */
 async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
   await recordAudit(tx, {
     workspaceId: at.workspaceId,
@@ -138,10 +135,8 @@ async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
     ...("agentId" in change && { agentId: change.agentId }),
     action: "budget.set",
     resource: { type: "budget" },
-    details: detailsOf(change),
+    details: { ...detailsOf(change), ...(at.via ? { via: at.via } : {}) },
   });
-  counts.counter("dispand.spending.set", { description: "Spending settings people changed" }).add(1, { "dispand.spending.setting": change.setting });
-  emitLog("spending", "info", "spending setting changed", { "dispand.spending.setting": change.setting });
   return change;
 }
 
@@ -347,7 +342,7 @@ export async function cloudHarness(db: Db | Tx, workspaceId: string, id: string)
 }
 
 /** The price `model` has on `harnessId` as a manager set it, or null for the list price. */
-async function setPriceOf(tx: Tx, harnessId: string, model: string): Promise<ModelPrice> {
+export async function setPriceOf(tx: Db | Tx, harnessId: string, model: string): Promise<ModelPrice> {
   const [row] = await tx
     .select()
     .from(modelPrices)

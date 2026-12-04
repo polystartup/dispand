@@ -226,10 +226,18 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
-- **No agent changes what the workspace may spend.** Its monthly budget, its limit per Job, Stem's
-  budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written only by a person who manages the
-  workspace, from their own session: every write of `spending/procedures.ts` refuses a Job
-  (`notJob`), even one whose person manages it, and no tool or proposal makes one.
+- **No agent changes what the workspace may spend, but a person's own Stem as they approved it.** Its monthly budget, its limit per Job, Stem's
+  budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
+  workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
+  (`notJob`), even one whose person manages it. We decided Stem, which acts for its person, is the
+  one exception: its spending tools (`platform/stem-spending.ts`) are offered to the built-in
+  Assistant alone, each is a grant, so it runs only on an item of a proposal, and the proposal is
+  refused unless its person manages the workspace and the setting is still the `before` it names.
+  At apply, the same writes run as the approver, in one transaction that also checks that the
+  approver is that Stem's person, still manages the workspace, and that the setting is still its
+  `before`; any of these failing undoes the write. `budget.set` records the approver, "through
+  their Stem", and no id of the Stem's chat or proposal. A proposal lists these changes and the
+  checkpoint before any other write, so a raise is never one line among many.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
   deleting a trigger (what starts an agent's Jobs, and what the agent is told then) are in the registry with the same mark as
