@@ -141,7 +141,7 @@ test("another member's skill of the workspace can be invoked and is in the Assis
   await s.context.db.insert(user).values({ id: "other", name: "Other", email: "other@example.test" });
   await s.context.db
     .insert(skillPackages)
-    .values({ id: "foreign_pkg", ownerId: "other", workspaceId: s.context.workspaceId, name: "foreign", description: "Foreign", requiredToolIds: [] });
+    .values({ id: "foreign_pkg", ownerId: "other", workspaceId: s.context.workspaceId, name: "foreign", description: "Foreign" });
   await s.context.db.insert(skills).values({ id: "foreign_skill", packageId: "foreign_pkg", name: "foreign", description: "Foreign" });
   // The workspace's skill: no longer refused for its author (another workspace's is, see below).
   await expect(call(router.jobs.start, { triggerId: s.assistant.triggerId, skillId: "foreign_skill" }, { context: s.context })).resolves.toMatchObject({

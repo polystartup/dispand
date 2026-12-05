@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, agentSkills, agentTools, runs, skillPackages, workflows, workflowVersions } from "../db/schema.ts";
+import { requiresTool } from "./skills-and-tools.ts";
 import type { Message } from "../messages/index.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -35,7 +36,7 @@ export async function toolHolder(db: Db | Tx, workspaceId: string, toolId: strin
   const [pkg] = await db
     .select({ name: skillPackages.name })
     .from(skillPackages)
-    .where(and(eq(skillPackages.workspaceId, workspaceId), sql`${skillPackages.requiredToolIds} @> ${JSON.stringify([toolId])}::jsonb`))
+    .where(and(eq(skillPackages.workspaceId, workspaceId), requiresTool(toolId)))
     .limit(1);
   if (pkg) return { key: "tools.holder.skill", values: { name: pkg.name } };
   const usesTool = sql`${workflowVersions.def} -> 'steps' @> ${JSON.stringify([{ type: "tool", toolId }])}::jsonb`;

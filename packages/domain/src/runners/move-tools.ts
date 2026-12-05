@@ -15,6 +15,7 @@ import {
   tools,
   triggers,
 } from "../db/schema.ts";
+import { requiresTool } from "../agents/skills-and-tools.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -148,7 +149,7 @@ async function holds(tx: Tx, toolId: string, workspaceId: string, targetId: stri
   const reasons: ToolLeft[] = [];
   // An agent that has it, explicitly or through a skill package, whose harness isn't on the target:
   // the tool goes only to the runner its agents run on.
-  const required = sql`${skillPackages.requiredToolIds} @> ${JSON.stringify([toolId])}::jsonb`;
+  const required = requiresTool(toolId);
   const [elsewhere] = await tx
     .select({ id: agents.id })
     .from(agents)

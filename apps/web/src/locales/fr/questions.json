@@ -432,15 +432,16 @@
         "agent": "le budget de {{name}}",
         "agent_day": "le budget quotidien de {{name}}",
         "agent_month": "le budget mensuel de {{name}}",
-        "trigger": "le budget de {{name}}",
-        "trigger_day": "le budget quotidien de {{name}}",
-        "trigger_month": "le budget mensuel de {{name}}"
+        "trigger": "le budget du déclencheur {{name}}",
+        "trigger_day": "le budget quotidien du déclencheur {{name}}",
+        "trigger_month": "le budget mensuel du déclencheur {{name}}"
       },
       "jobLimit": {
         "workspace": "la limite par Job de cet espace de travail",
         "agent": "la limite par Job de {{name}}",
-        "trigger": "la limite par Job de {{name}}"
+        "trigger": "la limite par Job du déclencheur {{name}}"
       },
+      "ofAgent": "de l’agent {{agent}}",
       "amount_day": "{{amount}} par jour",
       "amount_month": "{{amount}} par mois",
       "none": "aucun",

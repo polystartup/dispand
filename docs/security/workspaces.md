@@ -67,7 +67,10 @@
   the reader sees and the prices the reader set, never another person's price on a model only their
   Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to
   whoever set it (`listAudit`); a Job reads another person's private prices only as that person's
-  own Stem, never as a shared Job they started (`privateViewer`). What a reached budget holds (`spending.waits`) names to a reader only
+  own Stem, never as a shared Job they started (`privateViewer`). A Stem proposes and applies a price
+  only on a model its person sees, checked in the write's transaction before the write, with the
+  same refusal whether a price is set or not, so its refusals never tell another person's price
+  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader only
   the runs and triggers they may see; another person's workflow runs, chats and Assistant's work and
   items are only counted, as "other", which in a quiet workspace can tell that such work waits: we
   accept that for the same reason. From it, a person stops the Jobs a budget holds that are their

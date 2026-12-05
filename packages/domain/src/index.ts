@@ -25,6 +25,7 @@ export { openAttachment, sweepAttachments, type AttachmentView } from "./data/fi
 export { localFiles, type FileStore, type StoredFile } from "./data/file-store.ts";
 export { sweepAudit } from "./audit/sweep.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
+export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
 export { purgeArchivedPeople } from "./workspace/purge.ts";
 export { PushSender, pushVia } from "./push/sender.ts";

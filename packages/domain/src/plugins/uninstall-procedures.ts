@@ -8,6 +8,7 @@ import {
   fields as fieldsTable,
   plugins as pluginsTable,
   skillPackages,
+  skillPackageTools,
   skillFileUpstream,
   tables as tablesTable,
   tools as toolsTable,
@@ -131,16 +132,9 @@ export async function removeElements(
     );
   for (const id of of("tool", false)) {
     await tx.delete(agentTools).where(eq(agentTools.toolId, id));
-    const required = await tx
-      .select({ id: skillPackages.id, tools: skillPackages.requiredToolIds })
-      .from(skillPackages)
-      .where(and(eq(skillPackages.workspaceId, workspaceId), sql`${skillPackages.requiredToolIds} @> ${JSON.stringify([id])}::jsonb`))
-      .for("update");
-    for (const pkg of required)
-      await tx
-        .update(skillPackages)
-        .set({ requiredToolIds: pkg.tools.filter((toolId) => toolId !== id), updatedAt: sql`now()` })
-        .where(eq(skillPackages.id, pkg.id));
+    // The packages' rows that require it before its delete's cascades, as a package's save takes them before the
+    // permissions they held (`skills.update`).
+    await tx.delete(skillPackageTools).where(eq(skillPackageTools.toolId, id));
     await tx.delete(toolsTable).where(eq(toolsTable.id, id));
   }
   const toolNames = await names(toolsTable);
