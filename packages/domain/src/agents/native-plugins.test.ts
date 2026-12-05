@@ -6,10 +6,9 @@ import { audit, plugins, stepRuns, tools, workspaces } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { stepView } from "../engine/views.ts";
-import type { RunnerHub } from "../runners/hub.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, jobIdentity, ownerContext, personContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 
@@ -116,15 +115,8 @@ test("a session's start keeps the native plugins it named on its step, by id and
   const { context, agent } = await setup();
   await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: ["plugin_kept", "plugin_old"] }, { context });
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const engine = new Engine(
-    context.db,
-    new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets),
-    undefined,
-    undefined,
-    undefined,
-    context.secrets,
-  );
+  const hub = recordingHub(sent);
+  const engine = new Engine(context.db, new CliHarnessAdapter(context.db, hub, context.secrets), undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const trigger = await call(
     router.triggers.create,

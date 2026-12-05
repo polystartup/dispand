@@ -26,7 +26,7 @@ import {
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { createRunner, pair } from "../runners/pairing.ts";
-import { runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
 import type { AgentStep, ToolStep, WorkflowDef } from "../workflows/model.ts";
@@ -372,10 +372,7 @@ test.each(["claude-code", "codex"] as const)("send now steers a pending queued m
   const { context, harness, workflow, runnerId } = await setup(chatThenStep);
   if (kind === "codex") await context.db.update(harnessesTable).set({ kind, permissionMode: "default" }).where(eq(harnessesTable.id, harness.id));
   const sent: ServerToRunner[] = [];
-  const engine = new Engine(
-    context.db,
-    new CliHarnessAdapter(context.db, { send: (_: string, msg: ServerToRunner) => (sent.push(msg), true) } as unknown as RunnerHub),
-  );
+  const engine = new Engine(context.db, new CliHarnessAdapter(context.db, recordingHub(sent)));
   onTestFinished(() => engine.stop());
   let seq = 0;
   const emit = (event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
@@ -1501,7 +1498,7 @@ test("a Codex step on a runner that never reported starts: the runner decides", 
 
 test("a Codex start reaches the runner as a Codex session", async () => {
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_: string, msg: ServerToRunner) => (sent.push(msg), true) } as unknown as RunnerHub;
+  const hub = recordingHub(sent);
   const { context } = await setup(buttonThenStep);
   const adapter = new CliHarnessAdapter(context.db, hub);
   const start: StartParams = { sessionId: "ses_1", runKey: "run-1", systemPrompt: "", prompt: "Hi", expectedOutputs: [], interactive: false };
@@ -2192,11 +2189,7 @@ test("native rules are filtered per CLI on Job starts and re-read after removal 
     })
     .where(eq(agentsTable.id, agent.id));
   const sent: ServerToRunner[] = [];
-  const adapter = new CliHarnessAdapter(
-    context.db,
-    { send: (_: string, msg: ServerToRunner) => (sent.push(msg), true) } as unknown as RunnerHub,
-    context.secrets,
-  );
+  const adapter = new CliHarnessAdapter(context.db, recordingHub(sent), context.secrets);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const runId = await engine.startJob(trigger.id, context.ownerId);
@@ -2257,11 +2250,7 @@ test.each(["claude-code", "codex"] as const)("%s native approval is offered, sav
 test("a resumed Job merges its run's native rules and refuses denial overflow", async () => {
   const { context, harness, agent, trigger } = await jobSetup();
   const sent: ServerToRunner[] = [];
-  const adapter = new CliHarnessAdapter(
-    context.db,
-    { send: (_: string, msg: ServerToRunner) => (sent.push(msg), true) } as unknown as RunnerHub,
-    context.secrets,
-  );
+  const adapter = new CliHarnessAdapter(context.db, recordingHub(sent), context.secrets);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const runId = await engine.startJob(trigger.id, context.ownerId);
@@ -2534,8 +2523,8 @@ test("a Job's snapshot keeps the agent's bundles and tables as they were", async
 test("a Job's CLI session start carries the Job's token; a workflow run's has none, and the token is never stored with the step", async () => {
   const { context, harness, runnerId, agent } = await setup(buttonThenStep);
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const adapter = new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets);
+  const hub = recordingHub(sent);
+  const adapter = new CliHarnessAdapter(context.db, hub, context.secrets);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const trigger = await call(
@@ -2578,8 +2567,8 @@ async function toolingSetup() {
   const withTooling = { ...agent, skillPackageIds: [packageId], toolIds: ["tool_fetch", "tool_gh"] };
   await call(router.agents.update, withTooling, { context });
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const adapter = new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets);
+  const hub = recordingHub(sent);
+  const adapter = new CliHarnessAdapter(context.db, hub, context.secrets);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const starts = () => sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []));
@@ -2671,8 +2660,8 @@ test("a start only carries the skill packages its runner may fetch", async () =>
 test("a Job's CLI session start names the actions that run unasked, at most 500; a workflow run's names none", async () => {
   const { context, harness, agent } = await setup(buttonThenStep);
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const adapter = new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets);
+  const hub = recordingHub(sent);
+  const adapter = new CliHarnessAdapter(context.db, hub, context.secrets);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const action = (name: string) => ({ name, description: "", inputSchema: { type: "object" }, readOnly: true as const });
@@ -2719,8 +2708,8 @@ test("a Job's CLI session start names the actions that run unasked, at most 500;
 test("a Job's CLI session start lists the agents it may consult, by name, at most 50; an agent that may consult none gets no list", async () => {
   const { context, harness, agent } = await setup(buttonThenStep);
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const adapter = new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets);
+  const hub = recordingHub(sent);
+  const adapter = new CliHarnessAdapter(context.db, hub, context.secrets);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const trigger = await call(
