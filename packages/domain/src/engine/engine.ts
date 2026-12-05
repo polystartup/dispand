@@ -2004,7 +2004,21 @@ export class Engine {
     // cascade over (`lockTriggers`): a stop or a decline locking some of them waits instead of deadlocking.
     const also = alsoTriggers.length ? alsoTriggers : undefined;
     const locked = await lockTriggers(tx, or(inArray(triggers.agentId, agentIds), also && inArray(triggers.id, also)));
-    const theirTriggers = locked.length ? await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)) : [];
+    // Of those it locked, the agents' own: never one made since, which it doesn't hold.
+    const theirTriggers = locked.length
+      ? await tx
+          .select({ id: triggers.id })
+          .from(triggers)
+          .where(
+            and(
+              inArray(
+                triggers.id,
+                locked.map((t) => t.id),
+              ),
+              inArray(triggers.agentId, agentIds),
+            ),
+          )
+      : [];
     const deleted = await tx
       .select({ id: agents.id, name: agents.name })
       .from(agents)
