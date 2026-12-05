@@ -295,8 +295,7 @@ test("waits › budget.stopped counts what it did, by whom; a Stem's names no on
     { action: "budget.stopped", actor: { type: "user", userId: owner.ownerId }, ownerId: owner.ownerId, details: { scope: "workspace", jobs: 1 } },
     { action: "budget.stopped", actor: { type: "user", userId: owner.ownerId }, ownerId: owner.ownerId, details: { scope: "workspace", items: 1 } },
   ]);
-  // The workspace's raised: Mia's Stem's is the budget that holds her Stem's chat now.
-  await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
+  // Her Stem's budget holds her Stem's chat, the workspace's too: she stops it at her Stem's.
   await owner.db
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
@@ -392,17 +391,31 @@ test("waits › a confirmation of one budget stops nothing another budget holds 
   expect(await statusOf(owner, "run_stem")).toBe("running");
 });
 
-test("waits › a drop that waited on its locks past the period's end drops nothing", async () => {
+test("waits › a drop that waited on its locks past a reset reads the new period", async () => {
   const { owner } = await flood();
   const at = new Date();
-  let reads = 0;
-  // Read at the confirmation, then again once locked: by then the month has ended.
-  const now = () => (reads++ === 0 ? at : new Date(at.getTime() + 40 * 86_400_000));
   const ids = { pollItemIds: ["item_1"], tableChangeIds: [] };
-  expect(await owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, { readerId: owner.ownerId, now }))).toBe(0);
+  // Read at the confirmation, then again once locked: by then the month has ended.
+  const across = () => {
+    let reads = 0;
+    return () => (reads++ === 0 ? at : new Date(at.getTime() + 40 * 86_400_000));
+  };
+  const dropAcross = () => owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, { readerId: owner.ownerId, now: across() }));
+  // $1 a month, this month's spent: the next month has room, so nothing is dropped.
+  await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
+  await owner.db.insert(spending).values({
+    id: "sp",
+    workspaceId: owner.workspaceId,
+    scope: "workspace",
+    periodStart: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)),
+    periodEnd: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)),
+    settledMicros: 1_000_000,
+  });
+  expect(await dropAcross()).toBe(0);
   expect(await owner.db.select({ status: pollItems.status }).from(pollItems).where(eq(pollItems.id, "item_1"))).toEqual([{ status: "deferred" }]);
-  // Read at one instant, the same drop goes ahead.
-  expect(await owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, { readerId: owner.ownerId, now: () => at }))).toBe(1);
+  // $0 a month: the next month holds it too, so the drop goes ahead.
+  await owner.db.update(spendingLimits).set({ amountCents: 0 }).where(eq(spendingLimits.id, "lim"));
+  expect(await dropAcross()).toBe(1);
 });
 
 test("waits › a top-up or a raise since the listing: nothing is dropped or stopped, even before the scheduler or the engine marks it", async () => {

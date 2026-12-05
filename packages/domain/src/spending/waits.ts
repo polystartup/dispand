@@ -238,14 +238,21 @@ export async function dropWaiting(
 ): Promise<number> {
   // `by` read at use: its period's row under its lock, after the budget time zone's (shared, as a top-up takes it), so a
   // top-up or a raise committed since the listing drops nothing, and one committed after waits for this drop.
-  const at = now();
   const zone = await lockedZone(tx, workspaceId);
   const subject = subjectOf(by);
-  const budget = await budgetOf(tx, workspaceId, subject, at);
-  if (!budget) return 0;
-  const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone, now: at, lock: true });
-  // A drop that waited on the locks past the period's end drops nothing: the next period may have room.
-  if (!noRoom(state, 0) || now() >= state.end) return 0;
+  // Read in the period going on once locked: a drop that waited on the locks past a reset reads the new one's.
+  let at = now();
+  for (;;) {
+    const budget = await budgetOf(tx, workspaceId, subject, at);
+    if (!budget) return 0;
+    const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone, now: at, lock: true });
+    const later = now();
+    if (later < state.end) {
+      if (!noRoom(state, 0)) return 0;
+      break;
+    }
+    at = later;
+  }
   const seen = tx
     .select({ id: triggers.id })
     .from(triggers)
