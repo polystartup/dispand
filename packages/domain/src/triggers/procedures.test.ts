@@ -1,7 +1,10 @@
 import { call } from "@orpc/server";
-import { expect, test } from "vitest";
-import { agents, organizations, triggers, user, workspaces } from "../db/schema.ts";
+import { eq, sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import type { Db } from "../db/client.ts";
+import { agents, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "./model.ts";
 import { checkConfig, requireAgent } from "./procedures.ts";
@@ -241,4 +244,70 @@ test("a trigger whose new Jobs a budget holds says so in the list, read at use",
   expect((await call(router.triggers.get, { id: trigger.id }, { context })).waitingForBudget).toBe(true);
   await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: null }, { context });
   expect(await listed()).toBe(false);
+});
+
+/** The other sessions of this database waiting for a lock. */
+async function waitingSessions(db: Db): Promise<number> {
+  const { rows } = (await db.execute(
+    sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock'`,
+  )) as unknown as { rows: { n: number }[] };
+  return rows[0]!.n;
+}
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("deleting a trigger while its Jobs are stopped never deadlocks: both lock its runs in the engine's order", async () => {
+  const { context, agent } = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Sort", instructions: "Sort it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const job = (id: string) =>
+    context.db
+      .insert(runs)
+      .values({
+        id,
+        workspaceId: context.workspaceId,
+        ownerId: context.ownerId,
+        source: "agent",
+        version: 1,
+        agentId: agent.id,
+        triggerId: trigger.id,
+        status: "running",
+      });
+  await job("run_a");
+  await job("run_b");
+  // The first by id written again: a scan of the table, as the delete's foreign key clears their trigger, meets it last.
+  await context.db.update(runs).set({ agentName: "Clerk" }).where(eq(runs.id, "run_a"));
+  // The order that deadlocked: the stop, held on the first run, waits for it; the delete took the second, then waits for the first.
+  const wait = { timeout: 10_000 };
+  let held!: () => void;
+  let release!: () => void;
+  const locked = new Promise<void>((resolve) => (held = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const holder = context.db.transaction(async (tx) => {
+    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_a")).for("no key update");
+    held();
+    await gate;
+  });
+  await locked;
+  const settle = (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+  let results: unknown[];
+  try {
+    const stop = settle(context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])));
+    await vi.waitFor(async () => expect(await waitingSessions(context.db)).toBe(1), wait);
+    const removed = settle(call(router.triggers.delete, { id: trigger.id }, { context }));
+    await vi.waitFor(async () => expect(await waitingSessions(context.db)).toBe(2), wait);
+    release();
+    results = await Promise.all([stop, removed]);
+  } finally {
+    release();
+    await holder;
+  }
+  expect(results).toEqual([null, null]);
+  expect(await context.db.select().from(triggers).where(eq(triggers.id, trigger.id))).toEqual([]);
 });
