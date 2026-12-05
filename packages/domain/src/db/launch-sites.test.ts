@@ -78,6 +78,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
       'else if (e.type === "reached") { const { runId, workspaceId, budgets, need } = e; ' +
       "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need, { runId }); })).then(() => this.questionChanged(workspaceId)); " +
       'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId }))); } ' +
+      'else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId); ' +
       "else this.events.publish(runOf(e), e);",
     1,
     "re-scoped",
