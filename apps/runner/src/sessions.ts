@@ -148,6 +148,8 @@ class ResumeMap {
 /** The sessions running on this machine, driven by the server's messages. */
 /** The error a session ends with when Dispand stops it. */
 export const STOPPED = "Stopped";
+/** A revoked runner's sessions end with it (`disconnected`). */
+export const RUNNER_REVOKED = "This runner was revoked in Dispand";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
 async function removed(worker: Worker, named: string): Promise<void> {
@@ -273,10 +275,12 @@ export class Sessions {
 
   /**
    * The connection to Dispand is lost: what each session starting or live may call was granted
-   * before, and may have been taken away since. Its tool calls wait for its grants again.
+   * before, and may have been taken away since. Its tool calls wait for its grants again. A revoked
+   * runner never gets them: every session ends, its CLI stopped, and no start still preparing launches.
    */
-  disconnected(): void {
+  disconnected(revoked = false): void {
     this.disconnects += 1;
+    if (revoked) this.stopAll(RUNNER_REVOKED);
   }
 
   /** The live sessions. */
@@ -305,7 +309,15 @@ export class Sessions {
   stopAll(message: string): void {
     this.stops += 1;
     this.stopMessage = message;
-    for (const session of this.live.values()) session.stop(message);
+    for (const [id, session] of this.live) {
+      // Each is stopped, even after one whose end couldn't be recorded (a full disk): its CLI is stopped all the same.
+      try {
+        session.stop(message);
+      } catch (err) {
+        // Its kind only: a file error's text names local paths.
+        console.error(`dispand-runner: session ${id} stopped, but its end couldn't be recorded: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+      }
+    }
   }
 
   /** A sandboxed live session's tools, narrowed with its permissions. */
@@ -341,6 +353,7 @@ export class Sessions {
    */
   handle(msg: Unnumbered<SessionMessage>): Promise<void> {
     const at = this.disconnects;
+    const stops = this.stops;
     if (msg.type === "session.permissions") {
       const preparing = this.starting.get(msg.sessionId);
       if (preparing) {
@@ -361,10 +374,10 @@ export class Sessions {
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
     if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
-      return this.dispatch(msg, at);
+      return this.dispatch(msg, at, stops);
     const before = this.queues.get(id);
     // Nothing before it: handled now, as the message arrives.
-    const done = before ? before.then(() => this.dispatch(msg, at)) : this.dispatch(msg, at);
+    const done = before ? before.then(() => this.dispatch(msg, at, stops)) : this.dispatch(msg, at, stops);
     const settled = done.catch(() => undefined);
     this.queues.set(id, settled);
     void settled.then(() => {
@@ -390,10 +403,10 @@ export class Sessions {
     return session.commands();
   }
 
-  /** `at`: the `disconnects` count when `msg` arrived. */
-  private async dispatch(msg: Unnumbered<SessionMessage>, at: number): Promise<void> {
+  /** `at` and `stops`: the `disconnects` and `stops` counts when `msg` arrived. */
+  private async dispatch(msg: Unnumbered<SessionMessage>, at: number, stops: number): Promise<void> {
     if (msg.type === "session.start") {
-      const attempt = { live: false, grants: { at } };
+      const attempt = { live: false, grants: { at }, stops };
       const started = this.start(msg.start, attempt);
       this.inFlight.add(started);
       return started.finally(() => {
@@ -450,10 +463,12 @@ export class Sessions {
 
   /**
    * `attempt.live`: set once the session is live, which then holds what it took until it ends.
-   * `attempt.grants`: when its tool grants last came (`grantsAt`).
+   * `attempt.grants`: when its tool grants last came (`grantsAt`). `attempt.stops`: the `stops` count when it arrived.
    */
-  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number } }) {
+  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number }; stops: number }) {
     this.grantsAt.set(start, attempt.grants);
+    // Taken as its message arrived: a `stopAll` (a revoked runner, say) while it waits, in its queue or below, cancels it too.
+    const stops = attempt.stops;
     let recorded = false;
     /** How the launched session ended, for its log line: its last result or error, never their words. */
     let outcome = "exited";
@@ -573,7 +588,6 @@ export class Sessions {
     } catch (err) {
       return emit(failure("start", err, start.sessionId));
     }
-    const stops = this.stops;
     const resuming = this.resumes.resumable(start);
     if (start.resumeCliSessionId !== undefined && !resuming) {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
