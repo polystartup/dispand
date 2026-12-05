@@ -17,14 +17,13 @@ import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
 import { defOf, expectRunLocked, noHold, release } from "./step-rows.ts";
 import { continuationNode, type Out, runView, type StepRow, stepView } from "./views.ts";
+import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
 // chat continued after it ended, its end. Each transition holds its own guard; continuing a chat
 // also writes its Audit row, span and stream events. Slots and what waits for one are `slots.ts`'s.
 
-type StepStatus = StepRow["status"];
-export const ACTIVE_STEP: StepStatus[] = ["running", "waiting"];
-export const OPEN_STEP: StepStatus[] = ["pending", "running", "waiting"];
+export { ACTIVE_STEP, OPEN_STEP };
 
 /** No turn under way, none to interrupt, no input a turn start would confirm. */
 const NO_TURN = { turnId: null, interruptible: false, interruptAfterPosition: null, codexInputId: null };

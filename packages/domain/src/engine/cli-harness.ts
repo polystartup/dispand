@@ -20,7 +20,7 @@ import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { usedOnRunner } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
-import { ACTIVE_STEP } from "./step-lifecycle.ts";
+import { ACTIVE_STEP } from "./step-status.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";

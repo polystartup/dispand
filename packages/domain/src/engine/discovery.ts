@@ -21,7 +21,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
-import { ACTIVE_STEP, OPEN_STEP } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
