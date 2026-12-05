@@ -203,7 +203,9 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         .set({ inputsNumbered: sql`${stepRuns.inputsNumbered} + 1` })
         .where(eq(stepRuns.id, step.id))
         .returning({ n: stepRuns.inputsNumbered });
-      await tx.update(table).set({ input: given!.n }).where(eq(table.id, input.id));
+      // By its table's name: what writes runs, triggers or fires is read off the code (`trigger-locks.test.ts`).
+      if (input.table === "messages") await tx.update(messages).set({ input: given!.n }).where(eq(messages.id, input.id));
+      else await tx.update(questions).set({ input: given!.n }).where(eq(questions.id, input.id));
       return given!.n;
     });
   }
