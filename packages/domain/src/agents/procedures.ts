@@ -20,7 +20,8 @@ import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { privateViewer } from "../workspace/access.ts";
 import { recordAudit } from "../audit/record.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
@@ -185,15 +186,23 @@ async function requireHarness(db: Db, workspaceId: string, harnessId: string): P
   return row;
 }
 
-/** The workspace's agents a person sees: all but other people's Assistants, which stay their own. */
-const visible = (workspaceId: string, actorId: string) =>
-  and(eq(agentsTable.workspaceId, workspaceId), or(isNull(agentsTable.builtIn), eq(agentsTable.ownerId, actorId)));
+type Reader = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">;
 
-async function find(db: Db, workspaceId: string, actorId: string, id: string) {
-  const [row] = await db
+/**
+ * The workspace's agents a reader sees: all but other people's Assistants, which stay their own. A
+ * Job sees its person's only as that very Assistant (`privateViewer`): to a shared Job, every one is
+ * another person's. Read before a transaction, as it reads outside it.
+ */
+async function visible({ db, job, actorId, access }: Reader) {
+  const viewer = await privateViewer({ db, job, ownerId: actorId });
+  return and(eq(agentsTable.workspaceId, access.workspaceId), or(isNull(agentsTable.builtIn), eq(agentsTable.ownerId, viewer)));
+}
+
+async function find(context: Reader, id: string) {
+  const [row] = await context.db
     .select()
     .from(agentsTable)
-    .where(and(eq(agentsTable.id, id), visible(workspaceId, actorId)));
+    .where(and(eq(agentsTable.id, id), await visible(context)));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return row;
 }
@@ -433,7 +442,8 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
 
 const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
-  const current = await find(context.db, context.access.workspaceId, context.actorId, id);
+  const current = await find(context, id);
+  const seen = await visible(context);
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId);
   const dataTables = await ownTables(context.db, current.workspaceId, input.dataTables);
   await guard(context.db, id, { kind: "update", bundles, dataTables, skillPackageIds });
@@ -447,7 +457,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
       const [locked] = await tx
         .select()
         .from(agentsTable)
-        .where(and(eq(agentsTable.id, id), visible(context.access.workspaceId, context.actorId)))
+        .where(and(eq(agentsTable.id, id), seen))
         .for("update");
       const now = locked ? (await agentValues(tx, locked))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
       if (!locked || !sameValue("agent", context.expectField.field, now, context.expectField.value))
@@ -464,7 +474,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
         overridden,
         revision: sql`${agentsTable.revision} + 1`,
       })
-      .where(and(eq(agentsTable.id, id), visible(context.access.workspaceId, context.actorId)))
+      .where(and(eq(agentsTable.id, id), seen))
       .returning();
     if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     await attach(tx, {
@@ -488,7 +498,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
 });
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await find(context.db, context.access.workspaceId, context.actorId, input.id);
+  const row = await find(context, input.id);
   await refuseOwnDelete(context.db, row.pluginId);
   await guard(context.db, input.id, { kind: "delete" });
   if (await agentInUse(context.db, context.access.workspaceId, input.id)) {
@@ -503,13 +513,13 @@ const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
     .from(agentsTable)
-    .where(visible(context.access.workspaceId, context.actorId))
+    .where(await visible(context))
     .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
   return withPlugins(context.db, rows);
 });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return withSkillsAndTools(context.db, await find(context.db, context.access.workspaceId, context.actorId, input.id));
+  return withSkillsAndTools(context.db, await find(context, input.id));
 });
 
 /**
@@ -518,7 +528,7 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
  * remembered for them (`agent_skill_tool_permissions`, for the tool's current target).
  */
 const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const agent = await find(context.db, context.access.workspaceId, context.actorId, input.id);
+  const agent = await find(context, input.id);
   const rows = await context.db
     .select({ tool: toolsTable, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
     .from(agentTools)
@@ -589,7 +599,7 @@ const setToolPermission = memberProcedure
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), permission: Permission }))
   .handler(async ({ input, context }) => {
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
-    const agent = await find(context.db, context.access.workspaceId, context.actorId, input.agentId);
+    const agent = await find(context, input.agentId);
     if (!(await setPermission(context.db, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     if (input.permission !== "run") await context.engine.narrowSessions(input.agentId, context.db);
     return { ok: true as const };
@@ -613,11 +623,12 @@ const setNativePlugins = managerProcedure
   )
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
+    const seen = await visible(context);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
         .select({ id: agentsTable.id })
         .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.agentId), visible(workspaceId, context.actorId)))
+        .where(and(eq(agentsTable.id, input.agentId), seen))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       // Shared locks: a plugin can't be removed while it is being granted.
@@ -645,7 +656,7 @@ const setNativePlugins = managerProcedure
 
 /** The native plugins granted to the agent, by id. */
 const nativePlugins = memberProcedure.input(z.object({ agentId: z.string().max(64) })).handler(async ({ input, context }) => {
-  const agent = await find(context.db, context.access.workspaceId, context.actorId, input.agentId);
+  const agent = await find(context, input.agentId);
   const rows = await context.db.select({ pluginId: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, agent.id));
   return rows.map((r) => r.pluginId).sort();
 });
@@ -655,25 +666,26 @@ const cliRules = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64) }))
   .handler(async ({ input, context }) => {
-    return (await find(context.db, context.access.workspaceId, context.actorId, input.id)).cliRules;
+    return (await find(context, input.id)).cliRules;
   });
 
 const removeCliRule = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64), cli: z.enum(["claude-code", "codex"]), rule: StorableText(MAX_CLI_RULE_LENGTH).min(1) }))
   .handler(async ({ input, context }) => {
+    const seen = await visible(context);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
         .select({ cliRules: agentsTable.cliRules })
         .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.id), visible(context.access.workspaceId, context.actorId)))
+        .where(and(eq(agentsTable.id, input.id), seen))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       const cliRules = agent.cliRules.filter((entry) => entry.cli !== input.cli || entry.rule !== input.rule);
       await tx
         .update(agentsTable)
         .set({ cliRules })
-        .where(and(eq(agentsTable.id, input.id), visible(context.access.workspaceId, context.actorId)));
+        .where(and(eq(agentsTable.id, input.id), seen));
     });
     return { ok: true as const };
   });

@@ -93,14 +93,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Another person's Assistant memory stays theirs: the Job's person is who may read it.
-  [
-    "memory/tools.ts",
-    "read",
-    "const [other] = await app.db.select({ id: agents.id }).from(agents).where(and(eq(agents.id, agentId), eq(agents.workspaceId, job.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, job.ownerId))));",
-    1,
-    "caller",
-  ],
+  // Another person's Assistant memory stays theirs: whose Assistant the Job sees (`privateViewer`) may read it.
+  ["memory/tools.ts", "read", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   [
     "platform/proposals.ts",
     "recordInPlugin",

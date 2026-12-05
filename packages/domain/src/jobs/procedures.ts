@@ -5,18 +5,23 @@ import type { Db } from "../db/client.ts";
 import { agents, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
-import { inPlacedScope, memberProcedure, signedInProcedure } from "../rpc/context.ts";
+import { inPlacedScope, memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { placeOfRun } from "../workspace/authorize.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
-import { readableRun } from "../workspace/access.ts";
+import { privateViewer, readableRun } from "../workspace/access.ts";
 import { message } from "../messages/index.ts";
 
-/** The workspace's Jobs a person sees: all but other people's Assistant chats, which stay their own. */
-const visibleJobs = (c: { access: { workspaceId: string }; actorId: string }) =>
-  and(eq(runs.workspaceId, c.access.workspaceId), eq(runs.source, "agent"), or(isNull(agents.builtIn), eq(runs.ownerId, c.actorId)));
+/**
+ * The workspace's Jobs a reader sees: all but other people's Assistant chats, which stay their own.
+ * To a shared Job, every Assistant is another person's (`privateViewer`).
+ */
+async function visibleJobs(c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">) {
+  const viewer = await privateViewer({ db: c.db, job: c.job, ownerId: c.actorId });
+  return and(eq(runs.workspaceId, c.access.workspaceId), eq(runs.source, "agent"), or(isNull(agents.builtIn), eq(runs.ownerId, viewer)));
+}
 
 /** Starts a Job of a manual trigger, in the owner's `timezone` when the browser gives it; a chat placement also gives the conversation's session. */
 const start = memberProcedure
@@ -71,7 +76,7 @@ const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(
     .select({ id: runs.id, workspaceId: runs.workspaceId, cause: runs.cause })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
-    .where(and(eq(runs.id, input.runId), visibleJobs(context)));
+    .where(and(eq(runs.id, input.runId), await visibleJobs(context)));
   if (!run) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return consultsOfJob(context.db, run);
 });
@@ -110,7 +115,7 @@ const list = memberProcedure
     const rows = await selectJobs(context.db)
       .where(
         and(
-          visibleJobs(context),
+          await visibleJobs(context),
           eq(runs.source, "agent"),
           input.agentId ? eq(runs.agentId, input.agentId) : undefined,
           input.triggerId ? eq(runs.triggerId, input.triggerId) : undefined,

@@ -48,21 +48,32 @@ const hourIn = (timezone: string) => {
 const visibleAgents = (workspaceId: string, personId: string) =>
   and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, personId)));
 
-/** What could be better in the workspace, as `personId` sees it: its agents, tables, tools and triggers, and the person's own questions and runs. */
-export async function reviewSignals(db: Db, workspaceId: string, personId: string, now: Date, timezone: string): Promise<ReviewSignal[]> {
+/**
+ * What could be better in the workspace, as `person` sees it: its agents, tables, tools and triggers,
+ * and the person's own questions and runs. `person`: who reads (`id`), and whose Assistant they see
+ * (`sees`, `privateViewer`): the person, or no one for a shared Job.
+ */
+export async function reviewSignals(
+  db: Db,
+  workspaceId: string,
+  person: string | { id: string; sees: string },
+  now: Date,
+  timezone: string,
+): Promise<ReviewSignal[]> {
+  const { id: personId, sees } = typeof person === "string" ? { id: person, sees: person } : person;
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
     const [ownAgents, ownTables, ownTools, ownTriggers, stale, declined] = await Promise.all([
       db
         .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: agents.dataTables, builtIn: agents.builtIn })
         .from(agents)
-        .where(visibleAgents(workspaceId, personId))
+        .where(visibleAgents(workspaceId, sees))
         .orderBy(asc(agents.name), asc(agents.id)),
       db.select({ id: tables.id, name: tables.name }).from(tables).where(eq(tables.workspaceId, workspaceId)).orderBy(asc(tables.name), asc(tables.id)),
       db.select().from(tools).where(eq(tools.workspaceId, workspaceId)).orderBy(asc(tools.name), asc(tools.id)),
       db
         .select({ id: triggers.id, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
         .from(triggers)
-        .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(visibleAgents(workspaceId, personId)))),
+        .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(visibleAgents(workspaceId, sees)))),
       db
         .select({ id: questions.id, runId: questions.runId, kind: questions.kind, createdAt: questions.createdAt })
         .from(questions)
@@ -70,7 +81,15 @@ export async function reviewSignals(db: Db, workspaceId: string, personId: strin
         .where(
           and(
             eq(questions.addresseeId, personId),
-            inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
+            // Not an Assistant's chat the reader doesn't see (a workflow run has no agent).
+            inArray(
+              questions.runId,
+              db
+                .select({ id: runs.id })
+                .from(runs)
+                .leftJoin(agents, eq(agents.id, runs.agentId))
+                .where(and(eq(runs.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, sees)))),
+            ),
             eq(questions.status, "pending"),
             ne(questions.kind, "consult"),
             lt(questions.createdAt, new Date(now.getTime() - STALE_QUESTION_DAYS * DAY)),
@@ -87,6 +106,8 @@ export async function reviewSignals(db: Db, workspaceId: string, personId: strin
             eq(questions.addresseeId, personId),
             inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
             eq(agents.builtIn, "assistant"),
+            // The decisions the reader may see: to a shared Job, the person's Assistant's are private.
+            eq(agents.ownerId, sees),
             eq(questions.kind, "approval"),
             eq(questions.status, "answered"),
             gte(questions.answeredAt, new Date(now.getTime() - DECLINED_DAYS * DAY)),
