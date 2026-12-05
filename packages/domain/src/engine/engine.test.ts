@@ -1086,6 +1086,8 @@ test("an answer that didn't reach the runner goes to the live session once it is
   const runId = await engine.startRun(workflow.id);
   const chatSession = adapter.starts[0]!.start.sessionId;
   await startDelivered(engine, chatSession);
+  // What the written start asks for has gone: only the answer's own sends are counted below.
+  await engine.idle();
   await emit(chatSession, { type: "question", questionId: "rq_1", payload: { kind: "confirm-outputs", values: {} } });
   const [question] = await context.db.select().from(questions).where(eq(questions.runId, runId));
   adapter.online = false;

@@ -263,6 +263,12 @@ function staleNotRunning(step: StepRow): boolean {
 
 /** A slot handed to resume the step's session (`pending_action`), not a pause's. */
 const resumeHanded = () => sql`${stepRuns.pendingAction}->>'kind' = 'resume' and ${stepRuns.pendingAction}->'paused' is null`;
+/**
+ * Once a replacement's start is written: the pending action its resume decided on (`read`, a limit's mark a release
+ * woke it with included) or a slot handed to resume it is over; one recorded since (a hold) stays.
+ */
+const replaced = (read: PendingAction | null) =>
+  sql`case when ${resumeHanded()}${read ? sql` or ${stepRuns.pendingAction} = ${JSON.stringify(read)}::jsonb` : sql``} then null else ${stepRuns.pendingAction} end`;
 
 /** A session's turn under way: running on its slot, nothing handed to it still to do. All of a run that has ended that goes on (`closeEnded`). */
 function turnUnderWay(step: StepRow): boolean {
@@ -3209,7 +3215,7 @@ export class Engine {
       await this.launchHere(step.harness!, step.start!, step, async () => {
         await this.db
           .update(stepRuns)
-          .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
+          .set({ resumeAfterSession: null, pendingAction: replaced(step.pendingAction) })
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         this.ask(step.id);
       });
@@ -3301,7 +3307,7 @@ export class Engine {
         if (!step.resumeAfterSession) return;
         await this.db
           .update(stepRuns)
-          .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
+          .set({ resumeAfterSession: null, pendingAction: replaced(step.pendingAction) })
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         this.ask(step.id);
       };
