@@ -1885,8 +1885,6 @@ export const skillPackages = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     pluginId: text("plugin_id").references((): AnyPgColumn => plugins.id, { onDelete: "set null" }),
-    /** Tools an agent gets, locked, with this package. */
-    requiredToolIds: jsonb("required_tool_ids").$type<string[]>().notNull().default([]),
     builtIn: boolean("built_in").notNull().default(false),
     // A hash of its files, set with them (`store`); null until they are next written.
     fingerprint: text("fingerprint"),
@@ -1899,6 +1897,23 @@ export const skillPackages = pgTable(
       .on(t.workspaceId)
       .where(sql`${t.builtIn}`),
   ],
+);
+
+/**
+ * The tools an agent gets, locked, with a package (`requiredToolIds`): gone with the package, or with
+ * the tool (a person's delete of one is refused while a package requires it, `toolHolder`).
+ */
+export const skillPackageTools = pgTable(
+  "skill_package_tools",
+  {
+    packageId: text("package_id")
+      .notNull()
+      .references(() => skillPackages.id, { onDelete: "cascade" }),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.packageId, t.toolId] }), index("skill_package_tools_tool_idx").on(t.toolId)],
 );
 
 export const skills = pgTable(

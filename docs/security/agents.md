@@ -416,7 +416,8 @@
   the agent, or the tool from the package, deletes its rows, and so does choosing the tool for
   the agent (its `agent_tools` row takes over, starting with a remembered Off, and removing it
   later revives nothing); an agent
-  save that keeps the package keeps them. The write locks the package and its `agent_skills` row. A tool pointed at another address or transport asks for everything
+  save that keeps the package keeps them. The write locks the package, its `agent_skills` row and the
+  package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
   off until a manager turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered

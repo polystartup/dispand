@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import { agentSkillToolPermissions, plugins, questions, runs, tools } from "../db/schema.ts";
 import { runnerServerName, sessionTooling, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { launchedStep, runnerWithClis, ownerContext, recordingDb } from "../runners/test-support.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
 import { offerForQuestion, remember, type Subject } from "./remember.ts";
 import { rememberAllowedAction, toolPermissionTarget } from "./tool-ask.ts";
@@ -105,6 +105,31 @@ test("a skill's tool is offered Always, and an Allow or a Deny remembered for al
   // A later Allow doesn't take back the Deny: only a person's change on the agent does.
   expect(await s.always("allow")).toBe(false);
   expect(await s.nextJob()).toBe("refused");
+});
+
+// On Postgres, a statement that waits for a row lock still reads every other table as it was before the wait: a
+// package's required tools read in the same statement as its lock could miss a package save it waited for.
+test("a package's required tools are read only after its row is held, never in the statement that locks it", { tags: ["pglite-only"] }, async () => {
+  // First: it empties the database, which the context below shares.
+  const recording = await recordingDb();
+  const s = await setup();
+  recording.statements.length = 0;
+  await call(
+    router.agents.update,
+    { id: s.other.id, name: "Other", harnessId: s.harness.id, systemPrompt: "", skillPackageIds: [s.packageId] },
+    { context: { ...s.context, db: recording.db } },
+  );
+  expect(await remember(recording.db, { questionId: "q_tool", decision: "allow", scope: "always", by: { type: "user", userId: s.context.ownerId } })).toBe(
+    true,
+  );
+  const reads = recording.statements.filter((q) => q.includes('"skill_package_tools"'));
+  const locking = (q: string) => / for (update|no key update|share|key share)/.test(q);
+  // The save holds the package first; the Always locks the rows themselves, with their package and the agent's skills.
+  expect(reads.some((q) => !locking(q))).toBe(true);
+  expect(reads.filter(locking)).toEqual([expect.stringMatching(/ for update of "agent_skills", "skill_packages", "skill_package_tools"$/)]);
+  const held = recording.statements.findIndex((q) => /^select .* from "skill_packages" .* for share$/s.test(q));
+  expect(held).toBeGreaterThanOrEqual(0);
+  expect(recording.statements.findIndex((q) => q.includes('"skill_package_tools"'))).toBeGreaterThan(held);
 });
 
 test("a remembered choice holds only for its agent and its tool, never a same-named tool from a plugin", async () => {

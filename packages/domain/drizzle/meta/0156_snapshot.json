@@ -1,6 +1,6 @@
 {
-  "id": "75b81b13-145c-4ce0-93aa-5711c1c712e9",
-  "prevId": "f1a517d4-912c-4f83-af99-11673626d18f",
+  "id": "74cb62c1-4448-4e4f-a8e8-b9a57ea9d26d",
+  "prevId": "eefce3b2-a780-4df4-b135-9515bccd7dce",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6721,6 +6721,82 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.skill_package_tools": {
+      "name": "skill_package_tools",
+      "schema": "",
+      "columns": {
+        "package_id": {
+          "name": "package_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool_id": {
+          "name": "tool_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "skill_package_tools_tool_idx": {
+          "name": "skill_package_tools_tool_idx",
+          "columns": [
+            {
+              "expression": "tool_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "skill_package_tools_package_id_skill_packages_id_fk": {
+          "name": "skill_package_tools_package_id_skill_packages_id_fk",
+          "tableFrom": "skill_package_tools",
+          "tableTo": "skill_packages",
+          "columnsFrom": [
+            "package_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "skill_package_tools_tool_id_tools_id_fk": {
+          "name": "skill_package_tools_tool_id_tools_id_fk",
+          "tableFrom": "skill_package_tools",
+          "tableTo": "tools",
+          "columnsFrom": [
+            "tool_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "skill_package_tools_package_id_tool_id_pk": {
+          "name": "skill_package_tools_package_id_tool_id_pk",
+          "columns": [
+            "package_id",
+            "tool_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.skill_packages": {
       "name": "skill_packages",
       "schema": "",
@@ -6760,13 +6836,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "required_tool_ids": {
-          "name": "required_tool_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "built_in": {
           "name": "built_in",

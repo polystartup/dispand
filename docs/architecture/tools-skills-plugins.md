@@ -131,8 +131,10 @@
   description, Markdown instructions (written as `SKILL.md`) and files (base64); an update without
   `files` keeps the stored ones. A plugin's package (`plugin_id`, from plugin installs) is
   read-only: update and delete are `FORBIDDEN`; it shows "From plugin X". So is the built-in
-  platform skill (`built_in`, shown "Built in"), whose name no other package may take. `requiredToolIds` must be the owner's tools;
-  until MCP tools land the owner has none, so any id is `NOT_FOUND`. Settings › Skills lists the
+  platform skill (`built_in`, shown "Built in"), whose name no other package may take. `requiredToolIds` must be the workspace's tools
+  (`NOT_FOUND` otherwise); they are kept as rows of `skill_package_tools`, each once and listed by
+  id, gone with the package or with the tool (a person's delete of a tool a package requires is
+  refused; a plugin's removal deletes its tools' rows first). Settings › Skills lists the
   packages (a row expands to its skills) and edits user-made ones in a sheet.
 - **Plugins:** Settings › Plugins has Discover (every marketplace's entries, searchable, and the
   Marketplaces list: add any by `https://` Git URL or GitHub `owner/repo`, sync, last error) and Installed. A marketplace
