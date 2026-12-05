@@ -4818,15 +4818,16 @@ export class Engine {
   ): Promise<boolean | undefined> {
     // First: every check below is made as things are once the start has settled.
     for (let under = this.starts.get(sessionId); under; under = this.starts.get(sessionId)) await under;
-    // Refused, it writes nothing (not even a hold): the row stays owed to the place's holder.
-    if (this.gate && !(await this.admits(table === questions ? "answer" : "message", { id: stepId, sessionId }))) return undefined;
-    if (!(await rootGoing(this.db, runId, this.refused, stepId))) {
-      // Held once: a second hold would take for a handed slot the one a turn under way keeps.
-      const [step] = await this.db.select({ pendingAction: stepRuns.pendingAction }).from(stepRuns).where(eq(stepRuns.id, stepId));
-      if (step && !step.pendingAction) await this.holdNow(stepId, { kind: "deliver" });
-      return undefined;
-    }
+    // Registered with no wait since that last look (`sends`): a resume claimed from now on waits for it.
     const sent = (async () => {
+      // Refused, it writes nothing (not even a hold): the row stays owed to the place's holder.
+      if (this.gate && !(await this.admits(table === questions ? "answer" : "message", { id: stepId, sessionId }))) return undefined;
+      if (!(await rootGoing(this.db, runId, this.refused, stepId))) {
+        // Held once: a second hold would take for a handed slot the one a turn under way keeps.
+        const [step] = await this.db.select({ pendingAction: stepRuns.pendingAction }).from(stepRuns).where(eq(stepRuns.id, stepId));
+        if (step && !step.pendingAction) await this.holdNow(stepId, { kind: "deliver" });
+        return undefined;
+      }
       const [row] = (table === questions ? await this.owedAnswer(id, sessionId) : await this.owedMessage(id, sessionId)) as T["$inferSelect"][];
       if (!row) return undefined;
       const ok = await write(row);
