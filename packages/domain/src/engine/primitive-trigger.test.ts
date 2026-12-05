@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, asc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, eventFires, events, runs, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, runs, workspaces } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
@@ -344,4 +344,45 @@ test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of the agent 
   // The first event's Job, kept with the agent's other Jobs; the second's trigger was gone.
   expect(await s.context.db.select({ id: runs.id }).from(runs)).toHaveLength(1);
   expect(await s.unprocessed()).toEqual([]);
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of a table its agents list: both take the agents by id first", async () => {
+  const s = await setup();
+  const notes = await call(router.tables.create, { name: "Notes" }, { context: s.context });
+  const agent = (name: string) =>
+    call(
+      router.agents.create,
+      { name, harnessId: s.clerk.harnessId, systemPrompt: "", bundles: ["data"], dataTables: [notes.id, s.clients.id] },
+      { context: s.context },
+    );
+  const [first, second] = [await agent("Reader"), await agent("Writer")].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const watching = [await s.watch(first!.id), await s.watch(second!.id)];
+  // The first agent's row moved to the end of the table: a statement that scans it meets the second first.
+  await s.context.db
+    .update(agents)
+    .set({ name: sql`${agents.name}` })
+    .where(eq(agents.id, first!.id));
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  expect(await s.scheduler.claim()).toEqual([]);
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  const t = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  // The order that deadlocked: the tick, sharing the first agent for its Job, waits for the harness its session
+  // names; the deletion locks the second agent, then waits for the first; once the harness is let go, the tick
+  // would wait for the second.
+  const results = await forced(
+    s.context.db,
+    (tx) => tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.id, s.clerk.harnessId)).for("update"),
+    () => s.scheduler.claim(),
+    () => call(router.tables.delete, { id: notes.id }, { context: s.context }),
+  );
+  expect(results).toEqual([null, null]);
+  expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toEqual([]);
+  for (const trigger of watching) expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+  const lists = await s.context.db
+    .select({ dataTables: agents.dataTables })
+    .from(agents)
+    .where(inArray(agents.id, [first!.id, second!.id]));
+  expect(lists.map((a) => a.dataTables)).toEqual([[s.clients.id], [s.clients.id]]);
 });

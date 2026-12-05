@@ -16,32 +16,44 @@ import {
 import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
-import { lockTriggers } from "../engine/step-rows.ts";
+import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
 import { forgetConflicts } from "./resolve.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { leaveDeletedTables } from "../platform/rights.ts";
+import { leaveDeletedTables, listing } from "../platform/rights.ts";
 import { acted, Id, PluginRow, findPlugin } from "./common.ts";
 
 /**
  * Locks every element row of the plugin, as their own writes lock them, before a removal works
  * out what is in use: an override, a row of its tables, or a new use of its skills or tools
  * (which share-locks them) waits for the removal instead of landing between the check and the
- * deletion. In the order the writes take them (the consult lock, triggers, agents, then their skills and tools).
- * `leaving`: which of its agents leave it, kept or deleted (all, by default).
+ * deletion. In the order the writes take them (the consult lock, its tables, agents, triggers, then
+ * their skills and tools). `leaving`: which of its elements (`<kind>:<id>`) leave it, all by default;
+ * `kept`: which of those it keeps as the owner's own, none by default.
  */
-export async function lockElements(tx: Tx, workspaceId: string, pluginId: string, leaving: (agentId: string) => boolean = () => true) {
+export async function lockElements(
+  tx: Tx,
+  workspaceId: string,
+  pluginId: string,
+  leaving: (key: string) => boolean = () => true,
+  kept: (key: string) => boolean = () => false,
+) {
   // The consult lock first, as an agent's edit and its deletion take it before the agent's row.
   await lockConsults(tx, workspaceId);
-  await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
-  // Triggers before their agents, as a Job's start takes them, by id (`lockTriggers`): the plugin's, and every trigger of the
-  // agents that leave (a person's own on them too) in the same pass, which their deletion or detaching takes again.
-  const gone = (await tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.pluginId, pluginId))).map((a) => a.id).filter(leaving);
+  const tables = await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
+  // Agents before their triggers, by id (`lockAgents`): its own, and those listing a table it deletes, whose lists
+  // `leaveDeletedTables` rewrites, in one pass; then its own again, to delete them.
+  const deleted = tables.map((t) => t.id).filter((id) => leaving(`table:${id}`) && !kept(`table:${id}`));
+  const own = and(eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.pluginId, pluginId));
+  await lockAgents(tx, or(own, deleted.length ? listing(workspaceId, deleted) : undefined), "no key update");
+  const agents = await lockAgents(tx, own);
+  // The plugin's triggers, and every trigger of its agents that leave (a person's own on them too) in the same pass,
+  // which their deletion or detaching takes again (`lockTriggers`).
+  const gone = agents.map((a) => a.id).filter((id) => leaving(`agent:${id}`));
   await lockTriggers(tx, or(eq(triggersTable.pluginId, pluginId), gone.length ? inArray(triggersTable.agentId, gone) : undefined));
-  await tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.pluginId, pluginId)).for("update");
   await tx.select({ id: skillPackages.id }).from(skillPackages).where(eq(skillPackages.pluginId, pluginId)).for("update");
   await tx.select({ id: toolsTable.id }).from(toolsTable).where(eq(toolsTable.pluginId, pluginId)).for("update");
 }
@@ -188,7 +200,7 @@ export const uninstall = managerProcedure
     acted("uninstall", input.id, async () => {
       const out = await context.db.transaction(async (tx) => {
         const row = await findPlugin(tx, context.access.workspaceId, input.id, true);
-        await lockElements(tx, row.workspaceId, row.id);
+        await lockElements(tx, row.workspaceId, row.id, undefined, (key) => input.choices[key] === "keep");
         const elements = await inUse(tx, context.access.workspaceId, row.id);
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
         checkChoices(elements, input.choices);

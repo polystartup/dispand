@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { lockAgents } from "../engine/step-rows.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { Db, Tx } from "../db/client.ts";
@@ -153,6 +154,8 @@ export function packagesRequiring(db: Db | Tx, workspaceId: string, agentId: str
 /** Owner changes may enable an action; remembering a pending approval must not re-enable it. */
 async function writePermission(db: Db | Tx, workspaceId: string, to: Change, remembering: boolean): Promise<boolean> {
   return db.transaction(async (tx) => {
+    // Its agent first (`lockAgents`), before its entries, packages and tools, as an agent's save and deletion take them.
+    await lockAgents(tx, and(eq(agents.id, to.agentId), eq(agents.workspaceId, workspaceId)), "share");
     const [found] = await tx
       .select({ tool: tools, workspaceId: agents.workspaceId, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
       .from(agentTools)

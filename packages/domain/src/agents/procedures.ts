@@ -23,6 +23,7 @@ import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { privateViewer } from "../workspace/access.ts";
 import { recordAudit } from "../audit/record.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -424,6 +425,16 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
           : {}),
       })
       .returning();
+    // The agents it consults, by id (`lockAgents`), before its skills and tools, as an agent's save takes them.
+    if (entries?.length)
+      await lockAgents(
+        tx,
+        inArray(
+          agentsTable.id,
+          entries.map((e) => e.agentId),
+        ),
+        "key share",
+      );
     await attach(tx, {
       workspaceId: row!.workspaceId,
       agentId: row!.id,
@@ -625,13 +636,8 @@ const setNativePlugins = managerProcedure
     const { workspaceId } = context.access;
     const seen = await visible(context);
     await context.db.transaction(async (tx) => {
-      const [agent] = await tx
-        .select({ id: agentsTable.id })
-        .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.agentId), seen))
-        .for("update");
-      if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      // Shared locks: a plugin can't be removed while it is being granted.
+      // Shared locks: a plugin can't be removed while it is being granted. The plugins before the agent, as a
+      // plugin's removal takes them.
       const found = input.pluginIds.length
         ? await tx
             .select({ id: plugins.id })
@@ -639,6 +645,12 @@ const setNativePlugins = managerProcedure
             .where(and(inArray(plugins.id, input.pluginIds), eq(plugins.workspaceId, workspaceId), eq(plugins.source, "marketplace")))
             .for("share")
         : [];
+      const [agent] = await tx
+        .select({ id: agentsTable.id })
+        .from(agentsTable)
+        .where(and(eq(agentsTable.id, input.agentId), seen))
+        .for("update");
+      if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (found.length !== input.pluginIds.length) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
       await tx.delete(agentNativePlugins).where(eq(agentNativePlugins.agentId, agent.id));
       if (input.pluginIds.length) await tx.insert(agentNativePlugins).values(input.pluginIds.map((pluginId) => ({ agentId: agent.id, pluginId })));
