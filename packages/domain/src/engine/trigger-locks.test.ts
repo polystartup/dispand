@@ -159,6 +159,8 @@ const LISTED: Record<string, string[]> = {
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // One run, after its agent, when the run makes a table (`joinCreatedTable`), and its own row.
   "platform/rights.ts": ["lock runs update", "update runs"],
+  // Another table: a harness's row, shared while a price is applied (`endpointOf`).
+  "platform/stem-spending.ts": ["lock ? share"],
   // Another table: a plugin's row.
   "plugins/common.ts": ["lock ? update"],
   // Another table: a skill package (`fileNow`).
