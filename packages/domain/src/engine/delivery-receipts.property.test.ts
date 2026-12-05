@@ -183,20 +183,24 @@ test(
               await engine.idle();
             }
             expect(runner.quiet).toBe(true);
-            // Caught up: what any lost session was given, the live one has, in its resume's prompt or after its start (a
-            // start the server never saw received goes again as it was, and what followed it goes again after it). With
-            // none live (an idle chat whose runner restarted stays so until its next input), nothing may be owed.
+            // Caught up, live or not (an idle chat whose runner restarted stays so until its next input): every message the
+            // script sent has reached a session, received; nothing is left owed for a later input to carry.
+            const owedNow = await context.db
+              .select({ text: messages.text })
+              .from(messages)
+              .where(and(eq(messages.runId, runId), eq(messages.role, "user"), isNull(messages.deliveredAt)));
+            expect(owedNow, "inputs owed once the link is quiet").toEqual([]);
+            for (const word of words())
+              expect(
+                runner.lives.some((life) => gave(life, word) === 1),
+                `${word} never given`,
+              ).toBe(true);
+            // And the live session has what any lost one was given, in its resume's prompt or after its start (a start the
+            // server never saw received goes again as it was, and what followed it goes again after it).
             const live = runner.live;
-            if (!live) {
-              const owedNow = await context.db
-                .select({ id: messages.id })
-                .from(messages)
-                .where(and(eq(messages.runId, runId), eq(messages.role, "user"), isNull(messages.deliveredAt)));
-              expect(owedNow, "inputs owed with no session live").toEqual([]);
-              return;
-            }
-            for (const life of runner.lives)
-              if (life !== live) for (const word of words()) if (gave(life, word)) expect(gave(live, word), `${word} not given again after the loss`).toBe(1);
+            if (live)
+              for (const life of runner.lives)
+                if (life !== live) for (const word of words()) if (gave(life, word)) expect(gave(live, word), `${word} not given again after the loss`).toBe(1);
           };
           for (const action of script) {
             if (action === "message") await engine.sendChat(runId, `m${++sent}`);
