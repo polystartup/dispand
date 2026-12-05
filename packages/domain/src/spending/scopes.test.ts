@@ -86,7 +86,7 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
     expect(await heldBy(context.db, held), held).toMatchObject({ hold: "budget", by: [{ scope: "agent", agentId: a }] });
   expect(await budgetHolds(context.db, other)).toBeNull();
   // The gate and the check made before holding agree.
-  expect(await context.db.transaction((tx) => decide(tx, flow, 1, "cloud_1"))).toMatchObject({
+  expect(await context.db.transaction((tx) => decide(tx, flow, { tokens: 0, cap: 1, model: "m" }, "cloud_1"))).toMatchObject({
     kind: "held",
     hold: "budget",
     by: { scope: "agent", agentId: a },

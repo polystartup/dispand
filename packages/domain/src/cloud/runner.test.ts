@@ -1193,7 +1193,7 @@ test("a call stopped while it reserves is neither sent nor counted", async () =>
   const { runner, sessionId, session, context } = await cloudChat(model, fakeTools().tools, async () => {
     asked++;
     await reserving;
-    return { kind: "go", ids: [] };
+    return { kind: "go", ids: [], at: new Date() };
   });
   try {
     await runner.send(sessionId, "First input");
@@ -1331,4 +1331,16 @@ test("a finished cloud Job reopens in the same Job with its complete model trans
   expect(continued.items.some((item) => item.role === "user" && item.text.includes("First request."))).toBe(true);
   const transcript = await context.db.select().from(messages).where(eq(messages.runId, runId)).orderBy(messages.position);
   expect(transcript.filter((m) => m.role !== "tool").map((m) => m.text)).toEqual(["First request.", "First answer.", "One more thing.", "Second answer."]);
+});
+
+test("a call counts at the instant and the price its gate admitted it at, not those of its end", async () => {
+  // Admitted in the last instant of last month, at a price the gate read: $2 a million tokens of every kind.
+  const admitted = new Date(Date.UTC(2026, 9, 31, 23, 59, 59, 999));
+  const rates = { input: 2e6, output: 2e6, cacheRead: 2e6, cacheWrite: 2e6 };
+  const model = fakeModel(() => ({ text: "Done.", usage: { input: 1_000, output: 1_000 } }));
+  const { runner, sessionId, context } = await cloudChat(model, fakeTools().tools, async () => ({ kind: "go", ids: [], at: admitted, price: { rates } }));
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(async () => expect(await context.db.select().from(spendingCalls)).toHaveLength(1));
+  const [row] = await context.db.select().from(spendingCalls);
+  expect(row).toMatchObject({ at: admitted, costMicros: 4_000 });
 });

@@ -9,7 +9,7 @@ import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { openWarnedFor } from "./items.ts";
 import { lockedZone, periodOf } from "./periods.ts";
-import { type Counts, costOf, priceOf } from "./prices.ts";
+import { type Counts, costOf, type Price, priceOf } from "./prices.ts";
 
 // The ledger: one row per metered model call, priced when it ends, and the period totals the limits
 // read, moved in the same transaction so a limit reads one row and never sums the ledger.
@@ -50,6 +50,8 @@ export type Call = {
   estimated?: boolean;
   /** The worst case reserved for it on each budget's row (`reservations.ts`): settled to its real cost with it. */
   reservation?: string[] | null;
+  /** The price its gate admitted it at (`decide`): a price changed while it ran doesn't change its cost. Without one, the price now. */
+  price?: Price;
   /** Through a runner's plan login (`spending/cli.ts`): subscription use, counted at the same prices. */
   planLogin?: boolean;
   /** On a person's own subscription: it keeps its tokens, costs nothing and moves no budget. */
@@ -89,7 +91,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         : [];
       const stem = agent?.builtIn === "assistant";
       const personId = stem ? agent.ownerId : null;
-      const price = await priceOf(tx, call.harness, call.model);
+      const price = call.price ?? (await priceOf(tx, call.harness, call.model));
       const c = countsOf(call.usage);
       const cost = call.personal ? 0 : costOf(price, c);
       await tx.insert(spendingCalls).values({
