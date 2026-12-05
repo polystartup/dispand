@@ -170,7 +170,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "gmail",
     name: "Gmail",
     description:
-      "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with your own Google Cloud OAuth client.",
+      "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.",
     url: "https://gmailmcp.googleapis.com/mcp/v1",
     transport: "streamable-http",
     headers: [],
