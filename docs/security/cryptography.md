@@ -6,12 +6,14 @@ updates this page.
 
 ## Secrets, tokens and passwords
 
-- **The secrets the app stores** (API keys, tool headers, a tool address holding a secret query
-  parameter or a plugin's secret settings, OAuth sign-ins, push keys, Job tokens) are sealed with
-  AES-256-GCM under `DISPAND_SECRET_KEY`, a 256-bit key, and the key is rotated by sealing each of
-  them again under a new one. How both work: [secrets-and-telemetry.md](secrets-and-telemetry.md)
-  and `deploy/README.md`. A secret in a tool address's path isn't told apart and is stored as typed:
-  it belongs in a header or such a query parameter ([workspaces.md](workspaces.md)).
+- **The secrets the app stores** (API keys, tool headers, a tool address whose query holds a
+  parameter named as a secret or a plugin's secret settings, OAuth sign-ins, push keys, Job tokens)
+  are sealed with AES-256-GCM under `DISPAND_SECRET_KEY`, a 256-bit key, and the key is rotated by
+  sealing each of them again under a new one. How both work:
+  [secrets-and-telemetry.md](secrets-and-telemetry.md) and `deploy/README.md`. Any other secret in a
+  tool address (in its path, or in a query parameter whose name isn't one of those
+  [workspaces.md](workspaces.md) lists) is stored as typed and shown to members: it belongs in a
+  header.
 - **The tokens the server makes are 256 random bits, which it finds by their SHA-256 digest and
   never stores in the clear**: a runner's token, a workspace invitation, a subscription enrollment
   challenge, an OAuth tool's `state` and a Job's token (the last two are also kept sealed, as the
