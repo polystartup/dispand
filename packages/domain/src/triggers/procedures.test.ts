@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { agents, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { settled, waitingSessions } from "../db/test-support.ts";
+import { forced } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "./model.ts";
@@ -271,29 +271,12 @@ test.skipIf(!onPostgres)("deleting a trigger while its Jobs are stopped never de
   // The first by id written again: a scan of the table, as the delete's foreign key clears their trigger, meets it last.
   await context.db.update(runs).set({ agentName: "Clerk" }).where(eq(runs.id, "run_a"));
   // The order that deadlocked: the stop, held on the first run, waits for it; the delete took the second, then waits for the first.
-  const wait = { timeout: 10_000 };
-  let held!: () => void;
-  let release!: () => void;
-  const locked = new Promise<void>((resolve) => (held = resolve));
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  const holder = context.db.transaction(async (tx) => {
-    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_a")).for("no key update");
-    held();
-    await gate;
-  });
-  await locked;
-  let results: unknown[];
-  try {
-    const stop = settled(context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])));
-    await vi.waitFor(async () => expect(await waitingSessions(context.db)).toBe(1), wait);
-    const removed = settled(call(router.triggers.delete, { id: trigger.id }, { context }));
-    await vi.waitFor(async () => expect(await waitingSessions(context.db)).toBe(2), wait);
-    release();
-    results = await Promise.all([stop, removed]);
-  } finally {
-    release();
-    await holder;
-  }
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_a")).for("no key update"),
+    () => context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])),
+    () => call(router.triggers.delete, { id: trigger.id }, { context }),
+  );
   expect(results).toEqual([null, null]);
   expect(await context.db.select().from(triggers).where(eq(triggers.id, trigger.id))).toEqual([]);
 });
@@ -314,35 +297,17 @@ test.skipIf(!onPostgres)("deleting an agent with another agent's trigger while t
   await job("run_a", { agentId: b.id, triggerId: x.id, status: "running" });
   await job("run_b", { agentId: a.id, status: "succeeded" });
   // The order that deadlocked: the deletion, held on A's Job, waits for it; the stop took X's, then waits for A's.
-  const wait = { timeout: 10_000 };
-  let held!: () => void;
-  let release!: () => void;
-  const locked = new Promise<void>((resolve) => (held = resolve));
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  const holder = context.db.transaction(async (tx) => {
-    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_b")).for("no key update");
-    held();
-    await gate;
-  });
-  await locked;
-  let results: unknown[];
-  try {
-    const removed = settled(
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_b")).for("no key update"),
+    () =>
       context.db.transaction(async (tx) => {
         const out = await context.engine.deleteAgents(tx, context.workspaceId, [a.id], [x.id]);
         await deleteTriggers(tx, context.workspaceId, [x.id]);
         return out;
       }),
-    );
-    await vi.waitFor(async () => expect(await waitingSessions(context.db)).toBe(1), wait);
-    const stop = settled(context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])));
-    await vi.waitFor(async () => expect(await waitingSessions(context.db)).toBe(2), wait);
-    release();
-    results = await Promise.all([removed, stop]);
-  } finally {
-    release();
-    await holder;
-  }
+    () => context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])),
+  );
   expect(results).toEqual([null, null]);
   expect(await context.db.select().from(triggers).where(eq(triggers.id, x.id))).toEqual([]);
   expect(await context.db.select().from(agents).where(eq(agents.id, a.id))).toEqual([]);

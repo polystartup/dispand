@@ -6,7 +6,7 @@ import { agentConsults, audit, agents, eventFires, events, questions, roots, run
 import { takeApproval } from "../platform/approvals.ts";
 import { message, rendered, storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { settled, waitingSessions } from "../db/test-support.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, ownerContext, inDataBlock, untagged } from "../runners/test-support.ts";
 import { INTERACTION, JOB } from "../triggers/model.ts";
@@ -861,29 +861,12 @@ test.skipIf(!onPostgres)(
     await s.context.db.insert(eventFires).values({ id: "fire_root", triggerId: trigger.id, eventId: "evt_root", status: "deferred", createdAt: new Date() });
     // The order that deadlocked: held on the fire, the deletion waits for it; the decline, holding the root's runs, waits for it
     // too; once it is let go, the deletion's end of the consult would wait for the expert's run, held by the decline.
-    const wait = { timeout: 10_000 };
-    let held!: () => void;
-    let release!: () => void;
-    const locked = new Promise<void>((resolve) => (held = resolve));
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const holder = s.context.db.transaction(async (tx) => {
-      await tx.select({ id: eventFires.id }).from(eventFires).where(eq(eventFires.id, "fire_root")).for("update");
-      held();
-      await gate;
-    });
-    await locked;
-    let results: unknown[];
-    try {
-      const removed = settled(call(router.agents.delete, { id: s.third.id }, { context: s.context }));
-      await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(1), wait);
-      const declined = settled(s.engine().answer(checkpoint, { kind: "permission", decision: "deny" }, { type: "user", userId: s.context.ownerId }));
-      await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(2), wait);
-      release();
-      results = await Promise.all([removed, declined]);
-    } finally {
-      release();
-      await holder;
-    }
+    const results = await forced(
+      s.context.db,
+      (tx) => tx.select({ id: eventFires.id }).from(eventFires).where(eq(eventFires.id, "fire_root")).for("update"),
+      () => call(router.agents.delete, { id: s.third.id }, { context: s.context }),
+      () => s.engine().answer(checkpoint, { kind: "permission", decision: "deny" }, { type: "user", userId: s.context.ownerId }),
+    );
     expect(results).toEqual([null, null]);
     for (const id of [asker.runId, expertRun]) expect(await s.run(id)).toMatchObject({ status: "failed", error: STOPPED });
     expect(await s.context.db.select().from(agents).where(eq(agents.id, s.third.id))).toEqual([]);

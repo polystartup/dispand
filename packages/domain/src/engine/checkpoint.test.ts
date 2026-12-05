@@ -6,7 +6,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, eventFires, events, harnesses, questions, roots, runs, stepRuns, workspaceSettings } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { settled, waitingSessions } from "../db/test-support.ts";
+import { forced } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { INTERACTION, JOB } from "../triggers/model.ts";
@@ -352,29 +352,12 @@ test.skipIf(!onPostgres)("declining a checkpoint while a trigger of its root is 
   // The order that deadlocked: the deletion, held on the Watcher's Job, waits for it; the decline,
   // which closed the deferred fire first, waits for it too; once it is let go, the deletion's
   // foreign key would wait for the fire, held by the decline.
-  const wait = { timeout: 10_000 };
-  let held!: () => void;
-  let release!: () => void;
-  const locked = new Promise<void>((resolve) => (held = resolve));
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  const holder = s.context.db.transaction(async (tx) => {
-    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, slowJob!.id)).for("no key update");
-    held();
-    await gate;
-  });
-  await locked;
-  let results: unknown[];
-  try {
-    const removed = settled(call(router.triggers.delete, { id: slow.id }, { context: s.context }));
-    await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(1), wait);
-    const declined = settled(s.engine.answer(asked!.id, decline, by(s)));
-    await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(2), wait);
-    release();
-    results = await Promise.all([removed, declined]);
-  } finally {
-    release();
-    await holder;
-  }
+  const results = await forced(
+    s.context.db,
+    (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, slowJob!.id)).for("no key update"),
+    () => call(router.triggers.delete, { id: slow.id }, { context: s.context }),
+    () => s.engine.answer(asked!.id, decline, by(s)),
+  );
   expect(results).toEqual([null, null]);
   expect(await s.rootOf(clerkJob.id)).toMatchObject({ state: "stopped" });
   expect((await s.context.db.select().from(runs).where(eq(runs.id, slowJob!.id)))[0]).toMatchObject({ status: "failed", error: STOPPED });
