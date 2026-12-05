@@ -155,8 +155,9 @@
   `Engine.deliver(stepId)` for the step: from its rows, it does what `reconcile` does for a live
   session (ends the session of a step no longer active and cuts its Tool call, hands over or wakes
   what a slot was handed or held for, sends a start never written, narrows permissions and sends
-  undelivered answers and chat messages), under the engine's own claims, so each row goes once
-  however often it runs. Public Dispand never calls it.
+  undelivered answers and chat messages). Each row goes once however often it runs: deliveries to
+  a session go one at a time and read their row anew, and a runner's numbers are written once per
+  connection. Public Dispand never calls it.
   A runner's connection is a place too: `buildApp` takes a `runnerAdmission`, which the hub asks
   after a connection's token and protocol checks, right before the upgrade (with the runner's id
   and its token's stored hash); a refusal answers 503 (`dispand.runner.connections`,

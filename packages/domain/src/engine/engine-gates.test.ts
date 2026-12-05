@@ -150,7 +150,7 @@ test("a refused steer leaves its queued item steering", async () => {
   expect(adapter.steers).toEqual([]);
   expect((await context.db.select().from(chatQueue).where(eq(chatQueue.id, queuedId!)))[0]!.state).toBe("steering");
   // Owed, unclaimed: the holder's next delivery claims it.
-  expect((await context.db.select().from(messages).where(eq(messages.id, queuedId!)))[0]).toMatchObject({ deliveredAt: null, delivering: null });
+  expect((await context.db.select().from(messages).where(eq(messages.id, queuedId!)))[0]).toMatchObject({ deliveredAt: null });
 });
 
 test("reconcile skips refused steps without unconfirming them", async () => {

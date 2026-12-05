@@ -111,14 +111,15 @@
   session, once the cloud runner took it. A chat message also
   keeps `written_at`, its first write, when a lost session's delivery is forgotten, so a chat that
   starts fresh elsewhere is told only the messages written before the agent's last answer began
-  (`retell`) and is sent the others again. An answer or a chat
-  message is claimed right before it goes (`claimInputs` sets `delivering` where it is still
-  undelivered and unclaimed): of the paths that decided on a row read earlier, only the first to
-  claim it sends it. A resume's prompt claims what it carries the same way, taking over writes
-  still under way. A write that didn't reach the session, or went to one lost meanwhile, gives
-  its claim back, and so does a resume whose start wasn't written; a claim of a process that
-  stopped is free again. A session's deliveries go one after another in the order they were
-  asked for (`inSession`), whatever each awaits before its write. On boot `recover()`
+  (`retell`) and is sent the others again. An answer or a chat message goes through `sendOwed`,
+  which decides at use. It waits for a start of the session under way, then reads the row anew
+  and sends it only while it is still owed. A session's deliveries go one after another, in the
+  order they were asked for (`inSession`), whatever each awaits before its write, so two paths
+  that decided on one row never send it twice. To a runner's session, the number decides
+  (protocol 43): the adapter numbers a row only while it is neither received nor carried by a
+  start, and a number already on the runner's connection is written once. A cloud session's
+  rows have no number. A resume waits for the deliveries already past their wait before it reads
+  what to carry, and what it carries is delivered once the cloud runner took its start. On boot `recover()`
   continues active runs; on every runner `hello`, once caught up (a session that ended meanwhile
   is closed by then), `reconcile` handles each open session on it. A runner's session (protocol
   43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what

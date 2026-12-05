@@ -1787,64 +1787,92 @@ test("a chat message sent while the runner's 'not running' resumes the session g
   if (!carried) await vi.waitFor(() => expect(order).toEqual(["start", "Still there?"]));
 });
 
+/**
+ * A chat on the CLI adapter (protocol 43): its writes recorded, the next one held by `holdNext` until
+ * released, its session's start taken and its CLI session reported.
+ */
+async function numberedChat() {
+  const s = await setup(chatThenStep);
+  const sent: ServerToRunner[] = [];
+  const base = recordingHub(sent);
+  let hold: { gate: Promise<void>; reached: () => void } | undefined;
+  const hub = {
+    ...base,
+    isOnline: base.isOnline,
+    send: base.send,
+    inputOnItsWay: base.inputOnItsWay,
+    sendInput: async (runnerId: string, msg: Parameters<RunnerHub["sendInput"]>[1]) => {
+      const held = msg.type === "session.start" ? undefined : hold;
+      if (held) {
+        hold = undefined;
+        held.reached();
+        await held.gate;
+      }
+      return base.sendInput(runnerId, msg);
+    },
+  } as unknown as RunnerHub;
+  const engine = new Engine(s.context.db, new CliHarnessAdapter(s.context.db, hub, s.context.secrets), undefined, undefined, undefined, s.context.secrets);
+  onTestFinished(() => engine.stop());
+  const runId = await engine.startRun(s.workflow.id);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  const sessionId = (sent[0] as Extract<ServerToRunner, { type: "session.start" }>).start.sessionId;
+  let seq = 0;
+  const emit = (event: HarnessEvent) => engine.onHarnessEvent(sessionId, event, { runnerId: s.runnerId, seq: ++seq });
+  await emit({ type: "received", n: 1 });
+  await emit({ type: "cli-session", cliSessionId: "cli_1" });
+  const holdNext = () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const at = new Promise<void>((resolve) => (reached = resolve));
+    hold = { gate, reached };
+    return { release, reached: at };
+  };
+  const starts = () => sent.flatMap((m) => (m.type === "session.start" ? [m] : []));
+  return { ...s, engine, sent, starts, emit, runId, sessionId, holdNext };
+}
+
 test("a chat message whose write is under way when the session is found lost is carried by the resume", async () => {
-  const { adapter, engine, emit, workflow, runnerId } = await setup(chatThenStep);
-  const runId = await engine.startRun(workflow.id);
-  const chatSession = adapter.starts[0]!.start.sessionId;
-  await startDelivered(engine, chatSession);
-  await emit(chatSession, { type: "cli-session", cliSessionId: "cli_1" });
-  // The write to the (already lost) session hasn't settled yet.
-  let settle!: (ok: boolean) => void;
-  adapter.send = async (id, text) => (adapter.sent.push([id, text]), new Promise<boolean>((r) => (settle = r)));
-  await engine.sendChat(runId, "Make it small.");
-  // sendChat doesn't wait for its write: the session must be found lost once it is under way.
-  await vi.waitFor(() => expect(settle).toBeTypeOf("function"));
-  // It settles once the session is found lost, before the resume reads what to carry: the write
-  // went to the lost session, so it proves nothing.
-  const internals = engine as unknown as { resumeClaimed: (claim: unknown) => Promise<void> };
-  const resume = internals.resumeClaimed.bind(engine);
-  vi.spyOn(internals, "resumeClaimed").mockImplementationOnce(async (claim) => {
-    settle(true);
-    await engine.idle();
-    return resume(claim);
-  });
-  await engine.reconcile(runnerId, []);
-  await engine.idle();
-  expect(adapter.starts).toHaveLength(2);
-  expect(adapter.starts[1]!.start.prompt).toContain("The owner wrote: Make it small.");
+  const s = await numberedChat();
+  const { release, reached } = s.holdNext();
+  await s.engine.sendChat(s.runId, "Make it small.");
+  await reached;
+  // Found lost with the write still under way: the resume waits for it, and its number is never received.
+  const reconciled = s.engine.reconcile(s.runnerId, []);
+  release();
+  await reconciled;
+  await s.engine.idle();
+  expect(s.starts()).toHaveLength(2);
+  expect(s.starts()[1]!.start.prompt).toContain("The owner wrote: Make it small.");
 });
 
-test("a chat message whose write settles before the session is found lost, and is marked delivered after, is carried by the resume", async () => {
-  const { adapter, engine, emit, workflow, runnerId } = await setup(chatThenStep);
-  const runId = await engine.startRun(workflow.id);
-  const chatSession = adapter.starts[0]!.start.sessionId;
-  await startDelivered(engine, chatSession);
-  await emit(chatSession, { type: "cli-session", cliSessionId: "cli_1" });
-  // The write succeeds before the loss is known; its row is marked delivered only once the loss is
-  // handled, and right before the resume reads what to carry.
-  const internals = engine as unknown as { delivered: (table: unknown, token: string) => Promise<void>; resumeClaimed: (claim: unknown) => Promise<void> };
-  const mark = internals.delivered.bind(engine);
-  const resume = internals.resumeClaimed.bind(engine);
-  let lost!: () => void;
-  const found = new Promise<void>((resolve) => (lost = resolve));
-  let marked: Promise<void> | undefined;
-  vi.spyOn(internals, "delivered").mockImplementationOnce((table, token) => (marked = found.then(() => mark(table, token))));
-  vi.spyOn(internals, "resumeClaimed").mockImplementationOnce(async (claim) => {
-    lost();
-    await marked;
-    return resume(claim);
-  });
-  try {
-    await engine.sendChat(runId, "Make it small.");
-    await vi.waitFor(() => expect(marked).toBeDefined());
-    await engine.reconcile(runnerId, []);
-  } finally {
-    // Released here too: a resume that never came fails below rather than hanging.
-    lost();
-  }
-  await engine.idle();
-  expect(adapter.starts).toHaveLength(2);
-  expect(adapter.starts[1]!.start.prompt).toContain("The owner wrote: Make it small.");
+test("a chat message its lost session had received is carried again by the resume", async () => {
+  const s = await numberedChat();
+  await s.engine.sendChat(s.runId, "Make it small.");
+  await vi.waitFor(() => expect(s.sent.filter((m) => m.type === "session.send")).toHaveLength(1));
+  await s.emit({ type: "received", n: 2 });
+  // Received, then lost: no event proves the CLI's transcript holds it.
+  await s.engine.reconcile(s.runnerId, []);
+  await s.engine.idle();
+  expect(s.starts()).toHaveLength(2);
+  expect(s.starts()[1]!.start.prompt).toContain("The owner wrote: Make it small.");
+});
+
+test("a chat message a resume carries is never sent on its own after that resume's start", async () => {
+  const s = await numberedChat();
+  // The delivery has read its row when the runner comes back without the session.
+  const read = holdQuery(s.context.db, /^select .* from "messages" where \("messages"\."id" = /, "after");
+  await s.engine.sendChat(s.runId, "Make it small.");
+  await read.held;
+  const reconciled = s.engine.reconcile(s.runnerId, []);
+  read.release();
+  await reconciled;
+  await s.engine.idle();
+  expect(s.starts()).toHaveLength(2);
+  const resumed = s.starts()[1]!;
+  expect(resumed.start.prompt).toContain("The owner wrote: Make it small.");
+  // What went to the lost session (if anything) went before the resume's start, never after it.
+  expect(s.sent.filter((m) => m.type === "session.send" && m.n > resumed.n)).toEqual([]);
 });
 
 /** An engine whose cloud sessions run on a CloudRunner with a scripted model; CLI ones go to the fake adapter. */
@@ -3650,39 +3678,6 @@ test.each(["flush", "redelivery"] as const)(
     expect(sent()).toHaveLength(1);
   },
 );
-
-test("a chat message a resume carries isn't sent by a delivery whose claim comes after the resume's", async () => {
-  const { context, adapter, engine, emit, workflow, runnerId } = await setup(chatThenStep);
-  const runId = await engine.startRun(workflow.id);
-  const sessionId = adapter.starts[0]!.start.sessionId;
-  await startDelivered(engine, sessionId);
-  await emit(sessionId, { type: "cli-session", cliSessionId: "cli_1" });
-  // The owner's message is about to be claimed when the runner comes back without the session.
-  const claim = holdQuery(context.db, /^update "messages" set "delivering"/, "before");
-  await engine.sendChat(runId, "Make it small.");
-  await claim.held;
-  let write!: () => void;
-  adapter.hold = new Promise((resolve) => (write = resolve));
-  try {
-    await engine.reconcile(runnerId, []);
-    expect(adapter.starts).toHaveLength(2);
-    expect(adapter.starts[1]!.start.prompt).toContain("The owner wrote: Make it small.");
-    // While the resume's start is still being written, the delivery's claim finds the message taken.
-    claim.release();
-    const background = (engine as unknown as { background: Set<unknown> }).background;
-    await vi.waitFor(() => expect(background.size).toBe(1));
-  } finally {
-    claim.release();
-    write();
-  }
-  await engine.idle();
-  expect(adapter.sent).toEqual([]);
-  const [row] = await context.db
-    .select()
-    .from(messages)
-    .where(and(eq(messages.runId, runId), eq(messages.role, "user")));
-  expect(row).toMatchObject({ delivering: null, deliveredAt: expect.any(Date) });
-});
 
 test("a steer asked for during a reconcile still joins its turn when that turn runs on", async () => {
   const { context, adapter, engine, runnerId, runId, sessionId } = await busyChat();

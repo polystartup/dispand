@@ -97,7 +97,7 @@ export const RUN_ROWS = [
   rows(
     messages,
     ["text", "files", "toolCall", "result"],
-    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "delivering", "input", "carriedIn"],
+    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "input", "carriedIn"],
   ),
   // A message still queued is closed (`removed`), so nothing edits, steers or sends it again.
   rows(
@@ -129,7 +129,6 @@ export const RUN_ROWS = [
       "proposalId",
       "consumedAt",
       "deliveredAt",
-      "delivering",
       "input",
       "carriedIn",
       "orphaned",
