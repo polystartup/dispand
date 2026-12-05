@@ -4736,6 +4736,9 @@ export class Engine {
       ...(owed.length && (!this.gate || (await this.admits("message", place))) ? owed.map((m) => ({ n: m.input, m })) : []),
     ];
     const order = (n: number | null) => n ?? Number.MAX_SAFE_INTEGER;
+    // A row that failed (a database error) is logged, the rest tried, then the pass fails with it: a caller waiting for
+    // the pass (`deliver`) learns the work isn't done, and calls again.
+    let failed: { error: unknown } | undefined;
     for (const row of rows.sort((a, b) => order(a.n) - order(b.n))) {
       // A numbered row not written stops the pass: the runner takes them in order. An unnumbered one's next goes on.
       // Each goes only while its root goes on: a refusal that comes while one is written holds the rest.
@@ -4746,10 +4749,12 @@ export class Engine {
         async () => !this.later(step) && (await this.going(step)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
       ).catch((err: unknown) => {
         logError("q" in row ? "answer delivery failed" : "chat message delivery failed", err, { ref: "q" in row ? row.q.id : row.m.id });
+        failed ??= { error: err };
         return row.n === null;
       });
-      if (!goOn) return;
+      if (!goOn) break;
     }
+    if (failed) throw failed.error;
   }
 
   /**
