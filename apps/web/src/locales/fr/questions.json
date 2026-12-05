@@ -553,6 +553,7 @@
     "topUp": { "day": "Lui laisser dépenser {{amount}} de plus aujourd’hui", "month": "Lui laisser dépenser {{amount}} de plus ce mois-ci" },
     "topUpLabel": { "day": "Complément pour aujourd’hui", "month": "Complément pour ce mois-ci" },
     "topUpFailed": "Impossible de lui laisser dépenser plus. Réessayez.",
+    "topUpChanged": "Ce budget a changé depuis que vous l’avez vu : rien n’a été ajouté. Vérifiez-le tel qu’il est maintenant avant de le compléter.",
     "waitFailed": "Impossible d’enregistrer votre choix. Réessayez.",
     "done": {
       "toppedUpWaits": {

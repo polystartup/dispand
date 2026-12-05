@@ -133,9 +133,30 @@ test("a manager tops up the budget holding the chat, naming what else goes on, a
   fireEvent.change(field, { target: { value: "10" } });
   fake.spending.job.mockResolvedValue(read());
   fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today: 3 Jobs, 20 items, and 3 table changes go on too" }));
-  await vi.waitFor(() => expect(fake.spending.topUp).toHaveBeenCalledWith({ subject: { scope: "agent", agentId: "agent_mail" }, cents: 1000 }));
+  // Bound to the budget as the form showed it.
+  await vi.waitFor(() =>
+    expect(fake.spending.topUp).toHaveBeenCalledWith({
+      subject: { scope: "agent", agentId: "agent_mail" },
+      cents: 1000,
+      seen: { period: "day", cents: 1000, end: new Date(2026, 10, 30) },
+    }),
+  );
   // Read again: no longer paused, the notice goes.
   await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+});
+
+test("a top-up refused because the budget changed meanwhile says so, and reads the budget again", async () => {
+  fake.spending.job.mockResolvedValue(held());
+  fake.spending.topUp.mockRejectedValue(Object.assign(new Error("changed"), { code: "CONFLICT" }));
+  mount(true);
+  await screen.findByLabelText("Top-up for today");
+  // Made monthly meanwhile: read again, the form tops up this month.
+  fake.spending.job.mockResolvedValue(held({ period: "month", resetsAt: new Date(2026, 11, 1) }));
+  fireEvent.click(screen.getByRole("button", { name: /^Let it spend \$3 more today/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This budget changed since you saw it, so nothing was added. Check it as it is now before topping it up.",
+  );
+  expect(await screen.findByLabelText("Top-up for this month")).toBeTruthy();
 });
 
 test("a member reads whom the item went to and what they chose, and gets no top-up", async () => {

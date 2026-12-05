@@ -740,28 +740,42 @@ export async function claimDecided(tx: Tx, workspaceId: string, subject: Exclude
     .where(and(eq(spending.id, state.id), isNull(spending.reachedAt)));
 }
 
+/** What a top-up acts on: its Inbox item, or the budget as a form showed it (its period kind, amount and period's end). */
+export type TopUpOf = { questionId: string } | { seen: Budget & { end: Date } };
+
 /**
- * Tops up `subject`'s budget for its current period only, by `cents`, as manager `at.by`: its item,
- * if open, closes as topped up, and `budget.answered` records it. Given from an item (`questionId`),
- * only while that item is still open on this period's row: never a period it wasn't about, nor
- * twice. Its period may then be told reached again (`rearm`): a top-up too small for what it holds
- * opens a new item. `noBudget` when none is in force, `notPending` when the item was answered or is
- * another period's. The caller releases what it held (`Engine.budgetChanged`).
+ * Tops up `subject`'s budget for its current period only, by `cents`, as manager `at.by`, bound to
+ * what the manager saw (`of`): from an item, only while that item is still open on this period's row
+ * (never a period it wasn't about, nor twice); from a form, only while the budget is still the period
+ * kind and amount it showed, in the period it showed, read again under the budget's lock. Its item,
+ * if open, closes as topped up, and `budget.answered` records it. Its period may then be told reached
+ * again (`rearm`): a top-up too small for what it holds opens a new item. `noBudget` when none is in
+ * force, `notPending` when the item was answered or is another period's, `changed` when the budget
+ * isn't what the form showed. The caller releases what it held (`Engine.budgetChanged`).
  */
 export async function topUp(
   tx: Tx,
   at: { workspaceId: string; by: string },
   subject: Exclude<Subject, { scope: "stem" }>,
   cents: number,
-  { now = new Date(), questionId }: { now?: Date; questionId?: string } = {},
-): Promise<"done" | "noBudget" | "notPending"> {
+  of: TopUpOf,
+  now = new Date(),
+): Promise<"done" | "noBudget" | "notPending" | "changed"> {
+  // The budget as set, shared-locked until the top-up commits, before the time zone's lock, as a change of it takes them:
+  // a change made meanwhile is read here, and one made now waits for this top-up.
+  await tx
+    .select({ id: spendingLimits.id })
+    .from(spendingLimits)
+    .where(and(eq(spendingLimits.workspaceId, at.workspaceId), limitOf(subject)))
+    .for("share");
   const budget = await budgetOf(tx, at.workspaceId, subject);
   if (!budget) return "noBudget";
   const zone = await lockedZone(tx, at.workspaceId);
   const state = await periodState(tx, at.workspaceId, { ...subject, budget }, { zone, now, lock: true });
+  if ("seen" in of && (of.seen.period !== budget.period || of.seen.cents !== budget.cents || of.seen.end.getTime() !== state.end.getTime())) return "changed";
   const [item] = (await pendingOf(tx, at.workspaceId, "reached", eq(questions.spendingId, state.id!)).for("update")).filter(isNotice);
   // From its item: only while it is open on this period, and about the budget as it is (not one raised since).
-  if (questionId && (item?.id !== questionId || (item.payload as ReachedPayload).budgetCents < budget.cents)) return "notPending";
+  if ("questionId" in of && (item?.id !== of.questionId || (item.payload as ReachedPayload).budgetCents < budget.cents)) return "notPending";
   await tx
     .update(spending)
     .set({ topUpCents: sql`${spending.topUpCents} + ${cents}`, toppedUpBy: at.by, reachedAt: null })

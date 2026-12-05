@@ -347,7 +347,8 @@ function TopUp({
         )}
         {topUp.isError && (
           <p role="alert" className="text-[13px] text-danger">
-            {t("budget.topUpFailed")}
+            {/* Answered meanwhile, or its budget changed: what it shows now is read again (`onSettled`). */}
+            {(topUp.error as { code?: string }).code === "CONFLICT" ? t("budget.topUpChanged") : t("budget.topUpFailed")}
           </p>
         )}
       </form>
