@@ -2999,18 +2999,6 @@ export class Engine {
                 else await this.holdNow(step.id, { kind: "deliver" });
               }
             } else if (!liveSessions.includes(step.resumeAfterSession.sessionId)) {
-              // Its replacement's start was numbered and never received (its write failed, or the server stopped
-              // first): it goes again under its number, as any such start does, and once written the step has
-              // replaced its session.
-              if (numbered && !step.startDeliveredAt) {
-                if (!holdsSlot(step) || (await this.refusedForScope(step))) return;
-                const replaced = step.id;
-                await this.launchHere(step.harness!, step.start!, step, async () => {
-                  await this.db.update(stepRuns).set({ resumeAfterSession: null }).where(eq(stepRuns.id, replaced));
-                });
-                this.ask(step.id);
-                return;
-              }
               if (step.resumeAfterSession.ended) return this.resumeHere(step);
               // It resumes the step in this turn, once this decision is over.
               await this.retired(step.resumeAfterSession.sessionId, runnerId);
@@ -3120,10 +3108,15 @@ export class Engine {
   private async resumeHere(listed: StepRow, lost = false): Promise<After> {
     const step = await this.still(listed);
     if (!step || (listed.resumeAfterSession && !step.resumeAfterSession)) return;
+    // A replacement whose start was numbered and never received (its write failed, or the server stopped first):
+    // that start goes again under its number, as it was (below), never numbered anew.
+    const stranded = !!step.resumeAfterSession && step.startInput !== null && !step.startDeliveredAt && step.carryFrom === null;
     // A runner session's resume is owed while its loss is recorded, or, its start received, for another reason; an
     // unnumbered session's once its start was written, or when it starts a replacement.
     const owed =
-      step.startInput !== null ? step.carryFrom !== null || (!lost && !!step.startDeliveredAt) : !!step.startDeliveredAt || !!step.resumeAfterSession;
+      step.startInput !== null
+        ? stranded || step.carryFrom !== null || (!lost && !!step.startDeliveredAt)
+        : !!step.startDeliveredAt || !!step.resumeAfterSession;
     if (!owed) return;
     const sessionId = step.sessionId!;
     const out: Out[] = [];
@@ -3159,6 +3152,18 @@ export class Engine {
         return got;
       });
       if (got === "queued") return this.publish(out);
+    }
+    if (stranded) {
+      if (await this.refusedForScope(step)) return;
+      // Once written, the step has replaced its session: the hold it waited under is over, as after any resume.
+      await this.launchHere(step.harness!, step.start!, step, async () => {
+        await this.db
+          .update(stepRuns)
+          .set({ resumeAfterSession: null, pendingAction: null })
+          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
+        this.ask(step.id);
+      });
+      return;
     }
     const waiting = (
       await this.db

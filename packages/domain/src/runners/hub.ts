@@ -49,6 +49,9 @@ export type InputWrite = "written" | "carried" | "gap" | "undecided" | "offline"
 const MAX_PAYLOAD_BYTES = 1024 * 1024;
 const MAX_PENDING_MESSAGES = 1000;
 const MAX_PENDING_BYTES = 8 * 1024 * 1024;
+// And on how long a frame written to it may wait to leave: a runner that stops reading never lets it, so past this its
+// connection ends, and the write fails as on a closed one. Nothing that awaits a write (a start, a catch-up) waits longer.
+const WRITE_DEADLINE_MS = 30_000;
 
 /** The runner's last event handled, written after each one. */
 const handled = prepared("runners.handled", (db) =>
@@ -780,7 +783,19 @@ export class RunnerHub {
   }
 
   private write(ws: WebSocket, msg: ServerToRunner): Promise<void> {
-    return new Promise((resolve, reject) => ws.send(JSON.stringify(msg), (err) => (err ? reject(err) : resolve())));
+    return new Promise((resolve, reject) => {
+      const late = setTimeout(() => {
+        const conn = this.connectionOf.get(ws);
+        if (conn) this.retire(conn, 1011, "write timed out");
+        reject(new Error("runner write timed out"));
+      }, WRITE_DEADLINE_MS);
+      late.unref();
+      ws.send(JSON.stringify(msg), (err) => {
+        clearTimeout(late);
+        if (err) reject(err);
+        else resolve();
+      });
+    });
   }
 }
 

@@ -461,6 +461,28 @@ test("a numbered input whose write fails isn't held on the connection: the next 
   expect(await context.hub.sendInput(runnerId, send)).toBe("written");
 });
 
+test("a frame its runner never reads ends the connection at the write deadline, and the write fails", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // Its socket never says the frame left: the runner stopped reading.
+  const conn = (context.hub as unknown as { connections: Map<string, { ws: { send: (...args: unknown[]) => void } }> }).connections.get(runnerId)!;
+  conn.ws.send = () => {};
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const sending = context.hub.send(runnerId, { type: "session.stop", sessionId: "ses_1" });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(context.hub.isOnline(runnerId)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await sending).toBe(false);
+    expect(context.hub.isOnline(runnerId)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a write failing mid-reconnect returns false, and the next send on the new connection works", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const first = fakeRunner(url, token);

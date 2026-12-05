@@ -537,3 +537,22 @@ test("a replacement's start numbered and never written goes again under its numb
   await s.context.engine.idle();
   expect(s.machine.took.slice(mark)).toHaveLength(1);
 });
+
+test("a replacement's start numbered and never written waits while its root is paused, then goes under its number", async () => {
+  const s = await startedJob();
+  await s.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: s.sessionId, ended: true }, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null })
+    .where(eq(stepRuns.id, s.stepId));
+  const [run] = await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, s.runId));
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await s.context.engine.idle();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(s.machine.took.slice(mark)).toEqual([]);
+  await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
+  await (s.context.engine as unknown as { goOn(rootId: string): Promise<void> }).goOn(run!.rootId!);
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
+  await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null, pendingAction: null }));
+});
