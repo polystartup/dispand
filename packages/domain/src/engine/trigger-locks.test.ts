@@ -126,19 +126,19 @@ const LISTED: Record<string, string[]> = {
   ],
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
-  // The tick: claims that never wait (`skipLocked`) and writes of the triggers, items and fires they
-  // hold; a poll's record reads its one trigger first. Left out: `fireEvent`'s trigger lock, which
-  // waits while the claim holds others (the claim's passes would need their own transactions,
-  // which changes what one failure rolls back).
+  // The tick: each trigger's claim, and each event's, in a transaction of its own. Claims that never
+  // wait (`skipLocked`), an event's matching triggers and their waiting fires through the helpers,
+  // and writes of the triggers, items and fires they hold; a poll's record reads its one trigger first.
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
     "lock triggers no key update",
-    "lock triggers no key update",
     "lock triggers no key update skip locked",
     "lock triggers no key update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
+    "lockFires",
+    "lockTriggers",
     "update eventFires",
     "update pollItems",
     "update pollItems",
@@ -163,8 +163,9 @@ const LISTED: Record<string, string[]> = {
   "plugins/common.ts": ["lock ? update"],
   // Another table: a skill package (`fileNow`).
   "plugins/resolve.ts": ["lock ? update"],
-  // A removal's triggers through `lockTriggers` (`lockElements`), then the triggers it keeps or deletes
-  // (an agent's deletion, then `deleteTriggers`, re-take them), then the plugin's own row.
+  // A removal's triggers through `lockTriggers` (`lockElements`: the plugin's and every trigger of the
+  // agents it deletes, in one pass), then the triggers it keeps or deletes (an agent's deletion, then
+  // `deleteTriggers`, re-take them), then the plugin's own row.
   "plugins/uninstall-procedures.ts": ["delete plugins", "lockTriggers", "update triggers", "update triggers"],
   // A skill package (`skillPlan`), then the quiet trigger elements through `lockTriggers` before their
   // upstream writes; the other elements are written one at a time, each in a transaction of its own.
@@ -193,10 +194,9 @@ const LISTED: Record<string, string[]> = {
   "spending/scopes.ts": ["lock ? update"],
   // A limit's change reads its one trigger first.
   "spending/settings.ts": ["lock triggers share"],
-  // A drop: items and fires it never waited on (`skipLocked`, in the writes' subqueries). `markWaiting` (`? update`): the fires
-  // of a trigger the tick holds (`Scheduler.room`). Left out: across triggers in one tick, those
-  // fires against a decline's (the tick would need to lock every fire it flips up front).
-  "spending/waits.ts": ["lock ? update skip locked", "lock ? update skip locked", "update ?", "update ?", "update eventFires", "update pollItems"],
+  // A drop: items and fires it never waited on (`skipLocked`, in the writes' subqueries). `markWaiting`:
+  // the fires of a trigger the tick holds (`Scheduler.room`), through `lockFires` first.
+  "spending/waits.ts": ["lock ? update skip locked", "lock ? update skip locked", "lockFires", "update ?", "update eventFires", "update pollItems"],
   // A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   "triggers/procedures.ts": ["lock triggers update", "lockFires", "update pollItems", "update triggers"],
 };

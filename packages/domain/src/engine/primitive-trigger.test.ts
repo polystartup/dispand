@@ -1,15 +1,19 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { eventFires, events, runs, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, runs, workspaces } from "../db/schema.ts";
+import { forced } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { stored } from "../messages/index.ts";
+import { stopTelemetry } from "../telemetry/index.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 
 /** Clients (primitive: Name, City), an agent with `data` on it, a scheduler on a clock the test moves. */
 async function setup() {
@@ -278,5 +282,61 @@ test("an event of workspace B never fires A's trigger with the same owner", asyn
   await s.context.db.update(events).set({ workspaceId: "sibling" }).where(isNull(events.processedAt));
   expect(await s.scheduler.tick()).toEqual([]);
   expect(await s.firesOf(trigger.id)).toEqual([]);
+  expect(await s.unprocessed()).toEqual([]);
+});
+
+test("an event whose claim fails is rolled back alone: another's Job stands, and it fires on the next tick", async () => {
+  const s = await setup();
+  const created = await s.watch(s.clerk.id, { operations: ["created"] });
+  const updated = await s.watch(s.clerk.id);
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  // The update's claim fails past its fire's savepoint, at its root's lock.
+  const claims = s.scheduler as unknown as { lockRoot: (tx: unknown, event: { operation: string }) => Promise<unknown> };
+  const lockRoot = claims.lockRoot.bind(s.scheduler);
+  const failing = vi.spyOn(claims, "lockRoot").mockImplementation(async (tx, event) => {
+    if (event.operation === "updated") throw new Error("database hiccup");
+    return lockRoot(tx, event);
+  });
+  const [first] = await s.scheduler.claim();
+  expect(await s.jobsOf(created.id)).toMatchObject([{ id: first }]);
+  expect(await s.firesOf(updated.id)).toEqual([]);
+  expect(await s.unprocessed()).toHaveLength(1);
+  failing.mockRestore();
+  const [second] = await s.scheduler.claim();
+  expect(await s.jobsOf(updated.id)).toMatchObject([{ id: second }]);
+  expect(await s.unprocessed()).toEqual([]);
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of the agent its events fire: each event's triggers commit before the next's", async () => {
+  const s = await setup();
+  const byName = await s.watch(s.clerk.id, { fields: [s.name.id] });
+  const byCity = await s.watch(s.clerk.id, { fields: [s.city.id] });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  expect(await s.scheduler.claim()).toEqual([]);
+  // The first event fires the trigger the deletion locks last, the second the one it locks first.
+  const [low, high] = [byName, byCity].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const field = (t: { id: string }) => (t.id === byName.id ? s.name.id : s.city.id);
+  await s.update(ada.id, { [field(high!)]: "One" });
+  await s.update(ada.id, { [field(low!)]: "Two" });
+  const t = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  const [, second] = await s.unprocessed().orderBy(asc(events.createdAt), asc(events.id));
+  await s.context.db.update(events).set({ createdAt: new Date(Date.now() + 1000) }).where(eq(events.id, second!.id));
+  // The order that deadlocked: the tick, holding the first event's trigger, waits for their agent;
+  // the deletion takes the second's, then waits for the first's; once the agent is let go, the tick
+  // would wait for the second's.
+  const results = await forced(
+    s.context.db,
+    (tx) => tx.select({ id: agents.id }).from(agents).where(eq(agents.id, s.clerk.id)).for("update"),
+    () => s.scheduler.claim(),
+    () => call(router.agents.delete, { id: s.clerk.id }, { context: s.context }),
+  );
+  expect(results).toEqual([null, null]);
+  // Nor a deadlock's victim the tick logs and goes on from (a fire, a claim).
+  expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toEqual([]);
+  // The first event's Job, kept with the agent's other Jobs; the second's trigger was gone.
+  expect(await s.context.db.select({ id: runs.id }).from(runs)).toHaveLength(1);
   expect(await s.unprocessed()).toEqual([]);
 });
