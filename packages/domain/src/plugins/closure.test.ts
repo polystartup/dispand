@@ -303,16 +303,21 @@ test("a table can't be deleted while a table that stays names its rows: the unin
 });
 
 test(
-  "a removal takes the consult lock, then locks every element of the plugin, triggers before agents and agents before their skills and tools",
+  "a removal takes the consult lock, then locks every element of the plugin, agents before triggers and triggers before their skills and tools",
   { tags: ["pglite-only"] },
   async () => {
     const { ctx, pluginId, remove } = await setUp();
     try {
       const recording = await recordingDb(ctx.db);
-      await recording.db.transaction((tx) => lockElements(tx, ctx.ownerId, pluginId));
+      await recording.db.transaction((tx) => lockElements(tx, ctx.workspaceId, pluginId));
       expect(recording.statements[0]).toContain("pg_advisory_xact_lock");
-      const locked = recording.statements.flatMap((q) => /^select .* from "(\w+)".* for update/s.exec(q)?.[1] ?? []);
-      expect(locked).toEqual(["tables", "triggers", "agents", "skill_packages", "tools"]);
+      const locked = recording.statements.flatMap((q) => {
+        const row = /^select .* from "(\w+)".* for (no key update|update)/s.exec(q);
+        return row ? [`${row[1]} ${row[2]}`] : [];
+      });
+      // Its agents twice: with those listing a table it deletes, to rewrite them, then its own again, to delete them.
+      expect(locked).toEqual(["tables update", "agents no key update", "agents update", "triggers update", "skill_packages update", "tools update"]);
+      expect(recording.statements.find((q) => /^select .* from "agents".* for no key update/s.test(q))).toContain('"data_tables" ?');
       // The triggers of the agents it deletes in the same pass as its own: a person's trigger on one of them too.
       expect(recording.statements.find((q) => /^select .* from "triggers"/s.test(q))).toContain('"agent_id" in');
     } finally {

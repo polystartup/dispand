@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, tables as tablesTable } from "../db/schema.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import { message } from "../messages/index.ts";
 import { overriddenAfter } from "../plugins/overrides.ts";
@@ -104,11 +105,23 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
     emitLog("platform", "info", "table joined the job's tables", { "dispand.job.id": job.runId, "dispand.agent.id": job.agentId, "dispand.table.id": tableId });
 }
 
-/** Deleted tables leave every list of the workspace's agents ("all" names none), so a gone table never counts toward `MAX_AGENT_TABLES`. */
+/** The workspace's agents whose list names one of `tableIds` ("all" names none). */
+export const listing = (workspaceId: string, tableIds: string[]) =>
+  and(eq(agents.workspaceId, workspaceId), sql`jsonb_typeof(${agents.dataTables}) = 'array'`, or(...tableIds.map((id) => sql`${agents.dataTables} ? ${id}`)));
+
+/**
+ * Deleted tables leave every list of the workspace's agents ("all" names none), so a gone table never counts toward
+ * `MAX_AGENT_TABLES`. Those agents are locked by id first (`lockAgents`), as every path taking several does.
+ */
 export async function leaveDeletedTables(tx: Tx, workspaceId: string, tableIds: string[]): Promise<void> {
+  if (tableIds.length) await lockAgents(tx, listing(workspaceId, tableIds), "no key update");
+  // shortcut: an agent saved with one of these tables meanwhile is rewritten too, its row taken after the others (if a
+  // claim shares it and another listed agent at that instant, PostgreSQL rolls one back: a claim retries next tick), or,
+  // saved after this, keeps the gone table's id until its next save (`ownTables`), as before. Closing both needs an
+  // agent's save to lock the tables it lists, in one order with every path locking several tables.
   for (const id of tableIds)
     await tx
       .update(agents)
       .set({ dataTables: sql`${agents.dataTables} - ${id}::text` })
-      .where(and(eq(agents.workspaceId, workspaceId), sql`jsonb_typeof(${agents.dataTables}) = 'array'`, sql`${agents.dataTables} ? ${id}`));
+      .where(listing(workspaceId, [id]));
 }

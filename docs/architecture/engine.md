@@ -92,7 +92,11 @@
   and questions, then their harness, so two paths on one run (a stop and a step's end, an
   answer and a stop) wait for each other instead of deadlocking. One that locks several runs (an
   agent deleted, consults revoked, a checkpoint declined) takes them and their askers by consult
-  depth, then id (`lockRuns`). `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
+  depth, then id (`lockRuns`). Agents come before their triggers and runs, by id (`lockAgents`):
+  an agent's deletion and a plugin's removal take their agents, then their triggers; an edit,
+  an answer that remembers and a consult's ask take the agent before the run; a table's deletion
+  takes the agents listing it before the table's delete. A held agent stops new triggers and Jobs
+  of it (their insert waits for its lock), so its holder sees them all. `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
   transaction that didn't lock the run (`expectRunLocked`). What counts a root's Jobs, pauses or
   settles it, opens a consult in it or moves a chat out of it holds the root (`lockRoot`,
   `FOR NO KEY UPDATE`, taken before any run, or it throws; `lockRootOf` follows a chat that moved
@@ -240,8 +244,10 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   and the event is marked processed in the same transaction, so two schedulers never make an
   event's Job twice. Each trigger's deferred fires, and each event with its matches, commit in a
   transaction of their own, which locks the event's matching triggers together, by id
-  (`lockTriggers`, `FOR NO KEY UPDATE`), so a claim never waits for a trigger while it holds
-  another, and one that fails (rolled back, tried again on the next tick)
+  (`lockTriggers`, `FOR NO KEY UPDATE`), after sharing their agents together, by id
+  (`lockAgents`), so a claim never waits for a trigger while it holds another, nor for an agent
+  while it holds a trigger or a fire (a claim that never waits on its trigger skips one whose
+  agent is held, as it skips a held trigger), and one that fails (rolled back, tried again on the next tick)
   leaves the others' Jobs. Each fire reads its trigger again under that lock, so no two
   schedulers check its limits at once, and is `stopped` when its root cause was declined at a
   checkpoint, `refused` when the trigger is off or no longer
@@ -379,7 +385,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
 - **Checkpoints** (`engine/roots.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
-  (`lockRoot`, before the trigger's and the agent's share locks), counts the Job in `jobs`, and
+  (`lockRoot`, before the agent's and the trigger's share locks), counts the Job in `jobs`, and
   when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default 100) pauses the root and asks one Approval: a `permission` question with no session, its
   `root_id` set and `toolName` `checkpoint` (its input: what the root is, the Jobs made, the
   agents involved and since when), on the Job that reached it, or, for a chat message, in the chat.

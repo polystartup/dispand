@@ -57,7 +57,7 @@ import { type Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
 import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
-import { lockRoot, lockTriggers } from "./step-rows.ts";
+import { lockAgents, lockRoot, lockTriggers } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
 import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
@@ -90,6 +90,16 @@ async function workspaceOfAgent(tx: Tx, agentId: string): Promise<string> {
 
 /** `column` is one of `ids`, sent as one parameter however many there are (an event's matching triggers). */
 const oneOf = (column: Column, ids: string[]) => sql`${column} in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
+
+/**
+ * Shares the agent of trigger `triggerId` before the claim takes the trigger or any of its fires,
+ * as an agent's edit or deletion takes an agent before them (`lockAgents`); never waiting, as the
+ * trigger's own claim: whether it was taken.
+ */
+async function claimAgentOf(tx: Tx, triggerId: string): Promise<boolean> {
+  const agent = tx.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, triggerId));
+  return (await lockAgents(tx, inArray(agents.id, agent), "share", { skipLocked: true })).length > 0;
+}
 
 /** What a tick's claims committed, and how many failed (`Scheduler.unit`). */
 type Claims = { started: string[]; failed: number };
@@ -511,6 +521,7 @@ export class Scheduler {
 
   /** A schedule trigger, still due and held by no other scheduler: its fire for its latest time, and its next. */
   private async claimScheduleTrigger(tx: Tx, id: string, now: Date, allowed: Allowed): Promise<string[]> {
+    if (!(await claimAgentOf(tx, id))) return [];
     const [t] = await tx
       .select()
       .from(triggers)
@@ -772,6 +783,8 @@ export class Scheduler {
         .where(eq(polls.id, c.pollId));
       return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next };
     };
+    // Its agent first (`lockAgents`), as an agent's edit or deletion takes it before its triggers.
+    await lockAgents(tx, eq(agents.id, c.trigger.agentId), "share");
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, c.trigger.id)).for("no key update");
     // The tool as it was called: one moved to another runner since (`runners.move`), or otherwise
     // re-pointed, read its items from a server that isn't the one its state now belongs to.
@@ -846,6 +859,7 @@ export class Scheduler {
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
+        if (!(await claimAgentOf(tx, triggerId))) return [];
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
         const room = await this.room(tx, trigger, now);
@@ -961,6 +975,7 @@ export class Scheduler {
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
+        if (!(await claimAgentOf(tx, triggerId))) return [];
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
         const room = await this.room(tx, trigger, now);
@@ -1030,7 +1045,16 @@ export class Scheduler {
       const root = await this.lockRoot(tx, event);
       if (!root) return [];
       if (root.state !== "stopped") {
-        // Those deleted since they were read are gone from the lock: no fire for them.
+        // Their agents first, shared together by id (`lockAgents`), then the triggers: those deleted since they
+        // were read are gone from the lock, and get no fire.
+        await lockAgents(
+          tx,
+          oneOf(
+            agents.id,
+            matching.map((t) => t.agentId),
+          ),
+          "share",
+        );
         const locked = (
           await lockTriggers(
             tx,
