@@ -68,7 +68,7 @@ test("a Job paused at its limit per Job goes on once its Approval lets it, on a 
     await hydrated(page);
     const card = page.getByRole("article", { name: "Notice: A Job of Limit clerk reached its $0.01 limit" });
     await expect(card).toBeInViewport();
-    await expect(card.getByText("For this Job only. New Jobs of Sort it keep the $0.01 limit.")).toBeVisible();
+    await expect(card.getByText("For this Job only. New Jobs of Sort it keep its limit per Job.")).toBeVisible();
     expect((await new AxeBuilder({ page }).include(`#item-${item!.id}`).withTags(WCAG).analyze()).violations).toEqual([]);
     await shoot(page, "job-limit-item-phone");
 

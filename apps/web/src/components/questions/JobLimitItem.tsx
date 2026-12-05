@@ -110,7 +110,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
       {source.kind !== "workflowRun" && (
         <p id={`${id}-only`} className="text-[13px] text-muted">
           {t("jobLimit.only", { count })}
-          {source.kind === "trigger" && ` ${t("jobLimit.newKeep", { trigger: source.name ?? "", limit })}`}
+          {source.kind === "trigger" && ` ${t("jobLimit.newKeep", { trigger: source.name ?? "" })}`}
         </p>
       )}
       {source.kind !== "workflowRun" && !valid && (

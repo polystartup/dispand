@@ -46,7 +46,7 @@ test("JobLimitItem › the answer names only the shown Jobs, for them only, and 
   render(ui(item(["run_a", "run_b"]), onDone));
   const card = screen.getByRole("article", { name: "Notice: 3 Jobs of Invoice clerk reached their $5 limit" });
   expect(within(card).getAllByRole("listitem")).toHaveLength(2);
-  expect(within(card).getByText("For these 2 Jobs only. New Jobs of New invoice keep the $5 limit.")).toBeTruthy();
+  expect(within(card).getByText("For these 2 Jobs only. New Jobs of New invoice keep its limit per Job.")).toBeTruthy();
   expect(within(card).getByRole("link", { name: "Open the Jobs" })).toBeTruthy();
   // Prefilled with twice the limit.
   await userEvent.click(within(card).getByRole("button", { name: "Let them go on, up to $10 each" }));

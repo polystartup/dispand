@@ -519,7 +519,7 @@
     "letGoOn_other": "Let them go on, up to {{amount}} each",
     "only_one": "For this Job only.",
     "only_other": "For these {{count}} Jobs only.",
-    "newKeep": "New Jobs of {{trigger}} keep the {{limit}} limit.",
+    "newKeep": "New Jobs of {{trigger}} keep its limit per Job.",
     "invalid": "Enter more than {{limit}}, up to {{max}}.",
     "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised.",
     "stop_one": "Stop this Job",
