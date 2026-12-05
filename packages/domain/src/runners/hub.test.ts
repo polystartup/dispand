@@ -370,7 +370,82 @@ test("a numbered input is written once per connection, never past the next numbe
   again.send({ ...hello, sessions: [{ id: "ses_1", received: 3 }] });
   await vi.waitFor(() => expect(context.hub.inputOnItsWay(runnerId, "ses_1", 3)).toBe(true));
   expect(context.hub.inputOnItsWay(runnerId, "ses_2", 8)).toBe(false);
+  // Once its catch-up is over, what it doesn't hold is written as is (its "not running" reply resumes the session).
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_2")).toBeNull());
   expect(await context.hub.sendInput(runnerId, send(9, "ses_2"))).toBe("written");
+});
+
+test("while a connection's catch-up runs, a session it hasn't decided gets no input but a start, until it is decided or the catch-up is over", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const send = (n: number, sessionId: string): NumberedInput => ({ type: "session.send", sessionId, n, text: `m${n}` });
+  let finish!: () => void;
+  const finishing = new Promise<void>((resolve) => (finish = resolve));
+  let connection = "";
+  context.hub.onCaughtUp(async (_id, _live, conn) => {
+    connection = conn;
+    await finishing;
+  });
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
+  await vi.waitFor(() => expect(connection).not.toBe(""));
+  // Held by the runner: its inputs wait too, until its catch-up has decided it (its permissions narrowed again first).
+  const held = context.hub.decided(runnerId, "ses_1");
+  expect(held).toBeInstanceOf(Promise);
+  expect(await context.hub.sendInput(runnerId, send(3, "ses_1"))).toBe("undecided");
+  context.hub.decide(runnerId, connection, "ses_1");
+  await held;
+  expect(context.hub.decided(runnerId, "ses_1")).toBeNull();
+  expect(await context.hub.sendInput(runnerId, send(3, "ses_1"))).toBe("written");
+  // Neither held nor decided: it may be lost (and resumed), so nothing is written to it yet.
+  const waiting = context.hub.decided(runnerId, "ses_2");
+  expect(waiting).toBeInstanceOf(Promise);
+  expect(await context.hub.sendInput(runnerId, send(1, "ses_2"))).toBe("undecided");
+  // Another connection's decision is no decision here.
+  context.hub.decide(runnerId, "conn_elsewhere", "ses_2");
+  expect(context.hub.decided(runnerId, "ses_2")).toBe(waiting);
+  context.hub.decide(runnerId, connection, "ses_2");
+  await waiting;
+  expect(context.hub.decided(runnerId, "ses_2")).toBeNull();
+  expect(await context.hub.sendInput(runnerId, send(1, "ses_2"))).toBe("written");
+  // A start goes whatever was decided, and what follows it then.
+  const start: NumberedInput = {
+    type: "session.start",
+    n: 4,
+    start: {
+      sessionId: "ses_5",
+      harness: "claude-code",
+      permissionMode: "default",
+      cwd: { mode: "per-run", runKey: "run_5" },
+      systemPrompt: "",
+      prompt: "hi",
+      expectedOutputs: [],
+      interactive: true,
+      skills: [],
+      mcpServers: [],
+    },
+  };
+  expect(await context.hub.sendInput(runnerId, start)).toBe("written");
+  expect(context.hub.decided(runnerId, "ses_5")).toBeNull();
+  expect(await context.hub.sendInput(runnerId, send(5, "ses_5"))).toBe("written");
+  const other = context.hub.decided(runnerId, "ses_3")!;
+  // The catch-up's end settles what still waits: an unheld input is written as is from then on.
+  finish();
+  await other;
+  expect(await context.hub.sendInput(runnerId, send(1, "ses_3"))).toBe("written");
+  // A connection that ends settles it too.
+  const next = fakeRunner(url, token);
+  let hang = true;
+  context.hub.onCaughtUp(async () => {
+    while (hang) await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  await next.opened;
+  next.send(hello);
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_4")).toBeInstanceOf(Promise));
+  const cut = context.hub.decided(runnerId, "ses_4")!;
+  next.ws.terminate();
+  await cut;
+  hang = false;
 });
 
 test("a numbered input whose write fails isn't held on the connection: the next send writes it", async () => {

@@ -24,7 +24,7 @@ export class RoutingAdapter implements HarnessAdapter {
     private readonly cloud: HarnessAdapter<CloudHarness>,
   ) {}
 
-  // Called at once, not after a read: a runner's start takes its session's turn as it is asked for (`CliHarnessAdapter`).
+  // Called at once, not after a read: the engine calls it in its session's write turn (`Engine.inTurn`).
   start(harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean> {
     return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant, renumber);
   }
@@ -50,6 +50,14 @@ export class RoutingAdapter implements HarnessAdapter {
 
   async onItsWay(sessionId: string, n: number): Promise<boolean> {
     return (await this.adapterOf(sessionId)).onItsWay?.(sessionId, n) ?? false;
+  }
+
+  undecided(source: string, sessionId: string): Promise<void> | null {
+    return source === CLOUD_SOURCE ? null : (this.cli.undecided?.(source, sessionId) ?? null);
+  }
+
+  decide(source: string, connection: string, sessionId: string): void {
+    if (source !== CLOUD_SOURCE) this.cli.decide?.(source, connection, sessionId);
   }
 
   stop(sessionId: string, source: string): Promise<boolean> {

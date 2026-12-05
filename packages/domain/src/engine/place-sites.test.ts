@@ -34,7 +34,7 @@ const DELIVERY = [
 
 /**
  * - gated: asks the gate (`this.gate`) before each such call or write and each call of a holder, or makes
- *   them in the arguments of a gated function (the callback `sendOwed` runs once its gate admits).
+ *   them in the arguments of a gated function.
  * - holder: runs only where the place is held; each of its callers in the engine is listed too.
  * - forwarded: what it sends goes through an entry a process sharing the database wraps to reach the
  *   holder (the adapter's method, or this entry itself).
@@ -62,7 +62,18 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
   "engine.ts#Engine.reconcile": ["gated", "reconcile, for each step it lists"],
-  "engine.ts#Engine.deliver": ["holder", "public code never calls it; a process sharing the database calls it for steps whose place it holds"],
+  "engine.ts#Engine.deliver": [
+    "holder",
+    "public code never calls it; a process sharing the database calls it for steps whose place it holds: only its own calls run its head (holderWork)",
+  ],
+  "engine.ts#Engine.holderWork": ["holder", "deliver's head, run only for deliver's own calls; its input section after it asks the gate per kind (inputs)"],
+  "engine.ts#Engine.inputs": ["gated", "answer or message, per kind owed, before its hold and its rows' writes"],
+  "engine.ts#Engine.later": [
+    "local",
+    "what the session's inputs wait for on this process's own connection of its runner (its catch-up), asked through the adapter",
+  ],
+  "engine.ts#Engine.writeAnswer": ["holder", "runs in inputs, in the session's write turn, past its gate"],
+  "engine.ts#Engine.writeMessage": ["holder", "runs in inputs, in the session's write turn, past its gate"],
   "engine.ts#Engine.carried.interrupt": [
     "holder",
     "public code never calls it; a process sharing the database calls it for a cloud session it drives, for an interrupt carried to it",
@@ -97,9 +108,6 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.startTool": ["gated", "tool, before the step's claim"],
   "engine.ts#Engine.launch": ["gated", "launch, before claimStart and the grant"],
   "engine.ts#Engine.dispatch": ["holder", "launch's, after its gate"],
-  "engine.ts#Engine.deliverAnswer": ["gated", "answer, in sendOwed, which runs its write"],
-  "engine.ts#Engine.deliverMessage": ["gated", "message, in sendOwed, which runs its write"],
-  "engine.ts#Engine.sendOwed": ["gated", "answer or message, before its hold or its read of the row"],
   "engine.ts#Engine.delivered": ["holder", "marks what a delivery or a resume past the gate wrote to a cloud session"],
   "engine.ts#Engine.admitCodexInput": ["holder", "a delivery's write, past the gate"],
   "step-lifecycle.ts#NO_TURN": ["row", "a new session's rows: its start goes through launch (gated)"],
@@ -117,8 +125,9 @@ const ASKED: Record<string, string[]> = {
   handOver: ["Engine.handOver"],
   wake: ["Engine.wake"],
   flush: ["Engine.answer"],
-  answer: ["Engine.redeliverAnswer", "Engine.sendOwed"],
-  message: ["Engine.sendOwed"],
+  // Once per kind per pass, before the rows.
+  answer: ["Engine.inputs"],
+  message: ["Engine.inputs"],
   reconcile: ["Engine.followMoved", "Engine.reconcile"],
   tool: ["Engine.startTool"],
   failTool: ["Engine.failInterruptedTools"],

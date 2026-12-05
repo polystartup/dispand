@@ -111,15 +111,25 @@
   session, once the cloud runner took it. A chat message also
   keeps `written_at`, its first write, when a lost session's delivery is forgotten, so a chat that
   starts fresh elsewhere is told only the messages written before the agent's last answer began
-  (`retell`) and is sent the others again. An answer or a chat message goes through `sendOwed`,
-  which decides at use. It waits for a start of the session under way, then reads the row anew
-  and sends it only while it is still owed. A session's deliveries go one after another, in the
-  order they were asked for (`inSession`), whatever each awaits before its write, so two paths
-  that decided on one row never send it twice. To a runner's session, the number decides
-  (protocol 43): the adapter numbers a row only while it is neither received nor carried by a
-  start, and a number already on the runner's connection is written once. A cloud session's
-  rows have no number. A resume waits for the deliveries already past their wait before it reads
-  what to carry, and what it carries is delivered once the cloud runner took its start. On boot `recover()`
+  (`retell`) and is sent the others again. A session's chat messages, steers and answers have one
+  sender, its step's (`Engine.deliver`): every other path writes rows and asks it for a pass
+  (`ask`), never awaiting it. One pass runs at a time; a call made while one runs makes it run once
+  more, and a caller awaiting `deliver` waits for at most the pass under way and the next. A pass
+  runs in its run's scope, as its own span (`engine.deliver`). Its input section decides at use:
+  it waits (asking again later, never blocking) while a start of the session is decided or on its
+  way (a resume may carry the rows) and while its runner's catch-up hasn't decided the session; it
+  sends only to a step on a slot whose start was written, and only what each kind's gate admits
+  (refused, nothing is written, not even a hold); its root must go on (else the step is held, once).
+  Then each row, in its runner's order (numbered rows by number, then answers, then messages), is
+  read anew and written in the session's write turn (`inTurn`), where its starts are written too:
+  one write of a session at a time, in the order decided, so a start waits for a row being
+  written, or that row for the start. To a runner's session, the number decides (protocol 43): the
+  adapter numbers a row only while it is neither received nor carried by a start, no resume of the
+  session is owed (`carry_from`), and an answer is owed as its pass read it (as words or not); a
+  number already on the runner's connection is written once. A cloud session's rows have no
+  number: a cloud resume waits for the write turn before it reads what to carry (a write under
+  way lands and is marked delivered first), and what it carries is delivered once the cloud runner
+  took its start. On boot `recover()`
   continues active runs; on every runner `hello`, once caught up (a session that ended meanwhile
   is closed by then), `reconcile` handles each open session on it. A runner's session (protocol
   43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
@@ -138,9 +148,13 @@
   that report whose start was written on that very connection came after the report and is left
   alone; one written on an earlier connection was lost. No clock is compared. Every start is claimed in the process first
   (`claimStart`), then reads its step again: one decided on a row read before another start of
-  it was written sends nothing. Answers and chat messages asked
-  for during a reconcile, or while the runner's "session is not running" error resumes the
-  session, wait in their turn and go after it, against the rows it left. A completed step's
+  it was written sends nothing. A connection's catch-up marks each session it reads decided, in
+  the hub, whatever came of it (`RunnerHub.decide`); until then (or until the catch-up ends) the
+  session's answers and chat messages wait, unless the runner holds the session there, and the
+  hub writes no such input to it (`undecided`). Other sessions' deliveries never wait for it. A
+  runner's "session is not running" reply resumes a numbered session only once its current start
+  was received and no resume is owed; before, it answers an input written ahead of that start, and
+  is counted (`dispand.engine.stale_not_running`) and ignored. A completed step's
   pending questions expire, and a resumed session's new question expires the orphaned ones.
   Events for closed steps are ignored. `runs.stream` is an oRPC event iterator: a snapshot,
   then every changed row. Every stream (`runs.stream`, `questions.stream`) sends an SSE comment

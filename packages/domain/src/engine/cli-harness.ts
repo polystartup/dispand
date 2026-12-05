@@ -20,6 +20,7 @@ import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { usedOnRunner } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
+import { ACTIVE_STEP } from "./step-status.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
@@ -61,14 +62,12 @@ const FRAME_MARGIN_BYTES = 32 * 1024;
 
 /**
  * CLI harnesses: sessions run on a runner, reached through the hub. A session's start, chat messages
- * and answers are numbered here (protocol 43): each at its first write, in the order written, and
- * written one at a time per session (its turn), so the wire carries them in number order. A number
- * stays its row's while it isn't received: a write asked for again goes under it. The session's
- * receipt (`received`, `Engine.apply`) is what marks them delivered.
+ * and answers are numbered here (protocol 43): each at its first write, in the order written. The
+ * engine writes them one at a time per session (`Engine.inTurn`), so the wire carries them in number
+ * order. A number stays its row's while it isn't received: a write asked for again goes under it. The
+ * session's receipt (`received`, `Engine.apply`) is what marks them delivered.
  */
 export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
-  /** Per session, its numbered write under way: the next one is numbered and written once it settles. */
-  private readonly turns = new Map<string, Promise<unknown>>();
   private readonly interrupts = new Map<string, { runnerId: string; sessionId: string; turnId: string; finish: (outcome: InterruptOutcome) => void }>();
   constructor(
     private readonly db: Db,
@@ -137,20 +136,6 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
   }
 
   /**
-   * Runs `work` once the session's numbered writes asked for before it have settled. Taken as it is
-   * asked for, before any read: a resume's start asked for before a message is written before it.
-   */
-  private inTurn<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
-    const turn = (this.turns.get(sessionId) ?? Promise.resolve()).then(work);
-    const settled = turn.catch(() => undefined);
-    this.turns.set(sessionId, settled);
-    void settled.then(() => {
-      if (this.turns.get(sessionId) === settled) this.turns.delete(sessionId);
-    });
-    return turn;
-  }
-
-  /**
    * The number the session's start goes under: its current one while it was never received, unless
    * `renumber` asks for a new one. A new one retires, in its transaction, every input of the session
    * that was never received (none goes again under its number: a resume carries it, or it is owed
@@ -162,7 +147,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       const [step] = await tx
         .select({ id: stepRuns.id, numbered: stepRuns.inputsNumbered, start: stepRuns.startInput, received: stepRuns.startDeliveredAt })
         .from(stepRuns)
-        .where(eq(stepRuns.sessionId, sessionId))
+        // Only while its step runs: a start decided before a stop never goes after it.
+        .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
         .for("update");
       if (!step) return null;
       // Received since its sender read it (a retry of it): nothing goes again.
@@ -188,21 +174,34 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
    * The number a chat message or an answer goes under: its own once given, else the session's next.
    * Null when the session's start has none yet (the input goes after its start), the row isn't the
    * session's, or it no longer needs one: received, or carried by a start (a resume numbered after the
-   * send read it). The number is the decision to send: the first path to number a row sends it.
+   * send read it). Null too when a resume of the session is owed (`carry_from`: its start decides
+   * what goes after it), or when an answer's `orphaned` changed since its sender read it (a resume owes
+   * it as words now). The number is the decision to send: the first path to number a row sends it.
    */
   private numberInput(sessionId: string, input: InputRow): Promise<number | null> {
     const table = input.table === "messages" ? messages : questions;
     return this.db.transaction(async (tx) => {
       // Locked: a session reopened meanwhile (new session, counters reset) waits, or is found gone.
-      const [step] = await tx.select({ id: stepRuns.id, start: stepRuns.startInput }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
-      if (!step || step.start === null) return null;
+      const [step] = await tx
+        .select({ id: stepRuns.id, start: stepRuns.startInput, carryFrom: stepRuns.carryFrom })
+        .from(stepRuns)
+        // Only while its step runs: an input on its way when the Job was stopped never goes after the stop.
+        .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
+        .for("update");
+      if (!step || step.start === null || step.carryFrom !== null) return null;
       const own = table === messages ? eq(messages.stepRunId, step.id) : eq(questions.sessionId, sessionId);
       const [row] = await tx
-        .select({ input: table.input, carriedIn: table.carriedIn, deliveredAt: table.deliveredAt })
+        .select({
+          input: table.input,
+          carriedIn: table.carriedIn,
+          deliveredAt: table.deliveredAt,
+          orphaned: input.table === "questions" ? questions.orphaned : sql<null>`null`,
+        })
         .from(table)
         .where(and(eq(table.id, input.id), own));
       // In a resume's prompt (it goes with that start, never as itself too), or received already.
       if (!row || row.carriedIn !== null || row.deliveredAt) return null;
+      if (input.table === "questions" && row.orphaned !== input.orphaned) return null;
       if (row.input !== null) return row.input;
       const [given] = await tx
         .update(stepRuns)
@@ -216,28 +215,31 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     });
   }
 
-  /** Writes a numbered chat message or answer, under its session's turn: true once it is on the runner's connection. */
-  private numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
-    return this.inTurn(sessionId, async () => {
-      const runnerId = await this.runnerOf(sessionId);
-      // Numbered at its first send: nothing is, while its runner is away. Every engine path names the row.
-      if (!input || !this.hub.isOnline(runnerId)) return false;
-      const n = await this.numberInput(sessionId, input);
-      if (!n) return false;
-      const written = await this.hub.sendInput(runnerId, frame(n));
-      return written === "written" || written === "carried";
-    });
+  /** Writes a numbered chat message or answer (in its session's turn, `Engine.inTurn`): true once it is on the runner's connection. */
+  private async numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
+    const runnerId = await this.runnerOf(sessionId);
+    // Numbered at its first send: nothing is, while its runner is away. Every engine path names the row.
+    if (!input || !this.hub.isOnline(runnerId)) return false;
+    const n = await this.numberInput(sessionId, input);
+    if (!n) return false;
+    const written = await this.hub.sendInput(runnerId, frame(n));
+    return written === "written" || written === "carried";
   }
 
   async onItsWay(sessionId: string, n: number): Promise<boolean> {
     return this.hub.inputOnItsWay(await this.runnerOf(sessionId), sessionId, n);
   }
 
-  start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean> {
-    return this.inTurn(params.sessionId, () => this.startInTurn(harness, params, grant, renumber));
+  undecided(runnerId: string, sessionId: string): Promise<void> | null {
+    return this.hub.decided(runnerId, sessionId);
   }
 
-  private async startInTurn(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean> {
+  decide(runnerId: string, connection: string, sessionId: string): void {
+    this.hub.decide(runnerId, connection, sessionId);
+  }
+
+  /** In its session's turn (`Engine.inTurn`): after the inputs written before it, before those written after. */
+  async start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean> {
     const { runKey, jobMemory, ...start } = params;
     const jobToken = await this.jobToken(params.sessionId);
     const [stored] = jobToken

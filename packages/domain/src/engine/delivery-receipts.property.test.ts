@@ -33,10 +33,13 @@ class MemoryRunner {
   private seq = 0;
   private readonly toldNotRunning = new Set<string>();
   private turns = 0;
+  /** The current connection's catch-up (`reconnect`) while it runs: its id, the sessions it decided, and what waits for the others. */
+  private catchUp: { connection: string; decided: Set<string>; waiting: Map<string, { done: Promise<void>; settle(): void }> } | undefined;
+  private connections = 0;
   readonly lives: Life[] = [];
   private life: Life | undefined;
 
-  readonly hub: Pick<RunnerHub, "isOnline" | "send" | "sendInput" | "inputOnItsWay"> = {
+  readonly hub: Pick<RunnerHub, "isOnline" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
     isOnline: () => this.online,
     send: async () => (this.online ? "conn" : false),
     sendInput: async (_runnerId, msg) => {
@@ -45,11 +48,30 @@ class MemoryRunner {
       const held = this.held.get(id);
       if (held !== undefined && msg.n <= held) return "carried";
       if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
+      if (msg.type !== "session.start" && this.catchUp && !this.catchUp.decided.has(id)) return "undecided";
+      if (msg.type === "session.start") this.catchUp?.decided.add(id);
       if (msg.type === "session.start" || held !== undefined) this.held.set(id, msg.n);
       this.toRunner.push(msg);
       return "written";
     },
     inputOnItsWay: (_runnerId, id, n) => this.online && (this.held.get(id) ?? 0) >= n,
+    // As the hub's: while the catch-up runs, a session it hasn't decided (or started) waits for its decision or the catch-up's end.
+    decided: (_runnerId, id) => {
+      const catchUp = this.catchUp;
+      if (!this.online || !catchUp || catchUp.decided.has(id)) return null;
+      let waiter = catchUp.waiting.get(id);
+      if (!waiter) {
+        let settle!: () => void;
+        waiter = { done: new Promise<void>((resolve) => (settle = resolve)), settle: () => settle() };
+        catchUp.waiting.set(id, waiter);
+      }
+      return waiter.done;
+    },
+    decide: (_runnerId, connection, id) => {
+      if (this.catchUp?.connection !== connection) return;
+      this.catchUp.decided.add(id);
+      this.catchUp.waiting.get(id)?.settle();
+    },
   };
 
   /** The engine it reports to, set once made (the engine's adapter holds this runner's hub). */
@@ -113,7 +135,18 @@ class MemoryRunner {
     this.held = new Map(listed.map((s) => [s.id, s.received]));
     this.toldNotRunning.clear();
     this.online = true;
-    await this.engine.reconcile(this.runnerId, listed);
+    const catchUp = {
+      connection: `conn_${++this.connections}`,
+      decided: new Set<string>(),
+      waiting: new Map<string, { done: Promise<void>; settle(): void }>(),
+    };
+    this.catchUp = catchUp;
+    try {
+      await this.engine.reconcile(this.runnerId, listed, catchUp.connection);
+    } finally {
+      this.catchUp = undefined;
+      for (const waiter of catchUp.waiting.values()) waiter.settle();
+    }
   }
 
   /** The session the runner runs now, if any. */

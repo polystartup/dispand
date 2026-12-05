@@ -51,8 +51,8 @@
       through the run's workspace (a workflow run has no root): every path that would start,
       resume or deliver to a session holds the step as for a paused root (`hold`: its slot given
       back, its `pending_action` kept), a reconcile holds what it would deliver to a live
-      session, and every answer or chat message is checked at its one send (`sendClaimed`, held
-      once). The scope check that fails a Job (`lostScope`) doesn't ask the gate.
+      session, and every answer or chat message is checked at its one send (its step's sender,
+      `Engine.inputs`, held once). The scope check that fails a Job (`lostScope`) doesn't ask the gate.
     - A workflow's Tool and Data steps, which run in the engine with no slot, are held the same
       way (`pending_action` start), and a consult a Job asks stays pending, its consulted Job
       not made, as for a paused root (`openConsult`).
@@ -155,9 +155,12 @@
   `Engine.deliver(stepId)` for the step: from its rows, it does what `reconcile` does for a live
   session (ends the session of a step no longer active and cuts its Tool call, hands over or wakes
   what a slot was handed or held for, sends a start never written, narrows permissions and sends
-  undelivered answers and chat messages). Each row goes once however often it runs: deliveries to
-  a session go one at a time and read their row anew, and a runner's numbers are written once per
-  connection. Public Dispand never calls it.
+  undelivered answers and chat messages). Each row goes once however often it runs: it is the
+  step's one sender, whose passes run one at a time (a call made meanwhile runs it once more, and
+  waits for at most that next pass), each row is read anew in its session's write turn, and a
+  runner's numbers are written once per connection. A pass never waits for a runner's catch-up:
+  it asks itself again once the session is decided. Public Dispand calls only its input section,
+  for its own paths (`ask`).
   A runner's connection is a place too: `buildApp` takes a `runnerAdmission`, which the hub asks
   after a connection's token and protocol checks, right before the upgrade (with the runner's id
   and its token's stored hash); a refusal answers 503 (`dispand.runner.connections`,

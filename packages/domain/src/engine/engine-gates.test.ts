@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, chatQueue, harnesses, messages, personalGrants, runs, stepRuns, tools } from "../db/schema.ts";
+import { audit, chatQueue, harnesses, messages, personalGrants, roots, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
@@ -221,6 +221,43 @@ test("deliver › a message written after the session's start is sent once", asy
   expect((await context.db.select().from(messages).where(eq(messages.runId, runId)))[0]!.deliveredAt).not.toBeNull();
 });
 
+test("deliver › a pass asks its place once per kind, however many rows it writes", async () => {
+  const { context, workflow, adapter, gate, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chatStep.sessionId!, { type: "turn-end", turnId: "first" });
+  // Owed rows written meanwhile (another process's), then the owner's next message: its pass writes them all.
+  for (const text of ["One", "Two", "Three"])
+    await context.db.insert(messages).values({ id: `msg_${text}`, ownerId: context.ownerId, runId, stepRunId: chatStep.id, role: "user", text });
+  const mark = gate.asked.length;
+  await engine.sendChat(runId, "Four");
+  await engine.idle();
+  expect(adapter.sent.map(([, text]) => text)).toEqual(["One", "Two", "Three", "Four"]);
+  expect(gate.asked.slice(mark).filter(([work]) => work === "message")).toHaveLength(1);
+});
+
+test("deliver › a refused message whose root paused writes nothing, not even a hold", async () => {
+  const { context, workflow, adapter, gate, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chatStep.sessionId!, { type: "turn-end", turnId: "first" });
+  gate.refuses.add("message");
+  await engine.sendChat(runId, "Written elsewhere");
+  await engine.idle();
+  // Owed to the place's holder, on its slot; then its root pauses at a checkpoint.
+  expect(await step(runId)).toMatchObject({ working: true, pendingAction: null });
+  const [run] = await context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId));
+  await context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  // The gate is asked first: refused, nothing is held either (the slot stays where the holder decides).
+  await engine.deliver(chatStep.id);
+  await engine.idle();
+  expect(adapter.sent).toEqual([]);
+  expect(await step(runId)).toMatchObject({ working: true, pendingAction: null });
+  expect(gate.asked.filter(([work]) => work === "message").length).toBeGreaterThanOrEqual(2);
+});
+
 test("deliver › a stopped step's session is ended and its Tool call cut", async () => {
   const chatRun = await setup(chat);
   const runId = await chatRun.engine.startRun(chatRun.workflow.id);
@@ -244,6 +281,45 @@ test("deliver › a stopped step's session is ended and its Tool call cut", asyn
   expect(signal.aborted).toBe(false);
   await toolRun.engine.deliver(toolStep.id);
   expect(signal.aborted).toBe(true);
+});
+
+test("deliver › an awaited call rejects when its pass fails, and a later call does the work", async () => {
+  const chatRun = await setup(chat);
+  const runId = await chatRun.engine.startRun(chatRun.workflow.id);
+  const chatStep = await chatRun.step(runId);
+  const elsewhere = new Engine(chatRun.context.db, new FakeAdapter());
+  onTestFinished(() => elsewhere.stop());
+  await elsewhere.stopRun(runId);
+  // A database error under the pass: its caller learns it, rather than take the step as done.
+  const steps = chatRun.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  vi.spyOn(steps, "holderWork").mockRejectedValueOnce(new Error("database unavailable"));
+  await expect(chatRun.engine.deliver(chatStep.id)).rejects.toThrow("database unavailable");
+  expect(chatRun.adapter.stops).toEqual([]);
+  await chatRun.engine.deliver(chatStep.id);
+  await chatRun.engine.idle();
+  expect(chatRun.adapter.stops).toEqual([chatStep.sessionId]);
+});
+
+test("deliver › an awaited call rejects when a row's write fails, after the other rows went", async () => {
+  const { context, workflow, adapter, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chatStep.sessionId!, { type: "turn-end", turnId: "first" });
+  // The chat holds its slot through its turn; two rows are owed meanwhile (another process's).
+  await engine.sendChat(runId, "Zero");
+  await engine.idle();
+  for (const text of ["One", "Two"])
+    await context.db.insert(messages).values({ id: `msg_${text}`, ownerId: context.ownerId, runId, stepRunId: chatStep.id, role: "user", text });
+  // The first row's write meets a database error.
+  const send = adapter.send.bind(adapter);
+  vi.spyOn(adapter, "send")
+    .mockImplementationOnce(() => Promise.reject(new Error("database unavailable")))
+    .mockImplementation(send);
+  await expect(engine.deliver(chatStep.id)).rejects.toThrow("database unavailable");
+  expect(adapter.sent.map(([, text]) => text)).toEqual(["Zero", "Two"]);
+  await engine.deliver(chatStep.id);
+  expect(adapter.sent.map(([, text]) => text)).toEqual(["Zero", "Two", "One"]);
 });
 
 test("deliver › a step that succeeded keeps its session: it ends it itself", async () => {

@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import { TEXT } from "@dispand/runner-protocol";
 import OpenAI from "openai";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { currentTraceId, stopTelemetry } from "../telemetry/index.ts";
@@ -24,6 +25,7 @@ import { createEngine } from "../engine/cli-harness.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
+import { answerText, RESUME_PROMPT } from "../engine/answers.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { PlaceGate } from "../engine/places.ts";
 import { stepView } from "../engine/views.ts";
@@ -1534,4 +1536,98 @@ test("a call counts at the instant and the price its gate admitted it at, not th
   await vi.waitFor(async () => expect(await context.db.select().from(spendingCalls)).toHaveLength(1));
   const [row] = await context.db.select().from(spendingCalls);
   expect(row).toMatchObject({ at: admitted, costMicros: 4_000 });
+});
+
+/** Holds the first call of `target[name]` until `go`; `reached` once it is held there. */
+function stallFirst(target: object, name: string) {
+  let reach!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  let go!: () => void;
+  const gate = new Promise<void>((resolve) => (go = resolve));
+  const members = target as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const original = members[name]!.bind(target);
+  let first = true;
+  vi.spyOn(members, name).mockImplementation(async (...args: unknown[]) => {
+    if (first) {
+      first = false;
+      reach();
+      await gate;
+    }
+    return original(...args);
+  });
+  return { reached, go };
+}
+
+/** A slot handed to resume the step's session (`handOver`), as one is for a session found lost while held. */
+async function resumeHanded(engine: Engine, stepId: string) {
+  await engine.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "resume" } })
+    .where(eq(stepRuns.id, stepId));
+  return (engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(stepId);
+}
+
+test("a chat message being written to a cloud session when a resume of it is decided reaches the model once", async () => {
+  const model = fakeModel(say("What should I build?"), say("Small it is."), say("Back."));
+  const { engine, workflow } = await setup(chat, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  await stepWhen(engine, runId, "n_chat", (s) => s.turnStatus === "idle");
+  const step = await stepOf(engine, runId, "n_chat");
+  const cloud = (engine as unknown as { cloud: CloudRunner }).cloud;
+  const sending = stallFirst(cloud, "send");
+  await engine.sendChat(runId, "Make it small.");
+  await sending.reached;
+  // The resume waits for the write under way: it neither carries the message nor reads its row before that write lands.
+  const resuming = resumeHanded(engine, step.id);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect((await stepOf(engine, runId, "n_chat")).pendingAction).toBeNull();
+  expect(model.inputs).toHaveLength(1);
+  sending.go();
+  await resuming;
+  await engine.idle();
+  // Everything queued was taken in (the resume's prompt joins the turn under way, or starts the next).
+  const session = async () => (await engine.db.select().from(cloudSessions).where(eq(cloudSessions.id, step.sessionId!)))[0]!;
+  await vi.waitFor(async () => expect(await session()).toMatchObject({ status: "idle", queued: [] }));
+  const sent = (await engine.db.select().from(messages).where(eq(messages.runId, runId))).filter((m) => m.role === "user");
+  expect(sent.map((m) => [m.text, !!m.deliveredAt])).toEqual([["Make it small.", true]]);
+  const told = (await session()).items.flatMap((i) => (i.role === "user" ? [i.text] : []));
+  expect(told.filter((text) => text.startsWith(RESUME_PROMPT))).toHaveLength(1);
+  expect(told.filter((text) => text.includes("Make it small."))).toHaveLength(1);
+});
+
+test("an answer read before a cloud resume whose prompt would owe it as words reaches the model once, and is delivered only so", async () => {
+  const asked = {
+    questions: [{ question: "Which stack?", header: "Stack", options: [{ label: "Node", description: "" }], multiSelect: false }],
+  };
+  const model = fakeModel(use("ask_user", asked), say("Noted."), say("Back."));
+  const { engine, workflow, harness } = await setup(buttonStep, { client: model.client });
+  // Priced, so its Job's limit lets a call carry the long answer.
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  // Its words fit a message, not a resume's prompt beside that prompt's own text: a resume reading it first would owe it as words.
+  const header = answerText({
+    payload: { kind: "choice", questions: asked.questions },
+    answer: { kind: "choice", answers: { "Which stack?": "" } },
+    answeredBy: null,
+  });
+  const text = "x".repeat(TEXT - header.length - 1);
+  const checking = stallFirst(engine, "checkedAnswer");
+  const answering = engine.answer(q.id, { kind: "choice", answers: { "Which stack?": text } });
+  await checking.reached;
+  const step = await stepOf(engine, runId, "n_note");
+  const resuming = resumeHanded(engine, step.id);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(model.inputs).toHaveLength(1);
+  checking.go();
+  await answering;
+  await resuming;
+  await until(engine, runId, "succeeded");
+  await engine.idle();
+  const [row] = await engine.db.select().from(questions).where(eq(questions.id, q.id));
+  expect(row!.deliveredAt).not.toBeNull();
+  // Given once: as the tool call's result, or as words after the resume; never answered "not answered" and dropped.
+  const items = model.inputs.at(-1)!.items;
+  const given = items.filter((i) => (i.role === "tool" && i.result.includes(text)) || (i.role === "user" && i.text.includes(text)));
+  expect(given).toHaveLength(1);
 });
