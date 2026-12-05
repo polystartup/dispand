@@ -209,8 +209,10 @@ test(
             else runner.restart();
             await engine.idle();
           }
-          // A last message, then the link holds: a session runs in the end (an idle chat lost with its runner comes back
-          // at its next input), and it holds what every earlier one was given.
+          // The link holds: what the script sent lands, or nothing is owed with no session live.
+          await settle();
+          // Then a last message: a session runs in the end (an idle chat lost with its runner comes back at its next
+          // input), and it holds what every earlier one was given.
           await engine.sendChat(runId, `m${++sent}`);
           await settle();
           expect(runner.live, "no session runs in the end").toBeDefined();
