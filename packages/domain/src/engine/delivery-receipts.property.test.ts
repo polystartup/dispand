@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { type HarnessEvent, ReceivedInputs, type ServerToRunner } from "@dispand/runner-protocol";
+import { type HarnessEvent, ReceivedInputs, type ServerToRunner, SESSION_NOT_RUNNING } from "@dispand/runner-protocol";
 import fc from "fast-check";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
@@ -31,6 +31,7 @@ class MemoryRunner {
   /** Events not handled by the server yet: kept across a cut (the runner's backlog), lost in a restart. */
   private readonly toServer: [string, HarnessEvent][] = [];
   private seq = 0;
+  private readonly toldNotRunning = new Set<string>();
   readonly lives: Life[] = [];
   private life: Life | undefined;
 
@@ -62,6 +63,11 @@ class MemoryRunner {
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
     const taken = this.inputs.take(id, msg.n, msg.type === "session.start");
     if (taken === "gap") throw new Error(`a gap on the wire: ${msg.n}`);
+    // A session it doesn't hold: "not running", once per connection, as the runner says it (`Sessions.notRunning`).
+    if (taken === "unheld" && !this.toldNotRunning.has(id)) {
+      this.toldNotRunning.add(id);
+      this.toServer.push([id, SESSION_NOT_RUNNING]);
+    }
     if (taken !== "take") return;
     this.toServer.push([id, { type: "received", n: msg.n }]);
     if (msg.type === "session.start") {
@@ -103,6 +109,7 @@ class MemoryRunner {
     while (this.toServer.length) await this.handleEvent();
     const listed = this.inputs.listed();
     this.held = new Map(listed.map((s) => [s.id, s.received]));
+    this.toldNotRunning.clear();
     this.online = true;
     await this.engine.reconcile(this.runnerId, listed);
   }
@@ -182,9 +189,11 @@ test(
               runner.lives.some((life) => gave(life, word) === 1),
               `${word} never given`,
             ).toBe(true);
-          for (let i = 1; i < runner.lives.length; i++)
-            for (const word of words)
-              if (gave(runner.lives[i - 1]!, word)) expect(gave(runner.lives[i]!, word), `${word} not given again after the loss`).toBe(1);
+          // What a lost session was given reaches the last one: in its resume's prompt, or after its start (a start the
+          // server never saw received goes again as it was, and what followed it goes again after it).
+          const last = runner.lives.at(-1)!;
+          for (const life of runner.lives.slice(0, -1))
+            for (const word of words) if (gave(life, word)) expect(gave(last, word), `${word} not given again after the loss`).toBe(1);
           const owed = await context.db
             .select({ id: messages.id })
             .from(messages)
@@ -194,7 +203,15 @@ test(
           await engine.stop();
         }
       }),
-      { numRuns: 60 },
+      // Lost twice, the second session a fresh start the server never saw received; and an idle chat lost with its runner,
+      // recovered by its next message's "not running".
+      {
+        numRuns: 60,
+        examples: [
+          [["message", "frame", "frame", "restart", "reconnect", "frame", "message", "restart", "message"]],
+          [["frame", "reconnect", "restart", "reconnect", "message", "message", "message", "message"]],
+        ],
+      },
     );
   },
 );
