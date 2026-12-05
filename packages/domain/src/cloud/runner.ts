@@ -462,26 +462,37 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       await releaseStepReservations(this.db, [s.stepRunId]);
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
-      await this.locked(s.id, async () => {
-        if (s.lastEvent) await this.deliver(s.id, s.lastEvent, s.seq);
-        if (s.status === "done") return;
+      const woken = await this.locked(s.id, async () => {
+        // An entry woke its loop here while the gate was asked: live as it is, like one driven here
+        // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
+        if (this.driving.has(s.id)) return true;
+        // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
+        const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
+        if (!now) return false;
+        if (now.lastEvent) await this.deliver(s.id, now.lastEvent, now.seq);
+        if (now.status === "done") return false;
         // A call cut by the restart is recorded as such either way: it never runs again by itself.
-        if (s.inFlight) {
-          const call = nextCall(s.items);
-          const items: ChatItem[] =
-            call?.id === s.inFlight.callId ? [...s.items, { role: "tool", callId: call.id, name: call.name, result: TEXTS.restarted, isError: true }] : s.items;
-          await this.emit(
-            s.id,
-            { items, inFlight: null, approvedCall: null },
-            { type: "tool", name: await this.labelOf(s.id, s.inFlight.key), status: "done" },
-          );
-        }
-        if (paused) return;
+        if (now.inFlight) await this.answerCut(s.id, now.items, now.inFlight);
+        if (paused) return false;
         live.push(s.id);
+        return false;
       });
-      if (s.status === "running" && !paused) this.kick(s.id);
+      if (woken) live.push(s.id);
+      else if (s.status === "running" && !paused) this.kick(s.id);
     }
     return live;
+  }
+
+  /**
+   * The call an execution recorded in flight before it ran, answered as cut: that execution is gone
+   * (a restart, another process that drove the session), so the call may have run, and never runs
+   * again by itself. Call it locked.
+   */
+  private async answerCut(id: string, items: ChatItem[], inFlight: { callId: string; key: string }) {
+    const call = nextCall(items);
+    const answered: ChatItem[] =
+      call?.id === inFlight.callId ? [...items, { role: "tool", callId: call.id, name: call.name, result: TEXTS.restarted, isError: true }] : items;
+    await this.emit(id, { items: answered, inFlight: null, approvedCall: null }, { type: "tool", name: await this.labelOf(id, inFlight.key), status: "done" });
   }
 
   /** Runs `work` alone among the session's state changes. */
@@ -883,9 +894,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const done = (text: string, isError: boolean, extra: Patch = {}) =>
       this.emit(id, { items: items(text, isError), ...extra }, { type: "tool", name: label, status: "done" });
     const run = await this.active(id, execution, async (): Promise<string | null> => {
-      // Stopped while this call was being prepared: nothing more is asked, written or run.
-      const [now] = await this.db.select({ status: cloudSessions.status }).from(cloudSessions).where(eq(cloudSessions.id, id));
-      if (now?.status !== "running") return null;
+      // Read at use. Stopped while this call was being prepared: nothing more is asked, written or
+      // run. Answered meanwhile (a recovery settled it): the loop reads the session again.
+      const [now] = await this.db
+        .select({ status: cloudSessions.status, items: cloudSessions.items, inFlight: cloudSessions.inFlight })
+        .from(cloudSessions)
+        .where(eq(cloudSessions.id, id));
+      if (now?.status !== "running" || nextCall(now.items)?.id !== call.id) return null;
+      // Recorded in flight by an execution that is gone (this one writes it only just before it runs):
+      // answered as cut, never run again, whoever woke the session and whether or not a recovery ran first.
+      if (now.inFlight?.callId === call.id) {
+        await this.answerCut(id, now.items, now.inFlight);
+        return null;
+      }
       // Shown once per call: not again when it runs after the owner allowed it.
       if (!approved) await this.emit(id, {}, recordCall ? { type: "record-start", ...recordCall } : { type: "tool", name: label, status: "started" });
       const ask = async (payload: QuestionPayload, askedKey?: string) => {

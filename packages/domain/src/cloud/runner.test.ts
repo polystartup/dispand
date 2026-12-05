@@ -11,6 +11,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
 import { STOPPED } from "../engine/errors.ts";
+import type { PlaceGate } from "../engine/places.ts";
 import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, pendingQuestion, runEnded, whenRun } from "../runners/test-support.ts";
@@ -705,18 +706,41 @@ test("always allow skips the next question for that tool only", async () => {
   expect(lastTool(model.inputs[3]!.items)).toMatchObject({ callId: "c", result: "ran t1:create_repo", isError: false });
 });
 
-test("restart mid tool call does not rerun it", async () => {
+/** A button Job whose cloud session runs `create_repo`, held there (`inFlight`): the process driving it is then taken as gone. */
+async function cutMidCall() {
   const held = fakeTools(true);
   const model = fakeModel(use("GitHub_create_repo", { name: "x" }, "c1"));
   const { context, engine, workflow } = await setup(buttonStep, { client: model.client, tools: held.tools });
   const runId = await engine.startRun(workflow.id);
   const q = await pendingQuestion(engine, runId);
   await engine.answer(q.id, { kind: "permission", decision: "allow" });
+  // Recorded in flight, then called: the row may show it before the tool is reached.
   await vi.waitFor(async () => {
     const [s] = await engine.db.select().from(cloudSessions);
     if (!s?.inFlight) throw new Error("not in flight yet");
+    expect(held.calls).toHaveLength(1);
   });
-  expect(held.calls).toHaveLength(1);
+  const [s] = await context.db.select().from(cloudSessions);
+  const session = async () => (await context.db.select().from(cloudSessions).where(eq(cloudSessions.id, s!.id)))[0]!;
+  return { context, engine, runId, held, sessionId: s!.id, session };
+}
+
+/** A gate that holds a recovery between its claim and its settle: `asked` once it holds it, `claim()` lets it go on. */
+function recoveryHeld() {
+  let claim!: () => void;
+  const holding = new Promise<boolean>((resolve) => (claim = () => resolve(true)));
+  let reached!: () => void;
+  const asked = new Promise<void>((resolve) => (reached = resolve));
+  const gate: PlaceGate = {
+    admits: () => true,
+    drives: (work) => (work === "recover" ? (reached(), holding) : true),
+    carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+  };
+  return { gate, asked, claim };
+}
+
+test("restart mid tool call does not rerun it", async () => {
+  const { context, runId, held } = await cutMidCall();
 
   // Dispand restarts: a new engine and cloud runner over the same database.
   const after = fakeModel(say("I'll check whether it exists."));
@@ -730,17 +754,72 @@ test("restart mid tool call does not rerun it", async () => {
   expect(lastTool(after.inputs[0]!.items)).toEqual({ role: "tool", callId: "c1", name: "GitHub_create_repo", result: TEXTS.restarted, isError: true });
 });
 
+const toolResults = (items: ChatItem[], callId: string) => items.filter((i) => i.role === "tool" && i.callId === callId);
+
+test("a loop woken on a session whose call was cut elsewhere answers it as cut, without a recovery first", async () => {
+  const { context, sessionId, session } = await cutMidCall();
+  // Another process takes the session's next entry before any recovery: a message wakes its loop there.
+  const after = fakeModel(say("I'll check whether it exists."));
+  const fresh = fakeTools();
+  const elsewhere = new CloudRunner(context.db, context.secrets, { client: after.client, tools: fresh.tools });
+  onTestFinished(() => elsewhere.close());
+  expect(await elsewhere.send(sessionId, "Go on.")).toBe(true);
+  // A button Job's session ends with its turn.
+  await vi.waitFor(async () => expect((await session()).status).toBe("done"));
+  expect(fresh.calls).toEqual([]);
+  expect(lastTool(after.inputs[0]!.items)).toEqual({ role: "tool", callId: "c1", name: "GitHub_create_repo", result: TEXTS.restarted, isError: true });
+  expect((await session()).inFlight).toBeNull();
+});
+
+test("a recovery that takes over after a woken loop answered the cut call adds nothing to it", async () => {
+  const { context, sessionId, session } = await cutMidCall();
+  // The gate holds the recovery between its claim and its settle, while a message wakes the session's loop.
+  const { gate, asked, claim } = recoveryHeld();
+  const after = fakeModel(say("I'll check whether it exists."));
+  const fresh = fakeTools();
+  const elsewhere = new CloudRunner(context.db, context.secrets, { client: after.client, tools: fresh.tools, gate });
+  onTestFinished(() => elsewhere.close());
+  const recovered = elsewhere.recover();
+  await asked;
+  expect(await elsewhere.send(sessionId, "Go on.")).toBe(true);
+  // A button Job's session ends with its turn.
+  await vi.waitFor(async () => expect((await session()).status).toBe("done"));
+  const settled = await session();
+  claim();
+  await recovered;
+  // One answer for the cut call, and the turn after it as the loop left it.
+  expect(fresh.calls).toEqual([]);
+  expect(toolResults((await session()).items, "c1")).toEqual([
+    { role: "tool", callId: "c1", name: "GitHub_create_repo", result: TEXTS.restarted, isError: true },
+  ]);
+  expect((await session()).items).toEqual(settled.items);
+  expect(after.inputs).toHaveLength(1);
+});
+
+test("a recovery held at its gate while a woken loop runs its next call leaves that call alone", async () => {
+  const { context, sessionId, session } = await cutMidCall();
+  const { gate, asked, claim } = recoveryHeld();
+  // After the cut call, the model makes another, which runs without asking and holds.
+  const after = fakeModel(use("GitHub_create_repo", { name: "y" }, "c2"), say("Created."));
+  const fresh = fakeTools(true);
+  await fresh.tools.allowAlways!(sessionId, "t1:create_repo");
+  const elsewhere = new CloudRunner(context.db, context.secrets, { client: after.client, tools: fresh.tools, gate });
+  onTestFinished(() => elsewhere.close());
+  const recovered = elsewhere.recover();
+  await asked;
+  expect(await elsewhere.send(sessionId, "Go on.")).toBe(true);
+  await vi.waitFor(async () => expect((await session()).inFlight?.callId).toBe("c2"));
+  claim();
+  // Driven here by then: live, and its call in flight is its own, not a cut one.
+  expect(await recovered).toEqual([sessionId]);
+  const now = await session();
+  expect(now.inFlight?.callId).toBe("c2");
+  expect(toolResults(now.items, "c2")).toEqual([]);
+  expect(fresh.calls).toEqual([["t1:create_repo", { name: "y" }]]);
+});
+
 test("on boot, a cloud turn of a root paused at a checkpoint isn't run again until the root goes on", async () => {
-  const held = fakeTools(true);
-  const model = fakeModel(use("GitHub_create_repo", { name: "x" }, "c1"));
-  const { context, engine, workflow } = await setup(buttonStep, { client: model.client, tools: held.tools });
-  const runId = await engine.startRun(workflow.id);
-  const q = await pendingQuestion(engine, runId);
-  await engine.answer(q.id, { kind: "permission", decision: "allow" });
-  await vi.waitFor(async () => {
-    const [s] = await engine.db.select().from(cloudSessions);
-    if (!s?.inFlight) throw new Error("not in flight yet");
-  });
+  const { context, engine, runId } = await cutMidCall();
   // Its root is paused at a checkpoint when Dispand restarts.
   await engine.db.insert(roots).values({ id: "root_1", workspaceId: context.workspaceId, ownerId: context.ownerId, kind: "user", state: "paused" });
   await engine.db.update(runs).set({ rootId: "root_1" }).where(eq(runs.id, runId));
