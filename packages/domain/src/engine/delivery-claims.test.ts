@@ -182,14 +182,14 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.startAgain",
-    "await this.db.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));",
+    "await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));",
     1,
     "answers, as words",
   ],
   [
     ENGINE,
     "Engine.startAgain",
-    "await this.db.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));",
+    "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));",
     1,
     "chat messages",
   ],

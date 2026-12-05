@@ -3456,16 +3456,17 @@ export class Engine {
       // What a check made longer since no longer fits: owed again, to follow the start.
       // Received by a lost session or not, it is owed again, numbered anew after the start (as `resumeClaimed`'s overflow).
       const later = [...built.laterAnswers.map((q) => q.id), ...built.laterMessages.map((m) => m.id)];
-      if (later.length) {
-        await this.db.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));
-        await this.db.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));
-        // A Codex input this start no longer carries isn't its turn's: the turn's start must not mark it delivered.
-        if (step.codexInputId && later.includes(step.codexInputId))
-          await this.db
-            .update(stepRuns)
-            .set({ codexInputId: null })
-            .where(and(eq(stepRuns.id, step.id), eq(stepRuns.codexInputId, step.codexInputId)));
-      }
+      if (later.length)
+        await this.db.transaction(async (tx) => {
+          await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));
+          await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));
+          // A Codex input this start no longer carries isn't its turn's: the turn's start must not mark it delivered.
+          if (step.codexInputId && later.includes(step.codexInputId))
+            await tx
+              .update(stepRuns)
+              .set({ codexInputId: null })
+              .where(and(eq(stepRuns.id, step.id), eq(stepRuns.codexInputId, step.codexInputId)));
+        });
       start = { ...start, prompt: built.prompt, ...(step.cliSessionId ? { resumeCliSessionId: step.cliSessionId } : {}) };
     }
     if (start.resumeCliSessionId) return start;
