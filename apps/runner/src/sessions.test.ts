@@ -3,7 +3,7 @@ import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
+import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
@@ -914,6 +914,10 @@ test("from a lost connection until the reconnect's grants arrive, a live session
   expect(await use()).toMatchObject({ behavior: "allow" });
   // Lost, then back: refused until the catch-up sends its grants again.
   sessions.disconnected();
+  expect(await use()).toEqual({ behavior: "deny", message: TOOL_UNCONFIRMED });
+  // Another start of the same session, refused as already running, leaves its grants unconfirmed.
+  await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), mcpServers: [mail] } });
+  expect(events.at(-1)).toEqual(["ses_1", SESSION_ALREADY_RUNNING]);
   expect(await use()).toEqual({ behavior: "deny", message: TOOL_UNCONFIRMED });
   sessions.connected();
   expect(await use()).toEqual({ behavior: "deny", message: TOOL_UNCONFIRMED });
