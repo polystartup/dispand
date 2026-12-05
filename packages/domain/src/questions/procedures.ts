@@ -14,6 +14,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
+import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
@@ -458,6 +459,8 @@ const letGoOn = managerProcedure
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
+      // The budget time zone's lock first, shared: a limit's change takes it exclusively (`changing`), so none commits between this read and this write.
+      await lockedZone(tx, workspaceId);
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
       // never lowers a limit raised since it was shown.
       const asked = new Set(input.runIds);

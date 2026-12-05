@@ -717,22 +717,13 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
 }
 
 /**
- * `subject`'s row of its current period under `budget`, made when missing and locked until the
- * transaction ends. A budget's change takes it under its budget before and after it, and a top-up
- * under the budget it read (`topUp`), so the two never interleave: a top-up waiting on it reads the
- * budget the change set.
- */
-export async function lockPeriod(tx: Tx, workspaceId: string, subject: Exclude<Subject, { scope: "stem" }>, budget: Budget, now = new Date()) {
-  return periodState(tx, workspaceId, { ...subject, budget }, { zone: await lockedZone(tx, workspaceId), now, lock: true });
-}
-
-/**
  * A budget a person just set, against what its period spent at this write. At or below it, they
  * decided its work pauses, as their `budget.set` records, so its reach is claimed now on its row and
  * opens no item. Above it, its period's reach is let go, so its next reach opens an item.
  */
 export async function claimDecided(tx: Tx, workspaceId: string, subject: Exclude<Subject, { scope: "stem" }>, budget: Budget, now = new Date()) {
-  const state = await lockPeriod(tx, workspaceId, subject, budget, now);
+  // No row yet: nothing spent this period, nothing to claim, but under a $0 budget, whose row is made to be claimed.
+  const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone: await lockedZone(tx, workspaceId), now, lock: budget.cents === 0 });
   if (state.id === null) return;
   if (state.settledMicros < state.limitMicros) {
     // Room now, at this write: its period may be told reached again; an item still open from before
@@ -753,9 +744,9 @@ export async function claimDecided(tx: Tx, workspaceId: string, subject: Exclude
  * Tops up `subject`'s budget for its current period only, by `of.cents`, as manager `at.by`, bound
  * to what the manager saw (`of`): from an item, only while that item is still open on this period's
  * row (never a period it wasn't about, nor twice); from a form, only while the budget is still the
- * period kind and amount it showed, in the period it showed. Both are checked under the period row's
- * lock, which a budget's change takes too (`lockPeriod`), with the clock read again: never across a
- * budget change or a reset. Its item, if open, closes as topped up, and `budget.answered` records it. Its period may then be told reached
+ * period kind and amount it showed, in the period it showed. Both are checked under the budget time
+ * zone's lock, which a spending setting's change takes exclusively, with the clock read again once
+ * its locks are held: never across a budget change or a reset. Its item, if open, closes as topped up, and `budget.answered` records it. Its period may then be told reached
  * again (`rearm`): a top-up too small for what it holds opens a new item. `noBudget` when none is in
  * force, `notPending` when the item was answered or is another period's, `changed` when the budget
  * isn't what the form showed. The caller releases what it held (`Engine.budgetChanged`).
@@ -768,14 +759,16 @@ export async function topUp(
   of: { cents: number } & ({ questionId: string } | { seen: Budget & { end: Date } }),
   clock: () => Date = () => new Date(),
 ): Promise<"done" | "noBudget" | "notPending" | "changed"> {
+  // The budget time zone's lock first, shared: a spending setting's change takes it exclusively (`changing`), so none commits
+  // between this read of the budget and this write.
+  const zone = await lockedZone(tx, at.workspaceId);
   const budget = await budgetOf(tx, at.workspaceId, subject);
   if (!budget) return "noBudget";
-  const state = await lockPeriod(tx, at.workspaceId, subject, budget, clock());
-  // Checked under the period row's lock, which a budget's change takes too: the budget as set now, and the period still running.
-  const current = await budgetOf(tx, at.workspaceId, subject);
-  if (current?.period !== budget.period || current.cents !== budget.cents || clock() >= state.end) return "changed";
+  const state = await periodState(tx, at.workspaceId, { ...subject, budget }, { zone, now: clock(), lock: true });
   if ("seen" in of && (of.seen.period !== budget.period || of.seen.cents !== budget.cents || of.seen.end.getTime() !== state.end.getTime())) return "changed";
   const [item] = (await pendingOf(tx, at.workspaceId, "reached", eq(questions.spendingId, state.id!)).for("update")).filter(isNotice);
+  // The clock again once its locks are held: a top-up that waited past a reset is refused.
+  if (clock() >= state.end) return "changed";
   // From its item: only while it is open on this period, and about the budget as it is (not one raised since).
   if ("questionId" in of && (item?.id !== of.questionId || (item.payload as ReachedPayload).budgetCents < budget.cents)) return "notPending";
   await tx
@@ -805,8 +798,10 @@ export async function muteNotice(tx: Tx, workspaceId: string, questionId: string
   if (p.notice !== "reached" || (p.scope !== "agent" && p.scope !== "trigger")) return "notMutable";
   const subject = await subjectOf(tx, q);
   if (!(await mayAnswer(tx, workspaceId, subject, userId))) return "none";
-  // The month of the item's own period, not of the click: last month's item, answered after its reset, mutes nothing new.
-  const { end } = await periodOf(tx, "month", zone, new Date(p.start));
+  // The month of the item's own period, as its row has it now (a time-zone change moves it), not of the click: last month's item,
+  // answered after its reset, mutes nothing new.
+  const [row] = await tx.select({ start: spending.periodStart }).from(spending).where(eq(spending.id, q.spendingId!));
+  const { end } = await periodOf(tx, "month", zone, row?.start ?? new Date(p.start));
   await close(tx, q.id, { kind: "notice", action: "muted", until: end.toISOString() }, { type: "user", userId });
   await recordAudit(tx, answered(workspaceId, subject, p.period, userId, { answer: "muted" }));
   return "done";
