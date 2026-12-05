@@ -192,6 +192,24 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
   expect(calls).toHaveLength(2);
 });
 
+test("a revoked runner stops every CLI, those after one whose end can't be recorded too", async () => {
+  const { sessions, events, calls } = await hangingSessions();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
+  await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(2));
+  // The first session's end can't be written (a full disk).
+  const internals = sessions as unknown as { emit: (id: string, e: HarnessEvent) => void };
+  const record = internals.emit;
+  internals.emit = (id, e) => {
+    if (id === "ses_1" && e.type === "error") throw new Error("no space left on device");
+    record(id, e);
+  };
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  sessions.disconnected(true);
+  expect(calls.map((o) => o.abortController!.signal.aborted)).toEqual([true, true]);
+  expect(events).toContainEqual(["ses_2", { type: "error", message: RUNNER_REVOKED }]);
+});
+
 test("a start queued behind its session's earlier work when the runner is revoked never launches", async () => {
   const { sessions, events, calls } = await hangingSessions();
   // Earlier work of the same session (an attachment still fetched, say) holds its queue.

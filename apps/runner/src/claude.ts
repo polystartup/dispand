@@ -1117,12 +1117,16 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
 
   /** The session's last event: queued turns are dropped, the CLI stops, later events are dropped. */
   function finish(event: HarnessEvent) {
-    emit(event);
-    state.finished = true;
-    input.drop();
-    state.turnAbort.abort();
-    // Ends the CLI itself: messages it already took in never run.
-    queryAbort.abort();
+    try {
+      emit(event);
+    } finally {
+      // Stopped even when the event can't be written (a full disk), as Codex is.
+      state.finished = true;
+      input.drop();
+      state.turnAbort.abort();
+      // Ends the CLI itself: messages it already took in never run.
+      queryAbort.abort();
+    }
   }
 
   const messages = claudeMessages({
