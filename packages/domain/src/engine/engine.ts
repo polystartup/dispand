@@ -4383,25 +4383,31 @@ export class Engine {
    */
   private async launch(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, asked = false) {
     if (!asked && this.gate && !(await this.admits("launch", step))) return;
+    let handed!: () => void;
+    const decided = new Promise<void>((resolve) => (handed = resolve));
+    // What its caller checked may have changed while it waited for its turn: checked again there.
     const turn = this.inTurn(start.sessionId, async () => {
       const now = await this.still(step);
       // Held since it was read (its root paused, its slot given back: `reconcile`): it goes once handed a slot.
       if (!now || now.pendingAction || !holdsSlot(now)) return;
-      // Its root paused at a checkpoint while it waited for its turn: the slot goes back, the start waits on.
+      // Its root paused at a checkpoint: the slot goes back, the start waits on.
       if (!(await rootGoing(this.db, now.runId, this.refused, now.id))) return this.holdNow(now.id, { kind: "start" });
-      await this.launchHere(harness, start, now, written);
+      if (await this.refusedForScope(now)) return;
+      await this.launchHere(harness, start, now, written, undefined, handed);
     });
-    // A runner's start waits on its runner's connection, which no caller (the scheduler's tick among them) waits
-    // for. A cloud one is awaited: at boot, its record lands before the cloud runner's recovery reads.
+    // A cloud start is awaited: at boot, its record lands before the cloud runner's recovery reads. A runner's
+    // until it is decided and handed to its adapter, never for its write: a runner that stops reading would hold
+    // its caller (the scheduler's tick among them) up to the write deadline. A failure before then rejects there.
     if (isCloud(harness)) return turn;
-    this.keep(turn.catch((err: unknown) => logError("session start failed", err, { ref: step.id })));
+    this.keep(turn.catch(() => undefined));
+    await Promise.race([decided, turn]);
   }
 
   /**
    * `launch` in the session's write turn, on `step` as read there; a resume's start (`renumber`) comes from
    * `resumeHere`. Its grant is issued here, after every check: one per start that goes.
    */
-  private async launchHere(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, renumber?: Renumber) {
+  private async launchHere(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, renumber?: Renumber, handed?: () => void) {
     // A runner session's start numbered and never received: on its runner's connection already, nothing more
     // (no grant, no write; its receipt is on its way); otherwise it goes again under its number, as it was.
     if (!renumber && step.startInput !== null && !step.startDeliveredAt) {
@@ -4430,7 +4436,7 @@ export class Engine {
       await this.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
       return;
     }
-    await this.dispatch(harness, sent, step, issued?.grant, { written, renumber });
+    await this.dispatch(harness, sent, step, issued?.grant, { written, renumber, handed });
   }
 
   /**
@@ -4661,7 +4667,7 @@ export class Engine {
     start: StartParams,
     step: StepRow,
     grant: Grant | undefined,
-    { written, renumber }: { written?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined },
+    { written, renumber, handed }: { written?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined; handed?: (() => void) | undefined },
   ): Promise<void> {
     // How the start ended, once it has: delivered, waiting for its runner, refused, or failed.
     const outcome = (result: string) => counts.counter("dispand.sessions.started").add(1, { "dispand.harness.kind": harness.kind, "dispand.result": result });
@@ -4677,7 +4683,9 @@ export class Engine {
       return;
     }
     try {
-      const on = await this.adapter.start(harness, start, grant, renumber);
+      const starting = this.adapter.start(harness, start, grant, renumber);
+      handed?.();
+      const on = await starting;
       // Not to go at all (its step stopped, or another resume numbered its session since), or not written.
       if (on === null) return outcome("stopped");
       if (!on) return outcome("offline");

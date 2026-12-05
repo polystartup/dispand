@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { messages, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { messages, questions, roots, runners, runs, stepRuns } from "../db/schema.ts";
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { answerText, RESUME_PROMPT } from "./answers.ts";
@@ -559,7 +559,10 @@ test("a replacement's start numbered and never written waits while its root is p
 
 // A start never written (its runner was away), decided by the holder's pass while its session's write turn is
 // busy: `hold` runs while the start waits for its turn. None of these starts may be written once its turn comes.
-async function queuedStart(hold: (s: Awaited<ReturnType<typeof startedJob>>, rootId: string) => Promise<void>) {
+async function queuedStart(
+  hold: (s: Awaited<ReturnType<typeof startedJob>>, rootId: string) => Promise<void>,
+  after: Record<string, unknown> = { pendingAction: { kind: "start" }, working: false },
+) {
   const s = await startedJob();
   await s.context.db.update(stepRuns).set({ startDeliveredAt: null, startInput: null }).where(eq(stepRuns.id, s.stepId));
   const [run] = await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, s.runId));
@@ -579,8 +582,14 @@ async function queuedStart(hold: (s: Awaited<ReturnType<typeof startedJob>>, roo
   await s.context.engine.idle();
   await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.start"), 1000);
   expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
-  expect(await s.row()).toMatchObject({ pendingAction: { kind: "start" }, working: false });
+  expect(await s.row()).toMatchObject(after);
 }
+
+test("a start waiting for its session's write turn while its runner leaves its run's reach fails its step there, never written", async () => {
+  await queuedStart(async (s) => void (await s.context.db.update(runners).set({ revokedAt: new Date() }).where(eq(runners.id, s.runnerId))), {
+    status: "failed",
+  });
+});
 
 test("a start waiting for its session's write turn while its root pauses is held there, never written", async () => {
   await queuedStart(async (s, rootId) => void (await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId))));
@@ -593,18 +602,26 @@ test("a start waiting for its session's write turn while its step is held is nev
   });
 });
 
-test("a runner's start a slot hand-over decides doesn't hold its caller up behind its session's write turn, and goes once the turn is free", async () => {
+test("a runner's start a slot hand-over decides doesn't hold its caller up while its write waits, and goes once the write leaves", async () => {
   const s = await startedJob();
   await s.context.db
     .update(stepRuns)
     .set({ startDeliveredAt: null, startInput: null, pendingAction: { kind: "start" } })
     .where(eq(stepRuns.id, s.stepId));
-  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  // A write its runner doesn't read holds the session's turn (until the connection's write deadline).
+  // Its runner doesn't read: a write to it waits (until the connection's write deadline).
+  const hub = s.context.hub as unknown as { write: (...args: unknown[]) => Promise<void> };
+  const write = hub.write.bind(hub);
   let free!: () => void;
-  void steps.inTurn!.call(s.context.engine, s.sessionId, () => new Promise<void>((resolve) => (free = resolve)));
+  const freed = new Promise<void>((resolve) => (free = resolve));
+  vi.spyOn(hub, "write").mockImplementation(async (...args: unknown[]) => {
+    await freed;
+    return write(...args);
+  });
   const mark = s.machine.seen.length;
+  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   await steps.handOver!.call(s.context.engine, s.stepId);
+  // Decided and handed to the runner's connection: numbered there, its frame not out yet.
+  await waitFor(async () => expect((await s.row()).startInput).not.toBeNull());
   expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
   free();
   await waitFor(() => expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toHaveLength(1));
