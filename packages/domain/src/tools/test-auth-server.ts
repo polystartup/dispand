@@ -27,6 +27,8 @@ type Options = {
   refusesLaterRefreshesWith?: string;
   /** Runs before the token endpoint answers (to change things while an exchange is under way). */
   beforeToken?: () => Promise<void>;
+  /** Fields of its metadata it says otherwise (an endpoint somewhere else). */
+  advertises?: Record<string, string>;
 };
 
 /** One request to the token endpoint, as the form it posted (and the Authorization header). */
@@ -108,6 +110,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
           ...(options.metadataDocuments ? { client_id_metadata_document_supported: true } : {}),
+          ...options.advertises,
         });
       }
       if (url.pathname === "/authorize") {

@@ -7,6 +7,7 @@ import type {
   StoredOAuthClientInformation,
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
+import { isLoopback } from "../harnesses/model.ts";
 import { ToolError } from "./errors.ts";
 import { countOAuth } from "./oauth-store.ts";
 
@@ -129,6 +130,20 @@ export function clientMetadata(appUrl: string): OAuthClientMetadata & { redirect
     response_types: ["code"],
     token_endpoint_auth_method: "none",
   };
+}
+
+/**
+ * Whether an address of a sign-in may be used: https, or plain http to this machine, as for a
+ * tool's URL with credentials; elsewhere an observer could read or change what goes there. The
+ * flow's requests check it in `httpsOnly`; the authorization endpoint, where the browser goes
+ * instead (the owner's sign-in page), in `redirectToAuthorization`.
+ */
+export const secureAddress = (url: URL) => url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url));
+
+/** The authorization URL the browser is sent to, refused unless it is a secure address. */
+function authorizationUrl(url: URL): URL {
+  if (!secureAddress(url)) throw new ToolError("tools.fail.notHttps", { host: url.host });
+  return new URL(url);
 }
 
 /** The issuer of the tokens saved last, or the one an SDK call names. */
@@ -258,7 +273,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
     async redirectToAuthorization(url) {
       release();
       if (mode.kind === "authorize") {
-        flow.url = new URL(url);
+        flow.url = authorizationUrl(url);
         for (const [name, value] of Object.entries(request?.params ?? {})) flow.url.searchParams.set(name, value);
         return;
       }

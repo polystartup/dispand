@@ -9,8 +9,8 @@ import { InstalledTools } from "./executor.ts";
 import { createMcpConnector, httpsOnly } from "./mcp.ts";
 import { finishToolAuthorization, handleToolOAuthCallback } from "./oauth.ts";
 import { refreshTurns } from "./oauth-provider.ts";
-import { openState } from "./oauth-store.ts";
-import { startFakeAuthServer, startRecorder } from "./test-auth-server.ts";
+import { openState, sealState } from "./oauth-store.ts";
+import { startFakeAuthServer, startRecorder, type FakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 import { stored as keyed } from "../messages/index.ts";
 
@@ -518,6 +518,87 @@ test("an OAuth connection's requests are https only, but to this machine", async
   await guarded("http://127.0.0.1:8080/token");
   await guarded("http://localhost/token");
   expect(reached).toEqual(["https://auth.example.com/token", "http://127.0.0.1:8080/token", "http://localhost/token"]);
+});
+
+/** An address a sign-in's server names in plain http, elsewhere than this machine. */
+const PLAIN = "http://auth.example.test";
+
+/** The owner's context, with a connector that records the address of every request it makes. */
+async function recording() {
+  const reached: string[] = [];
+  const record = ((input: string | URL | Request, init?: RequestInit) => {
+    reached.push(input instanceof Request ? input.url : String(input));
+    return fetch(input, init);
+  }) as typeof fetch;
+  return { ctx: { ...(await ownerContext()), tools: createMcpConnector({ appUrl: APP, fetch: record }) }, reached };
+}
+
+type Flow = { ctx: Ctx; toolId: string; as: FakeAuthServer };
+
+/** Connect stops at once: no flow is recorded, and the browser is sent nowhere. */
+async function refusedAtAuthorize({ ctx, toolId }: Flow) {
+  await expect(call(router.tools.authorize, { id: toolId }, { context: ctx })).rejects.toThrow(/https/);
+  expect((await row(ctx, toolId)).oauthStateHash).toBeNull();
+}
+
+/** The callback exchanges no code: the tool stays to connect, with no token. */
+async function refusedAtExchange({ ctx, toolId, as }: Flow) {
+  const { url } = await call(router.tools.authorize, { id: toolId }, { context: ctx });
+  expect(await finishToolAuthorization(ctx, ctx.ownerId, await signIn(url))).toEqual({ toolId, ok: false });
+  expect(as.tokenRequests).toEqual([]);
+  const stored = await row(ctx, toolId);
+  expect(stored.oauthStatus).toBe("authorize");
+  expect(Object.values(openState(ctx.secrets, toolId, stored.oauthSealed).issuers).some((issuer) => issuer.tokens)).toBe(false);
+}
+
+/** A discovery saved at sign-in that names a plain-http token endpoint now: the call's refresh never goes there. */
+async function refusedAtRefresh({ ctx, toolId, as }: Flow) {
+  await connect(ctx, toolId);
+  const state = openState(ctx.secrets, toolId, (await row(ctx, toolId)).oauthSealed);
+  state.discovery!.authorizationServerMetadata!.token_endpoint = `${PLAIN}/token`;
+  await ctx.db
+    .update(tools)
+    .set(sealState(ctx.secrets, toolId, state))
+    .where(eq(tools.id, toolId));
+  as.expireAccessTokens();
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  expect(await installed.call(await row(ctx, toolId), "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+  expect(as.tokenRequests.map((r) => r.form.grant_type)).toEqual(["authorization_code"]);
+}
+
+type PlainUse = { use: string; options: Parameters<typeof servers>[0]; plainServer?: boolean; refused: (flow: Flow) => Promise<void> };
+
+test.each<PlainUse>([
+  { use: "the authorization server's metadata", options: { metadataDocuments: true }, plainServer: true, refused: refusedAtAuthorize },
+  {
+    use: "the authorization endpoint, where the browser goes",
+    options: { metadataDocuments: true, advertises: { authorization_endpoint: `${PLAIN}/authorize` } },
+    refused: refusedAtAuthorize,
+  },
+  {
+    use: "an authorization endpoint of another scheme",
+    options: { metadataDocuments: true, advertises: { authorization_endpoint: "ftp://auth.example.test/authorize" } },
+    refused: refusedAtAuthorize,
+  },
+  {
+    use: "the registration endpoint",
+    options: { registration: true, advertises: { registration_endpoint: `${PLAIN}/register` } },
+    refused: refusedAtAuthorize,
+  },
+  {
+    use: "the token endpoint, for the code",
+    options: { metadataDocuments: true, advertises: { token_endpoint: `${PLAIN}/token` } },
+    refused: refusedAtExchange,
+  },
+  { use: "the token endpoint, for a refresh", options: { metadataDocuments: true }, refused: refusedAtRefresh },
+])("$use, named plain http by its server, is refused before anything reaches it", async ({ options, plainServer, refused }) => {
+  const { as, mcp, protection } = await servers(options);
+  if (plainServer) protection.authorizationServer = PLAIN;
+  const { ctx, reached } = await recording();
+  const tool = await oauthTool(ctx, mcp.url);
+  await refused({ ctx, toolId: tool.id, as });
+  expect(reached.length).toBeGreaterThan(0);
+  expect(reached.filter((url) => new URL(url).hostname === "auth.example.test")).toEqual([]);
 });
 
 test("a call cancelled while it waits for another's refresh gives its turn back, and the tool's next refresh still runs", async () => {

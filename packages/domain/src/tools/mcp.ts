@@ -20,7 +20,7 @@ import { ToolError } from "./errors.ts";
 import { storedText } from "../messages/index.ts";
 import { BlockedAddressError } from "./network.ts";
 import type { ToolTransport } from "../db/schema.ts";
-import { createOAuthProvider, stateSecrets, type OAuthMode, type OAuthRequest, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
+import { createOAuthProvider, secureAddress, stateSecrets, type OAuthMode, type OAuthRequest, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
 
 export { ToolError } from "./errors.ts";
 
@@ -279,9 +279,6 @@ export function bareTokenErrors(inner: typeof fetch): typeof fetch {
   };
 }
 
-/** Loopback hosts, where plain http stays on this machine. */
-const loopback = (url: URL) => url.hostname === "localhost" || url.hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(url.hostname);
-
 /**
  * An OAuth connection's fetch refuses plain http but to this machine, before connecting: the
  * server names the addresses of its flow (metadata, registration, token), and an observer could
@@ -290,7 +287,7 @@ const loopback = (url: URL) => url.hostname === "localhost" || url.hostname === 
 export function httpsOnly(inner: typeof fetch): typeof fetch {
   return (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.protocol !== "https:" && !loopback(url)) return Promise.reject(new ToolError("tools.fail.notHttps", { host: url.host }));
+    if (!secureAddress(url)) return Promise.reject(new ToolError("tools.fail.notHttps", { host: url.host }));
     return inner(input, init);
   };
 }
@@ -344,7 +341,9 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
     } catch (error) {
       const started = oauth.started();
       if (started) return started;
-      if (oauth.needsClient()) throw new ToolError("tools.fail.needsClient", { host: new URL(target.url).host });
+      // A registration endpoint refused as plain http is no missing client: the refusal says so.
+      const plain = error instanceof ToolError && error.say.key === "tools.fail.notHttps";
+      if (oauth.needsClient() && !plain) throw new ToolError("tools.fail.needsClient", { host: new URL(target.url).host });
       throw error;
     }
   }
