@@ -128,8 +128,10 @@ test("while its grants may be outdated, a call is refused unless Dispand decides
   expect(tools.check(call("mcp__job_tools__lookup"))).toEqual({ deny: TOOL_UNCONFIRMED });
   expect(tools.check(call("mcp__mail__send"))).toEqual({ deny: TOOL_UNCONFIRMED });
   expect(await tools.decide(call("mcp__mail__read"), owner(allow()).ask)).toEqual({ allow: false, message: TOOL_UNCONFIRMED });
-  // Dispand's own Job server authorizes each call itself; a disabled action stays disabled.
+  // What those grants don't decide goes on as before: Dispand's own Job server, which authorizes each
+  // call itself, and another server's tool (Dispand's in-process ones), asked about.
   expect(tools.check(call("mcp__job__propose"))).toBe("allow");
+  expect(tools.check(call("mcp__dispand__request_approval"))).toBe("ask");
   expect(tools.check(call("mcp__mail__purge"))).toEqual({ deny: TOOL_DISABLED });
   // Asked while the grants were current, answered once they may not be: refused all the same.
   current = true;

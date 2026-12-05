@@ -27,8 +27,9 @@ export type ToolPolicyOptions = {
   serverDirs?: Record<string, string>;
   /**
    * Whether the session's grants are current, read at each call: false from a lost connection to
-   * Dispand until the reconnect's catch-up narrows them (`Sessions.disconnected`). Meanwhile a call is
-   * refused, unless Dispand decides it itself at the call (its Job server).
+   * Dispand until the reconnect's catch-up narrows them (`Sessions.disconnected`). Meanwhile a call to
+   * one of the agent's servers, which those grants decide, is refused; Dispand's own tools (its Job
+   * server, decided by Dispand at the call, and its in-process ones) and other servers' don't use them.
    */
   current?: () => boolean;
 };
@@ -62,12 +63,11 @@ export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: Too
   /** The decision as far as it needs no question: "ask" when only the owner can say. */
   function check(call: ToolCall): "allow" | "ask" | { deny: string } {
     if (denied.blocks(call.name)) return { deny: TOOL_DISABLED };
-    const own = options.jobServer !== undefined && serverOf(call) === options.jobServer;
-    if (!own && options.current?.() === false) return { deny: TOOL_UNCONFIRMED };
     const server = agentServer(call);
+    if (server !== undefined && options.current?.() === false) return { deny: TOOL_UNCONFIRMED };
     if (server !== undefined && server !== JOB_TOOLS_SERVER && !runnerArgumentsAllowed(call.input, options.forbidden, options.serverDirs?.[server]))
       return { deny: PROTECTED_DENIAL };
-    if (own || preApproved(call)) return "allow";
+    if ((options.jobServer !== undefined && serverOf(call) === options.jobServer) || preApproved(call)) return "allow";
     return options.bypass && server === undefined ? "allow" : "ask";
   }
 
@@ -89,7 +89,7 @@ export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: Too
       const answer = await ask(payload, signal);
       // Disabled, or its grants left uncertain by a lost connection, while the owner was answering.
       if (denied.blocks(call.name)) return { allow: false, message: TOOL_DISABLED };
-      if (options.current?.() === false) return { allow: false, message: TOOL_UNCONFIRMED };
+      if (agentServer(call) !== undefined && options.current?.() === false) return { allow: false, message: TOOL_UNCONFIRMED };
       const permission = answer?.kind === "permission" ? answer : null;
       if (permission?.remember && agentTool) {
         if (permission.decision === "deny") denied.names.add(call.name);
