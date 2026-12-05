@@ -483,6 +483,31 @@ test("a frame its runner never reads ends the connection at the write deadline, 
   }
 });
 
+test("a runner that stops reading is disconnected once a write waits past the deadline", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // Its catch-up is over: an input of a session it doesn't hold goes as it is.
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_x")).toBeNull());
+  // The runner stops reading: frames back up in the socket until a write can't leave.
+  (runner.ws as unknown as { _socket: { pause(): void } })._socket.pause();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const text = "x".repeat(150_000);
+    const writes = Array.from({ length: 200 }, (_, i) => context.hub.sendInput(runnerId, { type: "session.send", sessionId: "ses_x", n: i + 1, text }));
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(context.hub.isOnline(runnerId)).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(context.hub.isOnline(runnerId)).toBe(false);
+    // The writes that couldn't leave failed, as on a closed connection.
+    expect(await Promise.all(writes)).toContain("offline");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a write failing mid-reconnect returns false, and the next send on the new connection works", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const first = fakeRunner(url, token);
