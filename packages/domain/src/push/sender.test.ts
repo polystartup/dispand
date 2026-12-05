@@ -173,13 +173,14 @@ test("after signing out, that browser's subscription is gone and it gets no push
 test("three items within the window send one push with count 3, naming the newest", async () => {
   const { context, ask, sent, subscribe, sender } = await setup();
   await subscribe("phone");
+  // The items are written first: the window opens at start, and how long three writes take is no part of it.
+  await ask();
+  await ask();
+  const newest = await ask("approval");
   const s = sender(200);
   s.start();
-  await ask();
   context.engine.questionChanged(context.workspaceId);
-  await ask();
   context.engine.questionChanged(context.workspaceId);
-  const newest = await ask("approval");
   context.engine.questionChanged(context.workspaceId);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.payload).toEqual({ text: rendered("en", "push.approval", { agent: "Drafting", count: 3 }), count: 3, itemId: newest });
