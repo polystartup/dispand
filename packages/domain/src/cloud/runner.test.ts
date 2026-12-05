@@ -5,7 +5,21 @@ import { currentTraceId, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, chatQueue, cloudSessions, harnesses, messages, modelPrices, questions, roots, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import {
+  audit,
+  chatQueue,
+  cloudSessions,
+  harnesses,
+  messages,
+  modelPrices,
+  questions,
+  roots,
+  runs,
+  spending,
+  spendingCalls,
+  spendingReservations,
+  stepRuns,
+} from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
@@ -50,14 +64,19 @@ function fakeTools(hold = false) {
 
 const lastTool = (items: ChatItem[]) => items.findLast((i) => i.role === "tool") as Extract<ChatItem, { role: "tool" }>;
 
-async function cloudChat(model: ReturnType<typeof fakeModel>, tools = fakeTools().tools, reserve?: ConstructorParameters<typeof CloudRunner>[2]["reserve"]) {
+async function cloudChat(
+  model: ReturnType<typeof fakeModel>,
+  tools = fakeTools().tools,
+  reserve?: ConstructorParameters<typeof CloudRunner>[2]["reserve"],
+  gate?: PlaceGate,
+) {
   const empty = (agentId: string): WorkflowDef => {
     const def = chat(agentId);
     return { ...def, trigger: { ...def.trigger, field: { ...def.trigger.field, prompt: "" } } as WorkflowDef["trigger"] };
   };
   const { context, workflow } = await setup(empty, { client: model.client });
   // One runner drives the session, as in the app: the engine's own.
-  const runner = new CloudRunner(context.db, context.secrets, { client: model.client, tools, ...(reserve ? { reserve } : {}) });
+  const runner = new CloudRunner(context.db, context.secrets, { client: model.client, tools, ...(reserve ? { reserve } : {}), ...(gate ? { gate } : {}) });
   const engine = new Engine(context.db, new RoutingAdapter(context.db, new CliHarnessAdapter(context.db, context.hub, context.secrets), runner), runner);
   onTestFinished(() => engine.stop());
   runner.onEvent((sessionId, event, seq) => engine.onCloudEvent(sessionId, event, seq));
@@ -1260,6 +1279,99 @@ test("a call a stop cuts before any usage or text is still counted, estimated fr
   const [row] = await context.db.select().from(spendingCalls);
   expect(row).toMatchObject({ estimated: true, outputTokens: 0 });
   expect(row!.inputTokens).toBeGreaterThan(0);
+});
+
+/** Reservations the gate made for model calls of `stepRunId`, `resv_1`… on each connection; lists those left. */
+async function reserved(context: Awaited<ReturnType<typeof cloudChat>>["context"], stepRunId: string, connections: string[]) {
+  await context.db.insert(spending).values({ id: "sp_1", workspaceId: context.workspaceId, scope: "workspace" });
+  await context.db
+    .insert(spendingReservations)
+    .values(
+      connections.map((connection, i) => ({ id: `resv_${i + 1}`, workspaceId: context.workspaceId, spendingId: "sp_1", stepRunId, connection, micros: 1_000 })),
+    );
+  return () => context.db.select({ id: spendingReservations.id }).from(spendingReservations);
+}
+
+test("a recovery while an interrupted turn's model call is still under way leaves its session alone: its reservation stays, nothing is replayed or woken", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  }, say("Next."));
+  // Hosted: recovery runs while this process serves, and its gate admits this session.
+  const admits: PlaceGate = {
+    admits: () => true,
+    drives: () => true,
+    carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+  };
+  const { runner, sessionId, session, context } = await cloudChat(model, fakeTools().tools, undefined, admits);
+  onTestFinished(() => release());
+  // The cut call's record holds: it stays under way, unrecorded, once the turn's loop has let go.
+  let recorded!: () => void;
+  const recording = new Promise<void>((resolve) => (recorded = resolve));
+  onTestFinished(() => recorded());
+  const internals = runner as unknown as { driving: Map<string, unknown>; record: () => Promise<void>; deliver: () => Promise<void>; kick: () => void };
+  const record = vi.spyOn(internals, "record").mockImplementation(() => recording);
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
+  await vi.waitFor(() => expect(record).toHaveBeenCalled());
+  await vi.waitFor(() => expect(internals.driving.has(sessionId)).toBe(false));
+  const reservations = await reserved(context, (await session()).stepRunId, [runner.connection]);
+  const deliver = vi.spyOn(internals, "deliver");
+  const kick = vi.spyOn(internals, "kick");
+  expect(await runner.recover()).toEqual([sessionId]);
+  expect(await reservations()).toEqual([{ id: "resv_1" }]);
+  expect(deliver).not.toHaveBeenCalled();
+  expect(kick).not.toHaveBeenCalled();
+});
+
+test("a recovery held at its gate while a message starts a model call keeps that call's reservation", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  });
+  const { gate, asked, claim } = recoveryHeld();
+  const { runner, sessionId, session, context } = await cloudChat(model, fakeTools().tools, undefined, gate);
+  onTestFinished(() => release());
+  const recovered = runner.recover();
+  await asked;
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  const reservations = await reserved(context, (await session()).stepRunId, [runner.connection]);
+  claim();
+  expect(await recovered).toEqual([sessionId]);
+  expect(await reservations()).toEqual([{ id: "resv_1" }]);
+});
+
+test("a recovery of a reopened chat's former session, on another process, keeps the reservation of a call its newer session has under way", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  });
+  const { runner, sessionId, session, context } = await cloudChat(model);
+  onTestFinished(() => release());
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  const current = await session();
+  // Left in place on the same step when the chat was reopened.
+  await context.db.insert(cloudSessions).values({ ...current, id: "cs_former", status: "idle", turnId: null, lastEvent: null, inFlight: null });
+  const reservations = await reserved(context, current.stepRunId, [runner.connection]);
+  // Another process takes the former session over; its gate leaves it the newer one this process drives.
+  const gate: PlaceGate = {
+    admits: () => true,
+    drives: (work, id) => work !== "recover" || id === "cs_former",
+    carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+  };
+  const elsewhere = new CloudRunner(context.db, context.secrets, { client: model.client, tools: fakeTools().tools, gate });
+  onTestFinished(() => elsewhere.close());
+  expect(await elsewhere.recover()).toEqual(["cs_former"]);
+  expect(await reservations()).toEqual([{ id: "resv_1" }]);
 });
 
 test("a call stopped while it reserves is neither sent nor counted", async () => {

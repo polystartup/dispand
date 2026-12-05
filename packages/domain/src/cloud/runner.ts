@@ -224,8 +224,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly driving = new Map<string, Promise<void>>();
   private readonly executions = new Map<string, Execution>();
-  /** Model calls under way, until each is recorded: one cut by a stop is recorded after its loop has let go (`close` waits for them). */
-  private readonly calls = new Set<Promise<unknown>>();
+  /**
+   * Model calls under way, each with its session, until each is recorded: one cut by a stop or an
+   * interrupt is recorded after its loop has let go (`close` waits for them, `recover` leaves its session alone).
+   */
+  private readonly calls = new Map<Promise<unknown>, string>();
   private readonly again = new Set<string>();
   /** Set by `close`: no session's loop runs again in this process. */
   private closed = false;
@@ -442,8 +445,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    * On boot, before runners connect: the last event of each open step's session goes to the
    * engine again (dropped if it was handled), a tool call cut by the restart is answered without
    * running it again, and sessions that were working go on. Returns the sessions still open.
-   * A session this process drives already (its loop or a state change under way) is live as it
-   * is, replayed and cut nothing; one the gate refuses is another process's and is left alone.
+   * A session this process drives already (its loop, a state change, or a model call not yet recorded
+   * under way) is live as it is, replayed and cut nothing, its reservations kept; one the gate refuses
+   * is another process's and is left alone.
    */
   async recover(going: (runId: string) => Promise<boolean> = async () => true): Promise<string[]> {
     const rows = await this.db
@@ -453,19 +457,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       .where(liveCloudStep);
     const live: string[] = [];
     for (const { s, runId } of rows) {
-      if (this.driving.has(s.id) || this.locks.has(s.id)) {
+      if (this.driving.has(s.id) || this.locks.has(s.id) || this.calling(s.id)) {
         live.push(s.id);
         continue;
       }
       if (this.gate && !(await this.drives("recover", s.id))) continue;
-      // No call of a session taken over is under way anywhere: what it reserved is given back before it goes on.
-      await releaseStepReservations(this.db, [s.stepRunId]);
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
       const woken = await this.locked(s.id, async () => {
         // An entry woke its loop here while the gate was asked: live as it is, like one driven here
         // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
-        if (this.driving.has(s.id)) return true;
+        if (this.driving.has(s.id) || this.calling(s.id)) return true;
+        // No call of a session taken over is under way anywhere: what it reserved is given back before it goes on.
+        await releaseStepReservations(this.db, s.stepRunId, s.id);
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;
@@ -493,6 +497,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const answered: ChatItem[] =
       call?.id === inFlight.callId ? [...items, { role: "tool", callId: call.id, name: call.name, result: TEXTS.restarted, isError: true }] : items;
     await this.emit(id, { items: answered, inFlight: null, approvedCall: null }, { type: "tool", name: await this.labelOf(id, inFlight.key), status: "done" });
+  }
+
+  /** Whether a model call of the session is under way here, not yet recorded. */
+  private calling(id: string): boolean {
+    return [...this.calls.values()].includes(id);
   }
 
   /** Runs `work` alone among the session's state changes. */
@@ -543,7 +552,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     for (const execution of this.executions.values()) execution.controller.abort();
     // The abort only stops a loop waiting: a state change it had under way (its event, which the
     // engine is handling) holds the session's lock until it is written.
-    while (this.driving.size || this.locks.size || this.calls.size) await Promise.allSettled([...this.driving.values(), ...this.locks.values(), ...this.calls]);
+    while (this.driving.size || this.locks.size || this.calls.size)
+      await Promise.allSettled([...this.driving.values(), ...this.locks.values(), ...this.calls.keys()]);
   }
 
   /** Makes sure the session's loop runs (once). */
@@ -655,7 +665,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         }
       }
     })();
-    this.calls.add(call);
+    this.calls.set(call, row.id);
     try {
       return await call;
     } finally {
