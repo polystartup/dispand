@@ -228,10 +228,11 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
     { id: "r1", source: "agent" },
     { id: "r2", source: "workflow" },
   ]);
-  // A plugin of no marketplace would be a second generated one of its name: it goes, the generated one stays.
-  expect(await read(`select id, layout, source from plugins order by id`)).toEqual([
-    { id: "p1", layout: "claude", source: "marketplace" },
-    { id: "p3", layout: "claude", source: "generated" },
+  // A plugin of no marketplace is generated, its id in its name: the generated one of that name stays as it was.
+  expect(await read(`select id, name, layout, source from plugins order by id`)).toEqual([
+    { id: "p1", name: "Listed", layout: "claude", source: "marketplace" },
+    { id: "p2", name: "Made here (p2)", layout: "claude", source: "generated" },
+    { id: "p3", name: "Made here", layout: "claude", source: "generated" },
   ]);
   expect(await one("fields", "type")).toEqual(["text"]);
   expect(await one("pages", "kind")).toEqual(["page"]);
