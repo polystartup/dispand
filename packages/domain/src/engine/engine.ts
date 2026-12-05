@@ -2243,8 +2243,7 @@ export class Engine {
         if (asked) {
           const { runId } = runBound(asked);
           await rootGoingLocked(tx, runId, null);
-          if (asked.payload.kind === "consult")
-            await lockAgents(tx, and(eq(agents.id, asked.payload.agentId), eq(agents.workspaceId, workspaceId)), "share");
+          if (asked.payload.kind === "consult") await lockAgents(tx, and(eq(agents.id, asked.payload.agentId), eq(agents.workspaceId, workspaceId)), "share");
           await lockRun(tx, runId);
         }
         const [q] = await tx
@@ -2595,7 +2594,7 @@ export class Engine {
         if (asker) await lockRootOf(tx, asker.runId);
         // The consulted agent before the asking run (`lockAgents`), as an agent's edit or deletion takes an agent before
         // its runs: its Job is made below. Only one of the asking Job's workspace.
-        if (asking) await lockAgents(tx, and(eq(agents.id, event.payload.agentId), eq(agents.workspaceId, asking.workspaceId)), "share");
+        if (asking && asker) await lockAgents(tx, and(eq(agents.id, event.payload.agentId), eq(agents.workspaceId, asking.workspaceId)), "share");
       }
       // The run before its step (`lockRun`). Words, which come many at a time, write only the step and its transcript.
       if (event.type !== "text") {

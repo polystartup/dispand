@@ -429,9 +429,12 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     if (entries?.length)
       await lockAgents(
         tx,
-        inArray(
-          agentsTable.id,
-          entries.map((e) => e.agentId),
+        and(
+          eq(agentsTable.workspaceId, row!.workspaceId),
+          inArray(
+            agentsTable.id,
+            entries.map((e) => e.agentId),
+          ),
         ),
         "key share",
       );

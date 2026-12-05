@@ -47,7 +47,7 @@ export async function lockElements(
   // Agents before their triggers, by id (`lockAgents`): its own, and those listing a table it deletes, whose lists
   // `leaveDeletedTables` rewrites, in one pass; then its own again, to delete them.
   const deleted = tables.map((t) => t.id).filter((id) => leaving(`table:${id}`) && !kept(`table:${id}`));
-  const own = and(eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.pluginId, pluginId));
+  const own = eq(agentsTable.pluginId, pluginId);
   await lockAgents(tx, or(own, deleted.length ? listing(workspaceId, deleted) : undefined), "no key update");
   const agents = await lockAgents(tx, own);
   // The plugin's triggers, and every trigger of its agents that leave (a person's own on them too) in the same pass,
