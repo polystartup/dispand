@@ -406,7 +406,10 @@ function SpendingLine({ item }: { item: Items[number] }) {
     else if (was === null) line = say("set", { subject, after: money(next), before: inherited });
     else line = say(next >= was ? "raise" : "lower", { subject, before: money(was), after: money(next) });
   } else if (item.tool === "spending_set_price") {
-    line = say("price", { model: String(change.model), harness: name, after: rates(change.price as Price), before: rates(before as Price) });
+    // The endpoint the price is approved for, as the server read it with its binding.
+    const at = (item.shown as { at?: string } | undefined)?.at;
+    const values = { model: String(change.model), harness: name, at, after: rates(change.price as Price), before: rates(before as Price) };
+    line = say(at ? "priceAt" : "price", values);
   } else {
     line = say("timeZone", { after: String(change.timeZone), before: String(before) });
   }

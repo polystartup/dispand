@@ -152,7 +152,9 @@ async function inheritedOf(db: Db | Tx, workspaceId: string, made: Change): Prom
 async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
   const query = db.select({ name: harnesses.name, kind: harnesses.kind, baseUrl: harnesses.baseUrl }).from(harnesses).where(eq(harnesses.id, harnessId));
   const [row] = lock ? await query.for("share") : await query;
-  return row ? { name: row.name, endpoint: canonicalHash({ kind: row.kind, baseUrl: row.baseUrl && withoutCredentials(row.baseUrl) }) } : null;
+  const address = row?.baseUrl ? withoutCredentials(row.baseUrl) : null;
+  // `at`: what the person reads of the endpoint, its address or else its provider; `endpoint`: what the apply compares.
+  return row ? { name: row.name, at: address ?? row.kind, endpoint: canonicalHash({ kind: row.kind, baseUrl: address }) } : null;
 }
 
 /** What a lowered limit would pause now: the running Jobs past a limit per Job, or a budget's work once its spend reaches it. */

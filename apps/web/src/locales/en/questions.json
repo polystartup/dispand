@@ -453,6 +453,7 @@
       "inherit": "Remove {{subject}} (now {{before}}): its Jobs inherit theirs again.",
       "inheritFrom": "Remove {{subject}}: its Jobs' limit goes from {{before}} to {{after}}, the one they inherit.",
       "price": "Set the price of {{model}} on {{harness}} to {{after}} (now {{before}}).",
+      "priceAt": "Set the price of {{model}} on {{harness}} ({{at}}) to {{after}} (now {{before}}).",
       "rates": "{{input}} in, {{output}} out, {{cacheRead}} cache read and {{cacheWrite}} cache write per million tokens",
       "free": "nothing: this endpoint doesn't charge",
       "listPrice": "the list price",

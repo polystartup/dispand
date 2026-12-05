@@ -453,6 +453,7 @@
       "inherit": "Supprimer {{subject}} (actuellement : {{before}}) : ses Jobs reprennent la leur.",
       "inheritFrom": "Supprimer {{subject}} : la limite de ses Jobs passe de {{before}} à {{after}}, celle dont ils héritent.",
       "price": "Fixer le prix de {{model}} sur {{harness}} à {{after}} (actuellement : {{before}}).",
+      "priceAt": "Fixer le prix de {{model}} sur {{harness}} ({{at}}) à {{after}} (actuellement : {{before}}).",
       "rates": "{{input}} en entrée, {{output}} en sortie, {{cacheRead}} en lecture de cache et {{cacheWrite}} en écriture de cache par million de tokens",
       "free": "rien : ce point d’accès ne facture pas",
       "listPrice": "le prix catalogue",

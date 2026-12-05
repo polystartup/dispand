@@ -783,6 +783,11 @@ test("ProposalItems › before and after lines", () => {
             { change: { scope: "trigger", triggerId: "trg_new", cents: null }, before: 2000 },
             { name: "New invoice", inherits: 500, pauses: { jobs: 1 } },
           ),
+          item(
+            "spending_set_price",
+            { change: { harnessId: "h_local", model: "llama-4", price: { free: true } }, before: null },
+            { name: "Local", at: "https://llm.test/v1", endpoint: "binding" },
+          ),
         ],
       }}
     />,
@@ -799,6 +804,9 @@ test("ProposalItems › before and after lines", () => {
   // A removed override says the limit its Jobs go from and to, and what that pauses.
   expect(rows[6]).toContain("Remove New invoice's limit per Job: its Jobs' limit goes from $20 to $5, the one they inherit.");
   expect(rows[6]).toContain("1 running Job you can see has already spent more: it can pause at its next model call.");
+  // A price names the endpoint it is approved for, never its binding.
+  expect(rows[7]).toContain("Set the price of llama-4 on Local (https://llm.test/v1) to nothing: this endpoint doesn't charge (now the list price).");
+  expect(rows[7]).not.toContain("binding");
   // The change's raw input is never shown as a row of its own.
   expect(rows[0]).not.toContain("agent_mail");
 });
