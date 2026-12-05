@@ -924,6 +924,53 @@ test("the hub answers pings: a pinging runner stays connected, and pings aren't 
   expect(disconnects).toBe(0);
 });
 
+test("a runner revoked in Dispand is told so when its connection closes, and at each reconnect refused after it", async () => {
+  const context = await ownerContext();
+  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
+  const { runnerId, token } = await pair(context.db, pairingCode);
+  const http = createServer();
+  http.on("upgrade", (req, socket, head) => context.hub.handleUpgrade(req, socket, head));
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  cleanup.push(() => new Promise((resolve) => http.close(resolve)));
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const disconnects: boolean[] = [];
+  const conn = new Connection({
+    server: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+    token,
+    seqPath: await seqFile(),
+    hello,
+    onMessage: () => {},
+    backoff: { initialMs: 10, maxMs: 50 },
+    onDisconnect: (revoked) => disconnects.push(revoked),
+  });
+  cleanup.push(() => conn.close());
+  conn.start();
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true), { timeout: 20_000 });
+  await call(router.runners.revoke, { runnerId }, { context });
+  // Closed as revoked (4001), then refused at each upgrade (401).
+  await vi.waitFor(() => expect(disconnects.length).toBeGreaterThanOrEqual(3), { timeout: 5000 });
+  expect(disconnects.every(Boolean)).toBe(true);
+});
+
+test("a connection lost or refused for any other reason isn't taken for a revocation", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { server, kept } = await scriptedServer([{ close: 1011 }, { status: 500 }, { status: 503 }, { close: 4001 }, { status: 401 }, { close: 4002 }]);
+  const disconnects: boolean[] = [];
+  const conn = new Connection({
+    server,
+    token: "tok",
+    seqPath: await seqFile(),
+    hello,
+    onMessage: () => {},
+    backoff: { initialMs: 10, maxMs: 50 },
+    onDisconnect: (revoked) => disconnects.push(revoked),
+  });
+  cleanup.push(() => conn.close());
+  conn.start();
+  await vi.waitFor(() => expect(kept).toHaveLength(1));
+  expect(disconnects).toEqual([false, false, false, true, true, false]);
+});
+
 type Step = { status: number } | { close: number; ack?: boolean };
 
 /**

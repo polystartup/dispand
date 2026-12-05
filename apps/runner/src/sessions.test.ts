@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
+import { RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
@@ -185,6 +185,37 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
   await sessions.handle({ type: "session.start", start: start("ses_3", "run_c") });
   expect(events.at(-1)).toEqual(["ses_3", { type: "error", message: expect.stringContaining("backlog") }]);
   expect(calls).toHaveLength(2);
+});
+
+test("a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const events: [string, HarnessEvent][] = [];
+  const calls: Options[] = [];
+  // A CLI that keeps running until it is aborted.
+  const hanging = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    calls.push(options!);
+    async function* script(): AsyncGenerator<SDKMessage> {
+      await prompt[Symbol.asyncIterator]().next();
+      yield { type: "system", subtype: "init", session_id: "cli-h" } as SDKMessage;
+      await new Promise((resolve) => options!.abortController!.signal.addEventListener("abort", resolve));
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
+  }) as unknown as typeof query;
+  const sessions = new Sessions(
+    { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false },
+    (sessionId, event) => events.push([sessionId, event]),
+    { claude: { query: hanging }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311" },
+  );
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(1));
+
+  sessions.disconnected();
+  expect(sessions.ids()).toEqual(["ses_1"]);
+  sessions.disconnected(true);
+  await waitFor(() => expect(sessions.ids()).toEqual([]));
+  expect(events).toContainEqual(["ses_1", { type: "error", message: RUNNER_REVOKED }]);
+  expect(calls[0]!.abortController!.signal.aborted).toBe(true);
 });
 
 test("a start still preparing its folder when the backlog fills never launches the CLI", async () => {
