@@ -168,7 +168,7 @@ import {
   type ResumedWhy,
 } from "../spending/audit.ts";
 import { closeRelieved } from "../spending/items.ts";
-import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
+import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
@@ -2249,19 +2249,19 @@ export class Engine {
   }
 
   /**
-   * Before a cloud session's model call (`CloudRunner`) that could cost up to `worst`: its worst
+   * Before a cloud session's model call (`CloudRunner`), priced at the gate (`decide`): its worst
    * case reserved for the runner's `connection` (`spending/reservations.ts`); "wait" while only
    * other calls' reservations take the room; or "held": a limit has no room for it, and its step is
    * held as at any other check (`hold`), its slot given back mid-turn, marked with what the call
    * needs and sends (`call`). Its turn goes on where it stopped once the limit lets it (`releaseBudgets`).
    */
-  async reserveCall(sessionId: string, worst: number, connection: string, call?: HeldCall): Promise<Gate> {
+  async reserveCall(sessionId: string, call: HeldCall, connection: string): Promise<Gate> {
     const [step] = await this.db
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
-    if (!step) return { kind: "go", ids: [] };
-    const first = await this.db.transaction((tx) => decide(tx, step.id, worst, connection));
+    if (!step) return { kind: "go", ids: [], at: new Date() };
+    const first = await this.db.transaction((tx) => decide(tx, step.id, call, connection));
     if (first.kind !== "held") return first;
     const out: Out[] = [];
     const gate = await this.db.transaction(async (tx): Promise<Gate> => {
@@ -2271,14 +2271,15 @@ export class Engine {
       if (!current || !OPEN_STEP.includes(current.status)) return first;
       // Decided again under the step's lock, and the hold marks what was decided: a limit raised meanwhile lets the call go.
       // Read before any spending row is locked: the slot it gives back takes its harness's lock.
-      const held = await callHeld(tx, step.id, worst);
+      // Priced again now: the hold names the worst case at the price it has under the step's lock.
+      const held = await callHeld(tx, step.id, await callCost(tx, step.id, call));
       if (!held) {
-        const decided = await decide(tx, step.id, worst, connection);
+        const decided = await decide(tx, step.id, call, connection);
         // Held only once its budget's row was locked (a call settled meanwhile): asked again from the start.
         return decided.kind === "held" ? { kind: "wait" } : decided;
       }
       await release(tx, current, out, this.refused);
-      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, { need: held.need, ...(call ? { call } : {}), ...(held.by ? { by: held.by } : {}) });
+      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, { need: held.need, call, ...(held.by ? { by: held.by } : {}) });
       return { kind: "held", ...held };
     });
     this.publish(out);

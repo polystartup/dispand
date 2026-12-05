@@ -2,7 +2,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, chatQueue, messages, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
+import { audit, chatQueue, messages, modelPrices, runs, spending, spendingCalls, spendingLimits, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -137,7 +137,15 @@ test("cli › a cloud call's reservation holds no CLI session, what was settled 
   const b = await job(w);
   // $0.50 of $1 settled by a CLI session.
   await a.emit(usage(SONNET, { output: 50_000 }));
-  // A cloud call of the workspace reserves $0.45 of what is left.
+  // A cloud call of the workspace reserves $0.45 of what is left: at $1 a million tokens, 450,000 of output at most.
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context: w.context },
+  );
+  await w.context.db
+    .insert(modelPrices)
+    .values({ harnessId: cloud.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
   await w.context.db.insert(runs).values({
     id: "run_cloud",
     workspaceId: w.context.workspaceId,
@@ -147,8 +155,8 @@ test("cli › a cloud call's reservation holds no CLI session, what was settled 
     agentId: w.agentId,
     status: "running",
   });
-  await w.context.db.insert(stepRuns).values({ id: "step_cloud", runId: "run_cloud", nodeId: "cloud", status: "running", harnessId: w.harnessId });
-  const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", 450_000, "cloud_1"));
+  await w.context.db.insert(stepRuns).values({ id: "step_cloud", runId: "run_cloud", nodeId: "cloud", status: "running", harnessId: cloud.id });
+  const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", { tokens: 0, cap: 450_000, model: "m" }, "cloud_1"));
   expect(gate.kind).toBe("go");
   // $0.10 more leaves $0.40 settled: a CLI session reserves nothing, and isn't held on another call's reservation
   // (a release reads what was settled: held so, it would be released at once, and held again as it resumed).

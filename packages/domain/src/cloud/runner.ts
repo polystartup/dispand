@@ -50,8 +50,8 @@ import {
 } from "./model-client.ts";
 import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
-import { priceOf } from "../spending/prices.ts";
-import { type Gate, type HeldCall, releaseReservation, releaseStepReservations, worstCase } from "../spending/reservations.ts";
+import { type Price, priceOf } from "../spending/prices.ts";
+import { type Gate, type HeldCall, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -153,6 +153,8 @@ type Execution = {
   shrunk?: boolean;
   /** The worst case its model call under way reserved on each budget's row (`Engine.reserveCall`): settled when the call is recorded, else given back as it ends. */
   reservation?: string[] | null;
+  /** The price its gate admitted that call at: what it costs, whatever the price is by the time it is recorded. */
+  price?: Price;
 };
 
 /** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
@@ -230,8 +232,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly client: (h: ClientHarness) => ModelClient;
   private readonly tools: ToolCaller;
   private readonly claimTurn: (sessionId: string) => Promise<boolean>;
-  /** Asked before each model call with its worst case and what it sends: reserved, wait, or held, the engine then holding the session's step (`Engine.reserveCall`). */
-  private readonly reserve: (sessionId: string, worst: number, call: HeldCall) => Promise<Gate>;
+  /** Asked before each model call with what it sends, priced at the gate: reserved, wait, or held, the engine then holding the session's step (`Engine.reserveCall`). */
+  private readonly reserve: (sessionId: string, call: HeldCall) => Promise<Gate>;
   /** Aborted, then replaced, as a model call of this process ends: the calls waiting for room ask again at once. */
   private settled = new AbortController();
   /** Asked at every entry and for each session recovery finds (`PlaceGate.drives`); without one, nothing is asked. */
@@ -248,7 +250,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       client?: (h: ClientHarness) => ModelClient;
       files?: FileStore;
       claimTurn?: (sessionId: string) => Promise<boolean>;
-      reserve?: (sessionId: string, worst: number, call: HeldCall) => Promise<Gate>;
+      reserve?: (sessionId: string, call: HeldCall) => Promise<Gate>;
       gate?: PlaceGate;
     },
   ) {
@@ -257,7 +259,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.files = deps.files;
     this.client = deps.client ?? ((h) => createModelClient(h));
     this.claimTurn = deps.claimTurn ?? (async () => true);
-    this.reserve = deps.reserve ?? (async () => ({ kind: "go", ids: [] }));
+    this.reserve = deps.reserve ?? (async () => ({ kind: "go", ids: [], at: new Date() }));
   }
 
   onEvent(h: Handler): void {
@@ -720,7 +722,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // An endpoint that doesn't charge is sent no cap but the harness's own.
       if (price.free) harness = { ...harness, free: true };
       const cap = outputCap(harness);
-      const gate = await this.reserve(id, worstCase(price, fit.tokens, cap), { tokens: fit.tokens, cap, model: harness.model });
+      const gate = await this.reserve(id, { tokens: fit.tokens, cap, model: harness.model });
       if (gate.kind !== "go") {
         // Waiting for room, as at a retry, then made again from the session's loop: the harness,
         // its key and its price are read again, so a harness a manager changed meanwhile is used.
@@ -730,10 +732,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         return gate.kind === "held" ? "held" : undefined;
       }
       execution.reservation = gate.ids;
+      // A model whose endpoint stopped or started charging since its cap was chosen: made again, with the cap that goes with its price.
+      if (gate.price && !!gate.price.free !== !!price.free) {
+        await releaseReservation(this.db, gate.ids);
+        execution.reservation = null;
+        await text.done();
+        return undefined;
+      }
+      // Priced and timed at its gate: it costs what that price makes it, in the periods it was admitted in.
+      execution.price = gate.price;
       // Stopped while it reserved: nothing is sent, so nothing is counted; its reservation is given back as it ends.
       execution.controller.signal.throwIfAborted();
       sentTokens = fit.tokens;
-      at = new Date();
+      at = gate.at;
       turn = await modelCall(harness.kind, id, fit.omitted, () =>
         cancellable(execution.controller.signal, () =>
           this.client(harness).turn({
@@ -843,6 +854,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       usage,
       estimated,
       reservation: execution.reservation ?? null,
+      ...(execution.price ? { price: execution.price } : {}),
     }).catch((err: unknown) => logError("spending.record failed", err, { ref: row.id }));
   }
 

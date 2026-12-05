@@ -54,7 +54,10 @@ async function step(context: Context, agentId: string, harnessId: string, id: st
   return `step_${id}`;
 }
 
-const gate = (context: Context, stepId: string, worst: number, connection: string) => context.db.transaction((tx) => decide(tx, stepId, worst, connection));
+/** A call whose worst case is `worst` at $1 a million tokens (`workspace(1)`): no input, and `worst` tokens of output at most. */
+const costing = (worst: number) => ({ tokens: 0, cap: worst, model: "m" });
+const gate = (context: Context, stepId: string, worst: number, connection: string) =>
+  context.db.transaction((tx) => decide(tx, stepId, costing(worst), connection));
 const reserved = (g: Gate) => (g.kind === "go" ? g.ids : []);
 /** A call of `step` billed at `tokens` input tokens, settling `reservation`. */
 const bill = (context: Context, harness: { id: string; kind: "openai-compatible" }, stepRunId: string, tokens: number, reservation: string[] | null) =>
@@ -218,7 +221,7 @@ test("reservations › the gate locks its spending row after its run's and step'
   // Two calls: one that fits, one that the budget holds.
   for (const worst of [10_000, 200_000]) {
     statements.length = 0;
-    await engine.reserveCall("cloud_session", worst, "cloud_1");
+    await engine.reserveCall("cloud_session", costing(worst), "cloud_1");
     // A held call's budget is told reached once its transaction commits, in a transaction of its own.
     await engine.idle();
     const locks = statements.flatMap((q) => {
@@ -353,4 +356,50 @@ test("budget › a top-up says whether what it held still waits, as the release 
   // $20 more lets it go on.
   expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 2000, seen }, { context: withEngine })).toEqual({ stillWaits: false });
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+});
+
+test("gate › a price raised before a call's gate is the one it reserves at, and the price it was admitted at is what it costs", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const a = await step(context, agent.id, harness.id, "a");
+  // Raised to $3 a million while the call waited for its gate: its worst case is priced at the gate, at $3.
+  const raise = (dollars: number) =>
+    context.db
+      .update(modelPrices)
+      .set({ inputMicros: dollars * 1e6, outputMicros: dollars * 1e6, cacheReadMicros: dollars * 1e6, cacheWriteMicros: dollars * 1e6 })
+      .where(eq(modelPrices.harnessId, harness.id));
+  await raise(3);
+  const admitted = await gate(context, a, 10_000, "cloud_1");
+  expect(admitted).toMatchObject({ kind: "go", price: { rates: { output: 3e6 } } });
+  expect(await context.db.select({ micros: spendingReservations.micros }).from(spendingReservations)).toEqual([{ micros: 30_000 }]);
+  // Raised again while it runs: it costs what its gate's price makes it, $3 a million.
+  await raise(9);
+  if (admitted.kind !== "go") throw new Error("not admitted");
+  await recordCall(context.db, {
+    stepRunId: a,
+    at: admitted.at,
+    harness,
+    model: "m",
+    usage: { input: 0, output: 10_000 },
+    reservation: admitted.ids,
+    ...(admitted.price ? { price: admitted.price } : {}),
+  });
+  expect(await settled(context)).toBe(30_000);
+});
+
+test("gate › a call admitted in a period's last instant counts in that period, whenever it settles", async () => {
+  const { context, harness, agent } = await workspace(1, 10);
+  const a = await step(context, agent.id, harness.id, "a");
+  const month = await periodOf(context.db, "month", "UTC", new Date());
+  const last = new Date(month.end.getTime() - 1);
+  const admitted = await context.db.transaction((tx) => decide(tx, a, costing(10_000), "cloud_1", last));
+  if (admitted.kind !== "go") throw new Error("not admitted");
+  expect(admitted.at).toEqual(last);
+  // Settled after the period ended: still this period's, where its reservation was.
+  await recordCall(context.db, { stepRunId: a, at: admitted.at, harness, model: "m", usage: { input: 0, output: 10_000 }, reservation: admitted.ids });
+  expect(
+    await context.db
+      .select({ start: spending.periodStart, micros: spending.settledMicros })
+      .from(spending)
+      .where(and(eq(spending.scope, "workspace"), eq(spending.settledMicros, 10_000))),
+  ).toEqual([{ start: month.start, micros: 10_000 }]);
 });
