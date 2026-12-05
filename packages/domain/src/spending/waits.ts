@@ -4,7 +4,7 @@ import { agents, audit, eventFires, type ItemHolder, pollItems, runs, stepRuns, 
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { stored } from "../messages/index.ts";
 import { byOf, type HeldBy, heldByMark } from "./audit.ts";
-import { heldBy } from "./holds.ts";
+import { heldBy, triggerHold } from "./holds.ts";
 import { budgetOf } from "./items.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
@@ -201,11 +201,12 @@ export async function stoppable(
 }
 
 /**
- * Of `runIds`, those budget `by` still holds now, read at use as the engine reads a hold (`heldBy`)
- * at a step its mark names it at: a raise or a top-up committed since the listing stops nothing,
- * before the engine's sweep marks it. Under the runs' locks, without the budget time zone's, which
- * the stop's own step and slot locks may not follow (`reservations.ts`): a time-zone change
- * meanwhile reads as no hold, and stops nothing.
+ * Of `runIds`, those budget `by` still holds now, the first in lock order, read at use as the engine
+ * reads a hold (`heldBy`) and marks it (`Engine.remark`), at a step its mark names it at: a raise or
+ * a top-up committed since the listing stops nothing, nor does another budget's hold, before the
+ * engine's sweep marks it. Under the runs' locks, without the budget time zone's, which the stop's
+ * own step and slot locks may not follow (`reservations.ts`): a time-zone change meanwhile reads as
+ * no hold, and stops nothing.
  */
 export async function stillHeld(tx: Tx, by: By, runIds: string[], now: Date): Promise<string[]> {
   if (runIds.length === 0) return [];
@@ -217,34 +218,54 @@ export async function stillHeld(tx: Tx, by: By, runIds: string[], now: Date): Pr
   for (const step of marked) {
     if (still.has(step.runId)) continue;
     const held = await heldBy(tx, step.id, now);
-    if (held?.hold === "budget" && held.by.some((b) => sameSubject(byOf(b), by))) still.add(step.runId);
+    if (held?.hold === "budget" && sameSubject(byOf(held.by[0]!), by)) still.add(step.runId);
   }
   return runIds.filter((id) => still.has(id));
 }
 
 /**
  * Drops these waiting items, the ones that name budget `by` of triggers `readerId` may see, while it
- * still holds them `now`: they close as stopped (`STOPPED_AT_BUDGET`) and start no Job. Returns how
- * many it dropped.
+ * still holds them now, the first in lock order (as the scheduler marks them): they close as stopped
+ * (`STOPPED_AT_BUDGET`) and start no Job. Returns how many it dropped.
  */
 export async function dropWaiting(
   tx: Tx,
   workspaceId: string,
   by: By,
   ids: { pollItemIds: string[]; tableChangeIds: string[] },
-  { readerId, now }: { readerId: string; now: Date },
+  { readerId, now }: { readerId: string; now: () => Date },
 ): Promise<number> {
   // `by` read at use: its period's row under its lock, after the budget time zone's (shared, as a top-up takes it), so a
   // top-up or a raise committed since the listing drops nothing, and one committed after waits for this drop.
+  const at = now();
   const zone = await lockedZone(tx, workspaceId);
   const subject = subjectOf(by);
-  const budget = await budgetOf(tx, workspaceId, subject, now);
-  if (!budget || !noRoom(await periodState(tx, workspaceId, { ...subject, budget }, { zone, now, lock: true }), 0)) return 0;
-  const seen = tx
-    .select({ id: triggers.id })
+  const budget = await budgetOf(tx, workspaceId, subject, at);
+  if (!budget) return 0;
+  const state = await periodState(tx, workspaceId, { ...subject, budget }, { zone, now: at, lock: true });
+  // A drop that waited on the locks past the period's end drops nothing: the next period may have room.
+  if (!noRoom(state, 0) || now() >= state.end) return 0;
+  // The named items' triggers the reader may see that `by` holds first now, as the scheduler's next look would mark them.
+  const candidates = await tx
+    .select({ id: triggers.id, name: triggers.name, agentId: triggers.agentId })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))));
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        or(isNull(agents.builtIn), eq(agents.ownerId, readerId)),
+        or(
+          inArray(triggers.id, tx.select({ id: pollItems.triggerId }).from(pollItems).where(inArray(pollItems.id, ids.pollItemIds))),
+          inArray(triggers.id, tx.select({ id: eventFires.triggerId }).from(eventFires).where(inArray(eventFires.id, ids.tableChangeIds))),
+        ),
+      ),
+    );
+  const seen: string[] = [];
+  for (const t of candidates) {
+    const hold = await triggerHold(tx, t, at);
+    if (hold && sameSubject(byOf(hold.by[0]!), by)) seen.push(t.id);
+  }
+  if (seen.length === 0) return 0;
   const stop = { status: "stopped" as const, message: STOPPED_AT_BUDGET };
   // Only items no other transaction holds: one the scheduler re-marks or starts in its tick (`Scheduler.room`) is
   // skipped, never waited on under the zone's lock and a spending row's.

@@ -325,7 +325,7 @@ const dropItems = managerProcedure
     if (!by) return { items: 0 };
     const workspaceId = context.access.workspaceId;
     const items = await context.db.transaction(async (tx) => {
-      const n = await dropWaiting(tx, workspaceId, by, input, { readerId: who.id, now: now(context) });
+      const n = await dropWaiting(tx, workspaceId, by, input, { readerId: who.id, now: () => now(context) });
       if (n) await recordAudit(tx, stoppedRow(workspaceId, by, context.actorId, { items: n }));
       return n;
     });

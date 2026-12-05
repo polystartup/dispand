@@ -6,7 +6,7 @@ import { deferredEventFire, deferredPollItem } from "../engine/discovery.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { recordPaused } from "./audit.ts";
-import { NOTHING_WAITS, STOPPED_AT_BUDGET, waitingAt, waitingCounts } from "./waits.ts";
+import { dropWaiting, NOTHING_WAITS, STOPPED_AT_BUDGET, waitingAt, waitingCounts } from "./waits.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -295,6 +295,8 @@ test("waits › budget.stopped counts what it did, by whom; a Stem's names no on
     { action: "budget.stopped", actor: { type: "user", userId: owner.ownerId }, ownerId: owner.ownerId, details: { scope: "workspace", jobs: 1 } },
     { action: "budget.stopped", actor: { type: "user", userId: owner.ownerId }, ownerId: owner.ownerId, details: { scope: "workspace", items: 1 } },
   ]);
+  // The workspace's raised: Mia's Stem's is the budget that holds her Stem's chat now.
+  await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
   await owner.db
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
@@ -364,8 +366,12 @@ test("waits › an item is counted, listed and dropped under the budget it names
       tableChangeIds: [],
     },
   ]);
-  // The workspace's confirmation drops none of Writer's; Writer's drops it, and nothing of the workspace's.
+  // The workspace's confirmation drops none of Writer's; nor Writer's while the workspace's budget, spent too, holds
+  // the trigger first, as the scheduler's next look would mark it.
   expect(await drop(owner, { pollItemIds: ["item_writer"] })).toEqual({ items: 0 });
+  expect(await drop(owner, { pollItemIds: ["item_writer"] }, { scope: "agent", agentId: "agent_writer" })).toEqual({ items: 0 });
+  // The workspace's raised: Writer's drops it, and nothing of the workspace's or Reader's.
+  await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
   expect(
     await drop(owner, { pollItemIds: ["item_writer", "item_reader", "item_1"], tableChangeIds: ["fire"] }, { scope: "agent", agentId: "agent_writer" }),
   ).toEqual({ items: 1 });
@@ -380,14 +386,29 @@ test("waits › an item is counted, listed and dropped under the budget it names
 
 test("waits › a confirmation of one budget stops nothing another budget holds now", async () => {
   const { owner, mia } = await flood();
-  // Mia's Stem's budget raised, its step's mark not swept yet: the workspace's $0 is what holds it now.
+  // Her step's mark names her Stem's budget, but the workspace's, spent too, holds it first, as the engine's next sweep marks it.
   await owner.db
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
+  expect(await stop(mia, ["run_stem"], { scope: "stem" })).toEqual({ jobs: 0 });
+  // Her Stem's budget raised: only the workspace's holds it.
   await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim_stem"));
   expect(await stop(mia, ["run_stem"], { scope: "stem" })).toEqual({ jobs: 0 });
   expect(await statusOf(owner, "run_stem")).toBe("running");
+});
+
+test("waits › a drop that waited on its locks past the period's end drops nothing", async () => {
+  const { owner } = await flood();
+  const at = new Date();
+  let reads = 0;
+  // Read at the confirmation, then again once locked: by then the month has ended.
+  const now = () => (reads++ === 0 ? at : new Date(at.getTime() + 40 * 86_400_000));
+  const ids = { pollItemIds: ["item_1"], tableChangeIds: [] };
+  expect(await owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, { readerId: owner.ownerId, now }))).toBe(0);
+  expect(await owner.db.select({ status: pollItems.status }).from(pollItems).where(eq(pollItems.id, "item_1"))).toEqual([{ status: "deferred" }]);
+  // Read at one instant, the same drop goes ahead.
+  expect(await owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, { readerId: owner.ownerId, now: () => at }))).toBe(1);
 });
 
 test("waits › a top-up or a raise since the listing: nothing is dropped or stopped, even before the scheduler or the engine marks it", async () => {
