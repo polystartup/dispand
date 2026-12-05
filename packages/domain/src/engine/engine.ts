@@ -3079,9 +3079,10 @@ export class Engine {
     const { step } = claim;
     const sessionId = step.sessionId!;
     const out: Out[] = [];
-    // Single deliveries already past their start wait settle first (`sends`), so every check below sees what they
-    // did (a hold, a write); later ones wait for this start.
-    await Promise.allSettled([...(this.sends.get(sessionId) ?? [])]);
+    // A cloud session's single deliveries already past their start wait settle first (`sends`), so every check below
+    // sees what they did (a hold, a write); later ones wait for this start. A runner session's input numbers decide
+    // instead (`numberInput` refuses a row the start carries), and its socket writes are never waited on here.
+    if (step.harness && isCloud(step.harness)) await Promise.allSettled([...(this.sends.get(sessionId) ?? [])]);
     // Its run has ended: a lost session of it never resumes (`closeEnded`).
     const [run] = await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
     if (run && !ACTIVE_RUN.includes(run.status)) return this.failNow(step, RUN_ENDED);
