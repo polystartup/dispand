@@ -1086,6 +1086,13 @@
       "when": 1796436433620,
       "tag": "0154_item_holder",
       "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1796500358556,
+      "tag": "0155_validate_value_checks",
+      "breakpoints": true
     }
   ]
 }
