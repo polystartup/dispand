@@ -117,9 +117,9 @@ const ASKED: Record<string, string[]> = {
   handOver: ["Engine.handOver"],
   wake: ["Engine.wake"],
   flush: ["Engine.answer"],
-  // Once per kind before the rows, then again per row in its write turn (a process may lose the place meanwhile).
-  answer: ["Engine.inputs", "Engine.inputs"],
-  message: ["Engine.inputs", "Engine.inputs"],
+  // Once per kind per pass, before the rows.
+  answer: ["Engine.inputs"],
+  message: ["Engine.inputs"],
   reconcile: ["Engine.followMoved", "Engine.reconcile"],
   tool: ["Engine.startTool"],
   failTool: ["Engine.failInterruptedTools"],

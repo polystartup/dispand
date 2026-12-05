@@ -4742,13 +4742,9 @@ export class Engine {
       // Each goes only while its root goes on: a refusal that comes while one is written holds the rest.
       const goOn = await this.inTurn(
         sessionId,
-        // Its place asked again for each row (a process may lose it meanwhile), before its root and any hold: refused, a
-        // row with no number lets the next one go, as a row its checks hold does (`held`).
-        async () => {
-          if (this.later(step)) return false;
-          if (this.gate && !("q" in row ? await this.admits("answer", place) : await this.admits("message", place))) return row.n === null;
-          return (await this.going(step)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m));
-        },
+        // Its place was asked once per kind, above: one ask per pass, whatever the rows. A process that loses the place
+        // has lost its runner's connection with it, so a row it still writes fails, and the new holder's pass sends it.
+        async () => !this.later(step) && (await this.going(step)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
       ).catch((err: unknown) => {
         logError("q" in row ? "answer delivery failed" : "chat message delivery failed", err, { ref: "q" in row ? row.q.id : row.m.id });
         return row.n === null;

@@ -220,6 +220,22 @@ test("deliver › a message written after the session's start is sent once", asy
   expect((await context.db.select().from(messages).where(eq(messages.runId, runId)))[0]!.deliveredAt).not.toBeNull();
 });
 
+test("deliver › a pass asks its place once per kind, however many rows it writes", async () => {
+  const { context, workflow, adapter, gate, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chatStep.sessionId!, { type: "turn-end", turnId: "first" });
+  // Owed rows written meanwhile (another process's), then the owner's next message: its pass writes them all.
+  for (const text of ["One", "Two", "Three"])
+    await context.db.insert(messages).values({ id: `msg_${text}`, ownerId: context.ownerId, runId, stepRunId: chatStep.id, role: "user", text });
+  const mark = gate.asked.length;
+  await engine.sendChat(runId, "Four");
+  await engine.idle();
+  expect(adapter.sent.map(([, text]) => text)).toEqual(["One", "Two", "Three", "Four"]);
+  expect(gate.asked.slice(mark).filter(([work]) => work === "message")).toHaveLength(1);
+});
+
 test("deliver › a refused message whose root paused writes nothing, not even a hold", async () => {
   const { context, workflow, adapter, gate, engine, emit, step } = await setup(chat);
   const runId = await engine.startRun(workflow.id);
