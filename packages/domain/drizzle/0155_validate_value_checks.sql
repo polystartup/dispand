@@ -2,15 +2,15 @@
 -- there. They are taken off (a write checks every check of its row, so a row two of them refuse
 -- couldn't be repaired one column at a time), each row one of them refuses is repaired by one rule,
 -- then each is added back as it was, checked against every row:
---   1. a nullable column: NULL;
+--   1. a nullable column: NULL, unless a unique key holds it;
 --   2. where a row is in its life (a status, a state, a result): its ended or refused value, with what
 --      ending sets beside it (an end time, a slot given back);
 --   3. a setting: its default, or the nearest value in its range;
 --   4. what a row is (a kind, a type, an operation, a role, an action): what the row's other columns
 --      say it is, else the plain kind where a person's content stands on it (a text field, a page, a
 --      fact), else, for a harness or a tool other rows need, a kind under which it calls nothing until
---      someone sets it up again; any other row is deleted (none another row names, so nothing else
---      changes). A plugin of no marketplace is made generated first, one at a time, under the first name of
+--      someone sets it up again; any other row is deleted, with only its own rows (a cascade, never a
+--      column set to NULL elsewhere). A plugin of no marketplace is made generated first, one at a time, under the first name of
 --      its own no generated plugin of its workspace holds (its name, else its name and a number).
 -- Only the checks named here: a database's own others are left as they are.
 DO $$
@@ -28,7 +28,6 @@ BEGIN
       ('agents_built_in_check', 'built_in = NULL'),
       ('harnesses_effort_check', 'effort = NULL'),
       ('harnesses_permission_mode_check', 'permission_mode = NULL'),
-      ('spending_period_check', 'period = NULL'),
       ('step_runs_queue_class_check', 'queue_class = NULL, queued_at = NULL'),
       ('tools_oauth_status_check', 'oauth_status = NULL'),
       ('tools_transport_check', 'transport = NULL'),
@@ -79,7 +78,9 @@ BEGIN
       ('plugin_conflicts_status_check', NULL),
       ('questions_kind_check', NULL),
       ('questions_run_or_spending', NULL),
-      ('subscription_enrollments_harness_check', NULL)
+      ('subscription_enrollments_harness_check', NULL),
+      -- A spending row's period is part of its key (NULLS NOT DISTINCT): it goes, with its own questions and reservations.
+      ('spending_period_check', NULL)
     ) AS fix(conname, repair)
     JOIN pg_constraint con ON con.conname = fix.conname AND con.contype = 'c' AND con.connamespace = 'public'::regnamespace
     WHERE NOT con.convalidated;

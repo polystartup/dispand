@@ -196,7 +196,8 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
   const read = async (statement: string) => ((await run(statement)) as unknown as { rows: Record<string, unknown>[] }).rows;
   // 1. A nullable column: NULL.
   expect(await read(`select built_in from agents`)).toEqual([{ built_in: null }]);
-  expect(await read(`select period from spending`)).toEqual([{ period: null }]);
+  // A spending row's period is part of its key: it goes rather than meet another row's.
+  expect(await read(`select id from spending`)).toEqual([]);
   // 2. A status: its ended or refused value; a step waits for no slot.
   // An ended run and step get their end time, and the step gives its slot back.
   expect(await read(`select id, status, finished_at is not null as ended from runs order by id`)).toEqual([
