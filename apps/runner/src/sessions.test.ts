@@ -11,6 +11,7 @@ import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
+import { TOOL_UNCONFIRMED } from "./tool-policy.ts";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
@@ -879,6 +880,47 @@ test("an ask to an agent waits across a reconnection to Dispand, and its answer 
     success: true,
   });
   expect(events.at(-1)).toEqual(["ses_1", { type: "result", text: "Done" }]);
+});
+
+test("from a lost connection until the reconnect's grants arrive, a live session's tool calls are refused", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const events: [string, HarnessEvent][] = [];
+  // A CLI held after it reports its session, which stays live until released.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const calls: Options[] = [];
+  const heldQuery = (({ options }: { options?: Options }) => {
+    calls.push(options!);
+    async function* script(): AsyncGenerator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      await held;
+      yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1" } as SDKMessage;
+    }
+    return Object.assign(script(), {
+      interrupt: vi.fn(async () => undefined),
+      setMcpServers: vi.fn(async (set: Record<string, unknown>) => ({ added: Object.keys(set), removed: [], errors: {} })),
+    });
+  }) as unknown as typeof query;
+  const sessions = new Sessions(
+    { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false, mcpServers: { mail: { command: "mail-mcp" } } },
+    (sessionId, event) => events.push([sessionId, event]),
+    { claude: { query: heldQuery }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311" },
+  );
+  const mail = { name: "mail", type: "runner" as const, tool: "mail", unasked: ["read"] };
+  await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), mcpServers: [mail] } });
+  await waitFor(() => expect(calls).toHaveLength(1));
+  const use = () => calls[0]!.canUseTool!("mcp__mail__read", {}, { signal: new AbortController().signal, suggestions: [], toolUseID: "t1" } as never);
+  expect(await use()).toMatchObject({ behavior: "allow" });
+  // Lost, then back: refused until the catch-up sends its grants again.
+  sessions.disconnected();
+  expect(await use()).toEqual({ behavior: "deny", message: TOOL_UNCONFIRMED });
+  sessions.connected();
+  expect(await use()).toEqual({ behavior: "deny", message: TOOL_UNCONFIRMED });
+  await sessions.handle({ type: "session.permissions", sessionId: "ses_1", servers: [{ name: "mail", unasked: ["read"] }] });
+  expect(await use()).toMatchObject({ behavior: "allow" });
+  release();
+  await ended(events, "ses_1");
 });
 
 test("a Job's memory files are in its run folder before the CLI starts, written again at a resume; none without a Job", async () => {

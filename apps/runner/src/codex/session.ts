@@ -77,6 +77,8 @@ export type CodexDeps = {
   nativeManaged?: ManagedNative[];
   /** Where each plugin server of the session starts, by its name: paths in its arguments are read from there. */
   serverDirs?: Record<string, string>;
+  /** Whether the session's tool grants are current, read at each call (`ToolPolicyOptions.current`). */
+  permissionsCurrent?: () => boolean;
   /** The session's MCP servers (`mcp.ts` `codexMcpServers`): the config, and the header values for the app-server's environment. */
   mcp?: { servers: Record<string, JsonValue>; env: Record<string, string> };
   /** The name of Dispand's Job server among them, when the session has one: its tools run without a question. */
@@ -155,6 +157,7 @@ export function prepareSandbox(start: CodexSessionStart, cwd: string, deps: Code
     bypass,
     forbidden: mcpDenied,
     ...(deps.serverDirs ? { serverDirs: deps.serverDirs } : {}),
+    ...(deps.permissionsCurrent ? { current: deps.permissionsCurrent } : {}),
   });
   const native = nativePermissions("codex", start.jobToken ? start.rules : undefined);
   return { restricted, bypass, denied, tools, native };
