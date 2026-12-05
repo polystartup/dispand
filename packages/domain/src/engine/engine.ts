@@ -901,9 +901,9 @@ export class Engine {
 
   /** Tells the harness to end a session, without waiting for it. */
   private stopSession(sessionId: string, source: string) {
+    // In the session's write turn: after a start of it under way, so it never goes before that start.
     this.keep(
-      this.adapter
-        .stop(sessionId, source)
+      this.inTurn(sessionId, () => this.adapter.stop(sessionId, source))
         .then(() => undefined)
         .catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })),
     );
@@ -4742,12 +4742,13 @@ export class Engine {
       // Each goes only while its root goes on: a refusal that comes while one is written holds the rest.
       const goOn = await this.inTurn(
         sessionId,
-        // Its place asked again for each row (a process may lose it meanwhile), before its root and any hold.
-        async () =>
-          !this.later(step) &&
-          (!this.gate || ("q" in row ? await this.admits("answer", place) : await this.admits("message", place))) &&
-          (await this.going(step)) &&
-          ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
+        // Its place asked again for each row (a process may lose it meanwhile), before its root and any hold: refused, a
+        // row with no number lets the next one go, as a row its checks hold does (`held`).
+        async () => {
+          if (this.later(step)) return false;
+          if (this.gate && !("q" in row ? await this.admits("answer", place) : await this.admits("message", place))) return row.n === null;
+          return (await this.going(step)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m));
+        },
       ).catch((err: unknown) => {
         logError("q" in row ? "answer delivery failed" : "chat message delivery failed", err, { ref: "q" in row ? row.q.id : row.m.id });
         return row.n === null;

@@ -238,9 +238,8 @@ export class RunnerHub {
     if (held !== undefined && msg.n <= held) return "carried";
     if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
     // During its catch-up, a session's inputs wait for it to decide the session, the runner's own included (its
-    // permissions are narrowed again first); a session started on the connection is decided.
+    // permissions are narrowed again first); a session whose start was written on the connection is decided (below).
     if (msg.type !== "session.start" && !conn.caughtUp && !conn.decided.has(sessionId)) return "undecided";
-    if (msg.type === "session.start" && !conn.caughtUp) conn.decided.add(sessionId);
     // One entry per session this server started or resumed on the runner during the connection, which goes with it.
     if (msg.type === "session.start" || held !== undefined) conn.inputs.set(sessionId, msg.n);
     try {
@@ -256,6 +255,7 @@ export class RunnerHub {
     // Bounded: inputs a session the runner doesn't hold never gets receipted.
     if (conn.written.size >= 10_000) conn.written.clear();
     conn.written.set(`${sessionId}:${msg.n}`, performance.now());
+    if (msg.type === "session.start" && !conn.caughtUp) this.decide(conn.runnerId, conn.id, sessionId);
     return "written";
   }
 
