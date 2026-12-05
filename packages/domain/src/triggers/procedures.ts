@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
-import { keepTriggerLimits } from "../spending/kept.ts";
+import { deleteTriggers } from "../spending/kept.ts";
 import { assistantGuard, type AgentChange } from "../agents/builtin.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
@@ -320,14 +320,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   const row = await find(context.db, context.access.workspaceId, await viewerOf(context), input.id);
   await refuseOwnDelete(context.db, row.pluginId);
   await guard(context.db, row.agentId, { kind: "trigger", triggerId: row.id, delete: true });
-  // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`keepTriggerLimits`).
-  await context.db.transaction(async (tx) =>
-    keepTriggerLimits(
-      tx,
-      context.access.workspaceId,
-      await tx.delete(triggersTable).where(eq(triggersTable.id, input.id)).returning({ id: triggersTable.id, name: triggersTable.name }),
-    ),
-  );
+  // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
+  await context.db.transaction((tx) => deleteTriggers(tx, context.access.workspaceId, [input.id]));
 });
 
 const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
