@@ -3209,7 +3209,7 @@ export class Engine {
       await this.launchHere(step.harness!, step.start!, step, async () => {
         await this.db
           .update(stepRuns)
-          .set({ resumeAfterSession: null, pendingAction: null })
+          .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         this.ask(step.id);
       });
@@ -3301,7 +3301,7 @@ export class Engine {
         if (!step.resumeAfterSession) return;
         await this.db
           .update(stepRuns)
-          .set({ resumeAfterSession: null, pendingAction: null })
+          .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         this.ask(step.id);
       };
@@ -4377,15 +4377,24 @@ export class Engine {
    * Hands a session start to the harness, with a Job's memory as it is now (`withMemory`): every start, first
    * or sent again, goes this way. Decided in the session's write turn (`inTurn`), on its step read again there
    * (`still`): nothing goes if the step ended, moved to another session, or had a start written or numbered
-   * since `step` was read (that start already did what was decided). Settles once the start is written to its
-   * harness (or found not to go), not once it arrives. `asked`: its caller asked the gate for it (`handOver`).
+   * since `step` was read (that start already did what was decided), or was held since. A cloud start settles
+   * once written (or found not to go); a runner's once queued in its turn. `asked`: its caller asked the gate
+   * for it (`handOver`).
    */
   private async launch(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, asked = false) {
     if (!asked && this.gate && !(await this.admits("launch", step))) return;
-    await this.inTurn(start.sessionId, async () => {
+    const turn = this.inTurn(start.sessionId, async () => {
       const now = await this.still(step);
-      if (now) await this.launchHere(harness, start, now, written);
+      // Held since it was read (its root paused, its slot given back: `reconcile`): it goes once handed a slot.
+      if (!now || now.pendingAction || !holdsSlot(now)) return;
+      // Its root paused at a checkpoint while it waited for its turn: the slot goes back, the start waits on.
+      if (!(await rootGoing(this.db, now.runId, this.refused, now.id))) return this.holdNow(now.id, { kind: "start" });
+      await this.launchHere(harness, start, now, written);
     });
+    // A runner's start waits on its runner's connection, which no caller (the scheduler's tick among them) waits
+    // for. A cloud one is awaited: at boot, its record lands before the cloud runner's recovery reads.
+    if (isCloud(harness)) return turn;
+    this.keep(turn.catch((err: unknown) => logError("session start failed", err, { ref: step.id })));
   }
 
   /**

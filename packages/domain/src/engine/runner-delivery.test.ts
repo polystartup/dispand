@@ -556,3 +556,90 @@ test("a replacement's start numbered and never written waits while its root is p
   await waitFor(() => expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
   await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null, pendingAction: null }));
 });
+
+// A start never written (its runner was away), decided by the holder's pass while its session's write turn is
+// busy: `hold` runs while the start waits for its turn. None of these starts may be written once its turn comes.
+async function queuedStart(hold: (s: Awaited<ReturnType<typeof startedJob>>, rootId: string) => Promise<void>) {
+  const s = await startedJob();
+  await s.context.db.update(stepRuns).set({ startDeliveredAt: null, startInput: null }).where(eq(stepRuns.id, s.stepId));
+  const [run] = await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, s.runId));
+  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const inTurn = steps.inTurn!.bind(s.context.engine);
+  let free!: () => void;
+  void inTurn(s.sessionId, () => new Promise<void>((resolve) => (free = resolve)));
+  let queued!: () => void;
+  const waiting = new Promise<void>((resolve) => (queued = resolve));
+  vi.spyOn(steps, "inTurn").mockImplementationOnce((...args: unknown[]) => (queued(), inTurn(...args)));
+  const mark = s.machine.seen.length;
+  const delivering = s.context.engine.deliver(s.stepId);
+  await waiting;
+  await hold(s, run!.rootId!);
+  free();
+  await delivering;
+  await s.context.engine.idle();
+  await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.start"), 1000);
+  expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
+  expect(await s.row()).toMatchObject({ pendingAction: { kind: "start" }, working: false });
+}
+
+test("a start waiting for its session's write turn while its root pauses is held there, never written", async () => {
+  await queuedStart(async (s, rootId) => void (await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId))));
+});
+
+test("a start waiting for its session's write turn while its step is held is never written", async () => {
+  await queuedStart(async (s) => {
+    const held = s.context.engine as unknown as { holdNow(stepId: string, action: { kind: "start" }): Promise<void> };
+    await held.holdNow(s.stepId, { kind: "start" });
+  });
+});
+
+test("a runner's start a slot hand-over decides doesn't hold its caller up behind its session's write turn, and goes once the turn is free", async () => {
+  const s = await startedJob();
+  await s.context.db
+    .update(stepRuns)
+    .set({ startDeliveredAt: null, startInput: null, pendingAction: { kind: "start" } })
+    .where(eq(stepRuns.id, s.stepId));
+  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  // A write its runner doesn't read holds the session's turn (until the connection's write deadline).
+  let free!: () => void;
+  void steps.inTurn!.call(s.context.engine, s.sessionId, () => new Promise<void>((resolve) => (free = resolve)));
+  const mark = s.machine.seen.length;
+  await steps.handOver!.call(s.context.engine, s.stepId);
+  expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
+  free();
+  await waitFor(() => expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toHaveLength(1));
+});
+
+// A replacement's start (a held session's, which ended), and a hold recorded while it is written: once written,
+// the resume is over, the hold isn't.
+async function heldWhileReplaced(stranded: boolean) {
+  const s = await startedJob();
+  const replaced = { resumeAfterSession: { sessionId: s.sessionId, ended: true } };
+  await s.context.db
+    .update(stepRuns)
+    .set(stranded ? { ...replaced, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null } : replaced)
+    .where(eq(stepRuns.id, s.stepId));
+  const adapter = (s.context.engine as unknown as { adapter: HarnessAdapter }).adapter;
+  const start = adapter.start.bind(adapter);
+  vi.spyOn(adapter, "start").mockImplementationOnce(async (...args) => {
+    await s.context.db
+      .update(stepRuns)
+      .set({ pendingAction: { kind: "deliver" }, working: false })
+      .where(eq(stepRuns.id, s.stepId));
+    return start(...args);
+  });
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => m.type)).toEqual(["session.start"]));
+  await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null }));
+  await s.context.engine.idle();
+  expect((await s.row()).pendingAction).toEqual({ kind: "deliver" });
+}
+
+test("a hold recorded while a stranded replacement's start is written stays once the start is", async () => {
+  await heldWhileReplaced(true);
+});
+
+test("a hold recorded while a resume's start replacing an ended session is written stays once the start is", async () => {
+  await heldWhileReplaced(false);
+});
