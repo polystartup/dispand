@@ -233,6 +233,11 @@ export class RunnerHub {
     try {
       await this.write(conn.ws, msg);
     } catch {
+      // Not on the connection: the next send writes it.
+      if (conn.inputs.get(sessionId) === msg.n) {
+        if (held === undefined) conn.inputs.delete(sessionId);
+        else conn.inputs.set(sessionId, held);
+      }
       return "offline";
     }
     // Bounded: inputs a session the runner doesn't hold never gets receipted.

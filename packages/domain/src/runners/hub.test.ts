@@ -373,6 +373,19 @@ test("a numbered input is written once per connection, never past the next numbe
   expect(await context.hub.sendInput(runnerId, send(9, "ses_2"))).toBe("written");
 });
 
+test("a numbered input whose write fails isn't held on the connection: the next send writes it", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const send: NumberedInput = { type: "session.send", sessionId: "ses_1", n: 3, text: "m3" };
+  vi.spyOn(context.hub as unknown as { write: () => Promise<void> }, "write").mockRejectedValueOnce(new Error("closed"));
+  expect(await context.hub.sendInput(runnerId, send)).toBe("offline");
+  expect(context.hub.inputOnItsWay(runnerId, "ses_1", 3)).toBe(false);
+  expect(await context.hub.sendInput(runnerId, send)).toBe("written");
+});
+
 test("a write failing mid-reconnect returns false, and the next send on the new connection works", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const first = fakeRunner(url, token);

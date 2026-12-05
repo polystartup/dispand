@@ -3,7 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -4820,12 +4820,26 @@ export class Engine {
             : this.adapter.send(sessionId, row.text, files, input);
         });
         // Sent as any message (a redelivery), or a steer that never reached the harness (it goes
-        // again as any message): no steer-result will settle it. One on its way already keeps what it was sent as.
+        // again as any message): no steer-result will settle it. One on its way already keeps what it was sent as,
+        // and so does a steer numbered but not written: its resend joins its turn while that runs.
         if (delivered !== undefined && !onItsWay && (!steer || !delivered))
           await this.db
             .update(chatQueue)
             .set({ state: "dispatched", updatedAt: new Date() })
-            .where(and(eq(chatQueue.id, m.id), eq(chatQueue.state, "steering")));
+            .where(
+              and(
+                eq(chatQueue.id, m.id),
+                eq(chatQueue.state, "steering"),
+                steer
+                  ? notExists(
+                      this.db
+                        .select()
+                        .from(messages)
+                        .where(and(eq(messages.id, m.id), isNotNull(messages.input))),
+                    )
+                  : undefined,
+              ),
+            );
       },
       (err) => logError("chat message delivery failed", err, { ref: m.id }),
     );

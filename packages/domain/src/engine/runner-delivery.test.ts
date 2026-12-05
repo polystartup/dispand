@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { questions, roots, runs, stepRuns } from "../db/schema.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
+import type { CliHarness, HarnessAdapter } from "./harness.ts";
 
 // A session's start, chat messages and answers reach a runner numbered, over a real WebSocket, and are
 // delivered once the runner says it took them (protocol 43).
@@ -232,6 +233,31 @@ test("a Codex input admitted, written and cut on the wire goes again once, and t
   await s.reconnect([{ id: s.sessionId, received: 1 }], turns);
   await waitFor(() => expect(s.machine.took.map((m) => (m.type === "session.send" ? m.text : m.type))).toEqual(["session.start", "First", "Second"]));
   expect(s.machine.took.map((m) => m.n)).toEqual([1, 2, 3]);
+});
+
+test("a Codex steer numbered but never written goes again as that steer while its turn runs", async () => {
+  const s = await startedJob({ kind: "codex", chat: true });
+  s.runner().emit(s.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
+  await waitFor(async () => expect((await s.row()).turnStatus).toBe("running"));
+  const { queuedId } = await s.context.engine.sendChat(s.runId, "Also this");
+  // Its write fails once it has its number.
+  vi.spyOn(s.context.hub as unknown as { write: () => Promise<void> }, "write").mockRejectedValueOnce(new Error("closed"));
+  await s.context.engine.steerQueued(s.runId, queuedId!);
+  await s.context.engine.idle();
+  await s.reconnect([{ id: s.sessionId, received: 1 }]);
+  await waitFor(() => expect(s.machine.took.map((m) => m.n)).toEqual([1, 2]));
+  expect(s.machine.took[1]).toMatchObject({ type: "session.send", text: "Also this", steer: { turnId: "t1", requestId: queuedId } });
+});
+
+test("a start received since its retry was decided goes no further, under no new number", async () => {
+  const s = await startedJob();
+  await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+  const step = await s.row();
+  const { cli } = (s.context.engine as unknown as { adapter: { cli: HarnessAdapter<CliHarness> } }).adapter;
+  expect(await cli.start(step.harness as CliHarness, step.start!)).toBe(false);
+  await s.context.engine.idle();
+  expect((await s.row()).startInput).toBe(1);
+  expect(s.machine.took.map((m) => [m.type, m.n])).toEqual([["session.start", 1]]);
 });
 
 test("a Codex steer cut on the wire goes again as that steer while its turn runs, and the answer its turn waits for follows it", async () => {

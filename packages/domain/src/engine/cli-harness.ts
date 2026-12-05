@@ -154,7 +154,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
    * The number the session's start goes under: its current one while it was never received, unless
    * `renumber` asks for a new one. A new one retires, in its transaction, every input of the session
    * that was never received (none goes again under its number: a resume carries it, or it is owed
-   * again), then `renumber` records what the start carries. Null when the step has no such session.
+   * again), then `renumber` records what the start carries. Null when the step has no such session,
+   * or when a start that isn't renumbered was received.
    */
   private numberStart(sessionId: string, renumber?: Renumber): Promise<number | null> {
     return this.db.transaction(async (tx) => {
@@ -164,7 +165,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         .where(eq(stepRuns.sessionId, sessionId))
         .for("update");
       if (!step) return null;
-      if (!renumber && step.start !== null && !step.received) return step.start;
+      // Received since its sender read it (a retry of it): nothing goes again.
+      if (!renumber && step.start !== null) return step.received ? null : step.start;
       const n = step.numbered + 1;
       const numbered = <T extends typeof messages | typeof questions>(table: T) =>
         and(isNull(table.deliveredAt), or(isNotNull(table.input), isNotNull(table.carriedIn)));
@@ -189,14 +191,16 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
   private numberInput(sessionId: string, input: InputRow): Promise<number | null> {
     const table = input.table === "messages" ? messages : questions;
     return this.db.transaction(async (tx) => {
-      const [step] = await tx.select({ id: stepRuns.id, start: stepRuns.startInput }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
+      // Locked: a session reopened meanwhile (new session, counters reset) waits, or is found gone.
+      const [step] = await tx.select({ id: stepRuns.id, start: stepRuns.startInput }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
       if (!step || step.start === null) return null;
       const own = table === messages ? eq(messages.stepRunId, step.id) : eq(questions.sessionId, sessionId);
       const [row] = await tx
-        .select({ input: table.input })
+        .select({ input: table.input, carriedIn: table.carriedIn })
         .from(table)
         .where(and(eq(table.id, input.id), own));
-      if (!row) return null;
+      // In a resume's prompt: it goes with that start, never as itself too.
+      if (!row || row.carriedIn !== null) return null;
       if (row.input !== null) return row.input;
       const [given] = await tx
         .update(stepRuns)
