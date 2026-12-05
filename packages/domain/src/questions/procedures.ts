@@ -462,10 +462,11 @@ const letGoOn = managerProcedure
       // Its Jobs' runs first, in id order as the engine takes them, then the budget time zone's lock, shared: runs, the zone, then
       // spending rows, the order every spending path takes them (`spending/reservations.ts`). A limit's change takes the zone
       // exclusively, so none commits between this read and this write.
+      // Only runs the caller may read: another person's private work is never locked from here.
       await tx
         .select({ id: runs.id })
         .from(runs)
-        .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds)))
+        .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), readable))
         .orderBy(runs.id)
         .for("no key update");
       await lockedZone(tx, workspaceId);
