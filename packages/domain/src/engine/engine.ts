@@ -3,7 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -3185,8 +3185,8 @@ export class Engine {
       await this.auditResume(step);
       const written = async () => {
         // A cloud session took what its prompt carries; a runner's start carries it until its receipt.
-        await this.delivered(questions, carriedAnswers);
-        await this.delivered(messages, carriedMessages);
+        await this.delivered(questions, carriedAnswers, sessionId);
+        await this.delivered(messages, carriedMessages, sessionId);
         if (!step.resumeAfterSession) {
           // Written, this is the resume a slot was handed for, if one was: a hand-over that met this
           // claim finds it done (unwritten, it stays for the next one). A personal step's pause stays
@@ -3348,11 +3348,13 @@ export class Engine {
         .from(messages)
         .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), or(isNull(messages.deliveredAt), again)))
         .orderBy(asc(messages.position));
+    // For update: a revocation rewriting one (`endConsults`) is waited for, then checked.
     const rows = await this.db
       .select()
       .from(questions)
       .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), or(isNull(questions.deliveredAt), again)))
-      .orderBy(asc(questions.answeredAt));
+      .orderBy(asc(questions.answeredAt))
+      .for("update");
     return Promise.all(rows.filter(isRunBound).map((q) => this.checkedAnswer(q)));
   }
 
@@ -3371,6 +3373,7 @@ export class Engine {
         .from(questions)
         .where(and(eq(questions.sessionId, sessionId), eq(questions.carriedIn, n)))
         .orderBy(asc(questions.answeredAt))
+        .for("update")
     ).filter(isRunBound);
     const carried = await this.db
       .select()
@@ -4813,6 +4816,8 @@ export class Engine {
     stepId: string,
     write: (row: T["$inferSelect"]) => Promise<boolean>,
   ): Promise<boolean | undefined> {
+    // First: every check below is made as things are once the start has settled.
+    for (let under = this.starts.get(sessionId); under; under = this.starts.get(sessionId)) await under;
     // Refused, it writes nothing (not even a hold): the row stays owed to the place's holder.
     if (this.gate && !(await this.admits(table === questions ? "answer" : "message", { id: stepId, sessionId }))) return undefined;
     if (!(await rootGoing(this.db, runId, this.refused, stepId))) {
@@ -4821,12 +4826,11 @@ export class Engine {
       if (step && !step.pendingAction) await this.holdNow(stepId, { kind: "deliver" });
       return undefined;
     }
-    for (let under = this.starts.get(sessionId); under; under = this.starts.get(sessionId)) await under;
     const sent = (async () => {
-      const [row] = await this.owed(table, id, sessionId);
+      const [row] = (table === questions ? await this.owedAnswer(id, sessionId) : await this.owedMessage(id, sessionId)) as T["$inferSelect"][];
       if (!row) return undefined;
       const ok = await write(row);
-      if (ok) await this.delivered(table, [row.id]);
+      if (ok) await this.delivered(table, [row.id], sessionId);
       return ok;
     })();
     const sends = this.sends.get(sessionId) ?? new Set<Promise<unknown>>();
@@ -4839,42 +4843,51 @@ export class Engine {
     }
   }
 
-  /** The row as it is now, while it is owed to `sessionId`: not delivered, and (a chat message) its step still runs that session. */
-  private owed<T extends typeof messages | typeof questions>(table: T, id: string, sessionId: string): Promise<T["$inferSelect"][]> {
-    const still =
-      table === messages
-        ? inArray(
-            messages.stepRunId,
-            this.db
-              .select({ id: stepRuns.id })
-              .from(stepRuns)
-              .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP))),
-          )
-        : eq(questions.sessionId, sessionId);
+  /** An answer as it is now, while it is owed to `sessionId`; for update: a revocation rewriting it (`endConsults`) is waited for, then checked. */
+  private owedAnswer(id: string, sessionId: string) {
     return this.db
       .select()
-      .from(table as typeof messages)
-      .where(and(eq(table.id, id), isNull(table.deliveredAt), still));
+      .from(questions)
+      .where(and(eq(questions.id, id), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId)))
+      .for("update");
+  }
+
+  /** A chat message as it is now, while it is owed to `sessionId`: undelivered, its step still running that session. */
+  private owedMessage(id: string, sessionId: string) {
+    const still = this.db
+      .select({ id: stepRuns.id })
+      .from(stepRuns)
+      .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)));
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.id, id), isNull(messages.deliveredAt), inArray(messages.stepRunId, still)));
   }
 
   /**
-   * Rows that reached their session through the cloud runner, which took them: delivered now. A
-   * runner session's rows (numbered by its adapter, or carried by a numbered start) wait for their
-   * receipt (`receipt`, protocol 43).
+   * Rows that reached `sessionId` through an adapter that numbers nothing (the cloud runner's, which
+   * took them): delivered now. A session whose start its runner's adapter numbered (protocol 43) waits
+   * for its receipt (`receipt`), whatever its rows say since: a row owed again has no number either.
    */
-  private async delivered(table: typeof messages | typeof questions, ids: string[]) {
+  private async delivered(table: typeof messages | typeof questions, ids: string[], sessionId: string) {
     if (!ids.length) return;
     const at = new Date();
-    const unseen = (t: typeof messages | typeof questions) => and(inArray(t.id, ids), isNull(t.deliveredAt), isNull(t.input), isNull(t.carriedIn));
+    const unnumbered = this.db
+      .select({ id: stepRuns.id })
+      .from(stepRuns)
+      .where(and(eq(stepRuns.sessionId, sessionId), isNull(stepRuns.startInput)));
     if (table === questions) {
-      await this.db.update(questions).set({ deliveredAt: at }).where(unseen(questions));
+      await this.db
+        .update(questions)
+        .set({ deliveredAt: at })
+        .where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));
       return;
     }
     // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
     await this.db
       .update(messages)
       .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` })
-      .where(unseen(messages));
+      .where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));
   }
 
   /** Only one native input is admitted per turn, including the gap before turn-start arrives. */

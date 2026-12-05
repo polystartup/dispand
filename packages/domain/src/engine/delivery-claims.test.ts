@@ -73,15 +73,22 @@ test("every write of an answer, a chat message or a steer to a session goes thro
 
 /** [file, the function it is in (`owner`'s path), its statement, how many such statements, why it writes `delivered_at`]. */
 const WRITES: [string, string, string, number, string][] = [
-  // What reached a cloud session, which took it: delivered (a runner's waits for its receipt).
+  // What reached a session whose adapter numbers nothing (the cloud runner's, which took it): delivered.
+  // A session its runner's adapter numbered (protocol 43) waits for its receipt.
   [
     ENGINE,
     "Engine.delivered",
-    "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(unseen(messages));",
+    "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));",
     1,
-    "a cloud session's chat message, keeping its first write: never numbered or carried by a start",
+    "a cloud session's answer",
   ],
-  [ENGINE, "Engine.delivered", "await this.db.update(questions).set({ deliveredAt: at }).where(unseen(questions));", 1, "a cloud session's answer, likewise"],
+  [
+    ENGINE,
+    "Engine.delivered",
+    "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));",
+    1,
+    "a cloud session's chat message, keeping its first write",
+  ],
   // A session found lost: what was written to it since its start proves nothing, and goes again.
   [
     ENGINE,
