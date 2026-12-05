@@ -3,7 +3,17 @@ import { lockAgents } from "../engine/step-rows.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentSkills, agentSkillToolPermissions, agentTools, plugins, skillPackages, tools, workspaceSettings } from "../db/schema.ts";
+import {
+  agents,
+  agentSkills,
+  agentSkillToolPermissions,
+  agentTools,
+  plugins,
+  skillPackages,
+  skillPackageTools,
+  tools,
+  workspaceSettings,
+} from "../db/schema.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 
 type TargetOf = {
@@ -141,14 +151,8 @@ export function packagesRequiring(db: Db | Tx, workspaceId: string, agentId: str
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
     .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
-    .where(
-      and(
-        eq(agentSkills.agentId, agentId),
-        eq(agents.workspaceId, workspaceId),
-        eq(skillPackages.workspaceId, workspaceId),
-        sql`${skillPackages.requiredToolIds} @> ${JSON.stringify([toolId])}::jsonb`,
-      ),
-    );
+    .innerJoin(skillPackageTools, and(eq(skillPackageTools.packageId, agentSkills.packageId), eq(skillPackageTools.toolId, toolId)))
+    .where(and(eq(agentSkills.agentId, agentId), eq(agents.workspaceId, workspaceId), eq(skillPackages.workspaceId, workspaceId)));
 }
 
 /** Owner changes may enable an action; remembering a pending approval must not re-enable it. */
@@ -191,7 +195,7 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
  */
 async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, remembering: boolean): Promise<boolean> {
   // Locked like `agent_tools` above: a setup save dropping the package, or a package save dropping the tool, waits.
-  const packages = await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages] });
+  const packages = await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages, skillPackageTools] });
   if (!packages.length) return false;
   const [tool] = await tx
     .select()

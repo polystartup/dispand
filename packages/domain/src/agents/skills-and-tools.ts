@@ -1,9 +1,20 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, agentSkills, agentTools, skillPackages, tools as toolsTable } from "../db/schema.ts";
 import { effectiveTools } from "./tools.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// A package's required tools are its rows of `skill_package_tools`. Read in a select of
+// `skill_packages`, never in a statement that locks: a path that locks reads them in the next one,
+// which sees a save it waited for whole.
+/** The package's required tools, by id. */
+export const requiredToolIds = sql<
+  string[]
+>`coalesce((select jsonb_agg(r."tool_id" order by r."tool_id" collate "C") from "skill_package_tools" r where r."package_id" = "skill_packages"."id"), '[]'::jsonb)`;
+/** Whether the package requires the tool. */
+export const requiresTool = (toolId: string) =>
+  sql`exists (select 1 from "skill_package_tools" r where r."package_id" = "skill_packages"."id" and r."tool_id" = ${toolId})`;
 
 /**
  * An agent's skill packages and the tools it gets: explicit ones, and the ones its packages
@@ -11,7 +22,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  */
 export async function skillsAndTools(db: Db | Tx, agentId: string, invokedSkills: string[] = []) {
   const pkgs = await db
-    .select({ packageId: skillPackages.id, name: skillPackages.name, requiredToolIds: skillPackages.requiredToolIds })
+    .select({ packageId: skillPackages.id, name: skillPackages.name, requiredToolIds })
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
     // Only the agent's workspace's: a package listed from another gives nothing.
@@ -22,7 +33,7 @@ export async function skillsAndTools(db: Db | Tx, agentId: string, invokedSkills
     const [agent] = await db.select({ workspaceId: agents.workspaceId, builtIn: agents.builtIn }).from(agents).where(eq(agents.id, agentId));
     if (agent?.builtIn === "assistant") {
       const selected = await db
-        .select({ packageId: skillPackages.id, name: skillPackages.name, requiredToolIds: skillPackages.requiredToolIds })
+        .select({ packageId: skillPackages.id, name: skillPackages.name, requiredToolIds })
         .from(skillPackages)
         .where(and(eq(skillPackages.workspaceId, agent.workspaceId), inArray(skillPackages.id, invokedSkills)));
       pkgs.push(...selected.filter((s) => !pkgs.some((p) => p.packageId === s.packageId)));

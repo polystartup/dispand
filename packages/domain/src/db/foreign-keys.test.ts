@@ -81,6 +81,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "schedules.workflow_id → workflows": ["child", "the workflow's schedule"],
   "skill_file_upstream.package_id → skill_packages": ["child", "the package's files"],
   "skill_files.package_id → skill_packages": ["child", "the package's files"],
+  "skill_package_tools.package_id → skill_packages": ["child", "the package's required tools"],
+  "skill_package_tools.tool_id → tools": ["checked", "requireTools"],
   "skill_packages.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
   "skills.package_id → skill_packages": ["child", "the package's skills"],
   "spending_limits.agent_id → agents": ["written", "an agent's limits take the agent's workspace"],

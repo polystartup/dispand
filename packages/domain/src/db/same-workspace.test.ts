@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { agentSkills, attachments, fields, plugins, rows, skillPackages, tables, tools, workspaces } from "./schema.ts";
+import { agentSkills, attachments, fields, plugins, rows, skillPackages, skillPackageTools, tables, tools, workspaces } from "./schema.ts";
 import { ownTables } from "../agents/procedures.ts";
 import { recordCreated } from "../platform/proposals.ts";
 import { requireTools } from "../skills/procedures.ts";
@@ -14,8 +14,7 @@ import { assertSameWorkspace } from "./same-workspace.ts";
 
 // Ids kept in jsonb or text columns have no foreign key: each is checked against the workspace of
 // the row it is written on (`agents.data_tables`, `triggers.config`, `chat_queue.skill_id`,
-// `messages.files`, `chat_queue.files`, `rows.values`, `skill_packages.required_tool_ids`,
-// `plugins.created`).
+// `messages.files`, `chat_queue.files`, `rows.values`, `plugins.created`).
 
 async function setup() {
   const context = await ownerContext();
@@ -88,9 +87,8 @@ test("agents' skill packages: a package of another workspace listed on an agent 
   const { db, ownerId, job } = await setup();
   // Inconsistent on purpose: a database whose keys don't carry the workspace lets an agent list another
   // workspace's package, and only skillsAndTools' workspace check leaves it out then.
-  await db
-    .insert(skillPackages)
-    .values({ id: "pkg_b", ownerId, workspaceId: "ws-b", name: "elsewhere", description: "Elsewhere", requiredToolIds: ["tool_b"] });
+  await db.insert(skillPackages).values({ id: "pkg_b", ownerId, workspaceId: "ws-b", name: "elsewhere", description: "Elsewhere" });
+  await db.insert(skillPackageTools).values({ packageId: "pkg_b", toolId: "tool_b" });
   await db.insert(agentSkills).values({ agentId: job.agentId, packageId: "pkg_b" });
   expect(await skillsAndTools(db, job.agentId)).toMatchObject({ skills: [], tools: [] });
 });
@@ -100,7 +98,7 @@ test("agents.data_tables: another workspace's table is left out of an agent's li
   expect(await ownTables(db, workspaceId, [local.id, "tbl_b"])).toEqual([local.id]);
 });
 
-test("skill_packages.required_tool_ids: another workspace's tool is refused", async () => {
+test("a package's required tools: another workspace's tool is refused", async () => {
   const { db, workspaceId } = await setup();
   await expect(db.transaction((tx) => requireTools(tx, workspaceId, ["tool_b"]))).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "tools.notFound" } });
 });
