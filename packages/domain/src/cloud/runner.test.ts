@@ -1347,7 +1347,7 @@ test("a recovery held at its gate while a message starts a model call keeps that
   expect(await reservations()).toEqual([{ id: "resv_1" }]);
 });
 
-test("a recovery of a reopened chat's former session keeps the reservation of a call its newer session has under way", async () => {
+test("a recovery of a reopened chat's former session, on another process, keeps the reservation of a call its newer session has under way", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   const model = fakeModel(async () => {
@@ -1362,7 +1362,15 @@ test("a recovery of a reopened chat's former session keeps the reservation of a 
   // Left in place on the same step when the chat was reopened.
   await context.db.insert(cloudSessions).values({ ...current, id: "cs_former", status: "idle", turnId: null, lastEvent: null, inFlight: null });
   const reservations = await reserved(context, current.stepRunId, [runner.connection]);
-  expect(await runner.recover()).toContain(sessionId);
+  // Another process takes the former session over; its gate leaves it the newer one this process drives.
+  const gate: PlaceGate = {
+    admits: () => true,
+    drives: (work, id) => work !== "recover" || id === "cs_former",
+    carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+  };
+  const elsewhere = new CloudRunner(context.db, context.secrets, { client: model.client, tools: fakeTools().tools, gate });
+  onTestFinished(() => elsewhere.close());
+  expect(await elsewhere.recover()).toEqual(["cs_former"]);
   expect(await reservations()).toEqual([{ id: "resv_1" }]);
 });
 
