@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, max, notInArray } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -57,7 +57,7 @@ import { type Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
 import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
-import { lockRoot } from "./step-rows.ts";
+import { lockRoot, lockTriggers } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
 import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
@@ -87,6 +87,12 @@ async function workspaceOfAgent(tx: Tx, agentId: string): Promise<string> {
   const [agent] = await tx.select({ workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId));
   return agent!.workspaceId;
 }
+
+/** `column` is one of `ids`, sent as one parameter however many there are (an event's matching triggers). */
+const oneOf = (column: Column, ids: string[]) => sql`${column} in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
+
+/** What a tick's claims committed, and how many failed (`Scheduler.unit`). */
+type Claims = { started: string[]; failed: number };
 
 /** A trigger's firing that ends with no Job and won't be tried again, in `tx` with its fire's record. */
 async function skipped(
@@ -358,12 +364,20 @@ export class Scheduler {
     const started: string[] = [];
     const allowed = await this.allowedOrganizations(now);
     const claimScopes = async (db: Db) => unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))]);
-    await eachScope(this.db, claimScopes, async () => {
-      started.push(...(await this.claim(allowed)));
-    });
-    const { walks } = await this.startWalks(allowed, now);
-    await this.engine.announceCheckpoints();
-    await this.continueRuns([...this.stalled, ...started]);
+    const claims: Claims = { started, failed: 0 };
+    let walks: Promise<string[]>;
+    try {
+      await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed, claims)));
+      ({ walks } = await this.startWalks(allowed, now));
+      await this.engine.announceCheckpoints();
+      await this.continueRuns([...this.stalled, ...started]);
+    } catch (err) {
+      // The runs its claims committed before it failed go on from the next tick.
+      for (const runId of started) this.stalled.add(runId);
+      throw err;
+    }
+    // A claim that failed fails the tick (`sinceTick`), as when all were one transaction; the others' work stands.
+    if (claims.failed) throw new Error(`${claims.failed} claim(s) failed`);
     return { started, walks };
   }
 
@@ -422,84 +436,114 @@ export class Scheduler {
     return (await claimOrganizations(this.db, now)).filter((id) => !organizationRefusal(this.db, id, "work"));
   }
 
-  /** The transaction of a tick: due fires recorded, their runs created (not started), only of `allowed` organizations. */
-  async claim(given?: Allowed): Promise<string[]> {
+  /**
+   * The claims of a tick: due fires recorded, their runs created (not started), only of `allowed`
+   * organizations. The workflows' schedules, each trigger's claim and each event's (its matching
+   * triggers together) commit in a transaction of their own (`unit`), in the passes' order: a claim
+   * never waits for a trigger while it holds another's, and one that fails leaves the others' Jobs.
+   * Each one's runs go to `claims` once it commits, and so does each failure.
+   */
+  async claim(given?: Allowed, claims: Claims = { started: [], failed: 0 }): Promise<string[]> {
     const now = this.now();
     const allowed = given !== undefined ? given : await this.allowedOrganizations(now);
-    return this.db.transaction(async (tx) => {
-      const due = await tx
-        .select()
-        .from(schedules)
-        .where(and(dueSchedule(now), scheduleWithin(allowed)))
-        .orderBy(asc(schedules.nextFireAt))
-        .limit(BATCH)
-        .for("update", { skipLocked: true });
-      const started: string[] = [];
-      for (const s of due) {
-        const times = dueTimes(s.cron, s.timezone, s.lastCheckedAt, now);
-        if (!times) {
-          await tx
-            .update(schedules)
-            .set({ nextFireAt: new Date(now.getTime() + UNREADABLE_RETRY_MS) })
-            .where(eq(schedules.workflowId, s.workflowId));
-          continue;
-        }
-        const { at, next } = times;
-        if (at) {
-          // Its own savepoint: one workflow that can't fire doesn't hold back the others. A fire
-          // that failed (rolled back, nothing recorded) leaves its schedule due: the next tick
-          // tries the same time again.
-          try {
-            const runId = await fired("workflow", at, now, () => tx.transaction((sp) => this.fire(sp, s.workflowId, s.ownerId, at)));
-            if (runId) started.push(runId);
-          } catch (err) {
-            logError("scheduler.fire failed", err);
-            continue;
-          }
-        }
-        await tx.update(schedules).set({ nextFireAt: next, lastCheckedAt: now }).where(eq(schedules.workflowId, s.workflowId));
+    await this.unit(claims, (tx) => this.claimSchedules(tx, now, allowed));
+    // An agent's schedule triggers, under the same rules; each fire is a Job. The batch: those due now
+    // that no other scheduler holds (one statement's `SKIP LOCKED`, let go as it ends), each claimed after.
+    const due = await this.db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(dueTrigger("schedule", now), triggerWithin(allowed)))
+      .orderBy(asc(triggers.nextFireAt))
+      .limit(BATCH)
+      .for("update", { skipLocked: true });
+    for (const { id } of due) await this.unit(claims, (tx) => this.claimScheduleTrigger(tx, id, now, allowed));
+    await this.claimEvents(now, allowed, claims);
+    await this.claimDeferredItems(now, allowed, claims);
+    return claims.started;
+  }
+
+  /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */
+  private async unit(claims: Claims, work: (tx: Tx) => Promise<string[]>): Promise<void> {
+    try {
+      claims.started.push(...(await this.db.transaction(work)));
+    } catch (err) {
+      claims.failed++;
+      logError("scheduler.claim failed", err);
+    }
+  }
+
+  /** The workflows' due schedules: a run for each one's latest time, and its next. */
+  private async claimSchedules(tx: Tx, now: Date, allowed: Allowed): Promise<string[]> {
+    const due = await tx
+      .select()
+      .from(schedules)
+      .where(and(dueSchedule(now), scheduleWithin(allowed)))
+      .orderBy(asc(schedules.nextFireAt))
+      .limit(BATCH)
+      .for("update", { skipLocked: true });
+    const started: string[] = [];
+    for (const s of due) {
+      const times = dueTimes(s.cron, s.timezone, s.lastCheckedAt, now);
+      if (!times) {
+        await tx
+          .update(schedules)
+          .set({ nextFireAt: new Date(now.getTime() + UNREADABLE_RETRY_MS) })
+          .where(eq(schedules.workflowId, s.workflowId));
+        continue;
       }
-      // An agent's schedule triggers, under the same rules; each fire is a Job.
-      const dueTriggers = await tx
-        .select()
-        .from(triggers)
-        .where(and(dueTrigger("schedule", now), triggerWithin(allowed)))
-        .orderBy(asc(triggers.nextFireAt))
-        .limit(BATCH)
-        .for("update", { skipLocked: true });
-      for (const t of dueTriggers) {
-        if (t.config.kind !== "schedule" || !t.lastCheckedAt) continue;
-        // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
-        const held = await triggerHold(tx, t, now);
-        if (held) {
-          await tx.update(triggers).set({ nextFireAt: held.until }).where(eq(triggers.id, t.id));
-          spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
+      const { at, next } = times;
+      if (at) {
+        // Its own savepoint: one workflow that can't fire doesn't hold back the others. A fire
+        // that failed (rolled back, nothing recorded) leaves its schedule due: the next tick
+        // tries the same time again.
+        try {
+          const runId = await fired("workflow", at, now, () => tx.transaction((sp) => this.fire(sp, s.workflowId, s.ownerId, at)));
+          if (runId) started.push(runId);
+        } catch (err) {
+          logError("scheduler.fire failed", err);
           continue;
         }
-        const times = dueTimes(t.config.cron, t.config.timezone, t.lastCheckedAt, now);
-        if (!times) {
-          await tx
-            .update(triggers)
-            .set({ nextFireAt: new Date(now.getTime() + UNREADABLE_RETRY_MS) })
-            .where(eq(triggers.id, t.id));
-          continue;
-        }
-        const { at, next } = times;
-        if (at) {
-          try {
-            const runId = await fired("trigger", at, now, () => tx.transaction((sp) => this.fireTrigger(sp, t, at)));
-            if (runId) started.push(runId);
-          } catch (err) {
-            logError("scheduler.fireTrigger failed", err);
-            continue;
-          }
-        }
-        await tx.update(triggers).set({ nextFireAt: next, lastCheckedAt: now }).where(eq(triggers.id, t.id));
       }
-      started.push(...(await this.claimEvents(tx, now, allowed)));
-      started.push(...(await this.claimDeferredItems(tx, now, allowed)));
-      return started;
-    });
+      await tx.update(schedules).set({ nextFireAt: next, lastCheckedAt: now }).where(eq(schedules.workflowId, s.workflowId));
+    }
+    return started;
+  }
+
+  /** A schedule trigger, still due and held by no other scheduler: its fire for its latest time, and its next. */
+  private async claimScheduleTrigger(tx: Tx, id: string, now: Date, allowed: Allowed): Promise<string[]> {
+    const [t] = await tx
+      .select()
+      .from(triggers)
+      .where(and(eq(triggers.id, id), dueTrigger("schedule", now), triggerWithin(allowed)))
+      .for("update", { skipLocked: true });
+    if (!t || t.config.kind !== "schedule" || !t.lastCheckedAt) return [];
+    // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
+    const held = await triggerHold(tx, t, now);
+    if (held) {
+      await tx.update(triggers).set({ nextFireAt: held.until }).where(eq(triggers.id, t.id));
+      spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
+      return [];
+    }
+    const times = dueTimes(t.config.cron, t.config.timezone, t.lastCheckedAt, now);
+    if (!times) {
+      await tx
+        .update(triggers)
+        .set({ nextFireAt: new Date(now.getTime() + UNREADABLE_RETRY_MS) })
+        .where(eq(triggers.id, t.id));
+      return [];
+    }
+    const { at, next } = times;
+    let runId: string | null = null;
+    if (at) {
+      try {
+        runId = await fired("trigger", at, now, () => tx.transaction((sp) => this.fireTrigger(sp, t, at)));
+      } catch (err) {
+        logError("scheduler.fireTrigger failed", err);
+        return [];
+      }
+    }
+    await tx.update(triggers).set({ nextFireAt: next, lastCheckedAt: now }).where(eq(triggers.id, t.id));
+    return runId ? [runId] : [];
   }
 
   /**
@@ -790,31 +834,31 @@ export class Scheduler {
   }
 
   /**
-   * Deferred poll items, trigger by trigger (so one trigger's backlog never holds up another's):
-   * as many of each trigger's oldest as it has room for, from their rows, whatever later polls return.
+   * Deferred poll items, trigger by trigger, each in a transaction of its own (so one trigger's
+   * backlog never holds up another's): as many of each trigger's oldest as it has room for, from
+   * their rows, whatever later polls return.
    */
-  private async claimDeferredItems(tx: Tx, now: Date, allowed: Allowed): Promise<string[]> {
-    const started: string[] = [];
-    const waiting = await tx
+  private async claimDeferredItems(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
+    const waiting = await this.db
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
       .where(and(deferredPollItem, pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
-    for (const { triggerId } of waiting) {
-      const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
-      if (!trigger) continue;
-      const room = await this.room(tx, trigger, now);
-      if (room === 0 && trigger.enabled) continue;
-      const items = await tx
-        .select()
-        .from(pollItems)
-        .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred")))
-        .orderBy(asc(pollItems.firstSeen), asc(pollItems.id))
-        .limit(trigger.enabled ? room : EVENT_BATCH)
-        .for("update", { of: pollItems, skipLocked: true });
-      started.push(...(await this.fireItems(tx, trigger, items, now, room)));
-    }
-    return started;
+    for (const { triggerId } of waiting)
+      await this.unit(claims, async (tx) => {
+        const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
+        if (!trigger) return [];
+        const room = await this.room(tx, trigger, now);
+        if (room === 0 && trigger.enabled) return [];
+        const items = await tx
+          .select()
+          .from(pollItems)
+          .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred")))
+          .orderBy(asc(pollItems.firstSeen), asc(pollItems.id))
+          .limit(trigger.enabled ? room : EVENT_BATCH)
+          .for("update", { of: pollItems, skipLocked: true });
+        return this.fireItems(tx, trigger, items, now, room);
+      });
   }
 
   /**
@@ -905,39 +949,43 @@ export class Scheduler {
   /**
    * Primitive triggers: each trigger with deferred fires gets as many of its oldest tried again
    * as it has room for, then due events are claimed (`FOR UPDATE SKIP LOCKED`), each matched
-   * against the owner's enabled primitive triggers: a fire recorded per match, once
-   * (`event_fires`' unique key), and the event marked processed, deferred fires included.
+   * against its workspace's enabled primitive triggers: a fire recorded per match, once
+   * (`event_fires`' unique key), and the event marked processed, deferred fires included. Each
+   * trigger's retries, and each event with its fires, in a transaction of its own.
    */
-  private async claimEvents(tx: Tx, now: Date, allowed: Allowed): Promise<string[]> {
-    const started: string[] = [];
-    const waiting = await tx
+  private async claimEvents(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
+    const waiting = await this.db
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
       .where(and(deferredEventFire, eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
-    for (const { triggerId } of waiting) {
-      const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
-      if (!trigger) continue;
-      const room = await this.room(tx, trigger, now);
-      if (room === 0) continue;
-      const fires = await tx
-        .select({ id: eventFires.id, event: events })
-        .from(eventFires)
-        .innerJoin(events, eq(events.id, eventFires.eventId))
-        .leftJoin(roots, eq(roots.id, events.rootId))
-        .where(and(eq(eventFires.triggerId, triggerId), eq(eventFires.status, "deferred"), notPaused))
-        .orderBy(asc(eventFires.createdAt), asc(eventFires.id))
-        .limit(room)
-        .for("update", { of: eventFires, skipLocked: true });
-      for (const fire of fires) {
-        const root = await this.lockRoot(tx, fire.event);
-        if (!root) continue;
-        const runId = await this.tryFire(tx, triggerId, fire.event, fire.id, now, root);
-        if (runId) started.push(runId);
-      }
-    }
-    const due = await tx
-      .select({ event: events })
+    for (const { triggerId } of waiting)
+      await this.unit(claims, async (tx) => {
+        const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
+        if (!trigger) return [];
+        const room = await this.room(tx, trigger, now);
+        if (room === 0) return [];
+        const fires = await tx
+          .select({ id: eventFires.id, event: events })
+          .from(eventFires)
+          .innerJoin(events, eq(events.id, eventFires.eventId))
+          .leftJoin(roots, eq(roots.id, events.rootId))
+          .where(and(eq(eventFires.triggerId, triggerId), eq(eventFires.status, "deferred"), notPaused))
+          .orderBy(asc(eventFires.createdAt), asc(eventFires.id))
+          .limit(room)
+          .for("update", { of: eventFires, skipLocked: true });
+        const runIds: string[] = [];
+        for (const fire of fires) {
+          const root = await this.lockRoot(tx, fire.event);
+          if (!root) continue;
+          const runId = await this.tryFire(tx, triggerId, fire.event, fire.id, now, root);
+          if (runId) runIds.push(runId);
+        }
+        return runIds;
+      });
+    // The batch, as for schedule triggers: the events due as the pass starts, never those its own Jobs write meanwhile.
+    const due = await this.db
+      .select({ id: events.id })
       .from(events)
       .leftJoin(roots, eq(roots.id, events.rootId))
       .where(and(dueEvent, eventWithin(allowed)))
@@ -946,44 +994,72 @@ export class Scheduler {
       .for("update", { of: events, skipLocked: true });
     // An event is its workspace's: the triggers of that workspace's agents watch it, whoever made them.
     const watching = new Map<string, TriggerRow[]>();
-    for (const { event } of due) {
-      if (!watching.has(event.workspaceId)) {
-        const rows = await tx
-          .select({ trigger: triggers })
-          .from(triggers)
-          .innerJoin(agents, eq(agents.id, triggers.agentId))
-          .where(and(eq(agents.workspaceId, event.workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true)));
-        watching.set(
-          event.workspaceId,
-          rows.map((r) => r.trigger),
-        );
-      }
-      const matching = watching.get(event.workspaceId)!.filter((t) => watches(t, event));
-      if (matching.length > 0) {
-        // Its root's state is read once, here: every Job its triggers call for is made, even past
-        // the checkpoint, and the pause holds from the next event.
-        const root = await this.lockRoot(tx, event);
-        if (!root) continue;
-        if (root.state !== "stopped") {
-          for (const trigger of matching) {
-            const [fire] = await tx
-              .insert(eventFires)
-              .values({ id: newId("fire"), ownerId: trigger.ownerId, triggerId: trigger.id, eventId: event.id, status: "deferred", createdAt: event.createdAt })
-              .onConflictDoNothing()
-              .returning({ id: eventFires.id });
-            if (!fire) continue;
-            const runId = await this.tryFire(tx, trigger.id, event, fire.id, now, root);
-            if (runId) started.push(runId);
-          }
+    for (const { id } of due) await this.unit(claims, (tx) => this.claimEvent(tx, id, now, allowed, watching));
+  }
+
+  /**
+   * An event, still due and held by no other scheduler: its matching triggers (`watching`, read once
+   * per workspace) locked together, in the order's one pass (`lockTriggers`), a fire recorded and
+   * decided for each, and the event marked processed.
+   */
+  private async claimEvent(tx: Tx, id: string, now: Date, allowed: Allowed, watching: Map<string, TriggerRow[]>): Promise<string[]> {
+    const [due] = await tx
+      .select({ event: events })
+      .from(events)
+      .leftJoin(roots, eq(roots.id, events.rootId))
+      .where(and(eq(events.id, id), dueEvent, eventWithin(allowed)))
+      .for("update", { of: events, skipLocked: true });
+    if (!due) return [];
+    const { event } = due;
+    if (!watching.has(event.workspaceId)) {
+      const rows = await tx
+        .select({ trigger: triggers })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(agents.workspaceId, event.workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true)));
+      watching.set(
+        event.workspaceId,
+        rows.map((r) => r.trigger),
+      );
+    }
+    const matching = watching.get(event.workspaceId)!.filter((t) => watches(t, event));
+    const started: string[] = [];
+    if (matching.length > 0) {
+      // Its root's state is read once, here: every Job its triggers call for is made, even past
+      // the checkpoint, and the pause holds from the next event.
+      const root = await this.lockRoot(tx, event);
+      if (!root) return [];
+      if (root.state !== "stopped") {
+        // Those deleted since they were read are gone from the lock: no fire for them.
+        const locked = (
+          await lockTriggers(
+            tx,
+            oneOf(
+              triggers.id,
+              matching.map((t) => t.id),
+            ),
+            "no key update",
+          )
+        ).map(({ id }) => matching.find((t) => t.id === id)!);
+        for (const trigger of locked) {
+          const triggerId = trigger.id;
+          const [fire] = await tx
+            .insert(eventFires)
+            .values({ id: newId("fire"), ownerId: trigger.ownerId, triggerId, eventId: event.id, status: "deferred", createdAt: event.createdAt })
+            .onConflictDoNothing()
+            .returning({ id: eventFires.id });
+          if (!fire) continue;
+          const runId = await this.tryFire(tx, triggerId, event, fire.id, now, root);
+          if (runId) started.push(runId);
         }
       }
-      await tx.update(events).set({ processedAt: now }).where(eq(events.id, event.id));
     }
+    await tx.update(events).set({ processedAt: now }).where(eq(events.id, event.id));
     return started;
   }
 
   /**
-   * The event's root cause, locked until the tick commits, so that two schedulers count its Jobs
+   * The event's root cause, locked until its claim commits, so that two schedulers count its Jobs
    * one after the other: the root of the Job that wrote it, or, for a person's or a workflow's
    * write, a new root of its own (kept on the event, for its deferred fires). Null when another
    * scheduler holds it or it is paused: the event waits for a later tick.
@@ -1043,9 +1119,9 @@ export class Scheduler {
   }
 
   /**
-   * Decides a fire, the trigger locked (`FOR NO KEY UPDATE`: it waits for itself, not for the
-   * key-share lock an `event_fires` insert takes on its trigger) so that no other scheduler checks its
-   * limits meanwhile, and read as it is now: no Job when it no longer watches this change, when
+   * Decides a fire, its trigger locked by the claim (`FOR NO KEY UPDATE`: it waits for itself, not
+   * for the key-share lock an `event_fires` insert takes on its trigger) so that no other scheduler
+   * checks its limits meanwhile, and read as it is now: no Job when it no longer watches this change, when
    * the write was by a Job of its own agent, or when
    * the agent may no longer read the event's table; deferred when it has no room; none either once its root cause was declined at a
    * checkpoint (`stopped`); otherwise a Job of that root, one deeper than the Job that wrote the
@@ -1064,7 +1140,7 @@ export class Scheduler {
       return { runId: set.runId ?? null, result: status };
     };
     if (root.state === "stopped") return record("stopped", { message: ROOT_STOPPED });
-    const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update");
+    const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
     read.trigger = trigger;
     if (!trigger?.enabled || !watches(trigger, event)) return record("refused", { message: stored("engine.fire.notWatching") });
     const writerId = event.actor.type === "user" ? null : event.actor.runId;

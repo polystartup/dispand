@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   agents as agentsTable,
@@ -31,13 +31,16 @@ import { acted, Id, PluginRow, findPlugin } from "./common.ts";
  * out what is in use: an override, a row of its tables, or a new use of its skills or tools
  * (which share-locks them) waits for the removal instead of landing between the check and the
  * deletion. In the order the writes take them (the consult lock, triggers, agents, then their skills and tools).
+ * `leaving`: which of its agents leave it, kept or deleted (all, by default).
  */
-export async function lockElements(tx: Tx, workspaceId: string, pluginId: string) {
+export async function lockElements(tx: Tx, workspaceId: string, pluginId: string, leaving: (agentId: string) => boolean = () => true) {
   // The consult lock first, as an agent's edit and its deletion take it before the agent's row.
   await lockConsults(tx, workspaceId);
   await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
-  // Triggers before their agents, as a Job's start takes them, by id (`lockTriggers`).
-  await lockTriggers(tx, eq(triggersTable.pluginId, pluginId));
+  // Triggers before their agents, as a Job's start takes them, by id (`lockTriggers`): the plugin's, and every trigger of the
+  // agents that leave (a person's own on them too) in the same pass, which their deletion or detaching takes again.
+  const gone = (await tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.pluginId, pluginId))).map((a) => a.id).filter(leaving);
+  await lockTriggers(tx, or(eq(triggersTable.pluginId, pluginId), gone.length ? inArray(triggersTable.agentId, gone) : undefined));
   await tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.pluginId, pluginId)).for("update");
   await tx.select({ id: skillPackages.id }).from(skillPackages).where(eq(skillPackages.pluginId, pluginId)).for("update");
   await tx.select({ id: toolsTable.id }).from(toolsTable).where(eq(toolsTable.pluginId, pluginId)).for("update");
