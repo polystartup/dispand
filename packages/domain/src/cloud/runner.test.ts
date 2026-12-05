@@ -1281,12 +1281,14 @@ test("a call a stop cuts before any usage or text is still counted, estimated fr
   expect(row!.inputTokens).toBeGreaterThan(0);
 });
 
-/** A reservation the gate made for a model call of `stepRunId`, which it holds until it is recorded; lists the reservations left. */
-async function reserved(context: Awaited<ReturnType<typeof cloudChat>>["context"], stepRunId: string, connection: string) {
+/** Reservations the gate made for model calls of `stepRunId`, `resv_1`… on each connection; lists those left. */
+async function reserved(context: Awaited<ReturnType<typeof cloudChat>>["context"], stepRunId: string, connections: string[]) {
   await context.db.insert(spending).values({ id: "sp_1", workspaceId: context.workspaceId, scope: "workspace" });
   await context.db
     .insert(spendingReservations)
-    .values({ id: "resv_1", workspaceId: context.workspaceId, spendingId: "sp_1", stepRunId, connection, micros: 1_000 });
+    .values(
+      connections.map((connection, i) => ({ id: `resv_${i + 1}`, workspaceId: context.workspaceId, spendingId: "sp_1", stepRunId, connection, micros: 1_000 })),
+    );
   return () => context.db.select({ id: spendingReservations.id }).from(spendingReservations);
 }
 
@@ -1316,7 +1318,7 @@ test("a recovery while an interrupted turn's model call is still under way leave
   expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
   await vi.waitFor(() => expect(record).toHaveBeenCalled());
   await vi.waitFor(() => expect(internals.driving.has(sessionId)).toBe(false));
-  const reservations = await reserved(context, (await session()).stepRunId, runner.connection);
+  const reservations = await reserved(context, (await session()).stepRunId, [runner.connection]);
   const deliver = vi.spyOn(internals, "deliver");
   const kick = vi.spyOn(internals, "kick");
   expect(await runner.recover()).toEqual([sessionId]);
@@ -1325,7 +1327,7 @@ test("a recovery while an interrupted turn's model call is still under way leave
   expect(kick).not.toHaveBeenCalled();
 });
 
-test("a recovery held at its gate while a message starts a model call keeps that call's reservation", async () => {
+test("a recovery held at its gate while a message starts a model call keeps that call's reservation, and gives back a former process's", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   const model = fakeModel(async () => {
@@ -1339,9 +1341,29 @@ test("a recovery held at its gate while a message starts a model call keeps that
   await asked;
   await runner.send(sessionId, "First input");
   await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
-  const reservations = await reserved(context, (await session()).stepRunId, runner.connection);
+  // This call's, and one a process that drove the session before left behind.
+  const reservations = await reserved(context, (await session()).stepRunId, [runner.connection, "cloud_gone"]);
   claim();
   expect(await recovered).toEqual([sessionId]);
+  expect(await reservations()).toEqual([{ id: "resv_1" }]);
+});
+
+test("a recovery of a reopened chat's former session keeps the reservation of a call its newer session has under way", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  });
+  const { runner, sessionId, session, context } = await cloudChat(model);
+  onTestFinished(() => release());
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  const current = await session();
+  // Left in place on the same step when the chat was reopened.
+  await context.db.insert(cloudSessions).values({ ...current, id: "cs_former", status: "idle", turnId: null, lastEvent: null, inFlight: null });
+  const reservations = await reserved(context, current.stepRunId, [runner.connection]);
+  expect(await runner.recover()).toContain(sessionId);
   expect(await reservations()).toEqual([{ id: "resv_1" }]);
 });
 

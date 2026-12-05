@@ -225,10 +225,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly driving = new Map<string, Promise<void>>();
   private readonly executions = new Map<string, Execution>();
   /**
-   * Model calls under way, each with its session, until each is recorded: one cut by a stop or an
+   * Model calls under way, each with its session and step, until each is recorded: one cut by a stop or an
    * interrupt is recorded after its loop has let go (`close` waits for them, `recover` leaves its session alone).
    */
-  private readonly calls = new Map<Promise<unknown>, string>();
+  private readonly calls = new Map<Promise<unknown>, { session: string; step: string }>();
   private readonly again = new Set<string>();
   /** Set by `close`: no session's loop runs again in this process. */
   private closed = false;
@@ -465,11 +465,13 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
       const woken = await this.locked(s.id, async () => {
+        // What its step reserved is given back: no call of a session taken over is under way anywhere. A call
+        // of its step under way here (its own, or a reopened chat's newer session's) keeps what it reserved.
+        const reserving = [...this.calls.values()].some((c) => c.step === s.stepRunId);
+        await releaseStepReservations(this.db, [s.stepRunId], reserving ? this.connection : undefined);
         // An entry woke its loop here while the gate was asked: live as it is, like one driven here
         // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
         if (this.driving.has(s.id) || this.calling(s.id)) return true;
-        // No call of a session taken over is under way anywhere: what it reserved is given back before it goes on.
-        await releaseStepReservations(this.db, [s.stepRunId]);
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;
@@ -501,7 +503,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
 
   /** Whether a model call of the session is under way here, not yet recorded. */
   private calling(id: string): boolean {
-    return [...this.calls.values()].includes(id);
+    return [...this.calls.values()].some((c) => c.session === id);
   }
 
   /** Runs `work` alone among the session's state changes. */
@@ -665,7 +667,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         }
       }
     })();
-    this.calls.set(call, row.id);
+    this.calls.set(call, { session: row.id, step: row.stepRunId });
     try {
       return await call;
     } finally {
