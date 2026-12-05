@@ -4611,8 +4611,13 @@ export class Engine {
     }
     // The session's start is claimed (`claim`): it is let go once this settles.
     const sent = (async () => {
-      // In the session's write turn: after the inputs decided before it, before those decided after.
-      const on = await this.inTurn(start.sessionId, () => this.adapter.start(harness, start, grant, renumber));
+      // In the session's write turn: after the inputs decided before it, before those decided after. One that
+      // waited there goes only while its step still runs that session: a stop sent meanwhile went before it.
+      const waited = this.writes.has(start.sessionId);
+      const on = await this.inTurn(start.sessionId, async () =>
+        !waited || (await this.stillOn(step.id, start.sessionId)) ? this.adapter.start(harness, start, grant, renumber) : null,
+      );
+      if (on === null) return outcome("stopped");
       if (!on) return outcome("offline");
       // With the connection it went on: a runner reporting on a later one without it lost it (`reconcile`).
       // Delivered now unless its adapter numbered it (a runner's, protocol 43): then its receipt says so.
@@ -4737,13 +4742,24 @@ export class Engine {
       // Each goes only while its root goes on: a refusal that comes while one is written holds the rest.
       const goOn = await this.inTurn(
         sessionId,
-        async () => !this.later(step) && (await this.going(step)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
+        // Its place asked again for each row (a process may lose it meanwhile), before its root and any hold.
+        async () =>
+          !this.later(step) &&
+          (!this.gate || ("q" in row ? await this.admits("answer", place) : await this.admits("message", place))) &&
+          (await this.going(step)) &&
+          ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
       ).catch((err: unknown) => {
         logError("q" in row ? "answer delivery failed" : "chat message delivery failed", err, { ref: "q" in row ? row.q.id : row.m.id });
         return row.n === null;
       });
       if (!goOn) return;
     }
+  }
+
+  /** Whether the step still runs session `sessionId`, active. */
+  private async stillOn(stepId: string, sessionId: string): Promise<boolean> {
+    const [now] = await this.db.select({ status: stepRuns.status, sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.id, stepId));
+    return !!now && ACTIVE_STEP.includes(now.status) && now.sessionId === sessionId;
   }
 
   /**

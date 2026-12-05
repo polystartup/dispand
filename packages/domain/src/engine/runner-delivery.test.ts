@@ -459,3 +459,53 @@ test("an answer a running Codex turn waits for goes past an earlier one owed as 
   expect(s.machine.took.filter((m) => m.type === "session.answer")).toHaveLength(1);
   expect((await s.question(words)).deliveredAt).toBeNull();
 });
+
+test("a session its runner kept across a reconnect gets its permissions narrowed again before any input", async () => {
+  const s = await startedJob();
+  s.runner().emit(s.sessionId, {
+    type: "question",
+    questionId: "q-1",
+    payload: { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false },
+  });
+  const q = await pendingQuestion(s.context.engine, s.runId);
+  // The catch-up waits before it reaches the session (its permissions not narrowed again yet), and the owner answers meanwhile.
+  const narrowing = stallFirst(s.context.engine, "receivedAtHello");
+  const mark = s.machine.frames.length;
+  await s.reconnect([{ id: s.sessionId, received: 1 }]);
+  await narrowing.reached;
+  const answering = s.context.engine.answer(q.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
+  await within(() => s.machine.frames.slice(mark).includes("session.answer"), 1000);
+  narrowing.go();
+  await answering;
+  await waitFor(async () => expect((await s.question(q.id)).deliveredAt).not.toBeNull());
+  const after = s.machine.frames.slice(mark).filter((type) => type === "session.permissions" || type === "session.answer");
+  expect(after).toEqual(["session.permissions", "session.answer"]);
+});
+
+test("a start that waited for its session's write turn is never written once its Job was stopped meanwhile", async () => {
+  const s = await startedJob();
+  // A send holds the session's write turn while the runner restarts: the resume's start waits behind it.
+  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  await s.consulted("Yes, go ahead.", false);
+  const delivering = s.context.engine.deliver(s.stepId);
+  await checking.reached;
+  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const dispatch = steps.dispatch!.bind(s.context.engine);
+  let queued!: () => void;
+  const resumed = new Promise<void>((resolve) => (queued = resolve));
+  vi.spyOn(steps, "dispatch").mockImplementation((...args: unknown[]) => {
+    const handed = dispatch(...args);
+    queued();
+    return handed;
+  });
+  const mark = s.machine.seen.length;
+  await s.reconnect([]);
+  await resumed;
+  await s.context.engine.stopRun(s.runId);
+  checking.go();
+  await delivering;
+  await s.context.engine.idle();
+  // A start written goes over the socket: given time to arrive, none does.
+  await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.start"), 1000);
+  expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
+});

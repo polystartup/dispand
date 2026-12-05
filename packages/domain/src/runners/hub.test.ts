@@ -375,7 +375,7 @@ test("a numbered input is written once per connection, never past the next numbe
   expect(await context.hub.sendInput(runnerId, send(9, "ses_2"))).toBe("written");
 });
 
-test("while a connection's catch-up runs, a session it neither holds nor has decided gets no input but a start, until it is decided or the catch-up is over", async () => {
+test("while a connection's catch-up runs, a session it hasn't decided gets no input but a start, until it is decided or the catch-up is over", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const send = (n: number, sessionId: string): NumberedInput => ({ type: "session.send", sessionId, n, text: `m${n}` });
   let finish!: () => void;
@@ -389,7 +389,12 @@ test("while a connection's catch-up runs, a session it neither holds nor has dec
   await runner.opened;
   runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
   await vi.waitFor(() => expect(connection).not.toBe(""));
-  // Held by the runner: its inputs go at once.
+  // Held by the runner: its inputs wait too, until its catch-up has decided it (its permissions narrowed again first).
+  const held = context.hub.decided(runnerId, "ses_1");
+  expect(held).toBeInstanceOf(Promise);
+  expect(await context.hub.sendInput(runnerId, send(3, "ses_1"))).toBe("undecided");
+  context.hub.decide(runnerId, connection, "ses_1");
+  await held;
   expect(context.hub.decided(runnerId, "ses_1")).toBeNull();
   expect(await context.hub.sendInput(runnerId, send(3, "ses_1"))).toBe("written");
   // Neither held nor decided: it may be lost (and resumed), so nothing is written to it yet.

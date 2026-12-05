@@ -48,16 +48,17 @@ class MemoryRunner {
       const held = this.held.get(id);
       if (held !== undefined && msg.n <= held) return "carried";
       if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
-      if (msg.type !== "session.start" && held === undefined && this.catchUp && !this.catchUp.decided.has(id)) return "undecided";
+      if (msg.type !== "session.start" && this.catchUp && !this.catchUp.decided.has(id)) return "undecided";
+      if (msg.type === "session.start") this.catchUp?.decided.add(id);
       if (msg.type === "session.start" || held !== undefined) this.held.set(id, msg.n);
       this.toRunner.push(msg);
       return "written";
     },
     inputOnItsWay: (_runnerId, id, n) => this.online && (this.held.get(id) ?? 0) >= n,
-    // As the hub's: while the catch-up runs, a session neither held nor decided waits for its decision or the catch-up's end.
+    // As the hub's: while the catch-up runs, a session it hasn't decided (or started) waits for its decision or the catch-up's end.
     decided: (_runnerId, id) => {
       const catchUp = this.catchUp;
-      if (!this.online || !catchUp || this.held.has(id) || catchUp.decided.has(id)) return null;
+      if (!this.online || !catchUp || catchUp.decided.has(id)) return null;
       let waiter = catchUp.waiting.get(id);
       if (!waiter) {
         let settle!: () => void;

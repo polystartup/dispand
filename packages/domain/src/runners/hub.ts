@@ -219,9 +219,10 @@ export class RunnerHub {
    * (protocol 43): written on its ready connection unless the runner has it there already
    * (`carried`), and never past the next number the runner lacks there (`gap`), so the runner,
    * which takes them in order, never sees a gap. A start goes past any number (it retires those
-   * before it). Another input of a session the runner doesn't hold waits while the connection's
-   * catch-up hasn't decided that session (`undecided`: it may be lost, and resumed); then it is
-   * written as is: its "not running" reply makes the server resume the session. Counted by outcome.
+   * before it). While the connection's catch-up hasn't decided a session, its inputs wait (`undecided`):
+   * the runner may have lost it, or its permissions may not be narrowed again yet. Then an input of a
+   * session the runner doesn't hold is written as is: its "not running" reply makes the server resume
+   * the session. Counted by outcome.
    */
   async sendInput(runnerId: string, msg: NumberedInput): Promise<InputWrite> {
     const result = await this.writeInput(runnerId, msg);
@@ -236,7 +237,10 @@ export class RunnerHub {
     const held = conn.inputs.get(sessionId);
     if (held !== undefined && msg.n <= held) return "carried";
     if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
-    if (msg.type !== "session.start" && held === undefined && !conn.caughtUp && !conn.decided.has(sessionId)) return "undecided";
+    // During its catch-up, a session's inputs wait for it to decide the session, the runner's own included (its
+    // permissions are narrowed again first); a session started on the connection is decided.
+    if (msg.type !== "session.start" && !conn.caughtUp && !conn.decided.has(sessionId)) return "undecided";
+    if (msg.type === "session.start" && !conn.caughtUp) conn.decided.add(sessionId);
     // One entry per session this server started or resumed on the runner during the connection, which goes with it.
     if (msg.type === "session.start" || held !== undefined) conn.inputs.set(sessionId, msg.n);
     try {
@@ -257,13 +261,13 @@ export class RunnerHub {
 
   /**
    * What a session's inputs wait for on the runner's ready connection: its catch-up deciding the session
-   * (`decide`: it may be lost), or that catch-up ending, or the connection's. Null when nothing is to wait
-   * for: no ready connection, its catch-up over, the session held there (listed by its `hello`, or started
-   * on it), or decided.
+   * (`decide`: it may be lost, or its permissions not narrowed again yet), or that catch-up ending, or the
+   * connection's. Null when nothing is to wait for: no ready connection, its catch-up over, or the session
+   * decided (or started on the connection).
    */
   decided(runnerId: string, sessionId: string): Promise<void> | null {
     const conn = this.connections.get(runnerId);
-    if (!conn?.ready || conn.caughtUp || conn.inputs.has(sessionId) || conn.decided.has(sessionId)) return null;
+    if (!conn?.ready || conn.caughtUp || conn.decided.has(sessionId)) return null;
     let waiter = conn.waiters.get(sessionId);
     if (!waiter) {
       let settle!: () => void;

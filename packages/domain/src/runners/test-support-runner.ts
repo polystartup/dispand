@@ -29,7 +29,7 @@ export type Numbered = Extract<ServerToRunner, { n: number }>;
 export const waitFor = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 15_000 });
 
 /** What every runner connection of one test shares: its event seqs (which keep growing), every numbered frame it got, and what each session took. */
-type Machine = { seq: number; seen: Numbered[]; took: Numbered[] };
+type Machine = { seq: number; seen: Numbered[]; took: Numbered[]; frames: ServerToRunner["type"][] };
 
 /** One connection of the scripted runner. */
 export class ScriptedRunner {
@@ -72,6 +72,7 @@ export class ScriptedRunner {
     this.ws.on("message", (data) => {
       // ws hands a message, text or binary, as one Buffer.
       const msg = parseServerMessage((data as Buffer).toString());
+      this.machine.frames.push(msg.type);
       if (!("n" in msg)) return;
       this.machine.seen.push(msg);
       if (this.cut?.type === msg.type && this.cut.at === "before") return this.terminate();
@@ -129,7 +130,7 @@ export async function startedJob({ kind = "claude-code", chat = false }: { kind?
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/runner/ws`;
   const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
   const { runnerId, token } = await pair(context.db, pairingCode);
-  const machine: Machine = { seq: 0, seen: [], took: [] };
+  const machine: Machine = { seq: 0, seen: [], took: [], frames: [] };
   let runner = new ScriptedRunner(url, token, machine, []);
   await waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
   const harness = await call(router.harnesses.create, { name: "CLI", runnerId, kind, permissionMode: "default" }, { context });
