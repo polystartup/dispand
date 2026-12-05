@@ -218,7 +218,7 @@ test("stem proposals › a price applies only to the endpoint its person approve
   const free = { tool: "spending_set_price", input: { change: { harnessId: endpoint.id, model: "m-small", price: { free: true } }, before: null } };
   const id = await s.approved(s.stem, [free]);
   const view = await proposalView(s.owner.db, "mia", id);
-  expect(view!.items[0]!.shown).toMatchObject({ name: "Local", at: "openai-compatible, https://llm.test/v1", endpoint: expect.any(String) });
+  expect(view!.items[0]!.shown).toEqual({ name: "Local", at: "openai-compatible, https://llm.test/v1" });
   // Pointed elsewhere before it applies: the price isn't the one approved.
   await s.owner.db.update(harnesses).set({ baseUrl: "https://elsewhere.test/v1" }).where(eq(harnesses.id, endpoint.id));
   expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: false, error: expect.stringMatching(/changed since/) });

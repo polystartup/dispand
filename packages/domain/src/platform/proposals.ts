@@ -661,6 +661,13 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
   return { id: row.id, status: row.status, plugin: row.plugin ? generatedName(row.plugin) : null, ...(await itemsView(db, ownerId, row.items)) };
 }
 
+/** What the person gets of `shown`: a price's `endpoint` fingerprint is only its apply's check. */
+function seenOf(tool: string, shown: unknown): unknown {
+  if (tool !== "spending_set_price" || !shown) return shown;
+  const { name, at } = shown as { name?: string; at?: string };
+  return { name, at };
+}
+
 /** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
 export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) {
   const wanted = new Map<ProposalName["kind"], Set<string>>();
@@ -832,7 +839,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
         creates: createsOf(tool) ?? null,
         createdId: createdId ?? null,
         ...(toolPermissions ? { tools: toolPermissions.map((p) => ({ toolId: p.toolId, runs: p.unasked })) } : {}),
-        ...(shown !== undefined ? { shown } : {}),
+        ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
         ...(before ? { before } : {}),
       };
     }),
