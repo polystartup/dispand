@@ -386,6 +386,8 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
   const { skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId);
   const row = await context.db.transaction(async (tx) => {
+    // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
+    if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
     // Its tables first, as every agent's save takes them.
     const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
     const [row] = await tx

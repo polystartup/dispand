@@ -112,20 +112,31 @@ test("the parent field keeps its place on an unchanged save, and a new one takes
   expect(again.parent!.fieldId).toBe(parent.id);
 });
 
-test("a parent and a field naming another table lock both tables in one statement, by id, before either alone", { tags: ["pglite-only"] }, async () => {
+test("a parent and a field naming another table lock their own table and key-share the other, by id", { tags: ["pglite-only"] }, async () => {
   // First: it empties the database, which the context below shares.
   const recording = await recordingDb();
   const s = await setup();
   const inRecording = { context: { ...s.context, db: recording.db } };
-  const both = (q: string) => /^select .* from "tables" .* collate "C" for update$/s.test(q);
-  for (const run of [
-    () => call(router.tables.setPrimitive, { id: s.matters.id, primitive: true, parent: { tableId: s.clients.id, required: false } }, inRecording),
-    () => call(router.fields.create, { tableId: s.clients.id, name: "Matter", type: "reference", referencesTableId: s.matters.id }, inRecording),
-  ]) {
+  const modes = () => recording.statements.flatMap((q) => /^select .* from "tables" .* for (update|key share)$/s.exec(q)?.[1] ?? []);
+  for (const [own, named, run] of [
+    [
+      s.matters.id,
+      s.clients.id,
+      () => call(router.tables.setPrimitive, { id: s.matters.id, primitive: true, parent: { tableId: s.clients.id, required: false } }, inRecording),
+    ],
+    [
+      s.clients.id,
+      s.matters.id,
+      () => call(router.fields.create, { tableId: s.clients.id, name: "Matter", type: "reference", referencesTableId: s.matters.id }, inRecording),
+    ],
+  ] as const) {
     recording.statements.length = 0;
     await run();
-    const first = recording.statements.findIndex((q) => / from "tables" .* for update$/s.test(q));
-    expect(first).toBeGreaterThanOrEqual(0);
-    expect(both(recording.statements[first]!)).toBe(true);
+    // The two tables first, in id order: the named one key-shared, so row writes on it never wait.
+    expect(modes()).toEqual(named < own ? ["key share", "update"] : ["update", "key share"]);
   }
+  // An empty id names no table.
+  await expect(
+    call(router.fields.create, { tableId: s.clients.id, name: "Nothing", type: "reference", referencesTableId: "" }, { context: s.context }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

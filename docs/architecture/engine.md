@@ -98,8 +98,9 @@
   takes the agents listing it before the table's delete. Tables come before agents, by id
   (`lockTables`): an agent's save key-shares the tables it lists after the consult lock and
   before its row, so a table's deletion waits for the save or the save no longer finds the
-  table, and a field naming another table or a primitive table's parent locks both tables in
-  one sorted statement. A held agent stops new triggers and Jobs
+  table (a plugin's agent holds its plugin first, as the plugin's removal does). A field naming
+  another table, or a primitive table's parent, locks its own table and key-shares the other,
+  in id order. A held agent stops new triggers and Jobs
   of it (their insert waits for its lock), so its holder sees them all. `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
   transaction that didn't lock the run (`expectRunLocked`). What counts a root's Jobs, pauses or
   settles it, opens a consult in it or moves a chat out of it holds the root (`lockRoot`,
