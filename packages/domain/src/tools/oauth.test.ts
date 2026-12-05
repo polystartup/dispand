@@ -523,14 +523,12 @@ test("an OAuth connection's requests are https only, but to this machine", async
 /** An address a sign-in's server names in plain http, elsewhere than this machine. */
 const PLAIN = "http://auth.example.test";
 
-/** The owner's context, with a connector that records the address of every request it makes. */
+/** The owner's context, and the address of every request made since (the connector's fetch is the global one, spied on). */
 async function recording() {
-  const reached: string[] = [];
-  const record = ((input: string | URL | Request, init?: RequestInit) => {
-    reached.push(input instanceof Request ? input.url : String(input));
-    return fetch(input, init);
-  }) as typeof fetch;
-  return { ctx: { ...(await ownerContext()), tools: createMcpConnector({ appUrl: APP, fetch: record }) }, reached };
+  const spy = vi.spyOn(globalThis, "fetch");
+  closers.push(async () => spy.mockRestore());
+  const ctx = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: APP }) };
+  return { ctx, reached: () => spy.mock.calls.map(([input]) => (input instanceof Request ? input.url : String(input))) };
 }
 
 type Flow = { ctx: Ctx; toolId: string; as: FakeAuthServer };
@@ -597,8 +595,9 @@ test.each<PlainUse>([
   const { ctx, reached } = await recording();
   const tool = await oauthTool(ctx, mcp.url);
   await refused({ ctx, toolId: tool.id, as });
-  expect(reached.length).toBeGreaterThan(0);
-  expect(reached.filter((url) => new URL(url).hostname === "auth.example.test")).toEqual([]);
+  // The connector's own requests are seen (the browser's go to the authorization server only).
+  expect(reached().some((url) => url.startsWith(mcp.url))).toBe(true);
+  expect(reached().filter((url) => new URL(url).hostname === "auth.example.test")).toEqual([]);
 });
 
 test("a call cancelled while it waits for another's refresh gives its turn back, and the tool's next refresh still runs", async () => {
