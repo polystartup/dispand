@@ -1,11 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { pricedAgent, shoot, WCAG } from "./budget-setup.ts";
 import { startFakeModel, type FakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
-
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 let model: FakeModel | undefined;
 test.afterAll(async () => {
@@ -14,34 +13,12 @@ test.afterAll(async () => {
 
 type Notice = { id: string; status: string; notice: { notice: string; agentId?: string } };
 
-/** The page in light and dark, for the pull request. */
-async function shoot(page: Page, name: string) {
-  await page.screenshot({ path: test.info().outputPath(`${name}-light.png`), animations: "disabled" });
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.screenshot({ path: test.info().outputPath(`${name}-dark.png`), animations: "disabled" });
-  await page.emulateMedia({ colorScheme: "light" });
-}
-
 // The main project shares the owner and the workspace with every other spec: this one holds a Job
 // with a budget of an agent of its own, never the workspace's, and deletes that agent.
 test("a Job paused by its agent's budget goes on once the item a push opens is topped up, on a phone", async ({ page }) => {
   model = await startFakeModel("budget-item-model");
   await openApp(page);
-  const harness = await rpc<{ id: string }>(page, "harnesses/create", {
-    type: "cloud",
-    name: "Budget item model",
-    kind: "openai-compatible",
-    baseUrl: model.baseUrl,
-    model: "budget-item-model",
-    systemPrompt: "",
-  });
-  // A dollar a million tokens: the first call's worst case is a few cents, more than the cent the budget allows.
-  await rpc(page, "spending/setPrice", {
-    harnessId: harness.id,
-    model: "budget-item-model",
-    price: { input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 1_000_000 },
-  });
-  const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Budget clerk", harnessId: harness.id, systemPrompt: "" });
+  const agent = await pricedAgent(page, model, "budget-item-model", "Budget clerk");
   try {
     await rpc(page, "spending/setBudget", { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 1 } });
     const trigger = await rpc<{ id: string }>(page, "triggers/create", {
