@@ -1079,6 +1079,13 @@
       "when": 1796400640975,
       "tag": "0153_poll_item_stopped",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796436433620,
+      "tag": "0154_item_holder",
+      "breakpoints": true
     }
   ]
 }

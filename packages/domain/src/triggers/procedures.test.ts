@@ -1,10 +1,14 @@
 import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, organizations, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { forced } from "../db/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "./model.ts";
 import { checkConfig, requireAgent } from "./procedures.ts";
+import { deleteTriggers } from "../spending/kept.ts";
 
 const NOW = new Date("2026-11-05T08:00:00Z");
 
@@ -241,4 +245,74 @@ test("a trigger whose new Jobs a budget holds says so in the list, read at use",
   expect((await call(router.triggers.get, { id: trigger.id }, { context })).waitingForBudget).toBe(true);
   await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: null }, { context });
   expect(await listed()).toBe(false);
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("deleting a trigger while its Jobs are stopped never deadlocks: both lock its runs in the engine's order", async () => {
+  const { context, agent } = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Sort", instructions: "Sort it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const job = (id: string) =>
+    context.db.insert(runs).values({
+      id,
+      workspaceId: context.workspaceId,
+      ownerId: context.ownerId,
+      source: "agent",
+      version: 1,
+      agentId: agent.id,
+      triggerId: trigger.id,
+      status: "running",
+    });
+  await job("run_a");
+  await job("run_b");
+  // The first by id written again: a scan of the table, as the delete's foreign key clears their trigger, meets it last.
+  await context.db.update(runs).set({ agentName: "Clerk" }).where(eq(runs.id, "run_a"));
+  // The order that deadlocked: the stop, held on the first run, waits for it; the delete took the second, then waits for the first.
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_a")).for("no key update"),
+    () => context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])),
+    () => call(router.triggers.delete, { id: trigger.id }, { context }),
+  );
+  expect(results).toEqual([null, null]);
+  expect(await context.db.select().from(triggers).where(eq(triggers.id, trigger.id))).toEqual([]);
+});
+
+// On PostgreSQL behind a pool only, as above. A plugin update that drops agent A and trigger X of
+// agent B deletes them in one transaction: every run of both is locked in one sorted pass.
+test.skipIf(!onPostgres)("deleting an agent with another agent's trigger while their Jobs are stopped never deadlocks", async () => {
+  const { context, harness, agent: b } = await setup();
+  const a = await call(router.agents.create, { name: "Sorter", harnessId: harness.id, systemPrompt: "" }, { context });
+  const x = await call(
+    router.triggers.create,
+    { agentId: b.id, name: "Sort", instructions: "Sort it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const job = (id: string, values: { agentId: string; triggerId?: string; status: "running" | "succeeded" }) =>
+    context.db.insert(runs).values({ id, workspaceId: context.workspaceId, ownerId: context.ownerId, source: "agent", version: 1, ...values });
+  // X's Job sorts before A's, which has ended: the deletions and the stop lock it all the same.
+  await job("run_a", { agentId: b.id, triggerId: x.id, status: "running" });
+  await job("run_b", { agentId: a.id, status: "succeeded" });
+  // The order that deadlocked: the deletion, held on A's Job, waits for it; the stop took X's, then waits for A's.
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_b")).for("no key update"),
+    () =>
+      context.db.transaction(async (tx) => {
+        const out = await context.engine.deleteAgents(tx, context.workspaceId, [a.id], [x.id]);
+        await deleteTriggers(tx, context.workspaceId, [x.id]);
+        return out;
+      }),
+    () => context.db.transaction((tx) => context.engine.stopRuns(tx, ["run_a", "run_b"], async () => [])),
+  );
+  expect(results).toEqual([null, null]);
+  expect(await context.db.select().from(triggers).where(eq(triggers.id, x.id))).toEqual([]);
+  expect(await context.db.select().from(agents).where(eq(agents.id, a.id))).toEqual([]);
+  expect(await context.db.select({ id: runs.id, agentId: runs.agentId, triggerId: runs.triggerId }).from(runs).orderBy(runs.id)).toEqual([
+    { id: "run_a", agentId: b.id, triggerId: null },
+    { id: "run_b", agentId: null, triggerId: null },
+  ]);
 });

@@ -116,5 +116,51 @@
     "title": "Which time zone do budgets count in?",
     "text": "Days and months reset at midnight in it. Your browser's is filled in.",
     "save": "Save"
+  },
+  "waits": {
+    "see": "See what waits",
+    "seeWorkspace": "See what waits at this workspace's budget",
+    "seeOf": "See what waits at {{name}}'s budget",
+    "title": "What waits",
+    "failed": "Couldn't read what waits. Try again.",
+    "nothing": "Nothing waits now.",
+    "started": "Chats and Jobs people started",
+    "jobsFrom": "Jobs from {{name}}",
+    "workflowRuns": "Workflow runs",
+    "consults": "Consults",
+    "itemsFrom": "Items from {{name}}",
+    "paused": "{{count}} paused",
+    "pausedSince_day": "{{count}} paused since {{time}}",
+    "pausedSince_month": "{{count}} paused since {{time}}",
+    "waiting_day": "{{list}} waiting · first {{first}}, last {{last}}",
+    "waiting_month": "{{list}} waiting · first {{first}}, last {{last}}",
+    "chatsTheirs": "A person's chat is stopped only by that person, from the chat.",
+    "ownOnly": "You can stop only the ones you started.",
+    "otherJobs_one": "{{count}} other Job",
+    "otherJobs_other": "{{count}} other Jobs",
+    "otherItems_one": "{{count}} other item",
+    "otherItems_other": "{{count}} other items",
+    "stop": {
+      "open": "Stop these Jobs",
+      "title_one": "Stop {{count}} Job?",
+      "title_other": "Stop {{count}} Jobs?",
+      "body": "They don't resume. Their items stay done; waiting items keep waiting.",
+      "act": "Stop them",
+      "keep": "Keep them paused",
+      "done_one": "Stopped {{count}} Job.",
+      "done_other": "Stopped {{count}} Jobs.",
+      "failed": "Couldn't stop these Jobs. Try again."
+    },
+    "drop": {
+      "open": "Drop these items",
+      "title": "Drop {{list}} from {{name}}?",
+      "body": "They start no Job. Paused Jobs stay paused, and new items still start Jobs once the budget allows.",
+      "act": "Drop them",
+      "keep": "Keep them waiting",
+      "done_one": "Dropped {{count}} item.",
+      "done_other": "Dropped {{count}} items.",
+      "doneList": "Dropped {{list}}.",
+      "failed": "Couldn't drop these items. Try again."
+    }
   }
 }

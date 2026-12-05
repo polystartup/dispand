@@ -186,8 +186,8 @@ function StepCard({
         </span>
       </header>
       {held?.length && !job ? (
-        <div role="status" className="mt-1 text-[13px] text-fg">
-          <HoldLines holds={held} zone={zone} manages={manages} what="goesOnStep" unpriced={unpriced} />
+        <div className="mt-1 text-[13px] text-fg">
+          <HoldLines holds={held} zone={zone} manages={manages} what="goesOnStep" unpriced={unpriced} live />
         </div>
       ) : null}
       {step.paused && pausedText && !step.credential && (

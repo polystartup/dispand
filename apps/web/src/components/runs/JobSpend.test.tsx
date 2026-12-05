@@ -1,9 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import "../../test/jsdom-shims.ts";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import { createQueryClient } from "../../lib/query-client.ts";
+import { orpc } from "../../lib/api.ts";
+import { fake } from "../../test/fake-api.ts";
+import { WhatWaitsHost } from "../spending/WhatWaits.tsx";
 import { JobSpend, type JobSpending } from "./JobSpend.tsx";
 
-afterEach(cleanup);
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -90,4 +102,73 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   rerender(<JobSpend spending={read({ holds: [holds[0]!, { ...holds[1]!, never: true }] })} manages />);
   expect(screen.getByText("Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raised")).toBeTruthy();
   expect(screen.queryByText(/^This Job goes on/)).toBeNull();
+});
+
+const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
+const held = { never: false, told: null, waiting: null } as const;
+const twoBudgets = [
+  { ...held, scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), id: null },
+  { ...held, scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), id: "agt_mail" },
+  { scope: "jobLimit", cents: 500 },
+] satisfies JobSpending["holds"];
+const holding = { ...NOTHING, triggers: [{ triggerId: "trg_mail", name: "New mail", deleted: false, count: 1, since: null, runIds: ["run_1"] }] };
+
+/** The Job page's header as its route reads it: `spending.job`, read again when stale. */
+function JobPage() {
+  const job = useQuery(orpc.spending.job.queryOptions({ input: { runId: "run_1" } }));
+  return job.data ? <JobSpend spending={job.data} manages /> : null;
+}
+
+const mount = (ui: React.ReactNode) => render(<QueryClientProvider client={createQueryClient()}>{ui}</QueryClientProvider>);
+
+test('Job page › a paused Job\'s "See what waits" opens the sheet on the limits holding it', async () => {
+  // Its pause mark is the agent's: the workspace's budget holds none of its work.
+  fake.spending.waits.mockImplementation(async ({ subject }) => (subject.scope === "agent" ? holding : NOTHING));
+  mount(<JobSpend spending={read({ holds: twoBudgets })} manages />);
+  // It leads to what waits, not to raising a budget.
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  const sheet = screen.getByRole("dialog", { name: "What waits" });
+  expect(await within(sheet).findByRole("heading", { name: "Jobs from New mail" })).toBeTruthy();
+  expect(within(sheet).getByRole("heading", { name: "Paused: Mail triage reached its daily budget ($10)." })).toBeTruthy();
+  // A budget holding nothing of it isn't shown as if it did.
+  expect(within(sheet).queryByRole("heading", { name: "Paused: this workspace reached its monthly budget ($50)." })).toBeNull();
+  expect(fake.spending.waits.mock.calls.map(([input]) => input)).toEqual([
+    { subject: { scope: "workspace" } },
+    { subject: { scope: "agent", agentId: "agt_mail" } },
+  ]);
+  cleanup();
+  fake.spending.waits.mockResolvedValue(NOTHING);
+  mount(<JobSpend spending={read({ holds: twoBudgets })} manages />);
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  expect(await screen.findAllByText("Nothing waits now.")).toHaveLength(1);
+});
+
+test("Job page › stopping the Job from its sheet takes its holds away, not the open sheet", async () => {
+  fake.spending.job.mockResolvedValue(read({ holds: twoBudgets.slice(1) }));
+  fake.spending.waits.mockResolvedValue(holding);
+  // As the app's shell holds it, outside the page.
+  mount(
+    <WhatWaitsHost>
+      <JobPage />
+    </WhatWaitsHost>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "See what waits" }));
+  const sheet = screen.getByRole("dialog", { name: "What waits" });
+  await userEvent.click(await within(sheet).findByRole("button", { name: "Stop these Jobs" }));
+  // Stopped, the Job holds nothing: its page, read again, has no hold lines and no button.
+  fake.spending.job.mockResolvedValue(read({ holds: [] }));
+  fake.spending.waits.mockResolvedValue(NOTHING);
+  fake.spending.stopJobs.mockResolvedValue({ jobs: 1 });
+  await userEvent.click(screen.getByRole("button", { name: "Stop them" }));
+  expect(await within(sheet).findByText("Stopped 1 Job.")).toBeTruthy();
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "See what waits" })).toBeNull());
+  expect(screen.getByRole("dialog", { name: "What waits" })).toBe(sheet);
+  expect(within(sheet).getByText("Stopped 1 Job.")).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "What waits" })).toBeNull();
+});
+
+test('Job page › a Job held only at its limit per Job has no "See what waits"', () => {
+  render(<JobSpend spending={read({ holds: [{ scope: "jobLimit", cents: 500 }] })} manages />);
+  expect(screen.queryByRole("button", { name: "See what waits" })).toBeNull();
 });

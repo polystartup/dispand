@@ -109,8 +109,11 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
               ? { scope: "agent", agentId: hold.id! }
               : { scope: "trigger", triggerId: hold.id! },
         cents: cents!,
+        // Bound to the budget as this form shows it: refused once its kind, amount or period changed.
+        seen: { period: hold.period, cents: hold.cents, end: hold.resetsAt },
       }),
-    onSuccess: onDone,
+    // Refused or not, the hold is read again: a changed budget shows as it is now.
+    onSettled: onDone,
   });
   // What else goes on, in the budget item's counts: this chat aside.
   const w = hold.waiting && { ...hold.waiting, chats: hold.waiting.chats - 1 };
@@ -140,7 +143,7 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
       </Button>
       {top.error && (
         <p role="alert" className="w-full text-[13px] text-danger">
-          {t("questions:budget.topUpFailed")}
+          {(top.error as { code?: string }).code === "CONFLICT" ? t("questions:budget.topUpChanged") : t("questions:budget.topUpFailed")}
         </p>
       )}
     </form>

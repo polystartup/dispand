@@ -39,6 +39,7 @@ import {
   harnesses,
   runners,
   messages,
+  pollItems,
   questions,
   roots,
   runs,
@@ -126,8 +127,11 @@ import {
   deliveredTranscript,
   expectRunLocked,
   lockRoot,
+  lockFires,
   lockRootOf,
   lockRun,
+  lockRuns,
+  lockTriggers,
   openIteration,
   pushStep,
   release,
@@ -168,7 +172,7 @@ import {
   type ResumedWhy,
 } from "../spending/audit.ts";
 import { closeRelieved } from "../spending/items.ts";
-import { decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
+import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
@@ -1895,7 +1899,7 @@ export class Engine {
       .select({ id: questions.consultRunId })
       .from(questions)
       .where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)));
-    const going = await this.lockRuns(
+    const going = await lockRuns(
       tx,
       consulted.flatMap((q) => (q.id ? [q.id] : [])),
     );
@@ -1960,7 +1964,7 @@ export class Engine {
     // The askers and the runs consulted for them (`lockRuns`), then the consults: the order a consulted run's end takes them in (`answerConsult`).
     const pending = ended.flatMap(({ q }) => (q.status === "pending" ? [q] : []));
     const going = new Set(
-      await this.lockRuns(
+      await lockRuns(
         tx,
         pending.flatMap((q) => [q.runId, ...(q.consultRunId ? [q.consultRunId] : [])]),
       ),
@@ -1991,11 +1995,30 @@ export class Engine {
    * go with them, and each consult in flight that loses its entry ends with the reason
    * (`endConsults`). What it returns goes once `tx` commits (`settled`).
    */
-  async deleteAgents(tx: Tx, workspaceId: string, agentIds: string[]): Promise<Out[]> {
+  async deleteAgents(tx: Tx, workspaceId: string, agentIds: string[], alsoTriggers: string[] = []): Promise<Out[]> {
     if (agentIds.length === 0) return [];
     // First, as for any change of an agent's consults: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, workspaceId);
-    const theirTriggers = await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)).for("update");
+    // Their triggers, and `alsoTriggers` (another agent's, deleted in the same transaction: `deleteTriggers`), in one
+    // sorted pass, then the agents, then every run of both in one sorted pass, then their fires, which the deletions
+    // cascade over (`lockTriggers`): a stop or a decline locking some of them waits instead of deadlocking.
+    const also = alsoTriggers.length ? alsoTriggers : undefined;
+    const locked = await lockTriggers(tx, or(inArray(triggers.agentId, agentIds), also && inArray(triggers.id, also)));
+    // Of those it locked, the agents' own: never one made since, which it doesn't hold.
+    const theirTriggers = locked.length
+      ? await tx
+          .select({ id: triggers.id })
+          .from(triggers)
+          .where(
+            and(
+              inArray(
+                triggers.id,
+                locked.map((t) => t.id),
+              ),
+              inArray(triggers.agentId, agentIds),
+            ),
+          )
+      : [];
     const deleted = await tx
       .select({ id: agents.id, name: agents.name })
       .from(agents)
@@ -2004,15 +2027,33 @@ export class Engine {
     const ids = deleted.map((a) => a.id);
     if (ids.length === 0) return [];
     const out: Out[] = [];
-    const going = await this.lockRuns(
-      tx,
-      (
-        await tx
-          .select({ id: runs.id })
-          .from(runs)
-          .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
-      ).map((r) => r.id),
+    const active = (
+      await tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
+    ).map((r) => r.id);
+    // The runs of their pending consults too (the askers of consults to them, and the Jobs consulted for theirs), which
+    // `endConsults` locks once they are gone: in the same sorted pass, before the fires. The consult lock keeps them as read.
+    const theirs = tx.select({ id: runs.id }).from(runs).where(inArray(runs.agentId, ids));
+    const consults = await tx
+      .select({ asker: questions.runId, consulted: questions.consultRunId })
+      .from(questions)
+      .where(
+        and(
+          eq(questions.kind, "consult"),
+          eq(questions.status, "pending"),
+          or(inArray(questions.runId, theirs), inArray(sql`${questions.payload}->>'agentId'`, ids)),
+        ),
+      );
+    const consultRuns = consults.flatMap((c) => [c.asker, c.consulted].filter((id): id is string => !!id));
+    const going = (await lockRuns(tx, [...active, ...consultRuns], or(inArray(runs.agentId, ids), also && inArray(runs.triggerId, also)))).filter((id) =>
+      active.includes(id),
     );
+    if (locked.length) {
+      const lockedIds = locked.map((t) => t.id);
+      await lockFires(tx, { items: inArray(pollItems.triggerId, lockedIds), fires: inArray(eventFires.triggerId, lockedIds) }, "update");
+    }
     for (const id of going) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     for (const a of deleted) await tx.update(runs).set({ agentName: a.name }).where(eq(runs.agentId, a.id));
     // Their Jobs stay, their link cleared (`runs.agent_id` sets null). Their budgets go: theirs with
@@ -2055,7 +2096,7 @@ export class Engine {
    */
   async stopRuns(tx: Tx, runIds: string[], still: (locked: string[]) => Promise<string[]>): Promise<{ stopped: string[]; out: Out[] }> {
     const out: Out[] = [];
-    const locked = await this.lockRuns(tx, runIds);
+    const locked = await lockRuns(tx, runIds);
     const stopped = locked.length ? await still(locked) : [];
     for (const id of stopped) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     return { stopped, out };
@@ -2118,16 +2159,12 @@ export class Engine {
     await pausedGauge(tx);
     const now = new Date();
     const held = tx.select({ id: events.id }).from(events).where(eq(events.rootId, rootId));
-    await tx
-      .update(eventFires)
-      .set({ status: "stopped", message: ROOT_STOPPED })
-      .where(and(eq(eventFires.status, "deferred"), inArray(eventFires.eventId, held)));
     const dropped = await tx
       .update(events)
       .set({ processedAt: now })
       .where(and(eq(events.rootId, rootId), isNull(events.processedAt)))
       .returning({ id: events.id });
-    const going = await this.lockRuns(
+    const going = await lockRuns(
       tx,
       (
         await tx
@@ -2136,6 +2173,10 @@ export class Engine {
           .where(and(eq(runs.rootId, rootId), inArray(runs.status, ACTIVE_RUN)))
       ).map((r) => r.id),
     );
+    // Its deferred fires after its runs, as a trigger's deletion takes them (`lockFires`).
+    const deferred = and(eq(eventFires.status, "deferred"), inArray(eventFires.eventId, held));
+    await lockFires(tx, { fires: deferred }, "no key update");
+    await tx.update(eventFires).set({ status: "stopped", message: ROOT_STOPPED }).where(deferred);
     await audited({ events: dropped.length, jobs: going.length });
     const outs = new Map<string, Out[]>();
     const sessions: StepRow[] = [];
@@ -2249,19 +2290,19 @@ export class Engine {
   }
 
   /**
-   * Before a cloud session's model call (`CloudRunner`) that could cost up to `worst`: its worst
+   * Before a cloud session's model call (`CloudRunner`), priced at the gate (`decide`): its worst
    * case reserved for the runner's `connection` (`spending/reservations.ts`); "wait" while only
    * other calls' reservations take the room; or "held": a limit has no room for it, and its step is
    * held as at any other check (`hold`), its slot given back mid-turn, marked with what the call
    * needs and sends (`call`). Its turn goes on where it stopped once the limit lets it (`releaseBudgets`).
    */
-  async reserveCall(sessionId: string, worst: number, connection: string, call?: HeldCall): Promise<Gate> {
+  async reserveCall(sessionId: string, call: HeldCall, connection: string): Promise<Gate> {
     const [step] = await this.db
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
-    if (!step) return { kind: "go", ids: [] };
-    const first = await this.db.transaction((tx) => decide(tx, step.id, worst, connection));
+    if (!step) return { kind: "go", ids: [], at: new Date() };
+    const first = await this.db.transaction((tx) => decide(tx, step.id, call, connection));
     if (first.kind !== "held") return first;
     const out: Out[] = [];
     const gate = await this.db.transaction(async (tx): Promise<Gate> => {
@@ -2271,14 +2312,15 @@ export class Engine {
       if (!current || !OPEN_STEP.includes(current.status)) return first;
       // Decided again under the step's lock, and the hold marks what was decided: a limit raised meanwhile lets the call go.
       // Read before any spending row is locked: the slot it gives back takes its harness's lock.
-      const held = await callHeld(tx, step.id, worst);
+      // Priced again now: the hold names the worst case at the price it has under the step's lock.
+      const held = await callHeld(tx, step.id, await callCost(tx, step.id, call));
       if (!held) {
-        const decided = await decide(tx, step.id, worst, connection);
+        const decided = await decide(tx, step.id, call, connection);
         // Held only once its budget's row was locked (a call settled meanwhile): asked again from the start.
         return decided.kind === "held" ? { kind: "wait" } : decided;
       }
       await release(tx, current, out, this.refused);
-      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, { need: held.need, ...(call ? { call } : {}), ...(held.by ? { by: held.by } : {}) });
+      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, { need: held.need, call, ...(held.by ? { by: held.by } : {}) });
       return { kind: "held", ...held };
     });
     this.publish(out);
@@ -2384,10 +2426,12 @@ export class Engine {
       // Schedules a budget held come due at once: each fires for its latest time, or waits on as it did (`Scheduler.claim`).
       const now = new Date();
       const ofWorkspace = this.db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
+      const due = and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace));
+      // Several triggers, so locked by id (`lockTriggers`), in the update's own statement: one a tick moves meanwhile is read as it is then.
       await this.db
         .update(triggers)
         .set({ nextFireAt: now })
-        .where(and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace)));
+        .where(inArray(triggers.id, lockTriggers(this.db, due, "no key update")));
       // The items of the budgets raised or removed close first, so what they still hold is told reached again (`spending/items.ts`).
       if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
       await this.releaseBudgets(workspaceId, why);
@@ -4783,26 +4827,6 @@ export class Engine {
     return true;
   }
 
-  /**
-   * Locks these runs and their askers (`lockRun`) in the one order every path that locks several
-   * takes: by depth in their chain of consults (an asker before the Job it consulted, as `lockRun`
-   * takes them), then by id. Returns those of `runIds` still going.
-   */
-  private async lockRuns(tx: Tx, runIds: string[]): Promise<string[]> {
-    const depth = new Map<string, number>();
-    for (let next = [...new Set(runIds)]; next.length;) {
-      const rows = await tx.select({ id: runs.id, cause: runs.cause }).from(runs).where(inArray(runs.id, next));
-      for (const r of rows) depth.set(r.id, r.cause?.depth ?? 0);
-      next = rows.flatMap((r) => (r.cause?.kind === "consult" && !depth.has(r.cause.jobId) ? [r.cause.jobId] : []));
-    }
-    const going: string[] = [];
-    for (const [id] of [...depth].sort(([a, x], [b, y]) => x - y || (a < b ? -1 : a > b ? 1 : 0))) {
-      const run = await lockRun(tx, id);
-      if (run && runIds.includes(id) && ACTIVE_RUN.includes(run.status)) going.push(id);
-    }
-    return going;
-  }
-
   /** `work` in a transaction that locks the run first (`lockRun`); nothing to do once the run is gone. */
   private runTx<T>(runId: string, work: (tx: Tx) => Promise<T>): Promise<T | undefined> {
     return this.db.transaction(async (tx) => ((await lockRun(tx, runId)) ? work(tx) : undefined));
@@ -5026,7 +5050,8 @@ export class Engine {
           }),
         ).then(() => this.questionChanged(workspaceId));
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
-      } else this.events.publish(runOf(e), e);
+      } else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId);
+      else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.
     for (const e of out)

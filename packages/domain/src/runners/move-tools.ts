@@ -19,6 +19,7 @@ import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_STEP } from "../engine/step-lifecycle.ts";
+import { lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { runnerServers, sessionTooling } from "../engine/tooling.ts";
 import { askAgain, refreshRunnerActions } from "../tools/store.ts";
 import { visible } from "../triggers/procedures.ts";
@@ -65,11 +66,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         // agent save its agent, then the tool), then the tool row; both before anything is read. A page
         // being recorded waits (no Job, item or walk lands between this check and the reset), while a
         // failed poll Job's retry, which only shares its trigger's key, does not.
-        await tx
-          .select({ id: triggers.id })
-          .from(triggers)
-          .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${candidate.id}`))
-          .for("no key update");
+        await lockTriggers(tx, and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${candidate.id}`), "no key update");
         const [tool] = await tx
           .select()
           .from(tools)
@@ -97,13 +94,15 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .set({ pollCursor: null, lastCheckedAt: null })
           .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${tool.id}`))
           .returning({ id: triggers.id, name: triggers.name, agentId: triggers.agentId });
-        if (reset.length)
-          await tx.delete(pollItems).where(
-            inArray(
-              pollItems.triggerId,
-              reset.map((t) => t.id),
-            ),
+        if (reset.length) {
+          const resetItems = inArray(
+            pollItems.triggerId,
+            reset.map((t) => t.id),
           );
+          // Its items by id first, as every path that locks several takes them (`lockFires`).
+          await lockFires(tx, { items: resetItems }, "update");
+          await tx.delete(pollItems).where(resetItems);
+        }
         // The polls to grant again that the person may see by name; the others only as "other polls".
         const seen = reset.length
           ? await tx

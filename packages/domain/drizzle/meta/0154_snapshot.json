@@ -1,6 +1,6 @@
 {
-  "id": "f64457bb-3a3e-450a-8696-ffcf0f35d355",
-  "prevId": "bbb6ea40-6e1c-4b23-8606-f356b83edb55",
+  "id": "75b81b13-145c-4ce0-93aa-5711c1c712e9",
+  "prevId": "f1a517d4-912c-4f83-af99-11673626d18f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1817,6 +1817,12 @@
         "message": {
           "name": "message",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_by": {
+          "name": "held_by",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -4312,6 +4318,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "held_by": {
+          "name": "held_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "started_at": {
           "name": "started_at",
           "type": "timestamp with time zone",
@@ -4473,7 +4485,7 @@
       "checkConstraints": {
         "poll_items_status_check": {
           "name": "poll_items_status_check",
-          "value": "\"poll_items\".\"status\" in ('baseline', 'started', 'deferred', 'out-of-scope', 'refused')"
+          "value": "\"poll_items\".\"status\" in ('baseline', 'started', 'deferred', 'out-of-scope', 'refused', 'stopped')"
         }
       },
       "isRLSEnabled": false

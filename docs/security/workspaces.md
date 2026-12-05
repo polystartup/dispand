@@ -60,7 +60,9 @@
   person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
   holds now, naming none: in a workspace of two, that count tells a member whether the other
   person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
-  triggers aren't found by the agent and trigger reads, and no Stem's trigger has a row of its own
+  triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; a shared
+  Job a person started reads their own Stem as another person's too, as only that Stem's own Jobs
+  find it (`privateViewer`). No Stem's trigger has a row of its own
   in the Budgets or Limits per Job tables. Prices list a harness's model, the models of the agents
   the reader sees and the prices the reader set, never another person's price on a model only their
   Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to
@@ -72,7 +74,13 @@
   own, and a manager any other but another person's chat (another person's Stem's and workflow runs
   they can't read); only managers drop waiting items. Each action acts on the ids its confirmation
   named, checked again under the runs' locks in its transaction, and never from a Job
-  (`spending.stopJobs`, `spending.dropItems`). Agents with `configure` read the same figures through
+  (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
+  its Inbox item, only while that item is open on its period; from a paused chat, only while the
+  budget is still the period kind and amount the form showed, in the period it showed; never bound
+  to nothing. Both are checked under the budget time zone's lock, which every spending setting's
+  change takes exclusively, with the clock read again once the top-up's locks are held, so a top-up
+  never lands across a budget change or a reset (`spending.topUp`). "Let them go on" reads each
+  Job's limit under the same lock and never lowers one raised since it was shown. Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
   person their Job runs for, except that only that person's own Stem is told their Stem apart: the
   workspace reads any other agent's Job, so to it every Stem is another person's

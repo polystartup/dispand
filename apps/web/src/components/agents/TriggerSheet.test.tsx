@@ -329,7 +329,11 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
         found: 3,
         fresh: 1,
         message: "1 item(s) without an id at “id” left out",
-        items: [{ itemId: "m3", status: "started", runId: "run_1" }],
+        items: [
+          { itemId: "m3", status: "started", runId: "run_1" },
+          // Waiting: it names the budget the scheduler stored as its holder.
+          { itemId: "m4", status: "deferred", message: JSON.stringify({ key: "spending.waitingAt.workspace" }) },
+        ],
       },
       { at: new Date("2026-11-12T09:00:00Z"), status: "skipped", found: 0, fresh: 0, message: "The agent doesn't have this tool", items: [] },
     ],
@@ -338,6 +342,7 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
   const polls = screen.getByRole("list", { name: "Latest polls" });
   expect(polls.textContent).toContain("3 item(s), 1 new (1 item(s) without an id at “id” left out)");
   expect(polls.textContent).toContain("m3");
+  expect(polls.textContent).toContain("Waiting: the workspace reached its budget");
   expect(polls.textContent).toContain("Skipped: The agent doesn't have this tool");
   await screen.findByRole("option", { name: "list_mail" });
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -475,23 +480,12 @@ test("TriggerSheet › lowering a budget below this period's spend says so befor
   expect(screen.getByText("New mail has spent $12.00 today. At $10, its work pauses until midnight.")).toBeTruthy();
 });
 
-test("recent fires › a change waiting for a budget names whose budget holds it, read at use", async () => {
+test("recent fires › a change waiting for a budget names the budget the scheduler stored as its holder", async () => {
   fake.tables.list.mockResolvedValue([]);
+  // The workspace's budget reads as reached too: the change names its agent's, which holds it.
   fake.spending.trigger.mockResolvedValue(
     spendingRead({
-      others: [
-        { scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 40_000_000, reached: false, resetsAt: new Date(2027, 0, 1) },
-        {
-          scope: "agent",
-          agentId: "agent_1",
-          name: "Writer",
-          period: "day",
-          limitMicros: 1_000_000,
-          leftMicros: 0,
-          reached: true,
-          resetsAt: new Date(2026, 11, 5),
-        },
-      ],
+      others: [{ scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 0, reached: true, resetsAt: new Date(2027, 0, 1) }],
     }),
   );
   mount(
@@ -499,8 +493,9 @@ test("recent fires › a change waiting for a budget names whose budget holds it
       id: "trigger_1",
       kind: "primitive",
       config: { kind: "primitive", tableId: "tbl_1", operations: ["created"] } as never,
-      lastEvents: [{ eventId: "event_1", at: new Date(2026, 11, 4, 9), status: "deferred", message: JSON.stringify({ key: "spending.waitingForBudget" }) }],
+      lastEvents: [{ eventId: "event_1", at: new Date(2026, 11, 4, 9), status: "deferred", message: JSON.stringify({ key: "spending.waitingAt.agent" }) }],
     }),
   );
-  expect(await screen.findByText("Waiting: Writer reached its budget")).toBeTruthy();
+  expect(await screen.findByText("Waiting: its agent reached its budget")).toBeTruthy();
+  expect(screen.queryByText("Waiting: the workspace reached its budget")).toBeNull();
 });

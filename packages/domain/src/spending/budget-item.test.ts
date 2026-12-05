@@ -21,11 +21,11 @@ import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordReached } from "./audit.ts";
-import { closeRelieved, toldOf } from "./items.ts";
+import { closeRelieved, toldOf, topUp } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import type { Applying } from "./scopes.ts";
-import { WAITING_FOR_BUDGET } from "./waits.ts";
+import { waitingAt } from "./waits.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -73,6 +73,10 @@ async function spender(context: Owner) {
 const reach = (context: Owner, b: Applying, need = 720_000) => context.db.transaction((tx) => recordReached(tx, context.workspaceId, b, need));
 
 const notices = (context: Owner) => call(router.questions.notices, { status: "all" }, { context });
+/** A budget as a paused chat's form shows it: its period kind, amount and period's end now, in the default budget time zone. */
+const seen = async (context: Owner, period: "day" | "month", cents: number) => ({
+  seen: { period, cents, end: (await periodOf(context.db, period, "UTC", new Date())).end },
+});
 const workspaceBudget = (cents: number): Applying => ({ scope: "workspace", budget: { cents, period: "month" } });
 
 test("one item per budget and period, however many Jobs pause, pushed once with no amount", async () => {
@@ -133,7 +137,7 @@ test("a top-up lets the budget spend more this period only, closes its item and 
   await spend(10);
   await reach(context, workspaceBudget(1000));
 
-  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 300 }, { context });
+  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 300, ...(await seen(context, "month", 1000)) }, { context });
   expect((await notices(context)).find((n) => n.notice.notice === "reached")).toMatchObject({
     status: "answered",
     answer: { kind: "notice", action: "topped-up", cents: 300 },
@@ -153,9 +157,14 @@ test("a top-up lets the budget spend more this period only, closes its item and 
 
   // A member can't, nor can anyone top up a budget that isn't set.
   const mia = await personContext(context, "mia", "member");
-  await expect(call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 100 }, { context: mia })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const month = await seen(context, "month", 1000);
+  await expect(call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 100, ...month }, { context: mia })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
   await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context });
-  await expect(call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 100 }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 100, ...month }, { context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
 });
 
 test("a raise anywhere closes the item as raised by its setter; the reset closes it as gone on", async () => {
@@ -214,7 +223,9 @@ test("a Stem's item reaches only its person, names its period, tells no amount a
   await sender.flush();
   // Pushed to its person only: the owner's device gets none.
   expect(sent).toEqual([]);
-  await expect(call(router.spending.topUp, { subject: { scope: "stem" }, cents: 100 } as never, { context: owner })).rejects.toMatchObject({
+  await expect(
+    call(router.spending.topUp, { subject: { scope: "stem" }, cents: 100, ...(await seen(owner, "day", 100)) } as never, { context: owner }),
+  ).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
   await call(router.questions.acknowledge, { questionId: item!.id }, { context: pat });
@@ -280,7 +291,8 @@ test("the item's counts leave out another person's Assistant chats and its trigg
     content: "{}",
     firstSeen: new Date(),
     status: "deferred",
-    message: WAITING_FOR_BUDGET,
+    heldBy: { scope: "workspace", period: "month" },
+    message: waitingAt({ scope: "workspace", period: "month" }),
   });
   await reach(context, workspaceBudget(1000));
   const [item] = await notices(context);
@@ -307,7 +319,7 @@ test("a trigger's budget opens its item, named by the trigger and its agent, and
   await sender.flush();
   expect(sent.map((p) => p.text)).toEqual(["A trigger of Mail triage reached its budget: its work waits."]);
   // Its top-up, for this period only, closes it.
-  await call(router.spending.topUp, { subject: { scope: "trigger", triggerId: "trg_mail" }, cents: 200 }, { context });
+  await call(router.spending.topUp, { subject: { scope: "trigger", triggerId: "trg_mail" }, cents: 200, questionId: item!.id }, { context });
   expect((await notices(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "topped-up", cents: 200 } });
   expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.answered"))).toEqual([
     { details: { scope: "trigger", triggerId: "trg_mail", period: "day", topUp: 200, answer: "topped-up" } },
@@ -382,7 +394,7 @@ test("members read who was told of a reached budget and what they chose, until i
   // Another manager's top-up names them.
   const ana = await personContext(context, "ana", "manager");
   await context.db.update(questions).set({ status: "pending", answer: null, answeredBy: null }).where(eq(questions.id, item.id));
-  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 500 }, { context: ana });
+  await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 500, questionId: item.id }, { context: ana });
   const [anaRow] = await context.db.select({ name: user.name }).from(user).where(eq(user.id, "ana"));
   expect(anaRow!.name).not.toBe(owner!.name);
   expect(await toldOf(context.db, context.workspaceId, by)).toMatchObject({ name: anaRow!.name, answer: { kind: "notice", action: "topped-up", cents: 500 } });
@@ -442,6 +454,81 @@ test("a top-up from an item answered meanwhile, or another period's, is refused:
     code: "CONFLICT",
   });
   expect(await call(router.spending.workspace, undefined, { context })).toMatchObject({ month: { limitMicros: 12_000_000 } });
+});
+
+test("a top-up from its item is refused once another manager made its budget monthly, and credits no period", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const subject = { scope: "agent" as const, agentId: agent.id };
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  await reach(context, { ...subject, budget: { cents: 100, period: "day" } });
+  const [item] = await reachedItems(context);
+  const ana = await personContext(context, "ana", "manager");
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "month", cents: 100 } }, { context: ana });
+  // "Let it spend $5 more today", from the day's item.
+  await expect(call(router.spending.topUp, { subject, cents: 500, questionId: item!.id }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  const credited = await context.db.select({ topUp: spending.topUpCents }).from(spending).where(eq(spending.agentId, agent.id));
+  expect(credited.filter((r) => r.topUp !== 0)).toEqual([]);
+});
+
+test("a top-up from what a form showed is refused once its budget changed: bound to nothing, another period, amount or kind", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const subject = { scope: "agent" as const, agentId: agent.id };
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  const day = await seen(context, "day", 100);
+  await expect(call(router.spending.topUp, { subject, cents: 100 } as never, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  // Yesterday, as a form left open past midnight shows it; another amount.
+  const yesterday = { seen: { ...day.seen, end: new Date(day.seen.end.getTime() - 24 * 60 * 60 * 1000) } };
+  for (const stale of [yesterday, { seen: { ...day.seen, cents: 200 } }])
+    await expect(call(router.spending.topUp, { subject, cents: 100, ...stale }, { context })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "This budget changed since you saw it: read it again before topping it up.",
+    });
+  // Made monthly meanwhile: refused, and no period is credited.
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "month", cents: 100 } }, { context });
+  await expect(call(router.spending.topUp, { subject, cents: 100, ...day }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  const rows = () => context.db.select({ period: spending.period, topUp: spending.topUpCents }).from(spending).where(eq(spending.agentId, agent.id));
+  expect((await rows()).filter((r) => r.topUp !== 0)).toEqual([]);
+  // As the form shows it now: this month's.
+  await call(router.spending.topUp, { subject, cents: 100, ...(await seen(context, "month", 100)) }, { context });
+  expect((await rows()).filter((r) => r.topUp !== 0)).toEqual([{ period: "month", topUp: 100 }]);
+});
+
+test("a top-up that waited past its period's reset is refused, as its clock is read again under the period's lock", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const subject = { scope: "agent" as const, agentId: agent.id };
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  const { seen: day } = await seen(context, "day", 100);
+  // Its period is found at the first read; by the time it holds the lock, the day has ended.
+  const times = [new Date()];
+  const clock = () => times.shift() ?? day.end;
+  const at = { workspaceId: context.workspaceId, by: context.ownerId };
+  expect(await context.db.transaction((tx) => topUp(tx, at, subject, { cents: 100, seen: day }, clock))).toBe("changed");
+  expect(await context.db.transaction((tx) => topUp(tx, at, subject, { cents: 100, seen: day }))).toBe("done");
+});
+
+test("an item muted after its month ended mutes nothing new: its month is its period's, not the click's", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const b: Applying = { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } };
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  // Reached 40 days ago: last month's item, still open after its reset.
+  const before = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+  await context.db.transaction((tx) => recordReached(tx, context.workspaceId, b, 9_000_000, { now: before }));
+  // Muted from a page read before the reset: no Inbox read since has closed it as reset.
+  const [item] = await context.db.select({ id: questions.id }).from(questions).where(eq(questions.kind, "notice"));
+  await call(router.questions.mute, { questionId: item!.id }, { context });
+  const [muted] = await context.db.select({ answer: questions.answer }).from(questions).where(eq(questions.id, item!.id));
+  expect(new Date((muted!.answer as { until: string }).until).getTime()).toBeLessThan(Date.now());
+  // This month's reach is told.
+  await spend(1);
+  await reach(context, b);
+  expect(await reachedItems(context)).toHaveLength(2);
 });
 
 test("a raise closes the item in its own write, and the period's next reach opens a new one", async () => {

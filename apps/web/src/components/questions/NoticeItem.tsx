@@ -7,6 +7,8 @@ import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { useAmount, useResetDate } from "../spending/ThisMonth.tsx";
+import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
+import { JobLimitItem } from "./JobLimitItem.tsx";
 
 export type NoticeEntry = Awaited<ReturnType<typeof api.questions.notices>>[number];
 type Reached = Extract<NoticeEntry["notice"], { notice: "reached" }>;
@@ -222,13 +224,13 @@ function useNoticeWords() {
           title: t("jobLimit.title", { count, agent: notice.agentName ?? "", limit }),
           text: [t("jobLimit.text")],
           lines: [],
-          link: null,
+          link: t("jobLimit.changeLimit"),
           act: null,
           acted: "",
           mute: null,
           others: [] as string[],
           still: null,
-          failed: t("notice.acknowledgeFailed"),
+          failed: t("jobLimit.failed"),
           done:
             answer?.action === "let-go-on"
               ? t("jobLimit.done.letGoOn", { amount: format.money.limit(answer.cents) })
@@ -347,7 +349,8 @@ function TopUp({
         )}
         {topUp.isError && (
           <p role="alert" className="text-[13px] text-danger">
-            {t("budget.topUpFailed")}
+            {/* Answered meanwhile, or its budget changed: what it shows now is read again (`onSettled`). */}
+            {(topUp.error as { code?: string }).code === "CONFLICT" ? t("budget.topUpChanged") : t("budget.topUpFailed")}
           </p>
         )}
       </form>
@@ -380,6 +383,14 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
   const n = notice.notice;
   // A budget's item goes to a manager, who may top it up; a person's Stem's tells no amount, and offers none.
   const topUp = n.notice === "reached" && n.amounts ? { ...n, amounts: n.amounts } : null;
+  // What a reached budget holds, from its item: a budget's item goes to a manager, a person's Stem's to that person.
+  const waits =
+    n.notice === "reached"
+      ? {
+          budget: { subject: waitsSubject(n.scope, n.scope === "agent" ? n.agentId : n.triggerId), period: n.period, about: words.title },
+          manages: n.scope !== "stem",
+        }
+      : null;
   return (
     <article aria-label={t("notice.label", { title: words.title })} className="rounded-2xl bg-surface p-5 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
@@ -412,12 +423,14 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
       {open ? (
         <div className="mt-4 flex flex-col gap-3">
           {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
+          {n.notice === "jobLimit" && notice.jobLimit && <JobLimitItem questionId={notice.id} notice={n} jobs={notice.jobLimit.jobs} onDone={onDone} />}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             {words.act && (
               <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
                 {words.act}
               </Button>
             )}
+            {waits && <SeeWhatWaits budgets={[waits.budget]} manages={waits.manages} className={control} />}
             {words.mute && (
               <Button variant="outline" className={control} disabled={mute.isPending} onClick={() => mute.mutate({ questionId: notice.id })}>
                 {words.mute}

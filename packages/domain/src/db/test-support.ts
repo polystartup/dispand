@@ -1,8 +1,9 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { TestRunner } from "vitest";
+import { expect, TestRunner, vi } from "vitest";
 import { onPostgres } from "../runners/test-tags.ts";
-import type { Db } from "./client.ts";
+import type { Db, Tx } from "./client.ts";
 import * as schema from "./schema.ts";
 import { currentScope, SYSTEM, type Ambient } from "./scope.ts";
 import { testDb } from "../runners/test-support.ts";
@@ -20,6 +21,51 @@ export function pgliteClient(db: Db): PGlite {
   const test = TestRunner.getCurrentTest();
   if (test) (test.meta as { wrapsPglite?: boolean }).wrapsPglite = true;
   return (db as unknown as { $client: PGlite }).$client;
+}
+
+/** The other sessions of this database waiting for a lock: on a PostgreSQL server only, as PGlite's one connection never waits on another. */
+export async function waitingSessions(db: Db): Promise<number> {
+  const { rows } = (await db.execute(
+    sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock'`,
+  )) as unknown as { rows: { n: number }[] };
+  return rows[0]!.n;
+}
+
+/** What `p` threw, or null once it resolves: for operations raced against each other. */
+export const settled = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+
+/**
+ * Forces two operations into an order on a PostgreSQL server: `hold` locks a row in a transaction of
+ * its own, `first` starts and waits for it, then `second` starts and waits too, and the row is let go.
+ * Returns what each threw, or null.
+ */
+export async function forced(db: Db, hold: (tx: Tx) => Promise<unknown>, first: () => Promise<unknown>, second: () => Promise<unknown>): Promise<unknown[]> {
+  const wait = { timeout: 10_000 };
+  let held!: () => void;
+  let release!: () => void;
+  const locked = new Promise<void>((resolve) => (held = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const holder = db.transaction(async (tx) => {
+    await hold(tx);
+    held();
+    await gate;
+  });
+  await locked;
+  try {
+    const a = settled(first());
+    await vi.waitFor(async () => expect(await waitingSessions(db)).toBe(1), wait);
+    const b = settled(second());
+    await vi.waitFor(async () => expect(await waitingSessions(db)).toBe(2), wait);
+    release();
+    return await Promise.all([a, b]);
+  } finally {
+    release();
+    await holder;
+  }
 }
 
 /**

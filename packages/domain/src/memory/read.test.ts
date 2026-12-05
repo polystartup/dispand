@@ -11,8 +11,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import type { RunnerHub } from "../runners/hub.ts";
-import { runnerWithClis, asCli, ownerContext, secondWorkspace } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, recordingHub, secondWorkspace } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import {
@@ -323,15 +322,8 @@ test("tables with small indexes are kept whole, and the closing line names the s
 /** An engine whose runner sessions go through the CLI adapter, and the session starts its runner gets. */
 function onRunner(context: Awaited<ReturnType<typeof setup>>["context"]) {
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const engine = new Engine(
-    context.db,
-    new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets),
-    undefined,
-    undefined,
-    undefined,
-    context.secrets,
-  );
+  const hub = recordingHub(sent);
+  const engine = new Engine(context.db, new CliHarnessAdapter(context.db, hub, context.secrets), undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const files = async (count: number) => {
     await vi.waitFor(() => expect(sent).toHaveLength(count));

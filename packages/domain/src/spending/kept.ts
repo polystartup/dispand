@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
-import { runs, spendingLimits } from "../db/schema.ts";
+import { eventFires, pollItems, runs, spendingLimits, triggers } from "../db/schema.ts";
+import { lockFires, lockRuns, lockTriggers } from "../engine/step-rows.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 
@@ -8,12 +9,28 @@ import { lockedZone, periodOf } from "./periods.ts";
 // it was deleted in ends, and keep its limit per Job (`spending/scopes.ts` reads them).
 
 /**
+ * Deletes triggers `ids` of `workspaceId` in `tx`, then keeps their limits (`keepTriggerLimits`).
+ * Their rows, every run made from them and their fires first, in the order every path that locks
+ * several takes them (`lockTriggers` in `engine/step-rows.ts`), so the delete's foreign keys, which
+ * clear their runs' trigger and drop their fires in table order, only meet rows already held: a
+ * stop, an answer or a checkpoint's decline locking some of them waits instead of deadlocking.
+ */
+export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await lockTriggers(tx, inArray(triggers.id, ids));
+  await lockRuns(tx, [], inArray(runs.triggerId, ids));
+  await lockFires(tx, { items: inArray(pollItems.triggerId, ids), fires: inArray(eventFires.triggerId, ids) }, "update");
+  const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: triggers.name });
+  await keepTriggerLimits(tx, workspaceId, gone);
+}
+
+/**
  * Triggers `gone`, deleted in `tx`: their budgets go on holding their Jobs until the end of the
  * period they were deleted in, kept on their rows with the trigger's name (`ends_at`), and each
  * limit per Job is written onto its running Jobs, which keep it. What else they set goes. Called
  * right after the deletion: run locks, then the budget time zone's, never a spending row.
  */
-export async function keepTriggerLimits(tx: Tx, workspaceId: string, gone: { id: string; name: string }[], now = new Date()): Promise<void> {
+async function keepTriggerLimits(tx: Tx, workspaceId: string, gone: { id: string; name: string }[], now = new Date()): Promise<void> {
   if (gone.length === 0) return;
   const set = await tx
     .select()

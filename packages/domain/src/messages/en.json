@@ -909,7 +909,12 @@
     "chatTrigger": "A chat has no limit per Job: give this trigger a budget instead.",
     "stemAgent": "Stem has no budget or limit per Job of its own: change Stem's budget for each person instead.",
     "stemTrigger": "Stem's triggers have no budget or limit per Job of their own: change Stem's budget for each person instead.",
-    "waitingForBudget": "Waiting: the workspace reached its monthly budget",
+    "waitingAt": {
+      "workspace": "Waiting: the workspace reached its budget",
+      "agent": "Waiting: its agent reached its budget",
+      "trigger": "Waiting: this trigger reached its budget",
+      "stem": "Waiting: Stem reached its budget"
+    },
     "stoppedAtBudget": "its work was stopped at a budget"
   },
   "inbox": {
@@ -920,6 +925,7 @@
     },
     "budget": {
       "noBudget": "This budget isn't set: there is nothing to top up.",
+      "changed": "This budget changed since you saw it: read it again before topping it up.",
       "notMutable": "Only an agent's or a trigger's budget item can be muted for the month.",
       "push": {
         "workspace_one": "This workspace reached its monthly budget: its work waits.",

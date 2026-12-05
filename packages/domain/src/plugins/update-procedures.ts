@@ -35,6 +35,7 @@ import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
 import { STEM_PROMPT } from "../engine/job-def.ts";
+import { lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { findAssistant } from "../agents/builtin.ts";
 import { moveNative, nativeInstalls } from "./native.ts";
@@ -544,7 +545,11 @@ export const update = managerProcedure
             Object.keys(e.plan.upstream).filter((f) => !sameValue(e.kind, f, e.previous?.[f], e.plan.upstream[f])),
           );
         // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath.
-        for (const e of elements.filter((e) => Object.keys(e.plan.set).length === 0))
+        const underneath = elements.filter((e) => Object.keys(e.plan.set).length === 0);
+        // Its triggers by id first, as every path that locks several takes them (`lockTriggers`).
+        const triggerIds = underneath.filter((e) => e.kind === "trigger").map((e) => e.id);
+        if (triggerIds.length) await lockTriggers(tx, inArray(triggersTable.id, triggerIds), "no key update");
+        for (const e of underneath)
           await tx
             .update(tableOf(e.kind))
             .set({ upstream: e.plan.upstream })

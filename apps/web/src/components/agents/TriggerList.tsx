@@ -123,7 +123,15 @@ export function TriggerList({ agentId }: { agentId: string }) {
           )}
         </>
       )}
-      {open !== undefined && <TriggerSheet key={open?.id ?? "new"} agentId={agentId} trigger={open ?? undefined} onClose={() => setOpen(undefined)} />}
+      {/* Its recent fires as last read (after a drop from What waits, say); its fields keep what was typed. */}
+      {open !== undefined && (
+        <TriggerSheet
+          key={open?.id ?? "new"}
+          agentId={agentId}
+          trigger={open ? (triggers.data?.find((t) => t.id === open.id) ?? open) : undefined}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
     </>
   );
 }

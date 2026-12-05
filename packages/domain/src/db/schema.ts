@@ -556,6 +556,8 @@ export const BUDGET_SCOPES = ["workspace", "agent", "trigger", "stem"] as const;
 export type BudgetScope = (typeof BUDGET_SCOPES)[number];
 export const BUDGET_PERIODS = ["day", "month"] as const;
 export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
+/** The budget that holds a waiting poll item or table change, as a step's mark names one (`PendingAction.by`): whose, and its period. */
+export type ItemHolder = { scope: BudgetScope; id?: string; period: BudgetPeriod };
 const LIMIT_KINDS = ["budget", "jobLimit"] as const;
 
 /**
@@ -1524,6 +1526,8 @@ export const eventFires = pgTable(
     status: text("status", { enum: EVENT_FIRE_STATUSES }).notNull(),
     runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
     message: text("message"),
+    // While deferred: the budget that holds it, the first in lock order (`Scheduler.room`); what the counts and lists of what a budget holds read.
+    heldBy: jsonb("held_by").$type<ItemHolder>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     // When its Job was created: what the rate cap counts.
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -1595,6 +1599,8 @@ export const pollItems = pgTable(
     status: text("status", { enum: POLL_ITEM_STATUSES }).notNull(),
     runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
     message: text("message"),
+    // While deferred: the budget that holds it, as a table change's (`eventFires.heldBy`).
+    heldBy: jsonb("held_by").$type<ItemHolder>(),
     // When its Job was created: what the rate cap counts.
     startedAt: timestamp("started_at", { withTimezone: true }),
     // When retention removed its content; the row stays, so the item is never taken for new.

@@ -13,7 +13,10 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
+import { activeRun } from "../engine/discovery.ts";
+import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
+import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
@@ -458,10 +461,26 @@ const letGoOn = managerProcedure
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
-      // Read again in the write: only the shown Jobs a limit per Job still holds now.
-      ids = await answerable(tx, workspaceId, q, input.runIds, readable);
+      // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker: another person's
+      // private work is never locked from here, as only runs the caller may read are), then the budget time zone's lock,
+      // shared: runs, the zone, then spending rows, the order every spending path takes them (`spending/reservations.ts`).
+      // A limit's change takes the zone exclusively, so none commits between this read and this write.
+      await lockRuns(tx, [], and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), activeRun, readable));
+      await lockedZone(tx, workspaceId);
+      // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
+      // never lowers a limit raised since it was shown.
+      const asked = new Set(input.runIds);
+      const held = (await itemJobs(tx, workspaceId, q, readable)).jobs.filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
+      // Only raised, checked in the write itself: another answer committed meanwhile with a higher amount keeps its own.
+      const raised = held.length
+        ? await tx
+            .update(runs)
+            .set({ jobLimitCents: input.cents })
+            .where(and(inArray(runs.id, [...new Set(held.map((j) => j.runId))]), or(isNull(runs.jobLimitCents), sql`${runs.jobLimitCents} < ${input.cents}`)))
+            .returning({ id: runs.id })
+        : [];
+      ids = raised.map((r) => r.id);
       if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
-      await tx.update(runs).set({ jobLimitCents: input.cents }).where(inArray(runs.id, ids));
       await recordAudit(tx, {
         workspaceId,
         ownerId: context.actorId,

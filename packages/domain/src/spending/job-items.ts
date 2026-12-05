@@ -244,19 +244,26 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
   const p = q.payload as JobLimitPayload;
   const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
   const ids = ofSource.map((m) => m.runId);
-  const may = ids.length
-    ? new Set(
-        (
+  // When each readable Job started and its agent: for the Inbox to name it and link to it.
+  const may = new Map(
+    ids.length
+      ? (
           await db
-            .select({ id: runs.id })
+            .select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId })
             .from(runs)
             .where(and(inArray(runs.id, ids), readable))
-        ).map((r) => r.id),
-      )
-    : new Set<string>();
-  const shown = ofSource.filter((m) => may.has(m.runId));
+        ).map((r) => [r.id, r] as const)
+      : [],
+  );
+  // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
+  const byRun = new Map<string, Member>();
+  for (const m of ofSource) if (may.has(m.runId) && (byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
+  const shown = [...byRun.values()];
   return {
-    jobs: shown.map(({ runId, limitCents, spentMicros }) => ({ runId, limitCents, spentMicros })),
+    jobs: shown.flatMap(({ runId, limitCents, spentMicros }) => {
+      const run = may.get(runId);
+      return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId }] : [];
+    }),
     others: new Set(ofSource.filter((m) => !may.has(m.runId)).map((m) => m.runId)).size,
   };
 }

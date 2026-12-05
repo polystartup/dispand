@@ -1,15 +1,15 @@
 import { call } from "@orpc/server";
 import { type Answer, type HarnessEvent, SESSION_NOT_RUNNING, consultAnswer } from "@dispand/runner-protocol";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { agentConsults, audit, agents, events, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
+import { agentConsults, audit, agents, eventFires, events, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
 import { takeApproval } from "../platform/approvals.ts";
 import { message, rendered, storedSentence } from "../messages/index.ts";
-import type { Db } from "../db/client.ts";
 import { router } from "../rpc/router.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, ownerContext, inDataBlock, untagged } from "../runners/test-support.ts";
-import { INTERACTION } from "../triggers/model.ts";
+import { INTERACTION, JOB } from "../triggers/model.ts";
 import { CONSULTED_STOPPED, CONSULTED_STOPPED_AT_CHECKPOINT, IN_CHAIN, NOT_LISTED } from "./consults.ts";
 import { Engine } from "./engine.ts";
 import { answerText } from "./answers.ts";
@@ -702,14 +702,6 @@ test("a decline at a checkpoint stops the chain below, and an asker in another r
   expect(await s.answered(chatSession)).toEqual([{ kind: "consult", outcome: "failed", text: CONSULTED_STOPPED_AT_CHECKPOINT }]);
 });
 
-/** The other sessions of this database waiting for a lock. */
-async function waitingSessions(db: Db): Promise<number> {
-  const { rows } = (await db.execute(
-    sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock'`,
-  )) as unknown as { rows: { n: number }[] };
-  return rows[0]!.n;
-}
-
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
 test.skipIf(!onPostgres)("stopping a chat that moved to a new root, while the Job it consulted asks a consult of its own, never deadlocks", async () => {
   const s = await setup();
@@ -747,16 +739,11 @@ test.skipIf(!onPostgres)("stopping a chat that moved to a new root, while the Jo
     await gate;
   });
   await locked;
-  const settle = (p: Promise<unknown>) =>
-    p.then(
-      () => null,
-      (reason: unknown) => reason,
-    );
   let results: unknown[];
   try {
-    const stop = settle(s.engine().stopRun(chatRun));
+    const stop = settled(s.engine().stopRun(chatRun));
     await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(1), wait);
-    const nested = settle(s.consult(expertSession, s.third.id));
+    const nested = settled(s.consult(expertSession, s.third.id));
     await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(2), wait);
     release();
     results = await Promise.all([stop, nested]);
@@ -836,6 +823,56 @@ test("each Job's page tells its consults: the asker's pending and answered ones,
   expect((await call(router.jobs.consults, { runId: asker.runId }, mine)).asked).toMatchObject([{ state: "answered", answer: "Plan B." }]);
   expect((await call(router.runs.list, { agentId: s.asker.id }, mine)).find((r) => r.id === asker.runId)).toMatchObject({ waitingOn: null });
 });
+
+// On PostgreSQL behind a pool only, as above.
+test.skipIf(!onPostgres)(
+  "deleting an agent a paused root's Job consults, while the root is declined, never deadlocks: its consult's runs before the fires",
+  async () => {
+    const s = await setup();
+    const asker = await s.start();
+    const expertRun = await s.consulted((await s.consult(asker.sessionId, s.expert.id)).id);
+    const expertSession = await s.sessionOf(expertRun);
+    const [root] = await s.context.db
+      .select()
+      .from(roots)
+      .where(eq(roots.id, (await s.run(asker.runId)).rootId!));
+    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, expertRun));
+    // Asked while the root is paused: no Job of the third agent yet, the expert's run its only one.
+    const q = await s.consult(expertSession, s.third.id);
+    expect(await s.question(q.id)).toMatchObject({ status: "pending", consultRunId: null });
+    // A fire of the third agent's trigger for an event of the root, waiting.
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: s.third.id, name: "On it", instructions: "Look.", config: { kind: "manual", placement: "button" } },
+      { context: s.context },
+    );
+    await s.context.db.insert(events).values({
+      id: "evt_root",
+      workspaceId: s.context.workspaceId,
+      rootId: root!.id,
+      tableId: JOB,
+      rowId: asker.runId,
+      operation: "created",
+      changedFieldIds: [],
+      before: {},
+      after: {},
+      actor: { type: "user", userId: s.context.ownerId },
+    });
+    await s.context.db.insert(eventFires).values({ id: "fire_root", triggerId: trigger.id, eventId: "evt_root", status: "deferred", createdAt: new Date() });
+    // The order that deadlocked: held on the fire, the deletion waits for it; the decline, holding the root's runs, waits for it
+    // too; once it is let go, the deletion's end of the consult would wait for the expert's run, held by the decline.
+    const results = await forced(
+      s.context.db,
+      (tx) => tx.select({ id: eventFires.id }).from(eventFires).where(eq(eventFires.id, "fire_root")).for("update"),
+      () => call(router.agents.delete, { id: s.third.id }, { context: s.context }),
+      () => s.engine().answer(checkpoint, { kind: "permission", decision: "deny" }, { type: "user", userId: s.context.ownerId }),
+    );
+    expect(results).toEqual([null, null]);
+    for (const id of [asker.runId, expertRun]) expect(await s.run(id)).toMatchObject({ status: "failed", error: STOPPED });
+    expect(await s.context.db.select().from(agents).where(eq(agents.id, s.third.id))).toEqual([]);
+    expect((await s.question(q.id)).status).not.toBe("pending");
+  },
+);
 
 test("a consult that got no answer says why, and a consult that made no Job has no link", async () => {
   const s = await setup();

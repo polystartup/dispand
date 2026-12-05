@@ -101,7 +101,8 @@ test("an ended chat the owner continues resumes its transcript in a new session,
     resumeAfterSession: { sessionId: first, ended: false },
   });
   expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]).toMatchObject({ status: "running", error: null, finishedAt: null });
-  expect(out.map((e) => e.type)).toEqual(["run", "step"]);
+  // It had failed: its person's streams are told once it commits.
+  expect(out.map((e) => e.type)).toEqual(["run", "step", "attention"]);
   expect((await context.db.select().from(audit).where(eq(audit.jobId, runId))).map((row) => row.action)).toContain("job.reopened");
 });
 

@@ -54,7 +54,25 @@ async function setup() {
       .values({ id, ownerId, agentId: agent.id, kind: "schedule", name: "Daily", config: { kind: "schedule", cron: "0 8 * * *", timezone: "UTC" } });
     return { ownerId, triggerId: id, trigger: { type: "schedule" as const, scheduledFor: "2026-11-29T08:00:00.000Z" } };
   };
-  return { context, harness, agent, adapter, runnerId, max, mia, bob, run, count, failures, acknowledge, schedule };
+  /** Fails `runId`'s launched step by itself, as a provider error does, and waits for the run to fail. */
+  const fail = async (runId: string) => {
+    const step = await launchedStep(context.db, runId);
+    await vi.waitFor(() => expect(adapter.starts.some((x) => x.start.sessionId === step.sessionId)).toBe(true));
+    await engine.onHarnessEvent(step.sessionId, { type: "error", message: "the model is gone" }, { runnerId, seq: 1 });
+    await vi.waitFor(async () => expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("failed"));
+  };
+  /** The owner's chat with the shared agent, failed by itself. */
+  const failedChat = async () => {
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: agent.id, name: "Talk", instructions: "Talk.", config: { kind: "manual", placement: "chat" } },
+      { context },
+    );
+    const runId = await engine.startJob(trigger.id, context.ownerId);
+    await fail(runId);
+    return runId;
+  };
+  return { context, harness, agent, adapter, runnerId, max, mia, bob, run, count, failures, acknowledge, schedule, fail, failedChat };
 }
 
 test("a run that failed by itself needs its person, once, in the bell and the Inbox; a stopped, consulted, finished, acknowledged or someone else's doesn't", async () => {
@@ -137,10 +155,7 @@ test("a Job that fails wakes its person's bell with no question changing, and so
   void heard.then(() => (theirsHeard = true));
 
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
-  const step = await launchedStep(s.context.db, runId);
-  await vi.waitFor(() => expect(s.adapter.starts.some((x) => x.start.sessionId === step.sessionId)).toBe(true));
-  await s.context.engine.onHarnessEvent(step.sessionId, { type: "error", message: "the model is gone" }, { runnerId: s.runnerId, seq: 1 });
-  await vi.waitFor(async () => expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("failed"));
+  await s.fail(runId);
   expect((await mine.next()).value).toEqual({ count: 1 });
   await s.acknowledge(s.context, runId);
   expect((await mine.next()).value).toEqual({ count: 0 });
@@ -150,16 +165,7 @@ test("a Job that fails wakes its person's bell with no question changing, and so
 
 test("a chat that reopens after its failure was acknowledged needs its person again when it fails again", async () => {
   const s = await setup();
-  const trigger = await call(
-    router.triggers.create,
-    { agentId: s.agent.id, name: "Talk", instructions: "Talk.", config: { kind: "manual", placement: "chat" } },
-    { context: s.context },
-  );
-  const runId = await s.context.engine.startJob(trigger.id, s.context.ownerId);
-  const step = await launchedStep(s.context.db, runId);
-  await vi.waitFor(() => expect(s.adapter.starts.some((x) => x.start.sessionId === step.sessionId)).toBe(true));
-  await s.context.engine.onHarnessEvent(step.sessionId, { type: "error", message: "the model is gone" }, { runnerId: s.runnerId, seq: 1 });
-  await vi.waitFor(async () => expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("failed"));
+  const runId = await s.failedChat();
   await s.acknowledge(s.context, runId);
   await s.context.engine.sendChat(runId, "Try again.", undefined, [], true);
   expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]).toMatchObject({
@@ -167,6 +173,19 @@ test("a chat that reopens after its failure was acknowledged needs its person ag
     failureAcknowledgedAt: null,
     failureAcknowledgedBy: null,
   });
+});
+
+test("reopening a failed chat tells its person's every tab at once: the bell counts it no more", async () => {
+  const s = await setup();
+  const runId = await s.failedChat();
+  const abort = new AbortController();
+  onTestFinished(() => abort.abort());
+  const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+  expect((await stream.next()).value).toEqual({ count: 1 });
+  // Reopened, unacknowledged: no question changes, yet the bell hears it and counts the failure no more.
+  await s.context.engine.sendChat(runId, "Try again.", undefined, [], true);
+  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect(await s.failures(s.context)).toEqual([]);
 });
 
 test("the failures stored before Needs you are acknowledged by nobody on upgrade, so they don't all come at once", async () => {

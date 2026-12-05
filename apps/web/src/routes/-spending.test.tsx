@@ -347,12 +347,16 @@ test("Spending tables › each budget's state in words; Stem's names no one, and
   });
   expect(await tableRows("Budgets")).toEqual([
     ["This workspace", "Month", "$12.00", "$50", "Under its limit", "Edit"],
-    ["Mail triage", "Day", "$10.00", "$10", `Reached at ${time(reachedAt)} · pauses until midnight`, "Edit"],
-    ["Invoice clerk", "Month", "$0.00", "$10", "Reached · pauses until January 1", "Edit"],
+    ["Mail triage", "Day", "$10.00", "$10", `Reached at ${time(reachedAt)} · pauses until midnightSee what waits`, "Edit"],
+    ["Invoice clerk", "Month", "$0.00", "$10", "Reached · pauses until January 1See what waits", "Edit"],
     ["New invoice, a trigger of Invoice clerk", "Day", "$0.00", "$40", "Under its limit", "Edit"],
     ["Old mail (Deleted)", "Day", "$0.00", "$40", "Under its limit", ""],
     ["Stem, for each person", "Day", "—", "$5", "Under its limit for everyone", "Edit"],
   ]);
+  // A reached row offers what waits, named for its subject.
+  expect(screen.getByRole("button", { name: "See what waits at Mail triage's budget" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "See what waits at Invoice clerk's budget" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^See what waits/ })).toHaveLength(2);
   cleanup();
 
   open(spendingOf({ budget: null, budgetSet: true }, { limitMicros: null, leftMicros: null }), "owner", {

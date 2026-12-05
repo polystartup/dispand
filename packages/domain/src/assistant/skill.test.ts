@@ -10,8 +10,7 @@ import { Engine } from "../engine/engine.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import type { RunnerHub } from "../runners/hub.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, recordingHub } from "../runners/test-support.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
 import { PLATFORM_SKILL } from "../skills/package.ts";
 import { PLATFORM_SKILL_FILES, syncPlatformSkill, syncPlatformSkills } from "./skill.ts";
@@ -139,15 +138,8 @@ test("the Assistant's Job gets the platform skill, on a runner and on a cloud ha
 
   // A runner session: its start names the package, and the runner may fetch its files.
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_id: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const engine = new Engine(
-    context.db,
-    new CliHarnessAdapter(context.db, hub as unknown as RunnerHub, context.secrets),
-    undefined,
-    undefined,
-    undefined,
-    context.secrets,
-  );
+  const hub = recordingHub(sent);
+  const engine = new Engine(context.db, new CliHarnessAdapter(context.db, hub, context.secrets), undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   await engine.startJob(triggerId, context.ownerId);
   await vi.waitFor(() => expect(sent.some((m) => m.type === "session.start")).toBe(true));

@@ -97,14 +97,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Another person's Assistant memory stays theirs: the Job's person is who may read it.
-  [
-    "memory/tools.ts",
-    "read",
-    "const [other] = await app.db.select({ id: agents.id }).from(agents).where(and(eq(agents.id, agentId), eq(agents.workspaceId, job.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, job.ownerId))));",
-    1,
-    "caller",
-  ],
+  // Another person's Assistant memory stays theirs: whose Assistant the Job sees (`privateViewer`) may read it.
+  ["memory/tools.ts", "read", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   [
     "platform/proposals.ts",
     "recordInPlugin",
@@ -184,6 +178,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["engine/engine.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
   // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
   ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
+  ["engine/step-lifecycle.ts", "reopen", 'const failedFor = run.status === "failed" ? run.ownerId : null;', 1, "identity"],
   // Whether the caller is the run's person, who may acknowledge its failure, and the Audit row that names it.
   [
     "jobs/failures.ts",
@@ -203,7 +198,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "acknowledgeFailure",
-    "const theItem = and(eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), finishedAt ? or(lt(runs.finishedAt, finishedAt), and(eq(runs.finishedAt, finishedAt), lte(runs.id, runId))) : eq(runs.id, runId));",
+    "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
     1,
     "identity",
   ],
