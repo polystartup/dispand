@@ -17,9 +17,11 @@ import { runBound } from "./views.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
-import { CHECKPOINT, pause, ROOT_STOPPED } from "./roots.ts";
+import { CHECKPOINT, newRoot, pause, ROOT_STOPPED } from "./roots.ts";
 import { Scheduler } from "./scheduler.ts";
 import { callPlatformTool } from "../platform/call.ts";
+import { stopTelemetry } from "../telemetry/index.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 
 /** Three agents on one runner harness: Asker may consult Expert, Expert may consult Asker and Third. */
 async function setup() {
@@ -873,6 +875,79 @@ test.skipIf(!onPostgres)(
     for (const id of [asker.runId, expertRun]) expect(await s.run(id)).toMatchObject({ status: "failed", error: STOPPED });
     expect(await s.context.db.select().from(agents).where(eq(agents.id, s.third.id))).toEqual([]);
     expect((await s.question(q.id)).status).not.toBe("pending");
+  },
+);
+
+// On PostgreSQL behind a pool only, as above.
+test.skipIf(!onPostgres)(
+  "a tick, an agent's edit and its paused root's decline never deadlock: the tick shares its trigger's agent before its fires",
+  async () => {
+    const s = await setup();
+    const asker = await s.start();
+    const expertRun = await s.consulted((await s.consult(asker.sessionId, s.expert.id)).id);
+    const [root] = await s.context.db
+      .select()
+      .from(roots)
+      .where(eq(roots.id, (await s.run(asker.runId)).rootId!));
+    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, expertRun));
+    // The asker's trigger on Jobs, with fires waiting: two for events of the paused root, the second naming a
+    // budget that no longer holds it (the tick's `markWaiting` clears it), and one for an event of a going root.
+    const watcher = await call(
+      router.triggers.create,
+      {
+        agentId: s.asker.id,
+        name: "On Jobs",
+        instructions: "Look.",
+        concurrency: "parallel",
+        rateCap: 100,
+        config: { kind: "primitive", tableId: JOB, operations: ["created"] },
+      },
+      { context: s.context },
+    );
+    const going = await newRoot(s.context.db, s.context.ownerId, s.context.workspaceId, "event", null);
+    const event = (id: string, rootId: string) => ({
+      id,
+      workspaceId: s.context.workspaceId,
+      rootId,
+      tableId: JOB,
+      rowId: asker.runId,
+      operation: "created" as const,
+      changedFieldIds: [],
+      before: {},
+      after: {},
+      actor: { type: "user" as const, userId: s.context.ownerId },
+      processedAt: new Date(),
+    });
+    await s.context.db.insert(events).values([event("evt_paused_a", root!.id), event("evt_paused_b", root!.id), event("evt_going", going)]);
+    const fire = (id: string, eventId: string) => ({ id, triggerId: watcher.id, eventId, status: "deferred" as const, createdAt: new Date() });
+    await s.context.db
+      .insert(eventFires)
+      .values([
+        fire("fire_a", "evt_paused_a"),
+        { ...fire("fire_b", "evt_paused_b"), heldBy: { scope: "workspace", period: "month" } as const },
+        fire("fire_c", "evt_going"),
+      ]);
+    const scheduler = new Scheduler(s.context.db, s.engine(), {});
+    const t = await captureTelemetry();
+    onTestFinished(() => stopTelemetry());
+    // The order that deadlocked: held on the first fire, the decline (holding the root's runs) waits for it; the edit, which
+    // takes the expert off the asker's list, holds the asker and waits for the asking run; the tick cleared the second fire's
+    // holder and waited for the asker to start the third's Job. Let go, the decline would wait for the second fire.
+    const results = await forced(
+      s.context.db,
+      (tx) => tx.select({ id: eventFires.id }).from(eventFires).where(eq(eventFires.id, "fire_a")).for("update"),
+      () => s.engine().answer(checkpoint, { kind: "permission", decision: "deny" }, { type: "user", userId: s.context.ownerId }),
+      () => s.edit(s.asker.id, { consults: [] }),
+      () => scheduler.claim(),
+    );
+    expect(results).toEqual([null, null, null]);
+    expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toEqual([]);
+    for (const id of [asker.runId, expertRun]) expect(await s.run(id)).toMatchObject({ status: "failed", error: STOPPED });
+    // The going root's fire starts its Job, at this tick or the next.
+    await scheduler.claim();
+    expect((await s.context.db.select({ status: eventFires.status }).from(eventFires).where(eq(eventFires.id, "fire_c")))[0]).toMatchObject({
+      status: "started",
+    });
   },
 );
 

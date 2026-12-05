@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { spendingCalls, spendingReservations } from "../db/schema.ts";
+import { spendingCalls, spendingReservations, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -141,10 +141,17 @@ export async function releaseReservation(db: Db | Tx, ids: string[]): Promise<vo
   if (ids.length > 0) await db.delete(spendingReservations).where(inArray(spendingReservations.id, ids));
 }
 
-/** The reservations of steps whose sessions this process takes over (`CloudRunner.recover`): no call of theirs is under way anywhere. */
-export async function releaseStepReservations(db: Db, stepIds: string[]): Promise<number> {
-  if (stepIds.length === 0) return 0;
-  const gone = await db.delete(spendingReservations).where(inArray(spendingReservations.stepRunId, stepIds)).returning({ id: spendingReservations.id });
+/**
+ * The reservations of a step whose session this process takes over (`CloudRunner.recover`): no call of that session is
+ * under way anywhere. Only while it is still the step's session: only the current session's calls reserve
+ * (`Engine.reserveCall`), so a reopened chat's former session releases nothing of its newer one's, wherever that runs.
+ */
+export async function releaseStepReservations(db: Db, stepId: string, sessionId: string): Promise<number> {
+  const current = db
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.id, stepId), eq(stepRuns.sessionId, sessionId)));
+  const gone = await db.delete(spendingReservations).where(inArray(spendingReservations.stepRunId, current)).returning({ id: spendingReservations.id });
   if (gone.length) emitLog("spending", "info", "reservations of recovered sessions released", { "dispand.spending.released": gone.length });
   return gone.length;
 }

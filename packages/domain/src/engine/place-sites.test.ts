@@ -74,6 +74,14 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   ],
   "engine.ts#Engine.writeAnswer": ["holder", "runs in inputs, in the session's write turn, past its gate"],
   "engine.ts#Engine.writeMessage": ["holder", "runs in inputs, in the session's write turn, past its gate"],
+  "engine.ts#Engine.carried.interrupt": [
+    "holder",
+    "public code never calls it; a process sharing the database calls it for a cloud session it drives, for an interrupt carried to it",
+  ],
+  "engine.ts#Engine.carried.stop": [
+    "holder",
+    "public code never calls it; a process sharing the database calls it for a cloud session it drives, for a stop carried to it",
+  ],
   "engine.ts#Engine.resume": ["gated", "resume, before its decision in the session's write turn"],
   "engine.ts#Engine.resumeHere": ["holder", "runs in the session's write turn, for resume, handOver and reconcile, past their gates"],
   "engine.ts#Engine.unconfirm": ["holder", "a lost session, found by its holder"],

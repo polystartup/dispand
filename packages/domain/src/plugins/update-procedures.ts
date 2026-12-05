@@ -35,7 +35,7 @@ import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
 import { STEM_PROMPT } from "../engine/job-def.ts";
-import { lockTriggers } from "../engine/step-rows.ts";
+import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { findAssistant } from "../agents/builtin.ts";
 import { moveNative, nativeInstalls } from "./native.ts";
@@ -510,12 +510,25 @@ export const update = managerProcedure
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
-          await lockElements(tx, row.workspaceId, row.id);
+          await lockElements(
+            tx,
+            row.workspaceId,
+            row.id,
+            (key) => shown.leaving.has(key),
+            (key) => input.choices[key] === "keep",
+          );
           const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
           out = await removeElements(tx, context.access.workspaceId, context.engine, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
+        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
+        // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
+        // before the skill package, as an agent's save takes its agent before its packages.
+        const underneath = elements.filter((e) => Object.keys(e.plan.set).length === 0);
+        const quiet = (kind: string) => underneath.filter((e) => e.kind === kind).map((e) => e.id);
+        if (quiet("agent").length) await lockAgents(tx, inArray(agentsTable.id, quiet("agent")), "no key update");
+        if (quiet("trigger").length) await lockTriggers(tx, inArray(triggersTable.id, quiet("trigger")), "no key update");
         const skill = await skillPlan(tx, row, contents, input.take, true);
         if (skill) {
           const { skills } = validatePackage(skill.files);
@@ -544,11 +557,6 @@ export const update = managerProcedure
             e.id,
             Object.keys(e.plan.upstream).filter((f) => !sameValue(e.kind, f, e.previous?.[f], e.plan.upstream[f])),
           );
-        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath.
-        const underneath = elements.filter((e) => Object.keys(e.plan.set).length === 0);
-        // Its triggers by id first, as every path that locks several takes them (`lockTriggers`).
-        const triggerIds = underneath.filter((e) => e.kind === "trigger").map((e) => e.id);
-        if (triggerIds.length) await lockTriggers(tx, inArray(triggersTable.id, triggerIds), "no key update");
         for (const e of underneath)
           await tx
             .update(tableOf(e.kind))

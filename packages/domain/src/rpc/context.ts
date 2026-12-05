@@ -8,7 +8,7 @@ import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, pla
 import type { Auth } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
@@ -394,17 +394,20 @@ export const notJob = os.$context<InitialContext>().middleware(({ context, next 
  * behind it. It comes after `manager`, which read that person's role at this call.
  */
 export const personOrTheirStem = os.$context<InitialContext>().middleware(async ({ context, next }) => {
-  if (context.job) {
-    const [agent] = await context.db
-      .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
-      .from(runs)
-      .innerJoin(agents, eq(agents.id, runs.agentId))
-      .where(eq(runs.id, context.job.runId));
-    if (!context.approvedBy || agent?.builtIn !== "assistant" || agent.ownerId !== context.approvedBy)
-      throw new ORPCError("FORBIDDEN", message("workspace.stemOnly"));
-  }
+  if (context.job && !(await isTheirStem(context.db, context.job.runId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.stemOnly"));
   return next();
 });
+
+/** Whether the Job `runId` is the built-in Assistant of `personId`: that person's own Stem. */
+export async function isTheirStem(db: Db | Tx, runId: string, personId: string | undefined): Promise<boolean> {
+  if (!personId) return false;
+  const [agent] = await db
+    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(eq(runs.id, runId));
+  return agent?.builtIn === "assistant" && agent.ownerId === personId;
+}
 
 // Each procedure starts from the base named for whom it admits, so its gate reads where it is defined.
 /** Anyone signed in, a person or a Job (`signedIn`): the procedure checks its own resource. */

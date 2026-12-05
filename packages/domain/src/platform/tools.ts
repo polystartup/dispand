@@ -1,10 +1,10 @@
 import { call, isProcedure, ORPCError } from "@orpc/server";
 import { definedConsultMode, type RoutingMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, fields, rows, runs, tables, triggers } from "../db/schema.ts";
+import { agents, fields, rows, runs, stepRuns, tables, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
@@ -22,6 +22,12 @@ import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
 import { wellKnownIndexUrl, WellKnownError } from "../plugins/well-known.ts";
 import { checkGitUrl, GitError } from "../plugins/git.ts";
+import { ACTIVE_RUN } from "../engine/discovery.ts";
+import { byOf } from "../spending/audit.ts";
+import { limitsOf, triggerLimitsOf } from "../spending/limits.ts";
+import { budgetRow } from "../spending/rows.ts";
+import { waitingCounts } from "../spending/waits.ts";
+import { readableRun } from "../workspace/access.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -68,8 +74,16 @@ export type PlatformTool = {
    * server when it is proposed and kept with it (`shown`); a string refuses the proposal.
    */
   shown?(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown>;
-  /** A tool that works for the Job itself, not as its owner: no procedure of the router, run here instead. */
-  run?(app: PlatformApp, job: JobIdentity, input: unknown, rights: Rights): Promise<ToolResult>;
+  /**
+   * A tool that works for the Job itself, not as its owner: no procedure of the router, run here
+   * instead. `approved`: the proposal item it makes, for a grant: who approved it, and what they read of it.
+   */
+  run?(app: PlatformApp, job: JobIdentity, input: unknown, rights: Rights, approved?: { by: string | undefined; shown: unknown }): Promise<ToolResult>;
+  /**
+   * A change of what the workspace may spend (a budget, a limit per Job, a price, the time zone, the
+   * checkpoint): a proposal lists these first, so none is lost among the rest.
+   */
+  spending?: true;
   /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input. */
   details?(input: unknown): { format?: string; bytes?: number };
 };
@@ -136,6 +150,58 @@ const named = (key: string) => async (_db: Db, _workspaceId: string, input: unkn
 async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
   const now = await checkpointOf(app.db, job.workspaceId);
   return (input as { before?: unknown }).before === now ? undefined : `The checkpoint is ${now} now: give before: ${now}`;
+}
+
+/**
+ * What deleting a trigger leaves of its own budget, for the person reading the proposal: its Jobs
+ * keep it until it would reset; once reached, they stay paused and the items waiting for it go with
+ * the trigger. Counted among the runs that person may read. None without a budget of its own.
+ */
+async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
+  const triggerId = (input as { id: string }).id;
+  const now = new Date();
+  const { budget } = await triggerLimitsOf(app.db, job.workspaceId, triggerId, now);
+  if (!budget) return undefined;
+  const applying = { scope: "trigger" as const, triggerId, name: null, budget };
+  const row = await budgetRow(app.db, job.workspaceId, applying, (await limitsOf(app.db, job.workspaceId)).timeZone, now);
+  if (!row.reached) return { budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
+  // The person the proposal goes to: only what they may read is counted.
+  const person = job.ownerId;
+  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), { id: person, readable: readableRun({ db: app.db, ownerId: person }) });
+  return {
+    budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },
+  };
+}
+
+/** How many of an agent's Jobs a budget or their limit per Job pauses now, among the runs `readable` names: deleting the agent stops them. */
+async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readable: SQL | undefined): Promise<number> {
+  const [row] = await db
+    .select({ n: countDistinct(runs.id) })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(
+      and(
+        eq(runs.workspaceId, workspaceId),
+        eq(runs.agentId, agentId),
+        inArray(runs.status, ACTIVE_RUN),
+        sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
+        readable,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+/**
+ * An agent's deletion: refused for the Job's own agent, whose deletion would stop the Job in the
+ * middle of its call. Its paused Jobs stop with it: the person reads how many, among the runs they may read.
+ */
+async function deletedAgentHolds(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
+  const agentId = (input as { id: string }).id;
+  if (agentId === job.agentId) return "An agent can't delete itself: the owner deletes it on its page";
+  // The person the proposal goes to.
+  const person = job.ownerId;
+  const paused = await pausedJobsOf(app.db, job.workspaceId, agentId, readableRun({ db: app.db, ownerId: person }));
+  return paused > 0 ? { pausedJobs: paused } : undefined;
 }
 
 /** The tables of these rows; `null` for each id that isn't a row of the workspace's. */
@@ -206,9 +272,10 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 }
 
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
-/** What every spending read says of its figures. */
+/** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
   "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
+const SPENDING_SAME = "Figures as spending_month says. Only reads.";
 
 /** The id of what a create returned: its view's `id`. */
 const idOf = (output: unknown): string | null => {
@@ -220,7 +287,7 @@ function tool(
   path: string,
   bundle: Bundle,
   description: string,
-  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "direct" | "write" | "shown" | "available">,
+  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "direct" | "write" | "shown" | "available" | "spending">,
 ): PlatformTool {
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -441,7 +508,13 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "configure",
     `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. Give before, the checkpoint now (workspace_checkpoint): the change applies only while it still is. ${NEEDS_PROPOSAL}`,
     // We decided only a person's Stem proposes it, and the write checks so again (`personOrTheirStem`).
-    { tables: none, grant: true, available: (rights) => rights.assistant === true && rights.bundles.includes("configure"), shown: checkpointBefore },
+    {
+      tables: none,
+      grant: true,
+      spending: true,
+      available: (rights) => rights.assistant === true && rights.bundles.includes("configure"),
+      shown: checkpointBefore,
+    },
   ),
   tool(
     "spending.month",
@@ -452,16 +525,16 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "spending.agent",
     "configure",
-    `Gives one agent's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or the workspace's; and the other budgets on its work. ${SPENDING}`,
+    `Gives one agent's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or the workspace's; and the other budgets on its work. ${SPENDING_SAME}`,
     { tables: none },
   ),
   tool(
     "spending.trigger",
     "configure",
-    `Gives one trigger's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or what it inherits; and the other budgets on its work. ${SPENDING}`,
+    `Gives one trigger's limits: its budget in this period, with what it holds once reached; its limit per Job, its own or what it inherits; and the other budgets on its work. ${SPENDING_SAME}`,
     { tables: none },
   ),
-  tool("spending.job", "configure", `Gives what one Job spent so far, and the limit per Job it runs under (null: none). ${SPENDING}`, { tables: none }),
+  tool("spending.job", "configure", `Gives what one Job spent so far, and the limit per Job it runs under (null: none). ${SPENDING_SAME}`, { tables: none }),
   tool("agents.setToolPermission", "configure", `Sets one action of an agent's tool to run without asking, ask before use, or be off. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
@@ -501,7 +574,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     `Changes a trigger: its name, instructions, schedule, or whether it is on. ${NEEDS_PROPOSAL} Except: a call with only its id and enabled: false, on a trigger of your own agent, runs at once.`,
     { tables: triggerTables, grant: true, direct: ownTriggerOff },
   ),
-  tool("triggers.delete", "configure", `Deletes a trigger. ${NEEDS_PROPOSAL}`, { tables: triggerTables, grant: true }),
+  tool("triggers.delete", "configure", `Deletes a trigger. ${NEEDS_PROPOSAL}`, { tables: triggerTables, grant: true, shown: deletedTriggerBudget }),
   tool(
     "jobs.list",
     "configure",
@@ -571,9 +644,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     {
       tables: none,
       grant: true,
-      // Its own deletion would stop the Job in the middle of its call.
-      shown: async (_app, job, input) =>
-        (input as { id: string }).id === job.agentId ? "An agent can't delete itself: the owner deletes it on its page" : undefined,
+      shown: deletedAgentHolds,
     },
   ),
   tool("agents.update", "configure", `Changes an agent: give every field, as agents_get shows them. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),

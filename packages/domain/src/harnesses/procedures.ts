@@ -126,13 +126,11 @@ const update = managerProcedure
     const current = await find(context.db, context.access.workspaceId, id);
     if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
     let values;
-    let repointed = false;
     if (fields.type === "cloud") {
       // The address is listed without a user name and password an older save kept in it: sent back as listed, it keeps them.
       const baseUrl = current.baseUrl !== null && fields.baseUrl === withoutCredentials(current.baseUrl) ? current.baseUrl : fields.baseUrl;
       // A saved key only ever goes to the provider and URL it was saved for, and so do the prices a manager set there.
       const sameTarget = fields.kind === current.kind && (baseUrl ?? null) === current.baseUrl;
-      repointed = !sameTarget;
       values = cloudValues({ ...fields, baseUrl }, id, context.secrets, sameTarget ? current.apiKeySealed : null);
     } else {
       // Keep existing harnesses editable when the runner or its CLI is gone.
@@ -142,12 +140,13 @@ const update = managerProcedure
       values = { ...fields, type: "cli" as const, model: fields.model ?? null };
     }
     const row = await context.db.transaction(async (tx) => {
-      if (repointed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
-      const [updated] = await tx
-        .update(harnessesTable)
-        .set(values)
-        .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId)))
-        .returning();
+      // The harness is locked before its prices go, and they go when this save changes its provider or
+      // address as it is now, whatever was read before: a price a person's Stem applies locks it before
+      // writing (`platform/stem-spending.ts`), so one never outlives the address it was approved for.
+      const where = and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId));
+      const [locked] = await tx.select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl }).from(harnessesTable).where(where).for("update");
+      const [updated] = await tx.update(harnessesTable).set(values).where(where).returning();
+      if (locked && (updated!.kind !== locked.kind || updated!.baseUrl !== locked.baseUrl)) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
       return updated!;
     });
     return toHarness(row);

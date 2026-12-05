@@ -3,11 +3,11 @@
 Dispand reaches Gmail in one of two ways, both from Settings → Tools → Browse catalog. Either
 way it signs in with a Google Cloud OAuth client that you, the person running Dispand, register
 in your own Google Cloud project: Dispand ships no Google client of its own. Both ask Google for
-two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts).
+two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts and sending).
 
 | | **Gmail** (Google's hosted server) | **Gmail (on a runner)** |
 | --- | --- | --- |
-| Accounts | Google Workspace accounts enrolled in Google's [Workspace Developer Preview Program](https://developers.google.com/workspace/preview) | Any Google account, personal Gmail included |
+| Accounts | Google Workspace accounts | Any Google account, personal Gmail included |
 | Runs | At Google (`https://gmailmcp.googleapis.com/mcp/v1`), called by the Dispand server | On a machine with a paired runner ([`@artymclabin/gmail-mcp`](https://github.com/ArtyMcLabin/Gmail-MCP-Server), MIT) |
 | OAuth client | Web application, redirect URI `<app>/oauth/callback` | Desktop app |
 | Sign-in kept | Sealed in Dispand's database, renewed by Dispand | On the runner's machine, in `~/.gmail-mcp/` |
@@ -61,8 +61,9 @@ What both do and don't do:
 
 ## Gmail through Google's hosted server
 
-For a Workspace account enrolled in the Developer Preview. Google opens the server to enrolled
-accounts only; any other account gets an error at its first call. Use the runner way meanwhile.
+For a Google Workspace account. Google's
+[setup guide for its Workspace MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers)
+lists the Gmail one as generally available. If it doesn't take your account, use the runner way.
 
 1. In **Google Auth Platform → Clients**, click **Create Client**, choose **Web application**,
    and under **Authorized redirect URIs** add your Dispand's callback: `https://<your Dispand host>/oauth/callback`
@@ -72,7 +73,7 @@ accounts only; any other account gets an error at its first call. Use the runner
 2. In Dispand, Settings → Tools → **Browse catalog** → **Gmail** → **Install**. The tool is
    added, not connected yet: it lists nothing before you sign in.
 3. On the tool's page, enter the client ID and secret, then click **Connect**. Google asks you to
-   pick the account and to allow reading and drafting your mail (with an Internal app, no
+   pick the account and to allow reading, drafting and sending mail (with an Internal app, no
    warning; with an External one, the "unverified app" screen first, as above). Back in Dispand,
    the tool says connected and lists its actions.
 
