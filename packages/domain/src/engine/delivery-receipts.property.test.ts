@@ -32,6 +32,7 @@ class MemoryRunner {
   private readonly toServer: [string, HarnessEvent][] = [];
   private seq = 0;
   private readonly toldNotRunning = new Set<string>();
+  private turns = 0;
   readonly lives: Life[] = [];
   private life: Life | undefined;
 
@@ -75,7 +76,8 @@ class MemoryRunner {
       this.lives.push(this.life);
       this.toServer.push([id, { type: "cli-session", cliSessionId: "cli-1" }]);
     } else if (msg.type === "session.send") this.life!.given.push(msg.text);
-    const turnId = `t${this.seq}`;
+    // Each input its own turn: one id per turn, whatever order the events are handled in.
+    const turnId = `t${++this.turns}`;
     this.toServer.push([id, { type: "turn-start", turnId, interruptible: true }], [id, { type: "turn-end", turnId }]);
   }
 
@@ -172,6 +174,8 @@ test(
             life.given.filter((g) => g === word || g.includes(`The owner wrote: ${word}\n`) || g.endsWith(`The owner wrote: ${word}`)).length;
           /** The link holds until everything in flight has landed. */
           const settle = async () => {
+            // What the engine still has under way goes out first: quiet means nothing left anywhere.
+            await engine.idle();
             for (let rounds = 0; !runner.quiet && rounds < 200; rounds++) {
               if (!runner.online) await runner.reconnect();
               runner.takeFrame();
@@ -205,7 +209,11 @@ test(
             else runner.restart();
             await engine.idle();
           }
+          // A last message, then the link holds: a session runs in the end (an idle chat lost with its runner comes back
+          // at its next input), and it holds what every earlier one was given.
+          await engine.sendChat(runId, `m${++sent}`);
           await settle();
+          expect(runner.live, "no session runs in the end").toBeDefined();
           for (const life of runner.lives) for (const word of words()) expect(gave(life, word), `${word} given twice to one session`).toBeLessThanOrEqual(1);
           for (const word of words())
             expect(
