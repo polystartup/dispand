@@ -197,9 +197,20 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   const { job } = await clerk(context);
   await job("run_flow", 5, { ownerId: "mia" });
   await context.db.update(runs).set({ source: "workflow" }).where(eq(runs.id, "run_flow"));
+  // A second agent step of the same run, held at once: still one Job.
+  const [first] = await context.db.select({ harnessId: stepRuns.harnessId }).from(stepRuns).where(eq(stepRuns.id, "step_run_flow"));
+  await context.db.insert(stepRuns).values({
+    id: "step_run_flow_2",
+    runId: "run_flow",
+    nodeId: "job_2",
+    status: "running",
+    harnessId: first!.harnessId,
+    pendingAction: { kind: "deliver", paused: "jobLimit", need: 100_000 } as never,
+  });
   await reconcileJobLimits(context.db, context.workspaceId);
   const [item] = await items(mia);
-  expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } }, jobLimit: { jobs: [{ runId: "run_flow" }] } });
+  expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } } });
+  expect(item!.jobLimit!.jobs).toEqual([expect.objectContaining({ runId: "run_flow", startedAt: expect.any(Date), agentId: expect.any(String) })]);
   // Nobody else is told of it, and it never moves to someone who couldn't read it.
   expect(await items(context)).toEqual([]);
   await reconcileJobLimits(context.db, context.workspaceId);

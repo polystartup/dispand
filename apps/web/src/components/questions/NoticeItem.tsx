@@ -7,6 +7,7 @@ import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { useAmount, useResetDate } from "../spending/ThisMonth.tsx";
+import { JobLimitItem } from "./JobLimitItem.tsx";
 
 export type NoticeEntry = Awaited<ReturnType<typeof api.questions.notices>>[number];
 type Reached = Extract<NoticeEntry["notice"], { notice: "reached" }>;
@@ -222,13 +223,13 @@ function useNoticeWords() {
           title: t("jobLimit.title", { count, agent: notice.agentName ?? "", limit }),
           text: [t("jobLimit.text")],
           lines: [],
-          link: null,
+          link: t("jobLimit.changeLimit"),
           act: null,
           acted: "",
           mute: null,
           others: [] as string[],
           still: null,
-          failed: t("notice.acknowledgeFailed"),
+          failed: t("jobLimit.failed"),
           done:
             answer?.action === "let-go-on"
               ? t("jobLimit.done.letGoOn", { amount: format.money.limit(answer.cents) })
@@ -412,6 +413,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
       {open ? (
         <div className="mt-4 flex flex-col gap-3">
           {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
+          {n.notice === "jobLimit" && notice.jobLimit && <JobLimitItem questionId={notice.id} notice={n} jobs={notice.jobLimit.jobs} onDone={onDone} />}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             {words.act && (
               <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>

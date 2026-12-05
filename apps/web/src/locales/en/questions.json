@@ -508,7 +508,41 @@
     "title_one": "A Job of {{agent}} reached its {{limit}} limit",
     "title_other": "{{count}} Jobs of {{agent}} reached their {{limit}} limit",
     "text": "They wait before their next model call, until someone answers: a limit per Job never resets.",
-    "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" }
+    "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
+    "jobs": "Its Jobs",
+    "job": "Job started {{time}}",
+    "spent": "{{amount}} spent",
+    "new": "New",
+    "limitLabel_one": "Its new limit",
+    "limitLabel_other": "Their new limit, each",
+    "letGoOn_one": "Let it go on, up to {{amount}}",
+    "letGoOn_other": "Let them go on, up to {{amount}} each",
+    "only_one": "For this Job only.",
+    "only_other": "For these {{count}} Jobs only.",
+    "newKeep": "New Jobs of {{trigger}} keep its limit per Job.",
+    "invalid": "Enter more than {{limit}}, up to {{max}}.",
+    "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised.",
+    "stop_one": "Stop this Job",
+    "stop_other": "Stop these {{count}} Jobs",
+    "confirm": {
+      "title_one": "Stop this Job?",
+      "title_other": "Stop these {{count}} Jobs?",
+      "text_one": "It ends now, before its next model call. What it did so far stays.",
+      "text_other": "They end now, before their next model call. What they did so far stays.",
+      "keep_one": "Keep it paused",
+      "keep_other": "Keep them paused",
+      "stop_one": "Stop it",
+      "stop_other": "Stop them"
+    },
+    "open": "Open the Jobs",
+    "changeLimit": "Change the limit per Job",
+    "said": {
+      "letGoOn_one": "1 Job may now spend up to {{amount}}.",
+      "letGoOn_other": "{{count}} Jobs may now spend up to {{amount}} each.",
+      "stopped_one": "Stopped 1 Job.",
+      "stopped_other": "Stopped {{count}} Jobs."
+    },
+    "failed": "Couldn't answer it. Try again."
   },
   "budget": {
     "title": {

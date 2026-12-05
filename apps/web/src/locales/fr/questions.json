@@ -508,7 +508,41 @@
     "title_one": "Un Job de {{agent}} a atteint sa limite de {{limit}}",
     "title_other": "{{count}} Jobs de {{agent}} ont atteint leur limite de {{limit}}",
     "text": "Ils attendent avant leur prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
-    "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" }
+    "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" },
+    "jobs": "Ses Jobs",
+    "job": "Job lancé {{time}}",
+    "spent": "{{amount}} dépensés",
+    "new": "Nouveau",
+    "limitLabel_one": "Sa nouvelle limite",
+    "limitLabel_other": "Leur nouvelle limite, chacun",
+    "letGoOn_one": "Le laisser continuer, jusqu’à {{amount}}",
+    "letGoOn_other": "Les laisser continuer, jusqu’à {{amount}} chacun",
+    "only_one": "Pour ce Job seulement.",
+    "only_other": "Pour ces {{count}} Jobs seulement.",
+    "newKeep": "Les nouveaux Jobs de {{trigger}} gardent sa limite par Job.",
+    "invalid": "Saisissez plus de {{limit}}, jusqu’à {{max}}.",
+    "workflowRun": "Les étapes d’une exécution de workflow continuent une fois la limite par Job de leur agent relevée.",
+    "stop_one": "Arrêter ce Job",
+    "stop_other": "Arrêter ces {{count}} Jobs",
+    "confirm": {
+      "title_one": "Arrêter ce Job ?",
+      "title_other": "Arrêter ces {{count}} Jobs ?",
+      "text_one": "Il s’arrête maintenant, avant son prochain appel au modèle. Ce qu’il a déjà fait reste.",
+      "text_other": "Ils s’arrêtent maintenant, avant leur prochain appel au modèle. Ce qu’ils ont déjà fait reste.",
+      "keep_one": "Le garder en pause",
+      "keep_other": "Les garder en pause",
+      "stop_one": "L’arrêter",
+      "stop_other": "Les arrêter"
+    },
+    "open": "Ouvrir les Jobs",
+    "changeLimit": "Modifier la limite par Job",
+    "said": {
+      "letGoOn_one": "1 Job peut maintenant dépenser jusqu’à {{amount}}.",
+      "letGoOn_other": "{{count}} Jobs peuvent maintenant dépenser jusqu’à {{amount}} chacun.",
+      "stopped_one": "1 Job arrêté.",
+      "stopped_other": "{{count}} Jobs arrêtés."
+    },
+    "failed": "Impossible de répondre. Réessayez."
   },
   "budget": {
     "title": {
