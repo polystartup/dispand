@@ -19,11 +19,13 @@ export function ChatSpending({
   runId,
   chatStepId,
   paused,
+  messages,
   turn,
 }: {
   runId: string;
   chatStepId: string | undefined;
   paused: boolean;
+  messages: number;
   turn: string | null | undefined;
 }) {
   const { t } = useTranslation(["chat", "spending"]);
@@ -35,13 +37,14 @@ export function ChatSpending({
   const read = useQuery({
     ...orpc.spending.job.queryOptions({ input: { runId } }),
     retry: false,
-    // Followed while it is paused; else read again when its reply's turn starts or ends (its call is recorded before the turn ends) or the pause changes.
+    // Followed while it is paused; else read again when a message lands, when its reply's turn starts or ends (its call is
+    // recorded before the turn ends), or when the pause changes.
     refetchInterval: (q) => (paused && !q.state.error ? POLL_MS : false),
   });
   const { refetch } = read;
   useEffect(() => {
     void refetch();
-  }, [refetch, turn, paused]);
+  }, [refetch, messages, turn, paused]);
   if (!read.data) return null;
   const { spend, held, timeZone } = read.data;
   // The chat step's own limits: another step's, or a pause for another reason, aren't its reply's.

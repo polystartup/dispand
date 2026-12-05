@@ -53,7 +53,7 @@ function mount(paused: boolean, turn: string | null = "idle") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const at = (turn: string | null) => (
     <QueryClientProvider client={client}>
-      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} turn={turn} />
+      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} turn={turn} />
     </QueryClientProvider>
   );
   const { rerender } = render(at(turn));
