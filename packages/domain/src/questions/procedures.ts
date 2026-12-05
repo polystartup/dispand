@@ -465,9 +465,16 @@ const letGoOn = managerProcedure
       // never lowers a limit raised since it was shown.
       const asked = new Set(input.runIds);
       const held = (await itemJobs(tx, workspaceId, q, readable)).jobs.filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
-      ids = [...new Set(held.map((j) => j.runId))];
+      // Only raised, checked in the write itself: another answer committed meanwhile with a higher amount keeps its own.
+      const raised = held.length
+        ? await tx
+            .update(runs)
+            .set({ jobLimitCents: input.cents })
+            .where(and(inArray(runs.id, [...new Set(held.map((j) => j.runId))]), or(isNull(runs.jobLimitCents), sql`${runs.jobLimitCents} < ${input.cents}`)))
+            .returning({ id: runs.id })
+        : [];
+      ids = raised.map((r) => r.id);
       if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
-      await tx.update(runs).set({ jobLimitCents: input.cents }).where(inArray(runs.id, ids));
       await recordAudit(tx, {
         workspaceId,
         ownerId: context.actorId,

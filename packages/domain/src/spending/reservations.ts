@@ -82,11 +82,13 @@ export async function decide(tx: Tx, stepId: string, worst: number, connection?:
   const s = await stepOf(tx, stepId);
   // A step on its person's own subscription costs nothing and is never held.
   if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: [] };
+  // The budget time zone's lock before the limits are read: a spending setting's change takes it exclusively, so a call that
+  // waited on one reads the limits it set, never the ones it replaced.
+  const zone = await lockedZone(tx, s.workspaceId);
   const limits = await limitsFor(tx, s, now);
   if (limits.jobLimitCents !== null && (await jobSpent(tx, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
     return { kind: "held", hold: "jobLimit", need: worst };
   if (limits.budgets.length === 0) return { kind: "go", ids: [] };
-  const zone = await lockedZone(tx, s.workspaceId);
   // Each row locked in turn: the first with no room holds the call, before the later ones are locked.
   const rows: PeriodState[] = [];
   for (const b of limits.budgets) {
