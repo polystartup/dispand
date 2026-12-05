@@ -106,7 +106,9 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
     `insert into event_fires (id, trigger_id, event_id, status, created_at) values ('ef1', 'tr1', 'e1', 'deferred', now())`,
     `insert into marketplaces (id, name, url, workspace_id) values ('m1', 'Market', 'https://example.com/m.git', 'w1')`,
     `insert into plugins (id, name, description, components, marketplace_id, workspace_id) values ('p1', 'Listed', '', '[]', 'm1', 'w1'), ('p2', 'Made here', '', '[]', null, 'w1')`,
-    `insert into plugins (id, name, description, components, source, workspace_id) values ('p3', 'Made here', '', '[]', 'generated', 'w1')`,
+    `insert into plugins (id, name, description, components, source, workspace_id) values
+      ('p3', 'Made here', '', '[]', 'generated', 'w1'), ('p4', 'Made here (2)', '', '[]', 'generated', 'w1')`,
+    `insert into plugins (id, name, description, components, workspace_id) values ('p5', 'Twin', '', '[]', 'w1'), ('p6', 'Twin', '', '[]', 'w1')`,
     `insert into plugin_conflicts (id, plugin_id, kind, element_id, field, status) values ('pc1', 'p1', 'agent', 'a1', 'name', 'open'), ('pc2', 'p1', 'agent', 'a1', 'description', 'open')`,
     `insert into memories (id, scope, path, name, description, type, body, author, revision, workspace_id) values ('mem1', 'workspace', 'a.md', 'A', '', 'fact', '', '{}', 1, 'w1')`,
     `insert into memory_revisions (id, memory_id, revision, path, name, description, type, body, author) values ('mr1', 'mem1', 1, 'a.md', 'A', '', 'fact', '', '{}')`,
@@ -158,7 +160,7 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
     `update pages set kind = 'odd'`,
     `update plugin_conflicts set kind = 'odd' where id = 'pc1'`,
     `update plugin_conflicts set status = 'odd' where id = 'pc2'`,
-    `update plugins set layout = 'odd', source = 'odd' where id in ('p1', 'p2')`,
+    `update plugins set layout = 'odd', source = 'odd' where id in ('p1', 'p2', 'p5', 'p6')`,
     `update poll_items set status = 'odd'`,
     `update polls set status = 'odd'`,
     `update proposals set status = 'odd'`,
@@ -228,11 +230,14 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
     { id: "r1", source: "agent" },
     { id: "r2", source: "workflow" },
   ]);
-  // A plugin of no marketplace is generated, its id in its name: the generated one of that name stays as it was.
+  // A plugin of no marketplace is generated, under the first name of its own no generated plugin of its workspace holds.
   expect(await read(`select id, name, layout, source from plugins order by id`)).toEqual([
     { id: "p1", name: "Listed", layout: "claude", source: "marketplace" },
-    { id: "p2", name: "Made here (p2)", layout: "claude", source: "generated" },
+    { id: "p2", name: "Made here (3)", layout: "claude", source: "generated" },
     { id: "p3", name: "Made here", layout: "claude", source: "generated" },
+    { id: "p4", name: "Made here (2)", layout: "claude", source: "generated" },
+    { id: "p5", name: "Twin", layout: "claude", source: "generated" },
+    { id: "p6", name: "Twin (2)", layout: "claude", source: "generated" },
   ]);
   expect(await one("fields", "type")).toEqual(["text"]);
   expect(await one("pages", "kind")).toEqual(["page"]);

@@ -10,11 +10,15 @@
 --      say it is, else the plain kind where a person's content stands on it (a text field, a page, a
 --      fact), else, for a harness or a tool other rows need, a kind under which it calls nothing until
 --      someone sets it up again; any other row is deleted (none another row names, so nothing else
---      changes). A plugin made generated takes its id in its name: a workspace has one of each name.
+--      changes). A plugin of no marketplace is made generated first, one at a time, under the first name of
+--      its own no generated plugin of its workspace holds (its name, else its name and a number).
 -- Only the checks named here: a database's own others are left as they are.
 DO $$
 DECLARE
   c record;
+  p record;
+  candidate text;
+  n integer;
 BEGIN
   CREATE TEMPORARY TABLE value_checks ON COMMIT DROP AS
     SELECT con.conrelid::regclass AS tbl, con.conname,
@@ -55,7 +59,7 @@ BEGIN
       ('triggers_concurrency_check', 'concurrency = ''parallel'''),
       -- 4. What the row is.
       ('harnesses_type_check', 'type = CASE WHEN runner_id IS NULL THEN ''cloud'' ELSE ''cli'' END'),
-      ('plugins_source_check', 'source = CASE WHEN marketplace_id IS NULL THEN ''generated'' ELSE ''marketplace'' END, name = CASE WHEN marketplace_id IS NULL THEN name || '' ('' || id || '')'' ELSE name END'),
+      ('plugins_source_check', 'source = ''marketplace'''),
       ('runs_source_check', 'source = CASE WHEN agent_id IS NULL THEN ''workflow'' ELSE ''agent'' END'),
       ('triggers_kind_check', 'kind = CASE WHEN config->>''kind'' IN (''schedule'', ''primitive'', ''poll'') THEN config->>''kind'' ELSE ''manual'' END'),
       ('fields_type_check', 'type = ''text'''),
@@ -82,6 +86,19 @@ BEGIN
   FOR c IN SELECT * FROM value_checks LOOP
     EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', c.tbl, c.conname);
   END LOOP;
+  IF EXISTS (SELECT 1 FROM value_checks WHERE conname = 'plugins_source_check') THEN
+    FOR p IN SELECT id, workspace_id, name FROM plugins
+      WHERE source NOT IN ('marketplace', 'generated') AND marketplace_id IS NULL ORDER BY id
+    LOOP
+      candidate := p.name;
+      n := 1;
+      WHILE EXISTS (SELECT 1 FROM plugins WHERE workspace_id = p.workspace_id AND source = 'generated' AND name = candidate) LOOP
+        n := n + 1;
+        candidate := p.name || ' (' || n || ')';
+      END LOOP;
+      UPDATE plugins SET source = 'generated', name = candidate WHERE id = p.id;
+    END LOOP;
+  END IF;
   FOR c IN SELECT * FROM value_checks ORDER BY tbl::text, conname LOOP
     IF c.repair IS NULL THEN
       EXECUTE format('DELETE FROM %s WHERE NOT %s', c.tbl, c.holds);
