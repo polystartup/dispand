@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
-import { messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, tools } from "../db/schema.ts";
+import { messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
@@ -1083,7 +1083,8 @@ test("checked skills and tools are removed and unlinked even when their agents a
     );
     await removePlugin(ctx, pluginId, { remove: [...[packageId], ...toolIds, ...[]] });
     const [keptSkill] = await ctx.db.select().from(skillPackages).where(eq(skillPackages.id, ownSkill.packageId));
-    expect(keptSkill).toMatchObject({ name: "mine", requiredToolIds: [] });
+    expect(keptSkill).toMatchObject({ name: "mine" });
+    expect(await ctx.db.select().from(skillPackageTools).where(eq(skillPackageTools.packageId, ownSkill.packageId))).toEqual([]);
     for (const id of [...agentIds, other.id])
       expect(await call(router.agents.get, { id }, { context: ctx })).toMatchObject({ plugin: null, skills: [], tools: [] });
     await expect(call(router.skills.get, { packageId }, { context: ctx })).rejects.toMatchObject({ code: "NOT_FOUND" });

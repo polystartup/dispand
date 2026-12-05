@@ -1,6 +1,7 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { spendingCalls, spendingReservations, stepRuns } from "../db/schema.ts";
+import { spendingCalls, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -154,6 +155,32 @@ export async function releaseStepReservations(db: Db, stepId: string, sessionId:
   const gone = await db.delete(spendingReservations).where(inArray(spendingReservations.stepRunId, current)).returning({ id: spendingReservations.id });
   if (gone.length) emitLog("spending", "info", "reservations of recovered sessions released", { "dispand.spending.released": gone.length });
   return gone.length;
+}
+
+/**
+ * The reservations a process made (its connection: `CloudRunner.connection`, named by its embedder), in
+ * every workspace, once that process is known gone (a hosted takeover of a lapsed process): what its calls
+ * held is free at once, not only once stale. Never a live process's: its calls would pass their budgets.
+ */
+export async function releaseReservationsOf(db: Db, connection: string): Promise<number> {
+  let released = 0;
+  await eachScope(
+    db,
+    (scoped) =>
+      inScope(SYSTEM, () =>
+        scoped
+          .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+          .from(spendingReservations)
+          .innerJoin(workspaces, eq(workspaces.id, spendingReservations.workspaceId))
+          .where(eq(spendingReservations.connection, connection)),
+      ),
+    async () => {
+      const gone = await db.delete(spendingReservations).where(eq(spendingReservations.connection, connection)).returning({ id: spendingReservations.id });
+      released += gone.length;
+    },
+  );
+  if (released) emitLog("spending", "info", "reservations of a gone process released", { "dispand.spending.released": released });
+  return released;
 }
 
 /** The reservations older than any call: their process died before settling them. From the scheduler's tick. */

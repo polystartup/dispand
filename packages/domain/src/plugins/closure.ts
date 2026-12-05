@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -20,6 +20,7 @@ import {
   triggers,
   widgets,
 } from "../db/schema.ts";
+import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableInUse } from "../data/tables.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
@@ -35,7 +36,7 @@ import { agentInUse } from "../workflows/procedures.ts";
  * element itself, its `history` (kept or gone with it, never asked about), `content` a deletion
  * would destroy (a reason to ask), or a reference something else `needs` it by. A test holds the
  * schema to this list. The ids held in JSON, which no foreign key shows, are followed below too:
- * `agents.data_tables`, `skill_packages.required_tool_ids`, a trigger's `config.toolId` and
+ * `agents.data_tables`, a trigger's `config.toolId` and
  * `config.tableId`, and a workflow's agent, tool and table steps.
  */
 export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"> = {
@@ -43,7 +44,7 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "agent_escalations.agent_id": "part",
   "agent_native_plugins.agent_id": "part",
   "agent_consults.consulted_id": "needs",
-  // A permission remembered for a package's tool: the agent's, gone with any of the three, which `agent_skills` and `required_tool_ids` already tie.
+  // A permission remembered for a package's tool: the agent's, gone with any of the three, which `agent_skills` and `skill_package_tools` already tie.
   "agent_skill_tool_permissions.agent_id": "part",
   "agent_skill_tool_permissions.skill_package_id": "part",
   "agent_skill_tool_permissions.tool_id": "part",
@@ -65,6 +66,9 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "runs.agent_id": "history",
   "runs.trigger_id": "history",
   "skill_file_upstream.package_id": "part",
+  // A package's required tools: its own, gone with it, or with a tool that leaves (`needs`).
+  "skill_package_tools.package_id": "part",
+  "skill_package_tools.tool_id": "needs",
   // An agent's own budget and limit per Job.
   "spending_limits.agent_id": "part",
   "skill_files.package_id": "part",
@@ -112,7 +116,7 @@ function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
       .orderBy(asc(agents.id))
       .then((rows) => rows.filter(goes("agent"))),
     db
-      .select()
+      .select({ ...getTableColumns(skillPackages), requiredToolIds })
       .from(skillPackages)
       .where(mine(skillPackages))
       .orderBy(asc(skillPackages.id))
@@ -271,7 +275,7 @@ export async function inUse(
 
   const otherSkills = (
     await db
-      .select({ id: skillPackages.id, name: skillPackages.name, requiredToolIds: skillPackages.requiredToolIds })
+      .select({ id: skillPackages.id, name: skillPackages.name, requiredToolIds })
       .from(skillPackages)
       .where(eq(skillPackages.workspaceId, workspaceId))
       .orderBy(asc(skillPackages.id))

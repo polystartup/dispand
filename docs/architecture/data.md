@@ -22,9 +22,11 @@
   role) takes them from one `as const` list, `text(name, { enum })`, which types it and builds its
   CHECK (`oneOf` in `db/schema.ts`); `db/value-checks.test.ts` fails on a column typed without
   one or on a value the database's check lacks. Migration 0137 added these checks, and
-  `step_runs`' slot invariants, `NOT VALID` (validating them: #658). Until then, a later migration
-  adds a check `NOT VALID` by hand (`db:generate` re-adds a column's check when its list changes),
-  and `db/value-checks.test.ts` fails on one that doesn't.
+  `step_runs`' slot invariants, `NOT VALID`; 0155 repaired the rows they refuse (a nullable column
+  to NULL, a status to its ended or refused value, a setting to its default, and a row of an
+  unknown kind to what its other columns say it is, or deleted when no other row needs it) and
+  validated them, so every check holds for every row, and a later migration adds a check plainly
+  (`db/value-checks.test.ts` fails on one left unvalidated).
 - **Tables (Data):** `tables`, `fields` and `rows` record who made them (`owner_id`); tables, and the roots,
   events, attachments and memories, belong to a workspace (`workspace_id`, from the table,
   run or agent they come from; a field's and a row's is its table's), and a primitive trigger fires only on its agent's workspace's

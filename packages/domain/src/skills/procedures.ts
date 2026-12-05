@@ -5,7 +5,16 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
-import { agentSkillToolPermissions, plugins, skillFiles, skillFileUpstream, skillPackages, skills as skillsTable, tools as toolsTable } from "../db/schema.ts";
+import {
+  agentSkillToolPermissions,
+  plugins,
+  skillFiles,
+  skillFileUpstream,
+  skillPackages,
+  skillPackageTools,
+  skills as skillsTable,
+  tools as toolsTable,
+} from "../db/schema.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
 import { memberProcedure } from "../rpc/context.ts";
@@ -237,8 +246,8 @@ const create = memberProcedure.input(Fields).handler(async ({ input, context }) 
         workspaceId,
         name: input.name,
         description: input.description,
-        requiredToolIds: input.requiredToolIds,
       });
+      await setRequiredTools(tx, packageId, input.requiredToolIds);
       await store(tx, packageId, files, skills);
     })
     .catch(nameTaken(input.name));
@@ -270,8 +279,9 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
       const { skills } = validatePackage(files);
       await tx
         .update(skillPackages)
-        .set({ name: fields.name, description: fields.description, requiredToolIds: fields.requiredToolIds, updatedAt: sql`now()` })
+        .set({ name: fields.name, description: fields.description, updatedAt: sql`now()` })
         .where(eq(skillPackages.id, packageId));
+      await setRequiredTools(tx, packageId, fields.requiredToolIds);
       // What agents remembered for a tool goes when the package stops requiring it.
       await tx
         .delete(agentSkillToolPermissions)
@@ -302,13 +312,35 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
 
 type PackageRow = typeof skillPackages.$inferSelect;
 
+/**
+ * The package's required tools become `ids`, each once: those it drops go, the others stay or come. Before the
+ * permissions remembered for a dropped one, as a plugin's removal takes them (`removeElements`).
+ */
+async function setRequiredTools(tx: Tx, packageId: string, ids: string[]) {
+  const wanted = [...new Set(ids)];
+  await tx
+    .delete(skillPackageTools)
+    .where(and(eq(skillPackageTools.packageId, packageId), ...(wanted.length ? [notInArray(skillPackageTools.toolId, wanted)] : [])));
+  if (wanted.length)
+    await tx
+      .insert(skillPackageTools)
+      .values(wanted.map((toolId) => ({ packageId, toolId })))
+      .onConflictDoNothing();
+}
+
 /** The list view of packages: their skills, plugin and required tools. */
 async function views(db: Db, rows: PackageRow[]) {
   const ids = rows.map((r) => r.id);
   const skillRows = ids.length ? await db.select().from(skillsTable).where(inArray(skillsTable.packageId, ids)).orderBy(asc(skillsTable.name)) : [];
   const pluginIds = rows.flatMap((r) => (r.pluginId ? [r.pluginId] : []));
-  const toolIds = [...new Set(rows.flatMap((r) => r.requiredToolIds))];
-  const toolRows = toolIds.length ? await db.select({ id: toolsTable.id, name: toolsTable.name }).from(toolsTable).where(inArray(toolsTable.id, toolIds)) : [];
+  const required = ids.length
+    ? await db
+        .select({ packageId: skillPackageTools.packageId, id: toolsTable.id, name: toolsTable.name })
+        .from(skillPackageTools)
+        .innerJoin(toolsTable, eq(toolsTable.id, skillPackageTools.toolId))
+        .where(inArray(skillPackageTools.packageId, ids))
+        .orderBy(asc(toolsTable.id))
+    : [];
   const pluginRows = pluginIds.length ? await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, pluginIds)) : [];
   return rows.map((r) => ({
     packageId: r.id,
@@ -317,7 +349,7 @@ async function views(db: Db, rows: PackageRow[]) {
     builtIn: r.builtIn,
     plugin: pluginRows.find((p) => p.id === r.pluginId) ?? null,
     skills: skillRows.filter((s) => s.packageId === r.id).map((s) => ({ name: s.name, description: s.description })),
-    requiredTools: r.requiredToolIds.flatMap((id) => toolRows.filter((t) => t.id === id)),
+    requiredTools: required.filter((t) => t.packageId === r.id).map(({ id, name }) => ({ id, name })),
   }));
 }
 
