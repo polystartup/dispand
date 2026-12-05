@@ -784,11 +784,15 @@ export class RunnerHub {
 
   private write(ws: WebSocket, msg: ServerToRunner): Promise<void> {
     return new Promise((resolve, reject) => {
-      const late = setTimeout(() => {
-        const conn = this.connectionOf.get(ws);
-        if (conn) this.retire(conn, 1011, "write timed out");
-        reject(new Error("runner write timed out"));
-      }, WRITE_DEADLINE_MS);
+      // With no scope, whoever wrote: the end of the connection sets its own (`retire`).
+      const late = setTimeout(
+        detached(() => {
+          const conn = this.connectionOf.get(ws);
+          if (conn) this.retire(conn, 1011, "write timed out");
+          reject(new Error("runner write timed out"));
+        }),
+        WRITE_DEADLINE_MS,
+      );
       late.unref();
       ws.send(JSON.stringify(msg), (err) => {
         clearTimeout(late);

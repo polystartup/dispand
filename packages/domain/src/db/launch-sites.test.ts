@@ -131,6 +131,13 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "no database work",
   ],
   [
+    "runners/hub.ts",
+    "RunnerHub.write",
+    'const late = setTimeout(detached(() => { const conn = this.connectionOf.get(ws); if (conn) this.retire(conn, 1011, "write timed out"); reject(new Error("runner write timed out")); }), WRITE_DEADLINE_MS);',
+    1,
+    "detached",
+  ],
+  [
     "push/sender.ts",
     "PushSender.start",
     "const changes = this.engine.questionChanges.subscribe(ANY_WORKSPACE, { signal: this.stopping.signal });",
