@@ -13,6 +13,7 @@ import { privateViewer, readableRun } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
+import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
@@ -102,6 +103,12 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
   });
   // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
   await release();
+  // A limit per Job changed: the Jobs past it now sit on their source's Approval, and those it let go leave it.
+  if (
+    (made!.setting === "jobLimit" || made!.setting === "agentJobLimit" || made!.setting === "triggerJobLimit") &&
+    (await reconcileJobLimits(w.db, w.at.workspaceId))
+  )
+    w.engine.questionChanged(w.at.workspaceId);
   counts.counter("dispand.spending.set", { description: "Spending settings people changed" }).add(1, { "dispand.spending.setting": made!.setting });
   emitLog("spending", "info", "spending setting changed", { "dispand.spending.setting": made!.setting });
   return made!;

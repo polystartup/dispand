@@ -990,6 +990,8 @@ export const NOT_TOOLS: string[] = [
   "questions.notices",
   "questions.acknowledge",
   "questions.mute",
+  "questions.letGoOn",
+  "questions.stopJobLimit",
   "questions.count",
   "questions.stream",
   "questions.answer",

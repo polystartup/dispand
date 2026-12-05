@@ -554,6 +554,12 @@
       "text": "{{amount}} jusqu’ici. À {{limit}}, tout son travail mesuré se met en pause jusqu’au {{date}}."
     }
   },
+  "jobLimit": {
+    "title_one": "Un Job de {{agent}} a atteint sa limite de {{limit}}",
+    "title_other": "{{count}} Jobs de {{agent}} ont atteint leur limite de {{limit}}",
+    "text": "Ils attendent avant leur prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" }
+  },
   "budget": {
     "title": {
       "workspace": "Cet espace de travail a atteint son budget mensuel",

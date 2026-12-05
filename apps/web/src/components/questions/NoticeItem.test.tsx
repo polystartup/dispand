@@ -251,3 +251,32 @@ test("a workspace's item lists a spent agent budget among its other limits, but 
   expect(within(item).getByRole("listitem").textContent).toMatch(/^Mail triage: reached · pauses until midnight/);
   expect(within(item).queryByText(/^Its work still waits/)).toBeNull();
 });
+
+test("Jobs at their limit per Job say how many, whose and their limit, with no Acknowledge", () => {
+  show({
+    id: "q_jobs",
+    kind: "notice",
+    status: "pending",
+    notice: {
+      kind: "notice",
+      notice: "jobLimit",
+      source: { kind: "trigger", triggerId: "trg_invoice", name: "New invoice" },
+      agentName: "Invoice clerk",
+      openedAt: "2026-12-04T15:00:00.000Z",
+    },
+    answer: null,
+    createdAt: new Date("2026-12-04T15:00:00Z"),
+    answeredAt: null,
+    answeredBy: null,
+    jobLimit: {
+      jobs: [
+        { runId: "run_a", limitCents: 500, spentMicros: 5_000_000 },
+        { runId: "run_b", limitCents: 500, spentMicros: 5_100_000 },
+      ],
+      others: 1,
+    },
+  });
+  const item = screen.getByRole("article", { name: "Notice: 3 Jobs of Invoice clerk reached their $5 limit" });
+  expect(within(item).getByText("They wait before their next model call, until someone answers: a limit per Job never resets.")).toBeTruthy();
+  expect(within(item).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+});

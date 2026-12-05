@@ -212,6 +212,31 @@ function useNoticeWords() {
           done,
         };
       }
+      // Jobs held at their limit per Job: answered by letting them go on or stopping them, never acknowledged.
+      case "jobLimit": {
+        const jobs = entry.jobLimit?.jobs ?? [];
+        const count = jobs.length + (entry.jobLimit?.others ?? 0);
+        const limit = format.money.limit(jobs[0]?.limitCents ?? 0);
+        const answer = entry.answer;
+        return {
+          title: t("jobLimit.title", { count, agent: notice.agentName ?? "", limit }),
+          text: [t("jobLimit.text")],
+          lines: [],
+          link: null,
+          act: null,
+          acted: "",
+          mute: null,
+          others: [] as string[],
+          still: null,
+          failed: t("notice.acknowledgeFailed"),
+          done:
+            answer?.action === "let-go-on"
+              ? t("jobLimit.done.letGoOn", { amount: format.money.limit(answer.cents) })
+              : answer?.action === "stopped"
+                ? t("jobLimit.done.stopped")
+                : t("jobLimit.done.released"),
+        };
+      }
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
@@ -388,9 +413,11 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
         <div className="mt-4 flex flex-col gap-3">
           {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
-              {words.act}
-            </Button>
+            {words.act && (
+              <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
+                {words.act}
+              </Button>
+            )}
             {words.mute && (
               <Button variant="outline" className={control} disabled={mute.isPending} onClick={() => mute.mutate({ questionId: notice.id })}>
                 {words.mute}
