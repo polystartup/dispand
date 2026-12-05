@@ -5,6 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
+import { lockFires } from "../engine/step-rows.ts";
 import { assistantGuard, type AgentChange } from "../agents/builtin.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
@@ -282,10 +283,13 @@ const update = memberProcedure
       const enabled = input.enabled ?? previous.enabled;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (rebaselines(previous, config, enabled)) {
+        const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
+        // By id first, as every path that locks several takes them (`lockFires`).
+        await lockFires(tx, { items: waiting }, "no key update");
         await tx
           .update(pollItems)
           .set({ status: "refused", message: stored("engine.fire.changed") })
-          .where(and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred")));
+          .where(waiting);
       }
       const [updated] = await tx
         .update(triggersTable)

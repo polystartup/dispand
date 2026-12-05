@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, type Column, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, messages, roots, runs, stepRuns, workflowVersions } from "../db/schema.ts";
+import { agents, eventFires, messages, pollItems, roots, runs, stepRuns, triggers, workflowVersions } from "../db/schema.ts";
+import { ACTIVE_RUN } from "./discovery.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -142,6 +143,61 @@ export async function lockRun(tx: Tx, runId: string, { skipLocked = false } = {}
 /** Throws unless `tx` locked the run first (`lockRun`): a path that would lock its rows in another order. */
 export function expectRunLocked(tx: Tx, runId: string): void {
   if (!lockedRuns.get(tx)?.has(runId)) throw new Error(`run ${runId} changed without its lock (lockRun)`);
+}
+
+// A trigger, its runs and its fires, in the one order every path that waits on several of them
+// takes, through the three functions below: the triggers (`lockTriggers`), then the runs
+// (`lockRuns`), then the fires (`lockFires`: poll items, then event fires), each kind sorted by id,
+// byte by byte, as JavaScript compares the ids. A path that holds a later kind never waits for an
+// earlier one, so a trigger's deletion, an agent's, a stop, an answer and a checkpoint's decline
+// wait for each other instead of deadlocking. `trigger-locks.test.ts` lists every other lock and
+// write on these rows, and why it keeps the order.
+
+/** Ids compared byte by byte (`collate "C"`), as `lockRuns` compares them, whatever the database's collation. */
+const byId = (id: Column) => sql`${id} collate "C"`;
+
+/**
+ * Locks the triggers `where` matches, by id: `FOR UPDATE` to delete or rewrite them, `FOR NO KEY
+ * UPDATE` to change a column no key holds. Awaited, or as a write's subquery (`inArray(triggers.id,
+ * lockTriggers(…))`), which locks and writes them in one statement.
+ */
+export function lockTriggers(db: Db | Tx, where: SQL | undefined, mode: "update" | "no key update" = "update") {
+  return db.select({ id: triggers.id }).from(triggers).where(where).orderBy(byId(triggers.id)).for(mode);
+}
+
+/**
+ * Locks these runs and their askers (`lockRun`) in the one order every path that locks several
+ * takes: by depth in their chain of consults (an asker before the Job it consulted, as `lockRun`
+ * takes them), then by id. With `where`, every run it matches too, with no asker (a trigger's Job
+ * is never a consulted one), in the same sorted statement: a trigger's or an agent's every run,
+ * which no list of ids could bound. Returns those of `runIds` still going.
+ */
+export async function lockRuns(tx: Tx, runIds: string[], where?: SQL): Promise<string[]> {
+  const depth = new Map<string, number>();
+  for (let next = [...new Set(runIds)]; next.length;) {
+    const rows = await tx.select({ id: runs.id, cause: runs.cause }).from(runs).where(inArray(runs.id, next));
+    for (const r of rows) depth.set(r.id, r.cause?.depth ?? 0);
+    next = rows.flatMap((r) => (r.cause?.kind === "consult" && !depth.has(r.cause.jobId) ? [r.cause.jobId] : []));
+  }
+  if (where)
+    await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(depth.size ? or(inArray(runs.id, [...depth.keys()]), where) : where)
+      .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, byId(runs.id))
+      .for("no key update");
+  const going: string[] = [];
+  for (const [id] of [...depth].sort(([a, x], [b, y]) => x - y || (a < b ? -1 : a > b ? 1 : 0))) {
+    const run = await lockRun(tx, id);
+    if (run && runIds.includes(id) && ACTIVE_RUN.includes(run.status)) going.push(id);
+  }
+  return going;
+}
+
+/** Locks the fires `items` and `fires` match, after their triggers and runs: poll items, then event fires, each by id. */
+export async function lockFires(tx: Tx, { items, fires }: { items?: SQL; fires?: SQL }, mode: "update" | "no key update") {
+  if (items) await tx.select({ id: pollItems.id }).from(pollItems).where(items).orderBy(byId(pollItems.id)).for(mode);
+  if (fires) await tx.select({ id: eventFires.id }).from(eventFires).where(fires).orderBy(byId(eventFires.id)).for(mode);
 }
 
 /** `rootGoing`, with the run's root locked (`lockRootOf`): a chat message and a checkpoint are decided one after the other. */

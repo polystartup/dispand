@@ -194,7 +194,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "acknowledgeFailure",
-    "const theItem = and(eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), finishedAt ? or(lt(runs.finishedAt, finishedAt), and(eq(runs.finishedAt, finishedAt), lte(runs.id, runId))) : eq(runs.id, runId));",
+    "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
     1,
     "identity",
   ],

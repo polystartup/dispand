@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import type { Access } from "../workspace/authorize.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
@@ -106,24 +107,39 @@ export async function failureOf(db: Db, runId: string) {
  */
 export async function acknowledgeFailure(db: Db, reader: RunReader, access: Pick<Access, "workspaceId" | "role">, runId: string, earlier = false) {
   return db.transaction(async (tx) => {
-    const [run] = await tx
-      .select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, finishedAt: runs.finishedAt, source: failureSource })
-      .from(runs)
-      .where(and(eq(runs.id, runId), eq(runs.workspaceId, access.workspaceId), readableRun(reader)))
-      .for("update");
-    if (!run || !mayAcknowledge(run, reader.ownerId, access.role)) return null;
+    const read = async () =>
+      (
+        await tx
+          .select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, finishedAt: runs.finishedAt, source: failureSource })
+          .from(runs)
+          .where(and(eq(runs.id, runId), eq(runs.workspaceId, access.workspaceId), readableRun(reader)))
+      )[0];
     // The others share its person and workspace, so whoever may acknowledge it may acknowledge them.
     // Ordered as `failuresOf` picks an item's latest; a run not finished (a reopened chat) is its own.
-    const { finishedAt } = run;
-    const theItem = and(
-      eq(failureSource, run.source),
-      run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId),
-      finishedAt ? or(lt(runs.finishedAt, finishedAt), and(eq(runs.finishedAt, finishedAt), lte(runs.id, runId))) : eq(runs.id, runId),
-    );
+    const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) =>
+      and(
+        eq(runs.workspaceId, run.workspaceId),
+        readableRun(reader),
+        unacknowledgedFailure(),
+        earlier
+          ? and(
+              eq(failureSource, run.source),
+              run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId),
+              run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId),
+            )
+          : eq(runs.id, runId),
+      );
+    // Checked before any lock, then again under it: never a run its reader may not acknowledge locked.
+    const seenFirst = await read();
+    if (!seenFirst || !mayAcknowledge(seenFirst, reader.ownerId, access.role)) return null;
+    // It and its item's runs by id (`lockRuns`), as a trigger's deletion locks a trigger's runs: never one, then the others in table order.
+    await lockRuns(tx, [], or(eq(runs.id, runId), which(seenFirst)));
+    const run = await read();
+    if (!run || !mayAcknowledge(run, reader.ownerId, access.role)) return null;
     const seen = await tx
       .update(runs)
       .set({ failureAcknowledgedAt: new Date(), failureAcknowledgedBy: reader.ownerId })
-      .where(and(eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? theItem : eq(runs.id, runId)))
+      .where(which(run))
       .returning({ id: runs.id, agentId: runs.agentId });
     for (const { id, agentId } of seen)
       await recordAudit(tx, {
