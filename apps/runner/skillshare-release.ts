@@ -17,17 +17,39 @@ export function verifySkillshare(arch: SkillshareArch, archive: Uint8Array): voi
   }
 }
 
-/** Each archive (about 12 MB) downloads in seconds; a stalled transfer is tried again, three attempts in all. */
-export async function downloadRelease(url: string, timeoutMs = 60_000): Promise<Buffer> {
+/** The longest a refusal's own wait is honoured: past it, the next attempt goes anyway. */
+const MAX_WAIT_MS = 60_000;
+
+/** How long a refusal asks to wait, in ms: its `Retry-After` (seconds or a date), else GitHub's rate-limit reset. */
+function askedWait(response: Response): number | undefined {
+  const retryAfter = response.headers.get("retry-after");
+  const reset = response.headers.get("x-ratelimit-reset");
+  const at = retryAfter ? (/^\d+$/.test(retryAfter) ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter)) : reset ? Number(reset) * 1000 : NaN;
+  return Number.isFinite(at) ? Math.min(Math.max(0, at - Date.now()), MAX_WAIT_MS) : undefined;
+}
+
+/**
+ * Each archive (about 12 MB) downloads in seconds. A stalled transfer, and a refusal that may pass
+ * (403, which the release host answers under load or a rate limit, 429 and 5xx), are tried again
+ * after a wait: as long as the host asks, else `backoffMs`; three attempts in all. Any other status fails at once.
+ */
+export async function downloadRelease(url: string, timeoutMs = 60_000, backoffMs = [2_000, 10_000]): Promise<Buffer> {
   for (let attempt = 1; ; attempt++) {
+    let wait = backoffMs[attempt - 1] ?? 0;
     try {
       // The timeout covers the body too: transfers stall mid-body.
       const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-      if (!response.ok) throw new Error(`Skillshare release download failed (${response.status})`);
+      if (!response.ok) {
+        const error = new Error(`Skillshare release download failed (${response.status})`);
+        if (response.status !== 403 && response.status !== 429 && response.status < 500) throw Object.assign(error, { permanent: true });
+        wait = askedWait(response) ?? wait;
+        throw error;
+      }
       return Buffer.from(await response.arrayBuffer());
     } catch (error) {
-      if (attempt === 3) throw error;
-      console.warn(`Skillshare release download attempt ${attempt} failed (${String(error)}), retrying`);
+      if (attempt === 3 || (error as { permanent?: boolean }).permanent) throw error;
+      console.warn(`Skillshare release download attempt ${attempt} failed (${String(error)}), retrying in ${wait} ms`);
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
 }
