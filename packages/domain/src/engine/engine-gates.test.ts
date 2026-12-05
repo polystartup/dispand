@@ -300,6 +300,28 @@ test("deliver › an awaited call rejects when its pass fails, and a later call 
   expect(chatRun.adapter.stops).toEqual([chatStep.sessionId]);
 });
 
+test("deliver › an awaited call rejects when a row's write fails, after the other rows went", async () => {
+  const { context, workflow, adapter, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chatStep.sessionId!, { type: "turn-end", turnId: "first" });
+  // The chat holds its slot through its turn; two rows are owed meanwhile (another process's).
+  await engine.sendChat(runId, "Zero");
+  await engine.idle();
+  for (const text of ["One", "Two"])
+    await context.db.insert(messages).values({ id: `msg_${text}`, ownerId: context.ownerId, runId, stepRunId: chatStep.id, role: "user", text });
+  // The first row's write meets a database error.
+  const send = adapter.send.bind(adapter);
+  vi.spyOn(adapter, "send")
+    .mockImplementationOnce(() => Promise.reject(new Error("database unavailable")))
+    .mockImplementation(send);
+  await expect(engine.deliver(chatStep.id)).rejects.toThrow("database unavailable");
+  expect(adapter.sent.map(([, text]) => text)).toEqual(["Zero", "Two"]);
+  await engine.deliver(chatStep.id);
+  expect(adapter.sent.map(([, text]) => text)).toEqual(["Zero", "Two", "One"]);
+});
+
 test("deliver › a step that succeeded keeps its session: it ends it itself", async () => {
   const { workflow, adapter, engine, emit, step } = await setup(button);
   const runId = await engine.startRun(workflow.id);
