@@ -345,6 +345,7 @@ export class Sessions {
    */
   handle(msg: Unnumbered<SessionMessage>): Promise<void> {
     const at = this.disconnects;
+    const stops = this.stops;
     if (msg.type === "session.permissions") {
       const preparing = this.starting.get(msg.sessionId);
       if (preparing) {
@@ -365,10 +366,10 @@ export class Sessions {
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
     if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
-      return this.dispatch(msg, at);
+      return this.dispatch(msg, at, stops);
     const before = this.queues.get(id);
     // Nothing before it: handled now, as the message arrives.
-    const done = before ? before.then(() => this.dispatch(msg, at)) : this.dispatch(msg, at);
+    const done = before ? before.then(() => this.dispatch(msg, at, stops)) : this.dispatch(msg, at, stops);
     const settled = done.catch(() => undefined);
     this.queues.set(id, settled);
     void settled.then(() => {
@@ -394,10 +395,10 @@ export class Sessions {
     return session.commands();
   }
 
-  /** `at`: the `disconnects` count when `msg` arrived. */
-  private async dispatch(msg: Unnumbered<SessionMessage>, at: number): Promise<void> {
+  /** `at` and `stops`: the `disconnects` and `stops` counts when `msg` arrived. */
+  private async dispatch(msg: Unnumbered<SessionMessage>, at: number, stops: number): Promise<void> {
     if (msg.type === "session.start") {
-      const attempt = { live: false, grants: { at } };
+      const attempt = { live: false, grants: { at }, stops };
       const started = this.start(msg.start, attempt);
       this.inFlight.add(started);
       return started.finally(() => {
@@ -454,12 +455,12 @@ export class Sessions {
 
   /**
    * `attempt.live`: set once the session is live, which then holds what it took until it ends.
-   * `attempt.grants`: when its tool grants last came (`grantsAt`).
+   * `attempt.grants`: when its tool grants last came (`grantsAt`). `attempt.stops`: the `stops` count when it arrived.
    */
-  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number } }) {
+  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number }; stops: number }) {
     this.grantsAt.set(start, attempt.grants);
-    // Taken as it arrives: a `stopAll` (a revoked runner, say) while it waits below cancels it too.
-    const stops = this.stops;
+    // Taken as its message arrived: a `stopAll` (a revoked runner, say) while it waits, in its queue or below, cancels it too.
+    const stops = attempt.stops;
     let recorded = false;
     /** How the launched session ended, for its log line: its last result or error, never their words. */
     let outcome = "exited";

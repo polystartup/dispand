@@ -192,6 +192,19 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
   expect(calls).toHaveLength(2);
 });
 
+test("a start queued behind its session's earlier work when the runner is revoked never launches", async () => {
+  const { sessions, events, calls } = await hangingSessions();
+  // Earlier work of the same session (an attachment still fetched, say) holds its queue.
+  let go!: () => void;
+  (sessions as unknown as { queues: Map<string, Promise<void>> }).queues.set("ses_1", new Promise<void>((resolve) => (go = resolve)));
+  const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  sessions.disconnected(true);
+  go();
+  await started;
+  expect(events).toEqual([["ses_1", { type: "error", message: RUNNER_REVOKED }]]);
+  expect(calls).toHaveLength(0);
+});
+
 test("a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it", async () => {
   const { sessions, events, calls } = await hangingSessions();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
