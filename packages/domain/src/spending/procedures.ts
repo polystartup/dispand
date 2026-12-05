@@ -15,7 +15,6 @@ import { jobsPast } from "./past.ts";
 import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
-import { lockedZone } from "./periods.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
@@ -67,9 +66,6 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
     setting = change.setting;
-    // The budget time zone's lock, exclusive, as a time-zone change takes it, after the write's own locks (an agent's or a trigger's
-    // row, as a deletion takes them first): no top-up, answer or call reads the spending settings until this change commits (`topUp`).
-    await lockedZone(tx, at.workspaceId, true);
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);

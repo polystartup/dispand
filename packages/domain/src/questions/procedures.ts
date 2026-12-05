@@ -459,7 +459,15 @@ const letGoOn = managerProcedure
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
-      // The budget time zone's lock first, shared: a limit's change takes it exclusively (`changing`), so none commits between this read and this write.
+      // Its Jobs' runs first, in id order as the engine takes them, then the budget time zone's lock, shared: runs, the zone, then
+      // spending rows, the order every spending path takes them (`spending/reservations.ts`). A limit's change takes the zone
+      // exclusively, so none commits between this read and this write.
+      await tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds)))
+        .orderBy(runs.id)
+        .for("no key update");
       await lockedZone(tx, workspaceId);
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
       // never lowers a limit raised since it was shown.
