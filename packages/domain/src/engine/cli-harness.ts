@@ -20,6 +20,7 @@ import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { usedOnRunner } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
+import { ACTIVE_STEP } from "./step-lifecycle.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
@@ -146,7 +147,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       const [step] = await tx
         .select({ id: stepRuns.id, numbered: stepRuns.inputsNumbered, start: stepRuns.startInput, received: stepRuns.startDeliveredAt })
         .from(stepRuns)
-        .where(eq(stepRuns.sessionId, sessionId))
+        // Only while its step runs: a start decided before a stop never goes after it.
+        .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
         .for("update");
       if (!step) return null;
       // Received since its sender read it (a retry of it): nothing goes again.
@@ -183,7 +185,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       const [step] = await tx
         .select({ id: stepRuns.id, start: stepRuns.startInput, carryFrom: stepRuns.carryFrom })
         .from(stepRuns)
-        .where(eq(stepRuns.sessionId, sessionId))
+        // Only while its step runs: an input on its way when the Job was stopped never goes after the stop.
+        .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
         .for("update");
       if (!step || step.start === null || step.carryFrom !== null) return null;
       const own = table === messages ? eq(messages.stepRunId, step.id) : eq(questions.sessionId, sessionId);

@@ -1926,6 +1926,11 @@ test("an input is numbered only while no resume of its session is owed, and an a
     ["session.send", 2],
     ["session.send", 3],
   ]);
+  // Its step stopped (a Job stopped while an input was on its way): nothing more of the session is numbered.
+  await s.context.db.insert(messages).values({ id: "msg_late", ownerId: s.context.ownerId, runId: s.runId, stepRunId: step!.id, role: "user", text: "Late" });
+  await s.context.db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, step!.id));
+  expect(await cli.send(s.sessionId, "Late", [], { table: "messages", id: "msg_late" })).toBe(false);
+  expect(s.sent.filter((m) => m.type === "session.send")).toHaveLength(2);
 });
 
 /** An engine whose cloud sessions run on a CloudRunner with a scripted model; CLI ones go to the fake adapter. */

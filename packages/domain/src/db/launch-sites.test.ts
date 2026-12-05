@@ -57,7 +57,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   [
     "engine/engine.ts",
     "Engine.stopSession",
-    'this.keep(this.adapter.stop(sessionId, source).then(() => undefined).catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })));',
+    'this.keep(this.inTurn(sessionId, () => this.adapter.stop(sessionId, source)).then(() => undefined).catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })));',
     1,
     "inherits",
   ],
