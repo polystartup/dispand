@@ -16,7 +16,7 @@ import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
-import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
+import { dropWaiting, MAX_IDS, NOTHING_WAITS, stillHeld, stoppable, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -301,9 +301,11 @@ const stopJobs = memberProcedure
     const workspaceId = context.access.workspaceId;
     const manages = context.access.role === "owner" || context.access.role === "manager";
     const { stopped, out } = await context.db.transaction(async (tx) => {
-      // Only runs the reader may stop are locked, then checked again under the locks.
+      // Only runs the reader may stop are locked, then checked again under the locks, and the hold read at use (`stillHeld`).
       const named = await stoppable(tx, workspaceId, by, { ...who, manages }, input.runIds);
-      const done = await context.engine.stopRuns(tx, named, (locked) => stoppable(tx, workspaceId, by, { ...who, manages }, locked));
+      const done = await context.engine.stopRuns(tx, named, async (locked) =>
+        stillHeld(tx, by, await stoppable(tx, workspaceId, by, { ...who, manages }, locked), now(context)),
+      );
       if (done.stopped.length) await recordAudit(tx, stoppedRow(workspaceId, by, context.actorId, { jobs: done.stopped.length }));
       return done;
     });
@@ -323,7 +325,7 @@ const dropItems = managerProcedure
     if (!by) return { items: 0 };
     const workspaceId = context.access.workspaceId;
     const items = await context.db.transaction(async (tx) => {
-      const n = await dropWaiting(tx, workspaceId, by, who.id, input);
+      const n = await dropWaiting(tx, workspaceId, by, input, { readerId: who.id, now: now(context) });
       if (n) await recordAudit(tx, stoppedRow(workspaceId, by, context.actorId, { items: n }));
       return n;
     });

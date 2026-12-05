@@ -909,7 +909,12 @@
     "chatTrigger": "Une discussion n’a pas de limite par Job : donnez plutôt un budget à ce déclencheur.",
     "stemAgent": "Stem n’a ni budget ni limite par Job à lui : changez plutôt le budget de Stem par personne.",
     "stemTrigger": "Les déclencheurs de Stem n’ont ni budget ni limite par Job à eux : changez plutôt le budget de Stem par personne.",
-    "waitingForBudget": "En attente : l’espace de travail a atteint son budget mensuel",
+    "waitingAt": {
+      "workspace": "En attente : l’espace de travail a atteint son budget",
+      "agent": "En attente : son agent a atteint son budget",
+      "trigger": "En attente : ce déclencheur a atteint son budget",
+      "stem": "En attente : Stem a atteint son budget"
+    },
     "stoppedAtBudget": "son travail a été arrêté à un budget"
   },
   "inbox": {

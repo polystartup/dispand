@@ -308,22 +308,5 @@ function useInheritedText() {
   };
 }
 
-/** Whether a stored message is the scheduler's "waiting for a budget" (`spending/waits.ts`). */
-export const waitsForBudget = (message: string | undefined) => !!message?.includes('"spending.waitingForBudget"');
-
-/**
- * What a trigger's waiting items and table changes say while a budget holds it, read at use from
- * its limits: "Waiting: this trigger reached its budget", "Waiting: Mail triage reached its budget",
- * "Waiting: this workspace reached its budget". Null while none is reached.
- */
-export function useBudgetWait(triggerId: string | undefined): string | null {
-  const { t } = useTranslation("agents");
-  const read = useQuery({ ...orpc.spending.trigger.queryOptions({ input: { triggerId: triggerId ?? "" } }), enabled: !!triggerId });
-  if (!read.data) return null;
-  if (read.data.budget?.reached) return read.data.jobLimit === null ? t("fires.waitingStem") : t("fires.waitingTrigger");
-  const other = read.data.others.find((o) => o.scope !== "another" && o.reached);
-  if (!other || other.scope === "another") return null;
-  if (other.scope === "agent") return t("fires.waitingAgent", { agent: other.name });
-  if (other.scope === "workspace") return t("fires.waitingWorkspace");
-  return other.scope === "stem" ? t("fires.waitingStem") : t("fires.waitingTrigger");
-}
+/** Whether a stored message is the scheduler's "waiting for a budget", which names the budget that holds the item (`spending/waits.ts`). */
+export const waitsForBudget = (message: string | undefined) => !!message?.includes('"spending.waitingAt.');

@@ -4,7 +4,8 @@ import { expect, onTestFinished, test } from "vitest";
 import { agents, agentTools, eventFires, events, pollItems, runs, spending, spendingLimits, stepRuns, tools, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
-import { WAITING_FOR_BUDGET, waitingCounts } from "../spending/waits.ts";
+import { stored } from "../messages/index.ts";
+import { waitingAt, waitingCounts } from "../spending/waits.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -12,6 +13,8 @@ import { Scheduler } from "./scheduler.ts";
 const SAVED = new Date("2026-11-05T09:05:00Z");
 const PAST = new Date("2026-11-05T08:00:00Z");
 const MONTH = { start: new Date("2026-11-01T00:00:00Z"), end: new Date("2026-12-01T00:00:00Z") };
+/** The workspace's monthly budget, as a waiting item names it. */
+const WORKSPACE = { scope: "workspace", period: "month" } as const;
 
 /** This month in UTC (the budget time zone no person set), for what the engine checks on its own clock: its row is found by its start. */
 const thisMonth = () => {
@@ -86,11 +89,11 @@ test("poll items and table changes wait while a budget holds their trigger, say 
   await s.db.insert(eventFires).values({ id: "fire", ownerId: s.ownerId, triggerId: primitive, eventId: "event", status: "deferred", createdAt: PAST });
 
   expect(await s.scheduler.claim()).toEqual([]);
-  expect(await s.db.select({ status: pollItems.status, message: pollItems.message }).from(pollItems)).toEqual([
-    { status: "deferred", message: WAITING_FOR_BUDGET },
+  expect(await s.db.select({ status: pollItems.status, heldBy: pollItems.heldBy, message: pollItems.message }).from(pollItems)).toEqual([
+    { status: "deferred", heldBy: WORKSPACE, message: waitingAt(WORKSPACE) },
   ]);
-  expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([
-    { status: "deferred", message: WAITING_FOR_BUDGET },
+  expect(await s.db.select({ status: eventFires.status, heldBy: eventFires.heldBy, message: eventFires.message }).from(eventFires)).toEqual([
+    { status: "deferred", heldBy: WORKSPACE, message: waitingAt(WORKSPACE) },
   ]);
   expect(await waitingCounts(s.db, s.workspaceId)).toMatchObject({ pollItems: 1, tableChanges: 1 });
 
@@ -100,6 +103,55 @@ test("poll items and table changes wait while a budget holds their trigger, say 
   expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([{ status: "started", message: null }]);
   expect([await s.jobsOf(poll), await s.jobsOf(primitive)]).toEqual([1, 1]);
   expect(await waitingCounts(s.db, s.workspaceId)).toMatchObject({ pollItems: 0, tableChanges: 0 });
+});
+
+test("a waiting item names the budget that holds it, the first in lock order, follows it, and a retried one waits too", async () => {
+  const s = await setup();
+  const poll = await s.trigger("poll", { nextFireAt: new Date("2026-11-06T00:00:00Z") });
+  // The workspace's budget raised: only Writer's own, $0 a day, holds the trigger.
+  await s.db.update(spendingLimits).set({ amountCents: 1000 }).where(eq(spendingLimits.id, "lim"));
+  await s.db
+    .insert(spendingLimits)
+    .values({ id: "lim_writer", workspaceId: s.workspaceId, kind: "budget", scope: "agent", agentId: s.agent.id, period: "day", amountCents: 0 });
+  await s.db.insert(pollItems).values([
+    { id: "item", ownerId: s.ownerId, triggerId: poll, itemId: "m1", content: "{}", firstSeen: PAST, status: "deferred" },
+    // Sent back after its Job failed (`poll-retry.ts`): it waits for the budget too.
+    {
+      id: "retried",
+      ownerId: s.ownerId,
+      triggerId: poll,
+      itemId: "m2",
+      content: "{}",
+      firstSeen: PAST,
+      status: "deferred",
+      message: stored("engine.poll.retried"),
+    },
+  ]);
+  const marks = async () =>
+    (await s.db.select({ heldBy: pollItems.heldBy, message: pollItems.message }).from(pollItems).orderBy(pollItems.id)).map((r) => [r.heldBy, r.message]);
+  const writers = { scope: "agent", id: s.agent.id, period: "day" } as const;
+  await s.scheduler.claim();
+  expect(await marks()).toEqual([
+    [writers, waitingAt(writers)],
+    [writers, waitingAt(writers)],
+  ]);
+  // The workspace's budget, which has room, holds none of them.
+  expect(await waitingCounts(s.db, s.workspaceId, WORKSPACE)).toMatchObject({ pollItems: 0 });
+  expect(await waitingCounts(s.db, s.workspaceId, writers)).toMatchObject({ pollItems: 2 });
+  // The workspace's spent again: first in lock order, it is the one they name now.
+  await s.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
+  await s.scheduler.claim();
+  expect(await marks()).toEqual([
+    [WORKSPACE, waitingAt(WORKSPACE)],
+    [WORKSPACE, waitingAt(WORKSPACE)],
+  ]);
+  expect(await waitingCounts(s.db, s.workspaceId, writers)).toMatchObject({ pollItems: 0 });
+  // Both let go: none names a budget.
+  await s.db.update(spendingLimits).set({ amountCents: 1000 }).where(eq(spendingLimits.id, "lim"));
+  await s.db.delete(spendingLimits).where(eq(spendingLimits.id, "lim_writer"));
+  await s.scheduler.claim();
+  expect((await marks()).map(([heldBy]) => heldBy)).toEqual([null, null]);
+  expect(await waitingCounts(s.db, s.workspaceId)).toMatchObject({ pollItems: 0 });
 });
 
 test("a held schedule takes no claim meanwhile, and fires once at the end of the hold for its latest time", async () => {
@@ -188,12 +240,14 @@ test("a one-at-a-time trigger's items wait behind its paused Job, and say so onl
   await s.db.insert(pollItems).values({ id: "item", ownerId: s.ownerId, triggerId: poll, itemId: "m2", content: "{}", firstSeen: PAST, status: "deferred" });
   await s.scheduler.claim();
   expect(await s.db.select({ status: pollItems.status, message: pollItems.message }).from(pollItems)).toEqual([
-    { status: "deferred", message: WAITING_FOR_BUDGET },
+    { status: "deferred", message: waitingAt(WORKSPACE) },
   ]);
   // The budget lets it go: it still waits, behind its trigger's Job, and no longer for the budget.
   await s.db.update(spendingLimits).set({ amountCents: 1000 }).where(eq(spendingLimits.id, "lim"));
   await s.scheduler.claim();
-  expect(await s.db.select({ status: pollItems.status, message: pollItems.message }).from(pollItems)).toEqual([{ status: "deferred", message: null }]);
+  expect(await s.db.select({ status: pollItems.status, heldBy: pollItems.heldBy, message: pollItems.message }).from(pollItems)).toEqual([
+    { status: "deferred", heldBy: null, message: null },
+  ]);
 });
 
 test("a budget of $0 holds a trigger before any call made the month's row", async () => {

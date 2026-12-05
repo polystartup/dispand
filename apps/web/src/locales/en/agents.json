@@ -424,11 +424,5 @@
     "agentLimit": "Agent's limit ({{amount}})",
     "lowered_day": "{{name}} has spent {{spent}} today. At {{limit}}, its work pauses until midnight.",
     "lowered_month": "{{name}} has spent {{spent}} this month. At {{limit}}, its work pauses until {{date}}."
-  },
-  "fires": {
-    "waitingTrigger": "Waiting: this trigger reached its budget",
-    "waitingAgent": "Waiting: {{agent}} reached its budget",
-    "waitingWorkspace": "Waiting: this workspace reached its budget",
-    "waitingStem": "Waiting: your Stem reached its budget"
   }
 }
