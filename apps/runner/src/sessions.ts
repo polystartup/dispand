@@ -212,6 +212,8 @@ export class Sessions {
    * sends its grants again.
    */
   private readonly grantsAt = new WeakMap<object, { at: number }>();
+  /** Starts stopped while they prepared (`session.stop`): each launches nothing more, and ends (`STOPPED`). */
+  private readonly cancelled = new Set<string>();
   /** Grants that ended here, so a start that carries one again (or still prepares) never runs on it. */
   private readonly endedGrants = new Set<string>();
   /** Sessions between turns (after `turn-end`): a grant that ends there retires the worker, which is no failure. */
@@ -296,11 +298,15 @@ export class Sessions {
   /** For a runner that is stopping: no session starts, every live CLI is aborted silently; settles once they have exited. */
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    // Starts still preparing finish first: they see the shutdown, clean up, and launch nothing.
-    await Promise.allSettled([...this.inFlight]);
+    // Every live CLI is aborted at once, not behind a start still preparing (a stopped one waits for its workers to go).
     const all = [...this.live.values()];
     for (const session of all) session.abort();
-    await Promise.allSettled(all.map((s) => s.done));
+    // Starts still preparing finish meanwhile: they see the shutdown, clean up, and launch nothing.
+    await Promise.allSettled([...this.inFlight]);
+    // One that went live past its last check is aborted too.
+    const late = [...this.live.values()].filter((s) => !all.includes(s));
+    for (const session of late) session.abort();
+    await Promise.allSettled([...all, ...late].map((s) => s.done));
     // Then what ended sessions leave to remove (their memory files, their skills).
     await Promise.allSettled([...this.ending]);
   }
@@ -372,6 +378,9 @@ export class Sessions {
       }
     }
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+    // A start still preparing is stopped at once, not behind it: nothing of it launches after its stop
+    // (a plugin's worker, its own worker, its tools, its CLI). The stop itself goes on in order.
+    if (msg.type === "session.stop" && this.starting.has(id)) this.cancelled.add(id);
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
     if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
       return this.dispatch(msg, at, stops);
@@ -411,6 +420,7 @@ export class Sessions {
       this.inFlight.add(started);
       return started.finally(() => {
         this.inFlight.delete(started);
+        this.cancelled.delete(msg.start.sessionId);
         // A start that never went live (refused, failed, cancelled) holds the session no more.
         if (!attempt.live) this.inputs.end(msg.start.sessionId);
       });
@@ -588,6 +598,8 @@ export class Sessions {
     } catch (err) {
       return emit(failure("start", err, start.sessionId));
     }
+    /** Stopped since it began, by `stopAll` or its own stop: it launches nothing more. */
+    const stopped = () => this.stops !== stops || this.cancelled.has(start.sessionId);
     const resuming = this.resumes.resumable(start);
     if (start.resumeCliSessionId !== undefined && !resuming) {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
@@ -609,18 +621,30 @@ export class Sessions {
     };
     // A folder this start created, while no CLI session is filed under it, goes again if the start fails.
     let memoryIn: string | undefined;
-    const cleanUp = () => {
+    // `confirm` (a stopped start): its promise also waits for its worker confirmed gone and its plugin servers' workers removed.
+    const cleanUp = (confirm = false) => {
       if (relay) {
         relay.revoke();
         if (this.grants.get(relay.grantId)?.relay === relay) this.grants.delete(relay.grantId);
       }
       void sessionTools?.close();
       // A start cancelled after its worker was set up: its route and network go too, and its plugin servers' workers.
-      void worker?.remove().catch(() => undefined);
-      for (const served of pluginWorkers.splice(0)) void served.remove().catch(() => undefined);
+      const own = worker && (confirm ? removed(worker, `session ${start.sessionId} of run ${start.cwd.runKey}`) : worker.remove().catch(() => undefined));
+      const served = pluginWorkers.splice(0).map((w) => w.remove().catch(() => undefined));
       if (created && !recorded) rmSync(created, { recursive: true, force: true });
       const memory = !(created && !recorded) && memoryIn ? removeMemoryFiles(memoryIn).catch(() => undefined) : undefined;
-      return Promise.all([memory, dropSkills()]).then(() => undefined);
+      return Promise.all([memory, dropSkills(), ...(confirm ? [own, ...served] : [])]).then(() => undefined);
+    };
+    // Refused once prepared, the backlog full meanwhile: what it set up goes.
+    const refuse = () => (void cleanUp(), emit({ type: "error", message: refusal }));
+    /**
+     * Ends a start shut down (silently, its cleanup left to run) or stopped while it prepared. A
+     * stopped one is torn down as a live session's end is; its stop, queued behind it, reports the session ended after that.
+     */
+    const halt = async () => {
+      if (this.shuttingDown) return cleanUp();
+      await cleanUp(true);
+      return emit({ type: "error", message: this.cancelled.has(start.sessionId) ? STOPPED : this.stopMessage });
     };
     try {
       // Fetched, checked against this machine's record and written before the run folder exists, the start registered meanwhile.
@@ -630,6 +654,7 @@ export class Sessions {
         const launch = await launchPluginServer(this.config, skills.stateDir, ref, (id) => fetchPlugin(skills.server, skills.token, id));
         if (!sandbox) launches.set(ref.name, launch);
         else {
+          if (this.shuttingDown || stopped()) return await halt();
           // Its code runs in a worker of its own, which goes with the session.
           const served = await serveInWorker(sandbox, launch, this.config.roots[0]!);
           pluginWorkers.push(served);
@@ -678,6 +703,7 @@ export class Sessions {
       const market = plugins.length && start.harness === "codex" ? await codexMarketplace(viewsDir!, plugins) : undefined;
       // Their hooks run only as managed hooks of Codex's requirements, the supervisor's file the worker mounts read-only.
       const requirements = market ? await codexRequirementsFile(viewsDir!) : undefined;
+      if (sandbox && (this.shuttingDown || stopped())) return await halt();
       worker = sandbox
         ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), pluginsDir ? [pluginsDir] : [], {
             plugins,
@@ -695,31 +721,21 @@ export class Sessions {
         memoryIn = cwd;
         await writeMemoryFiles(cwd, start.memory ?? []);
       }
-      // Checked again right before launching: shutdown or stopAll may have run, or the backlog filled, meanwhile.
-      if (this.shuttingDown) return cleanUp();
-      if (this.stops !== stops) {
-        void cleanUp();
-        return emit({ type: "error", message: this.stopMessage });
-      }
-      if (this.options.accepting && !this.options.accepting()) {
-        void cleanUp();
-        return emit({ type: "error", message: refusal });
-      }
+      // Checked again right before launching: shutdown, stopAll or its own stop may have run, or the backlog filled, meanwhile.
+      if (this.shuttingDown || stopped()) return await halt();
+      if (this.options.accepting && !this.options.accepting()) return refuse();
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();
       // A sandboxed session's tools: connected here, offered over the CLI's own channel, never to the worker.
       if (sandbox) {
         const own = new URL(this.config.server).origin;
-        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(fetch) : sandbox.fetchFor(url)));
+        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(fetch) : sandbox.fetchFor(url)), stopped);
         // A narrowing that came while they connected counts, and so do stops.
         prepareMcp();
         sessionTools.keep(Object.keys(claudeMcp));
         claudeMcp = {};
-        if (this.shuttingDown) return cleanUp();
-        if (this.stops !== stops || (this.options.accepting && !this.options.accepting())) {
-          void cleanUp();
-          return emit({ type: "error", message: this.stops !== stops ? this.stopMessage : refusal });
-        }
+        if (this.shuttingDown || stopped()) return await halt();
+        if (this.options.accepting && !this.options.accepting()) return refuse();
       }
       // Where each plugin server starts: paths in its arguments are read from there by the guards.
       const serverDirs = Object.fromEntries([...launches].map(([name, launch]) => [name, launch.cwd]));
@@ -835,6 +851,8 @@ export class Sessions {
       this.ending.add(ended);
       if (relay) this.grantRuns.set(start.cwd.runKey, ended);
     } catch (err) {
+      // Stopped meanwhile (a tool server failing as it was cut, say): ended as a stopped start is.
+      if (stopped()) return await halt();
       void worker?.remove().catch(() => undefined);
       void cleanUp();
       // The server learns why the session didn't start, in words that hold nothing of this machine.

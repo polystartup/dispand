@@ -86,3 +86,21 @@ test("two actions Claude Code names alike are neither offered nor callable throu
     await tools.close();
   }
 });
+
+test("once its session stops, no further tool server is connected: none launches after the stop", async () => {
+  const echo = { type: "stdio" as const, command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] };
+  let asked = 0;
+  // Asked twice for each server (before it, and once its address is vetted): stopped once the first is connected, the second is never started.
+  const tools = await connectTools(
+    { first: echo, second: echo },
+    async () => fetch,
+    () => ++asked > 2,
+  );
+  try {
+    expect(tools.has("first", "echo")).toBe(true);
+    expect(tools.has("second", "echo")).toBe(false);
+    expect(asked).toBe(3);
+  } finally {
+    await tools.close();
+  }
+});
