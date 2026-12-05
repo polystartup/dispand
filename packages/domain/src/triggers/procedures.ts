@@ -11,6 +11,7 @@ import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
 import { memberProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { privateViewer } from "../workspace/access.ts";
+import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
@@ -32,7 +33,7 @@ type Times = Pick<Row, "nextFireAt" | "lastCheckedAt" | "pollCursor">;
 
 export async function requireAgent(db: Db | Tx, workspaceId: string, actorId: string, agentId: string) {
   const [row] = await db
-    .select({ id: agents.id, workspaceId: agents.workspaceId, bundles: agents.bundles, dataTables: agents.dataTables })
+    .select({ id: agents.id, workspaceId: agents.workspaceId, bundles: agents.bundles, dataTables: tableScope })
     .from(agents)
     .where(and(eq(agents.id, agentId), visible(workspaceId, actorId)));
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.agentNotFound"));

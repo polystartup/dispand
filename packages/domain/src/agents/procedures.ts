@@ -8,6 +8,7 @@ import {
   agents as agentsTable,
   agentSkills,
   agentSkillToolPermissions,
+  agentTables,
   agentTools,
   harnesses,
   plugins,
@@ -18,6 +19,7 @@ import {
 import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
+import { tableScope } from "../platform/rights.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -124,7 +126,18 @@ export async function ownTables(db: Db | Tx, workspaceId: string, scope: TableSc
   return [...new Set(scope)].filter((id) => found.some((t) => t.id === id));
 }
 
-function toAgent(row: typeof agentsTable.$inferSelect) {
+/** The agent's rows of `agent_tables` become `scope`'s (none for "all"): those it drops go, the others stay or come. */
+async function setTables(tx: Tx, agentId: string, scope: TableScope) {
+  const wanted = scope === "all" ? [] : [...new Set(scope)];
+  await tx.delete(agentTables).where(and(eq(agentTables.agentId, agentId), ...(wanted.length ? [notInArray(agentTables.tableId, wanted)] : [])));
+  if (wanted.length)
+    await tx
+      .insert(agentTables)
+      .values(wanted.map((tableId) => ({ agentId, tableId })))
+      .onConflictDoNothing();
+}
+
+function toAgent(row: typeof agentsTable.$inferSelect, dataTables: TableScope) {
   const {
     id,
     ownerId,
@@ -134,7 +147,6 @@ function toAgent(row: typeof agentsTable.$inferSelect) {
     systemPrompt,
     model,
     bundles,
-    dataTables,
     selfLearning,
     consultMode,
     escalateMode,
@@ -163,11 +175,22 @@ function toAgent(row: typeof agentsTable.$inferSelect) {
 
 type Row = typeof agentsTable.$inferSelect;
 
-/** The agents with the plugin each came from (`null` for the owner's own). */
+/** The agents with their tables and the plugin each came from (`null` for the owner's own). */
 async function withPlugins(db: Db, rows: Row[]) {
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length ? await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
-  return rows.map((r) => ({ ...toAgent(r), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
+  const scopes = rows.length
+    ? await db
+        .select({ id: agentsTable.id, dataTables: tableScope })
+        .from(agentsTable)
+        .where(
+          inArray(
+            agentsTable.id,
+            rows.map((r) => r.id),
+          ),
+        )
+    : [];
+  return rows.map((r) => ({ ...toAgent(r, scopes.find((a) => a.id === r.id)?.dataTables ?? []), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
 }
 
 /** Refuses a change the Assistant can't take (`builtin.ts`), with its reason. */
@@ -397,7 +420,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
         model: fields.model ?? null,
         bundles: bundles ?? [],
         selfLearning: selfLearning ?? [],
-        dataTables: dataTables ?? "all",
+        allTables: (dataTables ?? "all") === "all",
         id: newId("agent"),
         workspaceId: context.access.workspaceId,
         ownerId: context.actorId,
@@ -424,6 +447,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
           : {}),
       })
       .returning();
+    await setTables(tx, row!.id, dataTables ?? "all");
     // The agents it consults, by id (`lockAgents`), before its skills and tools, as an agent's save takes them.
     if (entries?.length)
       await lockAgents(
@@ -484,13 +508,14 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
         model: fields.model ?? null,
         ...(bundles ? { bundles } : {}),
         ...(selfLearning ? { selfLearning } : {}),
-        ...(dataTables ? { dataTables } : {}),
+        ...(dataTables ? { allTables: dataTables === "all" } : {}),
         overridden,
         revision: sql`${agentsTable.revision} + 1`,
       })
       .where(and(eq(agentsTable.id, id), seen))
       .returning();
     if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    if (dataTables) await setTables(tx, id, dataTables);
     await attach(tx, {
       workspaceId: row.workspaceId,
       agentId: id,

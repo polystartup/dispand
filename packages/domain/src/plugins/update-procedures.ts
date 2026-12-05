@@ -510,13 +510,7 @@ export const update = managerProcedure
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
-          await lockElements(
-            tx,
-            row.workspaceId,
-            row.id,
-            (key) => shown.leaving.has(key),
-            (key) => input.choices[key] === "keep",
-          );
+          await lockElements(tx, row.workspaceId, row.id, (key) => shown.leaving.has(key));
           const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);

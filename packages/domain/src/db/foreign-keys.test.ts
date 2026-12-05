@@ -81,6 +81,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "schedules.workflow_id → workflows": ["child", "the workflow's schedule"],
   "skill_file_upstream.package_id → skill_packages": ["child", "the package's files"],
   "skill_files.package_id → skill_packages": ["child", "the package's files"],
+  "agent_tables.agent_id → agents": ["child", "the agent's tables"],
+  "agent_tables.table_id → tables": ["checked", "ownTables, joinCreatedTable"],
   "skill_package_tools.package_id → skill_packages": ["child", "the package's required tools"],
   "skill_package_tools.tool_id → tools": ["checked", "requireTools"],
   "skill_packages.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],

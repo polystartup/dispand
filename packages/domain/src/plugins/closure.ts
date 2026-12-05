@@ -21,6 +21,7 @@ import {
   widgets,
 } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
+import { tableScope } from "../platform/rights.ts";
 import { tableInUse } from "../data/tables.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
@@ -36,8 +37,7 @@ import { agentInUse } from "../workflows/procedures.ts";
  * element itself, its `history` (kept or gone with it, never asked about), `content` a deletion
  * would destroy (a reason to ask), or a reference something else `needs` it by. A test holds the
  * schema to this list. The ids held in JSON, which no foreign key shows, are followed below too:
- * `agents.data_tables`, a trigger's `config.toolId` and
- * `config.tableId`, and a workflow's agent, tool and table steps.
+ * a trigger's `config.toolId` and `config.tableId`, and a workflow's agent, tool and table steps.
  */
 export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"> = {
   "agent_consults.agent_id": "part",
@@ -50,6 +50,9 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "agent_skill_tool_permissions.tool_id": "part",
   "agent_skills.agent_id": "part",
   "agent_skills.package_id": "needs",
+  // An agent's tables: its own, gone with it, or with a table that leaves (`needs`).
+  "agent_tables.agent_id": "part",
+  "agent_tables.table_id": "needs",
   "agent_tools.agent_id": "part",
   "agent_tools.tool_id": "needs",
   "attachments.table_id": "content",
@@ -110,7 +113,7 @@ function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
   const goes = (kind: ElementKind) => (r: { id: string }) => !leaving || leaving.has(key(kind, r.id));
   return Promise.all([
     db
-      .select()
+      .select({ ...getTableColumns(agents), dataTables: tableScope })
       .from(agents)
       .where(mine(agents))
       .orderBy(asc(agents.id))
@@ -170,7 +173,7 @@ export async function inUse(
   // What stays whatever is chosen: every agent that isn't leaving (the owner's own, other plugins', and this one's the update keeps).
   const others = (
     await db
-      .select({ id: agents.id, name: agents.name, dataTables: agents.dataTables })
+      .select({ id: agents.id, name: agents.name, dataTables: tableScope })
       .from(agents)
       .where(eq(agents.workspaceId, workspaceId))
       .orderBy(asc(agents.id))

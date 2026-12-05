@@ -54,7 +54,7 @@ test("an owner has no Assistant until one is made, then exactly one, however man
       name: "Assistant",
       builtIn: "assistant",
       bundles: ["data", "configure"],
-      dataTables: "all",
+      allTables: true,
       systemPrompt: "",
     }),
   ]);
@@ -133,7 +133,7 @@ test("the owner can't delete the Assistant or strip its bundles, tables or chat"
   );
 
   const [row] = await context.db.select().from(agents).where(eq(agents.id, agentId));
-  expect(row).toMatchObject({ bundles: ["data", "configure"], dataTables: "all" });
+  expect(row).toMatchObject({ bundles: ["data", "configure"], allTables: true });
   expect((await context.db.select().from(triggers).where(eq(triggers.id, triggerId)))[0]).toMatchObject({
     enabled: true,
     config: { kind: "manual", placement: "chat" },

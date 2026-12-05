@@ -11,7 +11,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
-import { joinCreatedTable, leaveDeletedTables } from "../platform/rights.ts";
+import { joinCreatedTable } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -253,8 +253,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
       .where(and(eq(fieldsTable.referencesTableId, input.id), ne(fieldsTable.tableId, input.id)))
       .limit(1);
     if (referring) throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
-    // Its agents right after the table (`lockAgents`), before the delete's cascade reaches its files' organization row.
-    await leaveDeletedTables(tx, context.access.workspaceId, [input.id]);
+    // Its rows of `agent_tables` go by cascade: the delete locks no agent.
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
   });
   publish(context.dataEvents, input.id);

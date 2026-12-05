@@ -27,6 +27,7 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
@@ -1174,7 +1175,7 @@ export class Scheduler {
     if (writer?.source === "agent" && writer.agentId === trigger.agentId) return record("skipped-same-agent");
     if (event.tableId !== JOB) {
       // Another Job's event (`job`, written by that Job) holds ids and a status only: any agent may be started by it.
-      const [agent] = await tx.select({ bundles: agents.bundles, dataTables: agents.dataTables }).from(agents).where(eq(agents.id, trigger.agentId));
+      const [agent] = await tx.select({ bundles: agents.bundles, dataTables: tableScope }).from(agents).where(eq(agents.id, trigger.agentId));
       if (!agent?.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(event.tableId))) {
         return record("out-of-scope", { message: stored("engine.fail.scope.tableNow") });
       }

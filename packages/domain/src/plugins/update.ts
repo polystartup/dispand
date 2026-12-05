@@ -2,6 +2,7 @@ import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agentConsults, agents, agentSkills, agentTools, fields, skillPackages, skills, tables, tools, triggers } from "../db/schema.ts";
+import { scopeOf } from "../platform/rights.ts";
 import { say, type Text } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { TriggerConfig } from "../triggers/model.ts";
@@ -118,11 +119,12 @@ export type ElementPlan = {
 
 /** An agent's values as `agents.update` takes them, read now. */
 export async function agentValues(db: Db | Tx, agent: typeof agents.$inferSelect) {
-  const [skillIds, toolIds, consults] = await Promise.all([
+  const [skillIds, toolIds, consults, dataTables] = await Promise.all([
     // In a fixed order: an update's token and a conflict's hash these lists as read.
     db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, agent.id)).orderBy(asc(agentSkills.packageId)),
     db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agent.id)).orderBy(asc(agentTools.toolId)),
     db.select({ agentId: agentConsults.consultedId }).from(agentConsults).where(eq(agentConsults.agentId, agent.id)).orderBy(asc(agentConsults.consultedId)),
+    scopeOf(db, agent.id),
   ]);
   return {
     name: agent.name,
@@ -131,7 +133,7 @@ export async function agentValues(db: Db | Tx, agent: typeof agents.$inferSelect
     systemPrompt: agent.systemPrompt,
     ...(agent.model === null ? {} : { model: agent.model }),
     bundles: agent.bundles,
-    dataTables: agent.dataTables,
+    dataTables,
     selfLearning: agent.selfLearning,
     consultMode: agent.consultMode,
     escalateMode: agent.escalateMode,
