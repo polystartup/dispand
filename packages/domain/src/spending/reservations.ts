@@ -89,9 +89,9 @@ export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMi
 }
 
 /**
- * Whether `call` may go now, in `tx`: priced here, at its harness's price under the budget time
- * zone's lock (a price changes under that lock, exclusive: never between this price and this
- * reservation); held when its limit per Job, or a budget in force on it (the workspace's, its
+ * Whether `call` may go now, in `tx`: priced here, once, at its harness's price as it is now (it
+ * reserves and is charged at that price, so a price changed meanwhile only applies to the next
+ * call, and a price change needs no lock); held when its limit per Job, or a budget in force on it (the workspace's, its
  * agent's, its person's Stem's) after its settled spend alone, has no room for its worst case; told
  * to wait when only other calls' reservations take the room; else its worst case is reserved on each
  * budget's row of the periods of the clock read under that lock (or of `at`), for `connection` (when given), and it goes at that instant, at that price.
