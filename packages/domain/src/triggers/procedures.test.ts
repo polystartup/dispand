@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { agents, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";

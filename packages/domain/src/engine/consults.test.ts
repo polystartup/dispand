@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { type Answer, type HarnessEvent, SESSION_NOT_RUNNING, consultAnswer } from "@dispand/runner-protocol";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { agentConsults, audit, agents, events, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
 import { takeApproval } from "../platform/approvals.ts";

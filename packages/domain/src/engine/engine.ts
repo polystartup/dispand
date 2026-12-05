@@ -2402,8 +2402,13 @@ export class Engine {
       const due = and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace));
       // Several triggers, so locked by id first (`lockTriggers`), as every path that locks several takes them.
       await this.db.transaction(async (tx) => {
-        await lockTriggers(tx, due, "no key update");
-        await tx.update(triggers).set({ nextFireAt: now }).where(due);
+        const locked = (await lockTriggers(tx, due, "no key update")).map((t) => t.id);
+        // Only those it locked, as they still are: one a tick moved meanwhile is left as the tick set it.
+        if (locked.length)
+          await tx
+            .update(triggers)
+            .set({ nextFireAt: now })
+            .where(and(inArray(triggers.id, locked), due));
       });
       // The items of the budgets raised or removed close first, so what they still hold is told reached again (`spending/items.ts`).
       if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
