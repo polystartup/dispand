@@ -90,7 +90,6 @@ export type CodexDeps = {
 };
 
 const SUBMIT_OUTPUTS = "submit_outputs";
-const TOOL_CALL_DENIED = "The owner didn't allow this tool call.";
 const SUBAGENT_ASKS_PARENT =
   "You are a subagent: you can't ask the person. Return your question to the agent that started you; it decides whether to ask them.";
 export const PROFILE_REFUSED = "Codex didn't apply Dispand's permission profile: remove sandbox_mode from ~/.codex/config.toml";
@@ -444,7 +443,8 @@ async function handleRequest(
       if (own && p.namespace !== null && p.threadId === state.threadId && own.has(p.namespace, p.tool) && (!restricted || p.namespace === deps.jobServer)) {
         const input = isObject(p.arguments) ? p.arguments : {};
         const decision = await tools.decide({ name: `mcp__${p.namespace}__${p.tool}`, server: p.namespace, input }, ask, signal);
-        if (!decision.allow) return { contentItems: [{ type: "inputText", text: TOOL_CALL_DENIED }], success: false };
+        // In the decision's own words: the owner's refusal, a disabled action, or grants waiting for a reconnect.
+        if (!decision.allow) return { contentItems: [{ type: "inputText", text: decision.message }], success: false };
         try {
           const result = await own.call(p.namespace, p.tool, input, signal);
           const contentItems = (result.content as { type: string; text?: string; data?: string; mimeType?: string }[]).map((c) =>
