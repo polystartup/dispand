@@ -170,15 +170,16 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "gmail",
     name: "Gmail",
     description:
-      "Search and read mail, and draft replies, through Google's hosted Gmail server. Only for Google Workspace accounts enrolled in Google's Workspace Developer Preview; any other account uses Gmail (on a runner). Signs in with your own Google Cloud OAuth client.",
+      "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with your own Google Cloud OAuth client.",
     url: "https://gmailmcp.googleapis.com/mcp/v1",
     transport: "streamable-http",
     headers: [],
     settings: [],
-    // Google lists every Gmail scope as supported: the sign-in asks for reading and drafts only,
+    // Google lists every Gmail scope as supported: the sign-in asks for reading and composing only,
     // and for a refresh token (`access_type=offline`, which Google gives on consent).
     oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" } },
-    // Search, read and draft run; sending doesn't exist with these scopes, labels and trash ask.
+    // Search, read and draft run. `gmail.compose` allows sending too: send actions aren't declared
+    // here, so they ask, as do labels and trash.
     actions: [
       read("search_threads", "Search threads", { pollable: true }),
       read("get_thread", "Get a thread"),
