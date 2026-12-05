@@ -714,11 +714,12 @@ async function cutMidCall() {
   const runId = await engine.startRun(workflow.id);
   const q = await pendingQuestion(engine, runId);
   await engine.answer(q.id, { kind: "permission", decision: "allow" });
+  // Recorded in flight, then called: the row may show it before the tool is reached.
   await vi.waitFor(async () => {
     const [s] = await engine.db.select().from(cloudSessions);
     if (!s?.inFlight) throw new Error("not in flight yet");
+    expect(held.calls).toHaveLength(1);
   });
-  expect(held.calls).toHaveLength(1);
   const [s] = await context.db.select().from(cloudSessions);
   const session = async () => (await context.db.select().from(cloudSessions).where(eq(cloudSessions.id, s!.id)))[0]!;
   return { context, engine, runId, held, sessionId: s!.id, session };
