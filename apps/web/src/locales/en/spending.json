@@ -121,7 +121,6 @@
     "see": "See what waits",
     "seeWorkspace": "See what waits at this workspace's budget",
     "seeOf": "See what waits at {{name}}'s budget",
-    "about": "{{name}}: {{state}}",
     "title": "What waits",
     "failed": "Couldn't read what waits. Try again.",
     "nothing": "Nothing waits now.",

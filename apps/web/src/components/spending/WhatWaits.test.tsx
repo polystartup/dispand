@@ -240,3 +240,18 @@ test("What waits › a navigation elsewhere closes it as it starts, or as it end
   await userEvent.keyboard("{Escape}");
   expect(screen.getByRole("main")).toBe(document.activeElement);
 });
+
+test("What waits › its button opens the sheet without submitting the form it sits in", async () => {
+  fake.spending.waits.mockResolvedValue(flood());
+  const submit = vi.fn((e: React.FormEvent) => e.preventDefault());
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <form onSubmit={submit}>
+        <SeeWhatWaits budgets={[budget]} manages />
+      </form>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  expect(screen.getByRole("dialog", { name: "What waits" })).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+});

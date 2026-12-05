@@ -121,7 +121,6 @@
     "see": "Voir ce qui attend",
     "seeWorkspace": "Voir ce qui attend au budget de cet espace de travail",
     "seeOf": "Voir ce qui attend au budget de {{name}}",
-    "about": "{{name}} : {{state}}",
     "title": "Ce qui attend",
     "failed": "Impossible de lire ce qui attend. Réessayez.",
     "nothing": "Rien n’attend pour l’instant.",

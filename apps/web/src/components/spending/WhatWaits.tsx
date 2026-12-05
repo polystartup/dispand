@@ -123,7 +123,15 @@ export function SeeWhatWaits({
       </WhatWaitsHost>
     );
   return (
-    <Button variant="outline" className={className} aria-label={label} aria-haspopup="dialog" onClick={(e) => open({ budgets, manages }, e.currentTarget)}>
+    // A button, not a submit: openers sit in forms (an agent's settings, a trigger's sheet), which it must never save.
+    <Button
+      type="button"
+      variant="outline"
+      className={className}
+      aria-label={label}
+      aria-haspopup="dialog"
+      onClick={(e) => open({ budgets, manages }, e.currentTarget)}
+    >
       {t("waits.see")}
     </Button>
   );
@@ -140,8 +148,9 @@ function Groups({ budgets, manages, title, open }: Opened & { title: RefObject<H
   const queryClient = useQueryClient();
   const counted = useCounted();
   const reads = useQueries({ queries: budgets.map((b) => orpc.spending.waits.queryOptions({ input: { subject: b.subject } })) });
-  const stop = useMutation(orpc.spending.stopJobs.mutationOptions());
-  const drop = useMutation(orpc.spending.dropItems.mutationOptions());
+  // Offline, a write fails at once, as its confirmation says, rather than waiting to run on reconnect.
+  const stop = useMutation({ ...orpc.spending.stopJobs.mutationOptions(), networkMode: "always" });
+  const drop = useMutation({ ...orpc.spending.dropItems.mutationOptions(), networkMode: "always" });
   const [asking, setAsking] = useState<Asking | null>(null);
   const [said, setSaid] = useState("");
   // The button that opened the confirmation, which gets the focus back when it is cancelled.
@@ -302,7 +311,7 @@ function Group({ title, lines, children }: { title: string | null; lines: string
 
 function Opener({ label, onClick }: { label: string; onClick: Opens }) {
   return (
-    <Button variant="outline" className={control} aria-haspopup="dialog" onClick={onClick}>
+    <Button type="button" variant="outline" className={control} aria-haspopup="dialog" onClick={onClick}>
       {label}
     </Button>
   );

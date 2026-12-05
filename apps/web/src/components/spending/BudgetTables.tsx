@@ -105,7 +105,8 @@ export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; 
                     {
                       subject: waitsSubject(row.scope, row.scope === "agent" ? row.agentId : row.scope === "trigger" ? row.triggerId : null),
                       period: row.period,
-                      about: t("waits.about", { name: subject(row), state: state(row) }),
+                      // Its name, not its state, which a stop may change while the sheet is open.
+                      about: subject(row),
                     },
                   ]}
                   label={row.scope === "workspace" ? t("waits.seeWorkspace") : t("waits.seeOf", { name: row.name })}
