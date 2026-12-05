@@ -158,8 +158,8 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
   descriptions and results (an author above). Its headers go only to its origin, what it returns is
   bounded and redacted of them, and its errors reach people as short reasons.
 - **A model provider** sees every prompt, tool result and attachment of the sessions sent to it.
-- **A push service** carries each notification, encrypted to the browser: a sentence naming the
-  agent or workflow and the item's kind, a count and an item's random id.
+- **A push service** carries each notification, encrypted to the browser: a sentence saying the
+  item's kind and, when there is one, the agent or workflow it is for, a count and an item's id.
 - **A plugin, marketplace or skill source** serves files, fetched over https within bounds; a plugin's
   code runs only as [plugins.md](plugins.md) says.
 

@@ -63,6 +63,14 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
   "engine.ts#Engine.reconcile": ["gated", "reconcile, for each step it lists"],
   "engine.ts#Engine.deliver": ["holder", "public code never calls it; a process sharing the database calls it for steps whose place it holds"],
+  "engine.ts#Engine.carried.interrupt": [
+    "holder",
+    "public code never calls it; a process sharing the database calls it for a cloud session it drives, for an interrupt carried to it",
+  ],
+  "engine.ts#Engine.carried.stop": [
+    "holder",
+    "public code never calls it; a process sharing the database calls it for a cloud session it drives, for a stop carried to it",
+  ],
   "engine.ts#Engine.resume": ["gated", "resume, before it claims the start"],
   "engine.ts#Engine.resumeClaimed": ["holder", "runs under a start claim its gated caller took"],
   "engine.ts#Engine.unconfirm": ["holder", "a lost session, found by its holder"],

@@ -1,15 +1,23 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { expect, test } from "vitest";
+import * as schema from "../db/schema.ts";
 
-// A trigger, its runs and its fires are locked in one order (`lockTriggers` in `step-rows.ts`):
-// triggers, then runs, then fires, each by id. This lists every other statement that locks or
-// writes those rows (or deletes a row whose foreign keys reach them), file by file, so a new path
-// fails here until whoever adds it says where it stands in that order.
+// An agent, its triggers, their runs and their fires are locked in one order (`lockAgents` in
+// `step-rows.ts`): agents, then triggers, then runs, then fires, each by id. This lists every other
+// statement that locks or writes those rows (or deletes a row whose foreign keys reach them, or
+// inserts a row naming an agent, whose foreign key waits for its deletion), file by file, so a new
+// path fails here until whoever adds it says where it stands in that order. Not scanned: the purge's
+// SQL (`dispand_purge_person`), which defers a person whose deletion deadlocks (`workspace/purge.ts`).
 
 /** The tables of the order, and the parents whose deletion cascades into them. */
-const CLASS = ["triggers", "runs", "eventFires", "pollItems"];
-const PARENTS = ["agents", "plugins", "events"];
+const CLASS = ["agents", "triggers", "runs", "eventFires", "pollItems"];
+const PARENTS = ["plugins", "events", "user"];
+/** The tables whose rows name an agent: an insert's foreign key share-locks it (`FOR KEY SHARE`), which waits for its deletion. */
+const NAMING_AGENTS = Object.entries(schema).flatMap(([name, table]) =>
+  table instanceof PgTable && getTableConfig(table).foreignKeys.some((fk) => fk.reference().foreignTable === schema.agents) ? [name] : [],
+);
 
 /** Local names of the schema's tables in `code`: `triggers as triggersTable` names `triggers`. */
 function aliases(code: string): Map<string, string> {
@@ -51,7 +59,12 @@ function sites(source: string): string[] {
     else if (of ? named.some((t) => !t) : !/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
   }
   // The order's helpers, where they are called: a path routed through them that stops calling them fails here too.
-  for (const m of code.matchAll(/(?<!function )\b(lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
+  for (const m of code.matchAll(/(?<!function )\b(lockAgents|lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
+  // A row naming an agent: its insert waits for the agent's deletion (`insert <table>`).
+  for (const m of code.matchAll(/\.insert\(\s*([\w.]+)\s*\)/g)) {
+    const t = table(m[1]!);
+    if (t && NAMING_AGENTS.includes(t)) found.push(`insert ${t}`);
+  }
   // Writes through a database handle (`tx`, `db`, `this.db`): a table by name, or one chosen at run time (`?`).
   for (const m of code.matchAll(/\b(?:tx|db)\s*\.(update|delete)\(\s*([\w.]+)(\()?/g)) {
     const t = m[3] ? null : table(m[2]!);
@@ -80,6 +93,13 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
   expect(sites(`import { agentSkills } from "../db/schema.ts";\nawait query.for("update", { of: [agentSkills] });`)).toEqual([]);
   expect(sites(head + `await tx\n  .update(runs).set(x);\nawait db.delete(tableOf(kind));\nhash.update(text);`)).toEqual(["delete ?", "update runs"]);
   expect(sites(head + `await lockRuns(tx, ids);\nexport async function lockRuns(tx) {}`)).toEqual(["lockRuns"]);
+  const agentsHead = `import { agents, agentTools, tables } from "../db/schema.ts";\n`;
+  expect(sites(agentsHead + `await lockAgents(tx, x, "share");\nawait tx.select().from(agents).for("no key update");`)).toEqual([
+    "lock agents no key update",
+    "lockAgents",
+  ]);
+  // A row naming an agent, not one of another table.
+  expect(sites(agentsHead + `await tx.insert(agentTools).values(v);\nawait tx.insert(tables).values(w);`)).toEqual(["insert agentTools"]);
 });
 
 /**
@@ -90,18 +110,52 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  * lock or write of another table (`?`: a builder locked later, a table chosen at run time).
  */
 const LISTED: Record<string, string[]> = {
-  // A question and its one run (`write`): after `Engine.answer`'s `lockRun` (`lockAsker`) for a Job's
-  // question; for a checkpoint's, which it then refuses, the question first. Then that run's own row.
-  "agents/remember.ts": ["lock runs update", "update runs", "update runs"],
+  // A person's Assistant: its skill and its triggers, rows of the agent it made or of one it completes
+  // (`ensureAssistants`), after the platform skill's row; nothing holding an Assistant `FOR UPDATE` waits on that package.
+  "agents/builtin.ts": ["insert agentSkills", "insert triggers", "insert triggers"],
+  // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
+  // a creation after key-sharing them by id (`lockAgents`).
+  "agents/consults.ts": ["insert agentConsults"],
+  // An agent's save: rows of the agent it holds.
+  "agents/escalations.ts": ["insert agentEscalations"],
+  // One agent each, its path's first wait among these rows: an edit's expected field, after the consult
+  // lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
+  // consults by id (`lockAgents`) before its skills and tools. Then rows of the agent it holds or made.
+  "agents/procedures.ts": [
+    "insert agentNativePlugins",
+    "insert agentSkills",
+    "insert agentTools",
+    "lock agents update",
+    "lock agents update",
+    "lock agents update",
+    "lockAgents",
+    "update agents",
+    "update agents",
+  ],
+  // A question and its one run (`write`), after `Engine.answer`'s `lockAsker`, which took the agent of a
+  // CLI rule first; a checkpoint's question, which it then refuses, first. Then that agent's and that run's rows.
+  "agents/remember.ts": ["lock agents update", "lock agents update", "lock runs update", "update agents", "update runs", "update runs"],
+  // A tool permission: its agent first (`lockAgents`), then its entries.
+  "agents/tool-ask.ts": ["insert agentSkillToolPermissions", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
-  // The helpers' calls: a decline (runs, then fires), an agent's deletion (its triggers and any
-  // other deleted with it, its runs, their fires, then the agent's delete), a budget's release of
-  // schedules, stops and consults. The rest: a Job's start reads its trigger once (`createJob`), the
-  // writes after these locks, one run's own row after its `lockRun`, and messages and questions.
+  // The helpers' calls: a decline (runs, then fires), an agent's deletion (the agents, their triggers and
+  // any other deleted with them, their runs, their fires, then the agents' delete), a consult's ask (the consulted
+  // agent before the asking run), an answer that remembers (its agent before its run), a budget's release of
+  // schedules, stops and consults. The rest: a Job's start takes its agent, then reads its trigger once
+  // (`createJob`), the writes after these locks, one run's own row after its `lockRun`, its run's insert under
+  // its agent's share (a workflow's names none), and messages and questions (an asked one names no agent yet).
   "engine/engine.ts": [
     "delete agents",
+    "insert questions",
+    "insert runs",
+    "insert runs",
+    "lock agents share",
     "lock triggers share",
+    "lockAgents",
+    "lockAgents",
+    "lockAgents",
+    "lockAgents",
     "lockFires",
     "lockFires",
     "lockRuns",
@@ -123,19 +177,26 @@ const LISTED: Record<string, string[]> = {
   ],
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
-  // The tick: claims that never wait (`skipLocked`) and writes of the triggers, items and fires they
-  // hold; a poll's record reads its one trigger first. Left out: `fireEvent`'s trigger lock, which
-  // waits while the claim holds others (the claim's passes would need their own transactions,
-  // which changes what one failure rolls back).
+  // A checkpoint's Approval: a question naming no agent.
+  "engine/roots.ts": ["insert questions"],
+  // The tick: each trigger's claim, and each event's, in a transaction of its own. Its agents first, shared
+  // (`lockAgents`: an event's together; a claim that never waits skips one held), then claims that never wait
+  // (`skipLocked`; a batch's ids, by one statement whose locks end with it), an event's matching triggers through
+  // `lockTriggers`, and writes of the triggers, items and fires they hold; a poll's record takes its agent, then its
+  // one trigger.
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
     "lock triggers no key update",
-    "lock triggers no key update",
     "lock triggers no key update skip locked",
     "lock triggers no key update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
+    "lock triggers update skip locked",
+    "lockAgents",
+    "lockAgents",
+    "lockAgents",
+    "lockTriggers",
     "update eventFires",
     "update pollItems",
     "update pollItems",
@@ -150,22 +211,41 @@ const LISTED: Record<string, string[]> = {
   ],
   // One run's own row, after its `lockRun`.
   "engine/step-lifecycle.ts": ["update runs", "update runs", "update runs"],
-  // The order: `lockTriggers`, `lockRuns` (one sorted statement, and `lockRun`'s run), `lockFires`.
-  "engine/step-rows.ts": ["lock eventFires (mode)", "lock pollItems (mode)", "lock runs no key update", "lock runs no key update", "lock triggers (mode)"],
+  // The order: `lockAgents`, `lockTriggers`, `lockRuns` (one sorted statement, and `lockRun`'s run), `lockFires`.
+  "engine/step-rows.ts": [
+    "lock agents (mode)",
+    "lock eventFires (mode)",
+    "lock pollItems (mode)",
+    "lock runs no key update",
+    "lock runs no key update",
+    "lock triggers (mode)",
+  ],
+  // An eval's fixture: an agent's consults.
+  "evals/behaviour.eval.ts": ["insert agentConsults"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
-  // One run, after its agent, when the run makes a table (`joinCreatedTable`), and its own row.
-  "platform/rights.ts": ["lock runs update", "update runs"],
+  // A memory of an agent, after its scope's own lock only.
+  "memory/store.ts": ["insert memories"],
+  // One agent, then its run, when a Job makes a table (`joinCreatedTable`); the agents listing deleted tables by
+  // id (`leaveDeletedTables`), right after the tables; then their rows.
+  "platform/rights.ts": ["lock agents update", "lock runs update", "lockAgents", "update agents", "update agents", "update runs"],
+  // Another table: a harness's row, shared while a price is applied (`endpointOf`).
+  "platform/stem-spending.ts": ["lock ? share"],
   // Another table: a plugin's row.
   "plugins/common.ts": ["lock ? update"],
-  // Another table: a skill package (`fileNow`).
-  "plugins/resolve.ts": ["lock ? update"],
-  // A removal's triggers through `lockTriggers` (`lockElements`), then the triggers it keeps or deletes
-  // (an agent's deletion, then `deleteTriggers`, re-take them), then the plugin's own row.
-  "plugins/uninstall-procedures.ts": ["delete plugins", "lockTriggers", "update triggers", "update triggers"],
-  // A skill package (`skillPlan`), then the quiet trigger elements through `lockTriggers` before their
-  // upstream writes; the other elements are written one at a time, each in a transaction of its own.
-  "plugins/update-procedures.ts": ["lock ? update", "lockTriggers", "update ?", "update ?", "update ?"],
+  // A plugin's setup: rows of the agents it has just made.
+  "plugins/procedures.ts": ["insert agentSkills", "insert agentTools"],
+  // Another table: a skill package (`fileNow`); a plugin update's Approval, a question naming no agent.
+  "plugins/resolve.ts": ["insert questions", "lock ? update"],
+  // A removal's agents through `lockAgents` (`lockElements`: its own and those listing a table it deletes,
+  // then its own again, to delete them), then its triggers through `lockTriggers` (the plugin's and every trigger
+  // of its agents that leave, in one pass); the agents and triggers it keeps or deletes (an agent's deletion, then
+  // `deleteTriggers`, re-take them), then the plugin's own row.
+  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
+  // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
+  // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each in a
+  // transaction of its own.
+  "plugins/update-procedures.ts": ["lock ? update", "lockAgents", "lockTriggers", "update ?", "update ?", "update ?"],
   // Let go on: its runs through `lockRuns` first.
   "questions/procedures.ts": ["lockRuns", "update runs"],
   // Retention: runs it never waited on (`skipLocked`); their delete then clears the fires and items
@@ -175,27 +255,38 @@ const LISTED: Record<string, string[]> = {
   "retention/triggers.ts": ["lock pollItems update skip locked", "update pollItems"],
   // A runner's tools moved: its poll triggers and their items through the helpers first.
   "runners/move-tools.ts": ["delete pollItems", "lockFires", "lockTriggers", "update triggers"],
-  // A test helper's one run.
-  "runners/test-support.ts": ["update runs"],
+  // A test helper's one run, and a question naming no agent.
+  "runners/test-support.ts": ["insert questions", "update runs"],
+  // A test runner's Job: its agent may consult another (set up before the Job starts), and a consult it answers.
+  "runners/test-support-runner.ts": ["insert agentConsults", "insert questions", "update agents"],
   // One run's sealed token, rewritten by id.
   "secrets-reseal.ts": ["update runs"],
   // Another table: a skill package.
   "skills/procedures.ts": ["lock ? update"],
-  // Other tables: a budget's items and spending rows.
-  "spending/items.ts": ["lock ? update", "lock ? update", "lock ? update"],
+  // Other tables: a budget's items and spending rows, and their Approvals, questions naming no agent.
+  "spending/items.ts": ["insert questions", "lock ? update", "lock ? update", "lock ? update"],
+  // A Job's limit's Approval: a question naming no agent.
+  "spending/job-items.ts": ["insert questions"],
   // A trigger's deletion: its triggers, runs and fires through the helpers, then its delete and the
   // limits its runs keep.
   "spending/kept.ts": ["delete triggers", "lockFires", "lockRuns", "lockTriggers", "update runs"],
   // Another table: a spending row.
   "spending/scopes.ts": ["lock ? update"],
-  // A limit's change reads its one trigger first.
-  "spending/settings.ts": ["lock triggers share"],
-  // A drop: items and fires it never waited on (`skipLocked`, in the writes' subqueries). `markWaiting` (`? update`): the fires
-  // of a trigger the tick holds (`Scheduler.room`). Left out: across triggers in one tick, those
-  // fires against a decline's (the tick would need to lock every fire it flips up front).
-  "spending/waits.ts": ["lock ? update skip locked", "lock ? update skip locked", "update ?", "update ?", "update eventFires", "update pollItems"],
-  // A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
-  "triggers/procedures.ts": ["lock triggers update", "lockFires", "update pollItems", "update triggers"],
+  // A limit's change reads its one agent, or its one trigger, first, then writes the limit it holds.
+  "spending/settings.ts": ["insert spendingLimits", "lock agents share", "lock triggers share"],
+  // A drop, and `markWaiting` under the trigger the tick holds (`Scheduler.room`): items and fires
+  // they never wait on (`skipLocked`, in the writes' subqueries).
+  "spending/waits.ts": [
+    "lock ? no key update skip locked",
+    "lock ? update skip locked",
+    "lock ? update skip locked",
+    "update ?",
+    "update eventFires",
+    "update pollItems",
+  ],
+  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its
+  // waiting items through `lockFires`, then the row's write.
+  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

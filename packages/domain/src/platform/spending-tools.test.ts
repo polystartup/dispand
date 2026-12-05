@@ -75,7 +75,7 @@ const NOT_FOUND = { ok: false, error: "Not found" };
 
 test("tool › offered with configure, refused without", async () => {
   const s = await setup();
-  const names = async (job: JobIdentity) => (await toolsOf(s.owner.db, job)).map((t) => t.name).filter((n) => n.startsWith("spending_"));
+  const names = async (job: JobIdentity) => (await toolsOf(s.owner.db, job)).map((t) => t.name).filter((n) => READS.includes(n));
   expect((await names(s.builder)).sort()).toEqual(READS);
   expect((await names(s.stems.mia.job)).sort()).toEqual(READS);
   expect(await names(s.clerk)).toEqual([]);

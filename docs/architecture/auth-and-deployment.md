@@ -243,7 +243,7 @@
   `globalThis`, so dev reloads reuse them.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
-  minutes (`Scheduler.sinceTick`: a failed tick doesn't count, the poll walks a tick began don't
+  minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't
   hold it, and the scheduler's start counts as one, so the first tick has as long); 503
   otherwise. The body is `ok`, `ok: last scheduler tick <n> s ago`, `stale: last scheduler tick
   <n> s ago` or `unavailable`, never an error's words, and the check makes no span or log;

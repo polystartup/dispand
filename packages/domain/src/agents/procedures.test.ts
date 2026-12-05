@@ -498,10 +498,10 @@ test("Off survives a missing discovery action while another permission changes",
 });
 
 // A trigger created while its agent is being deleted, then started: on Postgres, the delete and
-// the start would deadlock if they locked the trigger and the agent in opposite orders. CI has no
-// Postgres: record the statements and check both lock `triggers` before `agents`.
+// the start would deadlock if they locked the trigger and the agent in opposite orders. Record the
+// statements and check both lock `agents` before `triggers`.
 test(
-  "a trigger created and started during its agent's deletion: the start and the delete lock the trigger before the agent",
+  "a trigger created and started during its agent's deletion: the start and the delete lock the agent before the trigger",
   { tags: ["pglite-only"] },
   async () => {
     // First: it empties the database, which the context below shares.
@@ -532,9 +532,9 @@ test(
         firing: { type: "manual" },
       }),
     );
-    expect(locked()).toEqual(["triggers", "agents"]);
+    expect(locked()).toEqual(["agents", "triggers"]);
     await recording.db.transaction((tx) => context.engine.deleteAgents(tx, context.workspaceId, [agent.id]));
-    expect(locked()).toEqual(["triggers", "agents"]);
+    expect(locked()).toEqual(["agents", "triggers"]);
     // Once the delete is through, the trigger went with its agent: starting it finds nothing.
     await expect(call(router.jobs.start, { triggerId: trigger.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   },
