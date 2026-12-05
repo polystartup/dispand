@@ -287,6 +287,17 @@ test("a stopped step's sessions end, the one it was replacing too while that one
   await held.engine.idle();
   expect(held.adapter.stops).toEqual([owed.sessionId, "ses_old"]);
 
+  // A held CLI turn drains in the step's own session: it is told once.
+  const draining = await setup(chat);
+  const drainingRun = await draining.engine.startRun(draining.workflow.id);
+  const drained = await draining.step(drainingRun);
+  await draining.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: drained.sessionId!, ended: false } })
+    .where(eq(stepRuns.id, drained.id));
+  await draining.engine.stopRun(drainingRun);
+  expect(draining.adapter.stops).toEqual([drained.sessionId]);
+
   // One that has ended already isn't told again.
   const ended = await setup(chat);
   const endedRun = await ended.engine.startRun(ended.workflow.id);

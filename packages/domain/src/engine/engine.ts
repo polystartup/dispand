@@ -889,11 +889,15 @@ export class Engine {
     }
   }
 
-  /** Tells a step's session to end, and the one it was replacing if that one is still owed its end. */
+  /**
+   * Tells a step's session to end, and the one it was replacing if that one is still owed its end
+   * (a held CLI turn drains in the step's own session: that one is told once).
+   */
   private stopSessionsOf(step: StepRow) {
     if (!step.runnerId) return;
     if (step.sessionId) this.stopSession(step.sessionId, step.runnerId);
-    if (step.resumeAfterSession && !step.resumeAfterSession.ended) this.stopSession(step.resumeAfterSession.sessionId, step.runnerId);
+    const replaced = step.resumeAfterSession;
+    if (replaced && !replaced.ended && replaced.sessionId !== step.sessionId) this.stopSession(replaced.sessionId, step.runnerId);
   }
 
   /** Tells the harness to end a session, without waiting for it. */
@@ -2649,7 +2653,8 @@ export class Engine {
    * What the process driving a cloud session runs for an interrupt or a stop that another process's
    * gate refused and carried here (`PlaceGate.carry`): the session's own entry, alone. The caller
    * did the rest (the interrupt's Audit row and its turn's withdrawal, the stop's step rows), so
-   * nothing here writes them again. Public Dispand never calls it: one process drives every session.
+   * nothing here writes them again. Its caller enters the session's run scope first, as for
+   * `deliver`. Public Dispand never calls it: one process drives every session.
    */
   readonly carried = {
     interrupt: async (sessionId: string, turnId: string): Promise<InterruptOutcome> => {
