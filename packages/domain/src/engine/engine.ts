@@ -3079,6 +3079,9 @@ export class Engine {
     const { step } = claim;
     const sessionId = step.sessionId!;
     const out: Out[] = [];
+    // Single deliveries already past their start wait settle first (`sends`), so every check below sees what they
+    // did (a hold, a write); later ones wait for this start.
+    await Promise.allSettled([...(this.sends.get(sessionId) ?? [])]);
     // Its run has ended: a lost session of it never resumes (`closeEnded`).
     const [run] = await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
     if (run && !ACTIVE_RUN.includes(run.status)) return this.failNow(step, RUN_ENDED);
@@ -3121,8 +3124,6 @@ export class Engine {
     ).filter(isRunBound);
     for (const q of waiting) out.push({ type: "question", question: questionView(q) });
     this.publish(out);
-    // Single deliveries already past their wait settle first (`sends`); later ones wait for this start.
-    await Promise.allSettled([...(this.sends.get(sessionId) ?? [])]);
     const answered = await this.toCarry(questions, step);
     // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery would.
     if (step.placement?.kind === "personal") {
