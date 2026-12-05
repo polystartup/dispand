@@ -169,6 +169,28 @@ test("a chat that reopens after its failure was acknowledged needs its person ag
   });
 });
 
+test("reopening a failed chat tells its person's every tab at once: the bell counts it no more", async () => {
+  const s = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Talk", instructions: "Talk.", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const runId = await s.context.engine.startJob(trigger.id, s.context.ownerId);
+  const step = await launchedStep(s.context.db, runId);
+  await vi.waitFor(() => expect(s.adapter.starts.some((x) => x.start.sessionId === step.sessionId)).toBe(true));
+  await s.context.engine.onHarnessEvent(step.sessionId, { type: "error", message: "the model is gone" }, { runnerId: s.runnerId, seq: 1 });
+  await vi.waitFor(async () => expect((await s.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("failed"));
+  const abort = new AbortController();
+  onTestFinished(() => abort.abort());
+  const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
+  expect((await stream.next()).value).toEqual({ count: 1 });
+  // Reopened, unacknowledged: no question changes, yet the bell hears it and counts the failure no more.
+  await s.context.engine.sendChat(runId, "Try again.", undefined, [], true);
+  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect(await s.failures(s.context)).toEqual([]);
+});
+
 test("the failures stored before Needs you are acknowledged by nobody on upgrade, so they don't all come at once", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));

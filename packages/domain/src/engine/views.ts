@@ -206,12 +206,14 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
 /**
  * What a transaction leaves to do once it commits: its runs' events, the steps it handed a slot
  * to (`slots.ts`), the Jobs it made (a consult's: they start), the sessions of the steps it
- * stopped (told to end), and the budgets that newly held a step of `runId` (told reached, in a
- * transaction of their own: `Engine.hold`).
+ * stopped (told to end), the budgets that newly held a step of `runId` (told reached, in a
+ * transaction of their own: `Engine.hold`), and the person whose attention changed with no question
+ * changing (a failed run of theirs reopened: their bell and Inbox count it no more).
  */
 export type Out =
   | RowEvent
   | { type: "slot"; runId: string; stepId: string }
   | { type: "job"; runId: string }
   | { type: "end"; steps: StepRow[] }
-  | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number };
+  | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number }
+  | { type: "attention"; workspaceId: string; ownerId: string };

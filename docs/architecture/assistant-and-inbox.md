@@ -349,8 +349,9 @@
   acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one
   made elsewhere shows there. A chat that reopens clears its acknowledgement, so a later
   failure needs its person again. Migration `0140` acknowledged, by nobody, the failures stored
-  before. A failure, and its acknowledgement, wake only its person's `questions.stream`
-  (`Engine.attentionChanged`, keyed by workspace and person), after the transaction commits, so
+  before. A failure, its acknowledgement, and a failed chat reopened (`reopen`, which pushes an
+  `attention` event) wake only its person's `questions.stream` (`Engine.attentionChanged`, keyed by
+  workspace and person), after the transaction commits, so every tab of theirs counts it at once and
   another member's stream learns nothing of it. Nothing answers on the platform's behalf. An agent asks for an approval
   in its own words with the tool `request_approval({ message })` (1 to 4000 characters): the
   call is a permission question whose tool is `request_approval` and whose input is the

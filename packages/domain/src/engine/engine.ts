@@ -5026,7 +5026,8 @@ export class Engine {
           }),
         ).then(() => this.questionChanged(workspaceId));
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
-      } else this.events.publish(runOf(e), e);
+      } else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId);
+      else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.
     for (const e of out)
