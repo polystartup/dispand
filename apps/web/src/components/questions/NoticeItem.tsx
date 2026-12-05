@@ -7,6 +7,7 @@ import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { useAmount, useResetDate } from "../spending/ThisMonth.tsx";
+import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
 import { JobLimitItem } from "./JobLimitItem.tsx";
 
 export type NoticeEntry = Awaited<ReturnType<typeof api.questions.notices>>[number];
@@ -381,6 +382,14 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
   const n = notice.notice;
   // A budget's item goes to a manager, who may top it up; a person's Stem's tells no amount, and offers none.
   const topUp = n.notice === "reached" && n.amounts ? { ...n, amounts: n.amounts } : null;
+  // What a reached budget holds, from its item: a budget's item goes to a manager, a person's Stem's to that person.
+  const waits =
+    n.notice === "reached"
+      ? {
+          budget: { subject: waitsSubject(n.scope, n.scope === "agent" ? n.agentId : n.triggerId), period: n.period, about: words.title },
+          manages: n.scope !== "stem",
+        }
+      : null;
   return (
     <article aria-label={t("notice.label", { title: words.title })} className="rounded-2xl bg-surface p-5 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
@@ -420,6 +429,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
                 {words.act}
               </Button>
             )}
+            {waits && <SeeWhatWaits budgets={[waits.budget]} manages={waits.manages} className={control} />}
             {words.mute && (
               <Button variant="outline" className={control} disabled={mute.isPending} onClick={() => mute.mutate({ questionId: notice.id })}>
                 {words.mute}

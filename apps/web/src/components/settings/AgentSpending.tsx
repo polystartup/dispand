@@ -9,6 +9,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { SpendAmount, useResetDate } from "../spending/ThisMonth.tsx";
+import { SeeWhatWaits, type WaitsSubject } from "../spending/WhatWaits.tsx";
 
 type AgentRead = Awaited<ReturnType<typeof api.spending.agent>>;
 /** An agent's or a trigger's limits, as `spending.agent` and `spending.trigger` read them: a trigger's limit per Job inherits its agent's. */
@@ -57,7 +58,15 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
     <fieldset className="space-y-3">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("spending.title")}</legend>
       {subject.scope === "trigger" && !stem && <p className="text-[12px] text-faint">{t("spending.atOnce")}</p>}
-      {read.data.budget?.reached && <Reached name={name} budget={read.data.budget} />}
+      {read.data.budget?.reached && (
+        <Reached
+          name={name}
+          budget={read.data.budget}
+          manages={manages}
+          // A person's own Stem: Stem's budget for its person holds it.
+          waits={stem ? { scope: "stem" } : subject.scope === "agent" ? subject : { scope: "trigger", triggerId: subject.triggerId }}
+        />
+      )}
       {manages && !stem ? (
         // Saved values in its key: once saved, or changed elsewhere, the fields start again from them.
         <>
@@ -83,8 +92,8 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   );
 }
 
-/** "Mail triage reached its daily budget at 14:02", then what it holds, as the budget item counts it. */
-function Reached({ name, budget }: { name: string; budget: NonNullable<Read["budget"]> }) {
+/** "Mail triage reached its daily budget at 14:02", then what it holds, as the budget item counts it, and "See what waits". */
+function Reached({ name, budget, manages, waits }: { name: string; budget: NonNullable<Read["budget"]>; manages: boolean; waits: WaitsSubject }) {
   const { t } = useTranslation(["agents", "questions"]);
   const format = useFormat();
   const waiting = budget.waiting;
@@ -92,15 +101,17 @@ function Reached({ name, budget }: { name: string; budget: NonNullable<Read["bud
     waiting ? kinds.filter((k) => waiting[k] > 0).map((k) => t(`questions:budget.count.${k}`, { count: waiting[k] })) : [];
   const paused = of(["jobs", "chats", "consults", "workflowRuns"]);
   const held = of(["pollItems", "tableChanges"]);
+  const title = budget.reachedAt
+    ? t(`spending.reachedAt_${budget.period}`, { name, time: format.time(budget.reachedAt) })
+    : t(`spending.reached_${budget.period}`, { name });
   return (
-    <div role="status" className="rounded-xl bg-hover px-4 py-3 text-[14px]">
-      <p className="font-medium">
-        {budget.reachedAt
-          ? t(`spending.reachedAt_${budget.period}`, { name, time: format.time(budget.reachedAt) })
-          : t(`spending.reached_${budget.period}`, { name })}
-      </p>
-      {paused.length > 0 && <p>{t("questions:budget.body.paused", { list: format.list(paused) })}</p>}
-      {held.length > 0 && <p>{t("questions:budget.body.waiting", { list: format.list(held) })}</p>}
+    <div className="rounded-xl bg-hover px-4 py-3 text-[14px]">
+      <div role="status">
+        <p className="font-medium">{title}</p>
+        {paused.length > 0 && <p>{t("questions:budget.body.paused", { list: format.list(paused) })}</p>}
+        {held.length > 0 && <p>{t("questions:budget.body.waiting", { list: format.list(held) })}</p>}
+      </div>
+      <SeeWhatWaits budgets={[{ subject: waits, period: budget.period, about: title }]} manages={manages} className="mt-2 w-full sm:w-auto" />
     </div>
   );
 }

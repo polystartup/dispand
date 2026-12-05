@@ -97,6 +97,11 @@ test("a reached budget heads the section with when, and what it holds as counts"
   const callout = (await screen.findByText("Mail triage reached its daily budget at 2:02 PM")).closest('[role="status"]')!;
   expect(callout.textContent).toContain("Paused: 3 Jobs and 1 chat.");
   expect(callout.textContent).toContain("Waiting: 23 items.");
+  // What it holds, on its own budget.
+  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } });
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  expect(await screen.findByRole("heading", { name: "Mail triage reached its daily budget at 2:02 PM" })).toBeTruthy();
+  expect(fake.spending.waits.mock.calls[0]![0]).toEqual({ subject: { scope: "agent", agentId: "agent_1" } });
 });
 
 test("members read the values as text; a Stem shows Stem's budget for each person, and no limit per Job", async () => {

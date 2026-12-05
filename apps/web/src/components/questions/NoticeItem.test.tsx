@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../test/jsdom-shims.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -143,6 +144,23 @@ test("a person's Stem's item tells no amount and offers no top-up", () => {
   expect(within(item).queryByRole("textbox")).toBeNull();
   expect(within(item).queryByRole("link")).toBeNull();
   expect(within(item).getByRole("button", { name: "Wait until midnight" })).toBeTruthy();
+});
+
+test("an open item offers what waits on its budget, a person's Stem's on their own", async () => {
+  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } });
+  show(notice(reached({ scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" })));
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  const sheet = screen.getByRole("dialog", { name: "What waits" });
+  expect(within(sheet).getByRole("heading", { name: "New mail, a trigger of Mail triage, reached its daily budget" })).toBeTruthy();
+  expect(fake.spending.waits.mock.calls[0]![0]).toEqual({ subject: { scope: "trigger", triggerId: "trg_mail" } });
+  cleanup();
+  show(notice(reached({ scope: "stem", period: "day", amounts: undefined })));
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  expect(fake.spending.waits.mock.calls[1]![0]).toEqual({ subject: { scope: "stem" } });
+  cleanup();
+  // Once answered, nothing is left to do from it.
+  show(notice(reached(), true));
+  expect(screen.queryByRole("button", { name: "See what waits" })).toBeNull();
 });
 
 test("a member reads who was told, then what they chose", () => {
