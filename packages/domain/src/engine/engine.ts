@@ -263,6 +263,12 @@ function staleNotRunning(step: StepRow): boolean {
 
 /** A slot handed to resume the step's session (`pending_action`), not a pause's. */
 const resumeHanded = () => sql`${stepRuns.pendingAction}->>'kind' = 'resume' and ${stepRuns.pendingAction}->'paused' is null`;
+/**
+ * What a resume's start consumes as it is numbered: a slot handed for it, or a limit's mark its caller found no longer
+ * holding it (asked while the mark is there: a limit per Job is read only then). A personal step's pause stays.
+ */
+const resumeOwned = () =>
+  sql`${stepRuns.pendingAction}->>'kind' = 'resume' and coalesce(${stepRuns.pendingAction}->>'paused', 'none') in ('none', 'budget', 'jobLimit')`;
 
 /** A session's turn under way: running on its slot, nothing handed to it still to do. All of a run that has ended that goes on (`closeEnded`). */
 function turnUnderWay(step: StepRow): boolean {
@@ -2247,21 +2253,7 @@ export class Engine {
     // A CLI session held at a limit, not ended yet (`holdCli`): it stays as it is while a limit holds it; let go, it is told to end.
     const step = endingHeld(woken) && heldAtLimit(woken) ? await this.letGoCli(woken) : woken;
     if (!step) return;
-    if (step.resumeAfterSession) {
-      const paused = step.pendingAction?.paused;
-      if (paused !== "budget" && paused !== "jobLimit") return this.resume(step);
-      // Held at a limit that still holds it: it stays held, whoever woke it. Let go, the limit's mark goes first, so
-      // its start consumes the pending resume left (`resumeHanded`), and a hold recorded meanwhile stays.
-      if (await budgetHolds(this.db, step.id)) return;
-      const [going] = await this.db
-        .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'` })
-        .where(and(eq(stepRuns.id, step.id), sql`${stepRuns.pendingAction}->>'paused' = ${paused}`))
-        .returning();
-      if (!going) return;
-      this.publish([{ type: "step", step: stepView(going) }]);
-      return this.resume(going);
-    }
+    if (step.resumeAfterSession) return this.resume(step);
     if (this.gate && !(await this.admits("wake", step))) return;
     const undelivered = async () => (await this.undeliveredAnswers(step.sessionId!)).length > 0 || (await undeliveredMessages(this.db, step.id)).length > 0;
     const action: PendingAction | null = !step.startDeliveredAt
@@ -3287,7 +3279,7 @@ export class Engine {
           await tx
             .update(stepRuns)
             .set({ pendingAction: null })
-            .where(and(eq(stepRuns.id, step.id), resumeHanded()));
+            .where(and(eq(stepRuns.id, step.id), resumeOwned()));
         },
       };
       let start: StartParams;
@@ -4713,7 +4705,7 @@ export class Engine {
           startDeliveredAt: sql`case when ${stepRuns.startInput} is null then now() else ${stepRuns.startDeliveredAt} end`,
           startConnection: typeof on === "string" ? on : null,
           ...(renumber
-            ? { pendingAction: sql`case when ${stepRuns.startInput} is null and ${resumeHanded()} then null else ${stepRuns.pendingAction} end` }
+            ? { pendingAction: sql`case when ${stepRuns.startInput} is null and ${resumeOwned()} then null else ${stepRuns.pendingAction} end` }
             : {}),
         })
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, start.sessionId)));

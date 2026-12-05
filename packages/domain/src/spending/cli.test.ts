@@ -110,6 +110,21 @@ test("cli › a Claude Code session past its budget is held at the next report, 
   expect((await w.context.db.select().from(runs).where(eq(runs.id, j.runId)))[0]).toMatchObject({ status: "running", error: null });
 });
 
+test("cli › a held session that ends once its budget has room again resumes in a new turn, its mark gone, with no release", async () => {
+  const w = await workspace("claude-code", 100);
+  const j = await job(w);
+  await j.emit(usage(SONNET, { input: 100_000 }));
+  await j.emit(usage(SONNET, ONE_DOLLAR));
+  expect(await j.step()).toMatchObject({ pendingAction: { kind: "resume", paused: "budget" } });
+  // Raised while its cut turn ends, before any release pass: its end resumes it.
+  await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
+  await j.emit({ type: "turn-end", turnId: "first", held: true });
+  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
+  await j.emit({ type: "session-ended" });
+  await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));
+  await vi.waitFor(async () => expect(await j.step()).toMatchObject({ pendingAction: null, resumeAfterSession: null }));
+});
+
 test("cli › a held session's end that a runner reports as an error fails nothing", async () => {
   const w = await workspace("claude-code", 100);
   const j = await job(w);
@@ -285,16 +300,6 @@ test("cli › a CLI session past its limit per Job is held there", async () => {
   // A raise of the budget doesn't release it.
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
   expect(await j.step()).toMatchObject({ pendingAction: { paused: "jobLimit" } });
-  // Its session ended, then woken while its limit per Job still holds it: it stays held, its mark kept.
-  await j.emit({ type: "turn-end", turnId: "first", held: true });
-  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
-  await j.emit({ type: "session-ended" });
-  await w.engine.idle();
-  const steps = w.engine as unknown as { wake(step: unknown): Promise<void> };
-  await steps.wake(await j.step());
-  await w.engine.idle();
-  expect(w.fake.starts).toHaveLength(1);
-  expect(await j.step()).toMatchObject({ resumeAfterSession: { ended: true }, pendingAction: { paused: "jobLimit" } });
 });
 
 test("cli › a report delayed past midnight counts in the period it arrives in", async () => {
