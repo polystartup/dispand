@@ -458,6 +458,8 @@ export class Sessions {
    */
   private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number } }) {
     this.grantsAt.set(start, attempt.grants);
+    // Taken as it arrives: a `stopAll` (a revoked runner, say) while it waits below cancels it too.
+    const stops = this.stops;
     let recorded = false;
     /** How the launched session ended, for its log line: its last result or error, never their words. */
     let outcome = "exited";
@@ -577,7 +579,6 @@ export class Sessions {
     } catch (err) {
       return emit(failure("start", err, start.sessionId));
     }
-    const stops = this.stops;
     const resuming = this.resumes.resumable(start);
     if (start.resumeCliSessionId !== undefined && !resuming) {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
