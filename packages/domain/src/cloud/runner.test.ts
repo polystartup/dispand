@@ -799,6 +799,36 @@ test("a recovery that takes over after a woken loop answered the cut call adds n
   expect(after.inputs).toHaveLength(1);
 });
 
+test("a recovery held at its gate while a woken loop runs its next call leaves that call alone", async () => {
+  const { context, sessionId, session } = await cutMidCall();
+  let claimed!: () => void;
+  const holding = new Promise<boolean>((resolve) => (claimed = () => resolve(true)));
+  let asked!: () => void;
+  const recovering = new Promise<void>((resolve) => (asked = resolve));
+  const gate: PlaceGate = {
+    admits: () => true,
+    drives: (work) => (work === "recover" ? (asked(), holding) : true),
+    carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+  };
+  // After the cut call, the model makes another, which runs without asking and holds.
+  const after = fakeModel(use("GitHub_create_repo", { name: "y" }, "c2"), say("Created."));
+  const fresh = fakeTools(true);
+  await fresh.tools.allowAlways!(sessionId, "t1:create_repo");
+  const elsewhere = new CloudRunner(context.db, context.secrets, { client: after.client, tools: fresh.tools, gate });
+  onTestFinished(() => elsewhere.close());
+  const recovered = elsewhere.recover();
+  await recovering;
+  expect(await elsewhere.send(sessionId, "Go on.")).toBe(true);
+  await vi.waitFor(async () => expect((await session()).inFlight?.callId).toBe("c2"));
+  claimed();
+  // Driven here by then: live, and its call in flight is its own, not a cut one.
+  expect(await recovered).toEqual([sessionId]);
+  const now = await session();
+  expect(now.inFlight?.callId).toBe("c2");
+  expect(toolResults(now.items, "c2")).toEqual([]);
+  expect(fresh.calls).toEqual([["t1:create_repo", { name: "y" }]]);
+});
+
 test("on boot, a cloud turn of a root paused at a checkpoint isn't run again until the root goes on", async () => {
   const held = fakeTools(true);
   const model = fakeModel(use("GitHub_create_repo", { name: "x" }, "c1"));

@@ -462,18 +462,23 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       await releaseStepReservations(this.db, [s.stepRunId]);
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
-      await this.locked(s.id, async () => {
-        // Read again under the lock: an entry may have woken its loop since, which settled the cut call itself.
+      const woken = await this.locked(s.id, async () => {
+        // An entry woke its loop here while the gate was asked: live as it is, like one driven here
+        // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
+        if (this.driving.has(s.id)) return true;
+        // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
-        if (!now) return;
+        if (!now) return false;
         if (now.lastEvent) await this.deliver(s.id, now.lastEvent, now.seq);
-        if (now.status === "done") return;
+        if (now.status === "done") return false;
         // A call cut by the restart is recorded as such either way: it never runs again by itself.
         if (now.inFlight) await this.answerCut(s.id, now.items, now.inFlight);
-        if (paused) return;
+        if (paused) return false;
         live.push(s.id);
+        return false;
       });
-      if (s.status === "running" && !paused) this.kick(s.id);
+      if (woken) live.push(s.id);
+      else if (s.status === "running" && !paused) this.kick(s.id);
     }
     return live;
   }
