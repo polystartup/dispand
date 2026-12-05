@@ -47,7 +47,8 @@ function sites(source: string): string[] {
       : [...statement.matchAll(/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(\s*(\w+)\b/g)].map((t) => table(t[1]!));
     const tables = named.filter((t): t is string => !!t && CLASS.includes(t));
     if (tables.length) for (const t of tables) found.push(`lock ${t} ${mode}${skip}`);
-    else if (!/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
+    // A lock that names no table of its own: a builder locked later, or a write's subquery.
+    else if (!of && !/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
   }
   // The order's helpers, where they are called: a path routed through them that stops calling them fails here too.
   for (const m of code.matchAll(/(?<!function )\b(lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
@@ -87,10 +88,9 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  * lock or write of another table (`?`: a builder locked later, a table chosen at run time).
  */
 const LISTED: Record<string, string[]> = {
-  // Its run after `Engine.answer`'s `lockRun` (`lockAsker`), and that run's own row.
+  // A question and its one run (`write`): after `Engine.answer`'s `lockRun` (`lockAsker`) for a Job's
+  // question; for a checkpoint's, which it then refuses, the question first. Then that run's own row.
   "agents/remember.ts": ["lock runs update", "update runs", "update runs"],
-  // Another table: a question's offer.
-  "agents/tool-ask.ts": ["lock ? update"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
   // The helpers' calls: a decline (runs, then fires), an agent's deletion (its triggers and any
@@ -122,7 +122,7 @@ const LISTED: Record<string, string[]> = {
     "update runs",
     "update triggers",
   ],
-  // Its trigger never waited on (`skipLocked`), then its own item, which no other path holds while it is started.
+  // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
   // The tick: claims that never wait (`skipLocked`) and writes of the triggers, items and fires they
   // hold; a poll's record reads its one trigger first. Left out: `fireEvent`'s trigger lock, which
@@ -159,17 +159,18 @@ const LISTED: Record<string, string[]> = {
   "platform/rights.ts": ["lock runs update", "update runs"],
   // Another table: a plugin's row.
   "plugins/common.ts": ["lock ? update"],
-  // Another table: a plugin's conflict.
+  // Another table: a skill package (`fileNow`).
   "plugins/resolve.ts": ["lock ? update"],
   // A removal's triggers through `lockTriggers` (`lockElements`), then the triggers it keeps or deletes
   // (an agent's deletion, then `deleteTriggers`, re-take them), then the plugin's own row.
   "plugins/uninstall-procedures.ts": ["delete plugins", "lockTriggers", "update triggers", "update triggers"],
-  // A plugin's row, then its quiet trigger elements through `lockTriggers` before their upstream
-  // writes; the other elements are written one at a time, each in a transaction of its own.
+  // A skill package (`skillPlan`), then the quiet trigger elements through `lockTriggers` before their
+  // upstream writes; the other elements are written one at a time, each in a transaction of its own.
   "plugins/update-procedures.ts": ["lock ? update", "lockTriggers", "update ?", "update ?", "update ?"],
   // Let go on: its runs through `lockRuns` first.
   "questions/procedures.ts": ["lockRuns", "update runs"],
-  // Retention: rows it never waited on (`skipLocked`).
+  // Retention: runs it never waited on (`skipLocked`); their delete then clears the fires and items
+  // that name them, rows of runs no other path holds once they have ended.
   "retention/records.ts": ["delete runs", "lock runs update skip locked"],
   "retention/runs.ts": ["lock runs no key update skip locked", "update runs"],
   "retention/triggers.ts": ["lock pollItems update skip locked", "update pollItems"],
@@ -190,7 +191,7 @@ const LISTED: Record<string, string[]> = {
   "spending/scopes.ts": ["lock ? update"],
   // A limit's change reads its one trigger first.
   "spending/settings.ts": ["lock triggers share"],
-  // A drop: items and fires it never waited on (`skipLocked`). `markWaiting` (`? update`): the fires
+  // A drop: items and fires it never waited on (`skipLocked`, in the writes' subqueries). `markWaiting` (`? update`): the fires
   // of a trigger the tick holds (`Scheduler.room`). Left out: across triggers in one tick, those
   // fires against a decline's (the tick would need to lock every fire it flips up front).
   "spending/waits.ts": ["lock ? update skip locked", "lock ? update skip locked", "update ?", "update ?", "update eventFires", "update pollItems"],
