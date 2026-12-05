@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { agents, audit, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
+import { agents, audit, events, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
@@ -211,6 +211,14 @@ test.skipIf(!onPostgres)("a purge and a tick's claim that deadlock both go on: w
   expect(await people()).not.toContain("sam");
   await purgeArchivedPeople(owner, new Date(now));
   expect(await people()).toEqual([]);
+  // The row's event fires, now or at the next claim.
+  await scheduler.claim();
+  expect(
+    await db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.tableId, clients.id), isNull(events.processedAt))),
+  ).toEqual([]);
 });
 
 test("a person whose purge deadlocks waits for the next night while the others go; any other failure stops the purge", async () => {
@@ -235,8 +243,10 @@ test("a person whose purge deadlocks waits for the next night while the others g
         .from(user)
         .where(inArray(user.id, ["pat", "sam"]))
     ).length;
-  const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+  // As Drizzle throws it: the database's error, with its SQLSTATE, as the cause.
+  const deadlock = new Error("Failed query", { cause: Object.assign(new Error("deadlock detected"), { code: "40P01" }) });
   const execute = vi.spyOn(db, "execute");
+  onTestFinished(() => execute.mockRestore());
   // Whoever goes first deadlocks: the other is purged after it, the same night.
   execute.mockRejectedValueOnce(deadlock);
   expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
