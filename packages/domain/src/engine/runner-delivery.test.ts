@@ -1,7 +1,7 @@
 import { messages } from "../db/schema.ts";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { startedJob, waitFor } from "./test-support-runner.ts";
+import { startedJob, waitFor } from "../runners/test-support-runner.ts";
 
 // A session's inputs reach its runner over a real WebSocket, as the hub and the engine send them.
 

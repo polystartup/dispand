@@ -10,9 +10,9 @@ import { expect, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
 import { questions, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { pair } from "../runners/pairing.ts";
-import { launchedStep, ownerContext, pendingQuestion } from "../runners/test-support.ts";
-import { upgradeRunner } from "../runners/upgrade.ts";
+import { pair } from "./pairing.ts";
+import { launchedStep, ownerContext, pendingQuestion } from "./test-support.ts";
+import { upgradeRunner } from "./upgrade.ts";
 
 /** A frame that goes to a session: its start, a chat message, an answer. */
 export type SessionFrame = Extract<ServerToRunner, { type: "session.start" | "session.send" | "session.answer" }>;
