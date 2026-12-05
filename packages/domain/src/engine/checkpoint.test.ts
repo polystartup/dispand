@@ -6,6 +6,8 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, eventFires, events, harnesses, questions, roots, runs, stepRuns, workspaceSettings } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
+import { settled, waitingSessions } from "../db/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { INTERACTION, JOB } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
@@ -327,6 +329,56 @@ test("declining stops the root's Jobs, processes its held events, closes its def
   await engine2.reconcile(s.runnerId, []);
   expect(s.adapter.all).toBe(before);
   expect(restarted.all).toBe(0);
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("declining a checkpoint while a trigger of its root is deleted never deadlocks: both take runs before fires", async () => {
+  const s = await setup(3);
+  // A third agent, one Job an hour: its Job of the root runs while its next fire waits, deferred.
+  const watcher = await call(router.agents.create, { name: "Watcher", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  const slow = await s.watch(watcher.id, { rateCap: 1 });
+  await s.personWrites();
+  expect(await s.scheduler.tick()).toHaveLength(3);
+  const clerkJob = (await s.context.db.select().from(runs).where(eq(runs.triggerId, s.clerkTrigger.id)))[0]!;
+  await s.jobsWrite([clerkJob.id]);
+  await s.engine.answer((await s.pendingApproval())[0]!.id, approve, by(s));
+  const next = await s.scheduler.tick();
+  await s.jobsWrite(next);
+  const late = await s.scheduler.tick();
+  await pauseBy(s, late[0]!);
+  const [asked] = await s.pendingApproval();
+  const [slowJob] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, slow.id));
+  expect((await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, slow.id))).map((f) => f.status)).toContain("deferred");
+  // The order that deadlocked: the deletion, held on the Watcher's Job, waits for it; the decline,
+  // which closed the deferred fire first, waits for it too; once it is let go, the deletion's
+  // foreign key would wait for the fire, held by the decline.
+  const wait = { timeout: 10_000 };
+  let held!: () => void;
+  let release!: () => void;
+  const locked = new Promise<void>((resolve) => (held = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const holder = s.context.db.transaction(async (tx) => {
+    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, slowJob!.id)).for("no key update");
+    held();
+    await gate;
+  });
+  await locked;
+  let results: unknown[];
+  try {
+    const removed = settled(call(router.triggers.delete, { id: slow.id }, { context: s.context }));
+    await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(1), wait);
+    const declined = settled(s.engine.answer(asked!.id, decline, by(s)));
+    await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(2), wait);
+    release();
+    results = await Promise.all([removed, declined]);
+  } finally {
+    release();
+    await holder;
+  }
+  expect(results).toEqual([null, null]);
+  expect(await s.rootOf(clerkJob.id)).toMatchObject({ state: "stopped" });
+  expect((await s.context.db.select().from(runs).where(eq(runs.id, slowJob!.id)))[0]).toMatchObject({ status: "failed", error: STOPPED });
+  expect(await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, slow.id))).toEqual([]);
 });
 
 test("a chat counts: its start is a root, and each message of the owner one of its own, asked in the chat", async () => {

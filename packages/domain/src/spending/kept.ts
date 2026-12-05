@@ -1,6 +1,7 @@
-import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
-import { runs, spendingLimits, triggers } from "../db/schema.ts";
+import { eventFires, pollItems, runs, spendingLimits, triggers } from "../db/schema.ts";
+import { lockFires, lockRuns, lockTriggers } from "../engine/step-rows.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 
@@ -9,21 +10,16 @@ import { lockedZone, periodOf } from "./periods.ts";
 
 /**
  * Deletes triggers `ids` of `workspaceId` in `tx`, then keeps their limits (`keepTriggerLimits`).
- * Their rows first, as an agent's deletion and the scheduler take them, then every run made from
- * them in the order the engine locks runs (`Engine.lockRuns`: by depth in their chain of consults,
- * then by id), so the delete's foreign key, which clears their runs' trigger in table order, only
- * meets runs already held: a stop or an answer locking some of them waits instead of deadlocking.
+ * Their rows, every run made from them and their fires first, in the order every path that locks
+ * several takes them (`lockTriggers` in `engine/step-rows.ts`), so the delete's foreign keys, which
+ * clear their runs' trigger and drop their fires in table order, only meet rows already held: a
+ * stop, an answer or a checkpoint's decline locking some of them waits instead of deadlocking.
  */
 export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.id, ids)).orderBy(triggers.id).for("update");
-  await tx
-    .select({ id: runs.id })
-    .from(runs)
-    .where(inArray(runs.triggerId, ids))
-    // Ids compared byte by byte (`collate "C"`), as the engine compares them, whatever the database's collation.
-    .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, sql`${runs.id} collate "C"`)
-    .for("no key update");
+  await lockTriggers(tx, inArray(triggers.id, ids));
+  await lockRuns(tx, [], inArray(runs.triggerId, ids));
+  await lockFires(tx, { items: inArray(pollItems.triggerId, ids), fires: inArray(eventFires.triggerId, ids) }, "update");
   const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: triggers.name });
   await keepTriggerLimits(tx, workspaceId, gone);
 }

@@ -39,6 +39,7 @@ import {
   harnesses,
   runners,
   messages,
+  pollItems,
   questions,
   roots,
   runs,
@@ -126,8 +127,11 @@ import {
   deliveredTranscript,
   expectRunLocked,
   lockRoot,
+  lockFires,
   lockRootOf,
   lockRun,
+  lockRuns,
+  lockTriggers,
   openIteration,
   pushStep,
   release,
@@ -1895,7 +1899,7 @@ export class Engine {
       .select({ id: questions.consultRunId })
       .from(questions)
       .where(and(where, eq(questions.status, "pending"), isNull(questions.rootId)));
-    const going = await this.lockRuns(
+    const going = await lockRuns(
       tx,
       consulted.flatMap((q) => (q.id ? [q.id] : [])),
     );
@@ -1960,7 +1964,7 @@ export class Engine {
     // The askers and the runs consulted for them (`lockRuns`), then the consults: the order a consulted run's end takes them in (`answerConsult`).
     const pending = ended.flatMap(({ q }) => (q.status === "pending" ? [q] : []));
     const going = new Set(
-      await this.lockRuns(
+      await lockRuns(
         tx,
         pending.flatMap((q) => [q.runId, ...(q.consultRunId ? [q.consultRunId] : [])]),
       ),
@@ -1991,11 +1995,16 @@ export class Engine {
    * go with them, and each consult in flight that loses its entry ends with the reason
    * (`endConsults`). What it returns goes once `tx` commits (`settled`).
    */
-  async deleteAgents(tx: Tx, workspaceId: string, agentIds: string[]): Promise<Out[]> {
+  async deleteAgents(tx: Tx, workspaceId: string, agentIds: string[], alsoTriggers: string[] = []): Promise<Out[]> {
     if (agentIds.length === 0) return [];
     // First, as for any change of an agent's consults: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, workspaceId);
-    const theirTriggers = await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)).for("update");
+    // Their triggers, and `alsoTriggers` (another agent's, deleted in the same transaction: `deleteTriggers`), in one
+    // sorted pass, then the agents, then every run of both in one sorted pass, then their fires, which the deletions
+    // cascade over (`lockTriggers`): a stop or a decline locking some of them waits instead of deadlocking.
+    const also = alsoTriggers.length ? alsoTriggers : undefined;
+    const locked = await lockTriggers(tx, or(inArray(triggers.agentId, agentIds), also && inArray(triggers.id, also)));
+    const theirTriggers = locked.filter((t) => agentIds.includes(t.agentId));
     const deleted = await tx
       .select({ id: agents.id, name: agents.name })
       .from(agents)
@@ -2004,7 +2013,7 @@ export class Engine {
     const ids = deleted.map((a) => a.id);
     if (ids.length === 0) return [];
     const out: Out[] = [];
-    const going = await this.lockRuns(
+    const going = await lockRuns(
       tx,
       (
         await tx
@@ -2012,7 +2021,12 @@ export class Engine {
           .from(runs)
           .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
       ).map((r) => r.id),
+      or(inArray(runs.agentId, ids), also && inArray(runs.triggerId, also)),
     );
+    if (locked.length) {
+      const lockedIds = locked.map((t) => t.id);
+      await lockFires(tx, { items: inArray(pollItems.triggerId, lockedIds), fires: inArray(eventFires.triggerId, lockedIds) }, "update");
+    }
     for (const id of going) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     for (const a of deleted) await tx.update(runs).set({ agentName: a.name }).where(eq(runs.agentId, a.id));
     // Their Jobs stay, their link cleared (`runs.agent_id` sets null). Their budgets go: theirs with
@@ -2055,7 +2069,7 @@ export class Engine {
    */
   async stopRuns(tx: Tx, runIds: string[], still: (locked: string[]) => Promise<string[]>): Promise<{ stopped: string[]; out: Out[] }> {
     const out: Out[] = [];
-    const locked = await this.lockRuns(tx, runIds);
+    const locked = await lockRuns(tx, runIds);
     const stopped = locked.length ? await still(locked) : [];
     for (const id of stopped) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     return { stopped, out };
@@ -2118,16 +2132,12 @@ export class Engine {
     await pausedGauge(tx);
     const now = new Date();
     const held = tx.select({ id: events.id }).from(events).where(eq(events.rootId, rootId));
-    await tx
-      .update(eventFires)
-      .set({ status: "stopped", message: ROOT_STOPPED })
-      .where(and(eq(eventFires.status, "deferred"), inArray(eventFires.eventId, held)));
     const dropped = await tx
       .update(events)
       .set({ processedAt: now })
       .where(and(eq(events.rootId, rootId), isNull(events.processedAt)))
       .returning({ id: events.id });
-    const going = await this.lockRuns(
+    const going = await lockRuns(
       tx,
       (
         await tx
@@ -2136,6 +2146,10 @@ export class Engine {
           .where(and(eq(runs.rootId, rootId), inArray(runs.status, ACTIVE_RUN)))
       ).map((r) => r.id),
     );
+    // Its deferred fires after its runs, as a trigger's deletion takes them (`lockFires`).
+    const deferred = and(eq(eventFires.status, "deferred"), inArray(eventFires.eventId, held));
+    await lockFires(tx, { fires: deferred }, "no key update");
+    await tx.update(eventFires).set({ status: "stopped", message: ROOT_STOPPED }).where(deferred);
     await audited({ events: dropped.length, jobs: going.length });
     const outs = new Map<string, Out[]>();
     const sessions: StepRow[] = [];
@@ -2385,10 +2399,12 @@ export class Engine {
       // Schedules a budget held come due at once: each fires for its latest time, or waits on as it did (`Scheduler.claim`).
       const now = new Date();
       const ofWorkspace = this.db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
-      await this.db
-        .update(triggers)
-        .set({ nextFireAt: now })
-        .where(and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace)));
+      const due = and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace));
+      // Several triggers, so locked by id first (`lockTriggers`), as every path that locks several takes them.
+      await this.db.transaction(async (tx) => {
+        await lockTriggers(tx, due, "no key update");
+        await tx.update(triggers).set({ nextFireAt: now }).where(due);
+      });
       // The items of the budgets raised or removed close first, so what they still hold is told reached again (`spending/items.ts`).
       if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
       await this.releaseBudgets(workspaceId, why);
@@ -4782,26 +4798,6 @@ export class Engine {
     await this.expire(tx, eq(questions.stepRunId, step.id), out);
     await this.syncWaiting(tx, step.id, step.runId, out);
     return true;
-  }
-
-  /**
-   * Locks these runs and their askers (`lockRun`) in the one order every path that locks several
-   * takes: by depth in their chain of consults (an asker before the Job it consulted, as `lockRun`
-   * takes them), then by id. Returns those of `runIds` still going.
-   */
-  private async lockRuns(tx: Tx, runIds: string[]): Promise<string[]> {
-    const depth = new Map<string, number>();
-    for (let next = [...new Set(runIds)]; next.length;) {
-      const rows = await tx.select({ id: runs.id, cause: runs.cause }).from(runs).where(inArray(runs.id, next));
-      for (const r of rows) depth.set(r.id, r.cause?.depth ?? 0);
-      next = rows.flatMap((r) => (r.cause?.kind === "consult" && !depth.has(r.cause.jobId) ? [r.cause.jobId] : []));
-    }
-    const going: string[] = [];
-    for (const [id] of [...depth].sort(([a, x], [b, y]) => x - y || (a < b ? -1 : a > b ? 1 : 0))) {
-      const run = await lockRun(tx, id);
-      if (run && runIds.includes(id) && ACTIVE_RUN.includes(run.status)) going.push(id);
-    }
-    return going;
   }
 
   /** `work` in a transaction that locks the run first (`lockRun`); nothing to do once the run is gone. */

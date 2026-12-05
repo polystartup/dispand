@@ -16,6 +16,7 @@ import {
 import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
+import { lockTriggers } from "../engine/step-rows.ts";
 import { type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
@@ -35,8 +36,8 @@ export async function lockElements(tx: Tx, workspaceId: string, pluginId: string
   // The consult lock first, as an agent's edit and its deletion take it before the agent's row.
   await lockConsults(tx, workspaceId);
   await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
-  // Triggers before their agents, as a Job's start takes them.
-  await tx.select({ id: triggersTable.id }).from(triggersTable).where(eq(triggersTable.pluginId, pluginId)).for("update");
+  // Triggers before their agents, as a Job's start takes them, by id (`lockTriggers`).
+  await lockTriggers(tx, eq(triggersTable.pluginId, pluginId));
   await tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.pluginId, pluginId)).for("update");
   await tx.select({ id: skillPackages.id }).from(skillPackages).where(eq(skillPackages.pluginId, pluginId)).for("update");
   await tx.select({ id: toolsTable.id }).from(toolsTable).where(eq(toolsTable.pluginId, pluginId)).for("update");
@@ -90,7 +91,8 @@ export async function removeElements(
   const agentTriggers = agentIds.length ? await tx.select({ id: triggersTable.id }).from(triggersTable).where(inArray(triggersTable.agentId, agentIds)) : [];
   await forgetConflicts(tx, [...elements.map((e) => e.id), ...agentTriggers.map((t) => t.id)]);
   // Agents first, so what still uses a skill or a tool afterwards is what stays.
-  const out = await engine.deleteAgents(tx, row.workspaceId, of("agent", false));
+  // The dropped triggers of agents that stay too, so every run of both is locked in one sorted pass.
+  const out = await engine.deleteAgents(tx, row.workspaceId, of("agent", false), of("trigger", false));
   for (const id of of("agent", true)) {
     await tx.update(agentsTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agentsTable.id, id));
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));

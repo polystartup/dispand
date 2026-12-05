@@ -14,6 +14,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
+import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
 import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
@@ -460,16 +461,11 @@ const letGoOn = managerProcedure
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
-      // Its Jobs' runs that still go first, in the order the engine locks runs (`Engine.lockRuns`: by depth in their chain of
-      // consults, then by id), then the budget time zone's lock, shared: runs, the zone, then spending rows, the order every
-      // spending path takes them (`spending/reservations.ts`). A limit's change takes the zone exclusively, so none commits between
-      // this read and this write. Only runs the caller may read: another person's private work is never locked from here.
-      await tx
-        .select({ id: runs.id })
-        .from(runs)
-        .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), activeRun, readable))
-        .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, sql`${runs.id} collate "C"`)
-        .for("no key update");
+      // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker: another person's
+      // private work is never locked from here, as only runs the caller may read are), then the budget time zone's lock,
+      // shared: runs, the zone, then spending rows, the order every spending path takes them (`spending/reservations.ts`).
+      // A limit's change takes the zone exclusively, so none commits between this read and this write.
+      await lockRuns(tx, [], and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), activeRun, readable));
       await lockedZone(tx, workspaceId);
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
       // never lowers a limit raised since it was shown.

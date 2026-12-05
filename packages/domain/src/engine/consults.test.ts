@@ -5,8 +5,8 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { agentConsults, audit, agents, events, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
 import { takeApproval } from "../platform/approvals.ts";
 import { message, rendered, storedSentence } from "../messages/index.ts";
-import type { Db } from "../db/client.ts";
 import { router } from "../rpc/router.ts";
+import { settled, waitingSessions } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { runnerWithClis, asCli, ownerContext, inDataBlock, untagged } from "../runners/test-support.ts";
 import { INTERACTION } from "../triggers/model.ts";
@@ -702,14 +702,6 @@ test("a decline at a checkpoint stops the chain below, and an asker in another r
   expect(await s.answered(chatSession)).toEqual([{ kind: "consult", outcome: "failed", text: CONSULTED_STOPPED_AT_CHECKPOINT }]);
 });
 
-/** The other sessions of this database waiting for a lock. */
-async function waitingSessions(db: Db): Promise<number> {
-  const { rows } = (await db.execute(
-    sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock'`,
-  )) as unknown as { rows: { n: number }[] };
-  return rows[0]!.n;
-}
-
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
 test.skipIf(!onPostgres)("stopping a chat that moved to a new root, while the Job it consulted asks a consult of its own, never deadlocks", async () => {
   const s = await setup();
@@ -747,16 +739,11 @@ test.skipIf(!onPostgres)("stopping a chat that moved to a new root, while the Jo
     await gate;
   });
   await locked;
-  const settle = (p: Promise<unknown>) =>
-    p.then(
-      () => null,
-      (reason: unknown) => reason,
-    );
   let results: unknown[];
   try {
-    const stop = settle(s.engine().stopRun(chatRun));
+    const stop = settled(s.engine().stopRun(chatRun));
     await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(1), wait);
-    const nested = settle(s.consult(expertSession, s.third.id));
+    const nested = settled(s.consult(expertSession, s.third.id));
     await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(2), wait);
     release();
     results = await Promise.all([stop, nested]);
