@@ -2027,15 +2027,28 @@ export class Engine {
     const ids = deleted.map((a) => a.id);
     if (ids.length === 0) return [];
     const out: Out[] = [];
-    const going = await lockRuns(
-      tx,
-      (
-        await tx
-          .select({ id: runs.id })
-          .from(runs)
-          .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
-      ).map((r) => r.id),
-      or(inArray(runs.agentId, ids), also && inArray(runs.triggerId, also)),
+    const active = (
+      await tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
+    ).map((r) => r.id);
+    // The runs of their pending consults too (the askers of consults to them, and the Jobs consulted for theirs), which
+    // `endConsults` locks once they are gone: in the same sorted pass, before the fires. The consult lock keeps them as read.
+    const theirs = tx.select({ id: runs.id }).from(runs).where(inArray(runs.agentId, ids));
+    const consults = await tx
+      .select({ asker: questions.runId, consulted: questions.consultRunId })
+      .from(questions)
+      .where(
+        and(
+          eq(questions.kind, "consult"),
+          eq(questions.status, "pending"),
+          or(inArray(questions.runId, theirs), inArray(sql`${questions.payload}->>'agentId'`, ids)),
+        ),
+      );
+    const consultRuns = consults.flatMap((c) => [c.asker, c.consulted].filter((id): id is string => !!id));
+    const going = (await lockRuns(tx, [...active, ...consultRuns], or(inArray(runs.agentId, ids), also && inArray(runs.triggerId, also)))).filter((id) =>
+      active.includes(id),
     );
     if (locked.length) {
       const lockedIds = locked.map((t) => t.id);
