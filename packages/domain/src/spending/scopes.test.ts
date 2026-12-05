@@ -209,17 +209,18 @@ test("scopes › a Stem's pause writes no person, Job or amount in the workspace
   // $0.10 spent of Stem's $0.05 a day: its next call is held, by Stem's budget.
   await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "stem", id: context.ownerId, period: "day" }));
   expect(model.inputs).toHaveLength(1);
-  // The budget is told reached once the hold commits.
-  await engine.idle();
-  const rows = await engine.db
-    .select({ action: audit.action, ownerId: audit.ownerId, actor: audit.actor, jobId: audit.jobId, details: audit.details })
-    .from(audit)
-    .where(and(eq(audit.workspaceId, context.workspaceId)))
-    .orderBy(audit.action);
-  expect(rows.filter((r) => r.action === "job.paused" || r.action === "budget.reached")).toEqual([
-    { action: "budget.reached", ownerId: null, actor: { type: "stem" }, jobId: null, details: { scope: "stem", period: "day", jobs: 1 } },
-    { action: "job.paused", ownerId: null, actor: { type: "stem" }, jobId: null, details: { reason: "budget", scope: "stem" } },
-  ]);
+  // The budget is told reached once the hold commits, in a transaction of its own, from the cloud turn, which `idle()` doesn't follow.
+  await vi.waitFor(async () => {
+    const rows = await engine.db
+      .select({ action: audit.action, ownerId: audit.ownerId, actor: audit.actor, jobId: audit.jobId, details: audit.details })
+      .from(audit)
+      .where(and(eq(audit.workspaceId, context.workspaceId)))
+      .orderBy(audit.action);
+    expect(rows.filter((r) => r.action === "job.paused" || r.action === "budget.reached")).toEqual([
+      { action: "budget.reached", ownerId: null, actor: { type: "stem" }, jobId: null, details: { scope: "stem", period: "day", jobs: 1 } },
+      { action: "job.paused", ownerId: null, actor: { type: "stem" }, jobId: null, details: { reason: "budget", scope: "stem" } },
+    ]);
+  });
 
   await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 10_000 }, { context: withEngine });
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
@@ -301,10 +302,13 @@ test("scopes › a step held by two budgets is told reached by the one its mark 
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
   // Its call's worst case passes both $0.01: the workspace's holds it first, in lock order.
   await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.by?.scope).toBe("workspace"));
+  // Told reached once the hold commits, in a transaction of its own, from the cloud turn, which `idle()` doesn't follow.
+  await vi.waitFor(async () =>
+    expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
+      "workspace",
+    ]),
+  );
   await engine.idle();
-  expect((await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.reached"))).map((r) => r.details.scope)).toEqual([
-    "workspace",
-  ]);
   // Swept again, its mark already says what holds it: nothing changes, nothing more is told.
   await engine.releaseBudgets(context.workspaceId);
   await engine.idle();
