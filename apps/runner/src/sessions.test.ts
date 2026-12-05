@@ -198,7 +198,9 @@ test("a revoked runner ends every live session and stops its CLI instead of keep
   await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(1));
 
   sessions.disconnected();
-  expect(sessions.ids()).toEqual(["ses_1"]);
+  // A plain loss stops nothing: no error, its CLI still running (both happen at once on a stop).
+  expect(events.some(([, e]) => e.type === "error")).toBe(false);
+  expect(calls[0]!.abortController!.signal.aborted).toBe(false);
   sessions.disconnected(true);
   await waitFor(() => expect(sessions.ids()).toEqual([]));
   expect(events).toContainEqual(["ses_1", { type: "error", message: RUNNER_REVOKED }]);
