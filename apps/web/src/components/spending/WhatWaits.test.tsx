@@ -252,6 +252,8 @@ test("What waits › a navigation elsewhere closes it as it starts, or as it end
   emit("onBeforeNavigate");
   act(() => next.focus());
   await vi.waitFor(() => expect(sheet()).toBeNull());
+  // Radix gives the focus back on a timer once the sheet is gone: let it run.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   expect(next).toBe(document.activeElement);
   next.remove();
 });
