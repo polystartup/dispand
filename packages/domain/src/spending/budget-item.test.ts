@@ -25,7 +25,7 @@ import { closeRelieved, toldOf, topUp } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import type { Applying } from "./scopes.ts";
-import { WAITING_FOR_BUDGET } from "./waits.ts";
+import { waitingAt } from "./waits.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -291,7 +291,8 @@ test("the item's counts leave out another person's Assistant chats and its trigg
     content: "{}",
     firstSeen: new Date(),
     status: "deferred",
-    message: WAITING_FOR_BUDGET,
+    heldBy: { scope: "workspace", period: "month" },
+    message: waitingAt({ scope: "workspace", period: "month" }),
   });
   await reach(context, workspaceBudget(1000));
   const [item] = await notices(context);

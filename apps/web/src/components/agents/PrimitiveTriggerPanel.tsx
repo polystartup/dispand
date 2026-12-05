@@ -34,14 +34,12 @@ export function PrimitiveTriggerPanel({
   config,
   rateCap,
   events,
-  budgetWait = null,
   onChange,
   onRateCap,
 }: {
   config: ChangeConfig;
   rateCap: number;
   events: EventFire[];
-  /** What a change waiting for a budget says, naming whose (`useBudgetWait`). */ budgetWait?: string | null;
   onChange: (config: ChangeConfig) => void;
   onRateCap: (cap: number) => void;
 }) {
@@ -136,7 +134,7 @@ export function PrimitiveTriggerPanel({
                 <span className="text-muted">{when(f.at)}</span>
                 <span className={f.status === "refused" || f.status === "out-of-scope" || f.status === "stopped" ? "text-danger" : undefined}>
                   {f.status === "deferred" && waitsForBudget(f.message) ? (
-                    (budgetWait ?? stored(f.message))
+                    stored(f.message)
                   ) : f.status === "started" && f.runId ? (
                     <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a>
                   ) : f.status === "stopped" && droppedAtBudget(f.message) ? (

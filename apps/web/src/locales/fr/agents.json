@@ -424,11 +424,5 @@
     "agentLimit": "Limite de l’agent ({{amount}})",
     "lowered_day": "{{name}} a dépensé {{spent}} aujourd’hui. À {{limit}}, son travail est mis en pause jusqu’à minuit.",
     "lowered_month": "{{name}} a dépensé {{spent}} ce mois-ci. À {{limit}}, son travail est mis en pause jusqu’au {{date}}."
-  },
-  "fires": {
-    "waitingTrigger": "En attente : ce déclencheur a atteint son budget",
-    "waitingAgent": "En attente : {{agent}} a atteint son budget",
-    "waitingWorkspace": "En attente : cet espace de travail a atteint son budget",
-    "waitingStem": "En attente : votre Stem a atteint son budget"
   }
 }
