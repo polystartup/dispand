@@ -885,8 +885,15 @@ export class Engine {
     for (const step of sessions) {
       // A Tool step's call under way is cut: it must not act after the stop.
       this.toolCalls.get(step.id)?.abort();
-      if (step.sessionId && step.runnerId && ACTIVE_STEP.includes(step.status)) this.stopSession(step.sessionId, step.runnerId);
+      if (ACTIVE_STEP.includes(step.status)) this.stopSessionsOf(step);
     }
+  }
+
+  /** Tells a step's session to end, and the one it was replacing if that one is still owed its end. */
+  private stopSessionsOf(step: StepRow) {
+    if (!step.runnerId) return;
+    if (step.sessionId) this.stopSession(step.sessionId, step.runnerId);
+    if (step.resumeAfterSession && !step.resumeAfterSession.ended) this.stopSession(step.resumeAfterSession.sessionId, step.runnerId);
   }
 
   /** Tells the harness to end a session, without waiting for it. */
@@ -2639,10 +2646,32 @@ export class Engine {
   }
 
   /**
+   * What the process driving a cloud session runs for an interrupt or a stop that another process's
+   * gate refused and carried here (`PlaceGate.carry`): the session's own entry, alone. The caller
+   * did the rest (the interrupt's Audit row and its turn's withdrawal, the stop's step rows), so
+   * nothing here writes them again. Public Dispand never calls it: one process drives every session.
+   */
+  readonly carried = {
+    interrupt: async (sessionId: string, turnId: string): Promise<InterruptOutcome> => {
+      spanEvent("engine.carried", { "dispand.carried.kind": "interrupt", "dispand.session.id": sessionId, "dispand.turn.id": turnId });
+      try {
+        return (await this.adapter.interrupt?.(sessionId, turnId)) ?? "failed";
+      } catch {
+        return "failed";
+      }
+    },
+    stop: (sessionId: string): Promise<boolean> => {
+      spanEvent("engine.carried", { "dispand.carried.kind": "stop", "dispand.session.id": sessionId });
+      return this.adapter.stop(sessionId, CLOUD_SOURCE);
+    },
+  };
+
+  /**
    * Does for one step, from its rows, what `reconcile` does for a session that is live, for a
    * process that holds the step's place and learns it may owe the step work (written by another
-   * process, whose gate refused to send it): a step no longer active has its session told to end
-   * and its Tool call cut; a slot handed for work, or held work whose root goes on, is handed over
+   * process, whose gate refused to send it): a step that failed or was stopped has its session, and
+   * one it was replacing, told to end and its Tool call cut (one that succeeded ends its session
+   * itself); a slot handed for work, or held work whose root goes on, is handed over
    * or woken; a start never written, on a slot, is sent; a started session holding a slot gets its
    * permissions narrowed and its undelivered answers and chat messages. Each goes under the
    * engine's own guards (start claims, delivery claims), so a row is sent once however often this
@@ -2654,7 +2683,8 @@ export class Engine {
     spanEvent("engine.deliver", { "dispand.step.id": step.id, "dispand.run.id": step.runId });
     if (!OPEN_STEP.includes(step.status)) {
       this.toolCalls.get(step.id)?.abort();
-      if (step.sessionId && step.runnerId) this.stopSession(step.sessionId, step.runnerId);
+      // A step that succeeded ends its session itself: a stop now would cut its last turn, and its usage.
+      if (step.status !== "succeeded") this.stopSessionsOf(step);
       return;
     }
     // A started session's permissions first, as a reconcile narrows every live one: whatever it does next, it does under them.
