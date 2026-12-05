@@ -199,6 +199,12 @@ export class Sessions {
   private stopMessage = "";
   /** Each grant's relay and session, until that session has ended. */
   private readonly grants = new Map<string, { relay: GrantRelay; sessionId: string; runKey: string; worker?: Worker; retire: () => void }>();
+  /**
+   * Sessions whose tool grants may be outdated: each live or starting one when the connection to
+   * Dispand is lost (`disconnected`), until the reconnect's catch-up sends its grants again
+   * (`session.permissions`). Its tool calls are refused meanwhile (`ToolPolicyOptions.current`).
+   */
+  private readonly unconfirmed = new Set<string>();
   /** Grants that ended here, so a start that carries one again (or still prepares) never runs on it. */
   private readonly endedGrants = new Set<string>();
   /** Sessions between turns (after `turn-end`): a grant that ends there retires the worker, which is no failure. */
@@ -258,6 +264,14 @@ export class Sessions {
       session.stop(GRANT_ENDED);
     }
     void held.worker?.remove().catch(() => undefined);
+  }
+
+  /**
+   * The connection to Dispand is lost: what each session starting or live may call was granted
+   * before, and may have been taken away since. Its tool calls wait for its grants again.
+   */
+  disconnected(): void {
+    for (const id of [...this.live.keys(), ...this.starting.keys()]) this.unconfirmed.add(id);
   }
 
   /** The live sessions. */
@@ -333,6 +347,7 @@ export class Sessions {
           ref.unasked = (ref.unasked ?? []).filter((action) => current.unasked.includes(action) && !denied.includes(action));
           return true;
         });
+        this.unconfirmed.delete(msg.sessionId);
         return Promise.resolve();
       }
     }
@@ -375,7 +390,10 @@ export class Sessions {
       return started.finally(() => {
         this.inFlight.delete(started);
         // A start that never went live (refused, failed, cancelled) holds the session no more.
-        if (!attempt.live) this.inputs.end(msg.start.sessionId);
+        if (!attempt.live) {
+          this.inputs.end(msg.start.sessionId);
+          this.unconfirmed.delete(msg.start.sessionId);
+        }
       });
     }
     const session = this.live.get(msg.sessionId);
@@ -403,6 +421,7 @@ export class Sessions {
     if (msg.type === "session.permissions") {
       session.narrowPermissions?.(msg.servers);
       this.bridges.get(msg.sessionId)?.(msg.servers);
+      this.unconfirmed.delete(msg.sessionId);
     } else if (msg.type === "session.send") {
       // Its files are in place before the text that names them reaches the CLI (this session's messages wait meanwhile).
       const cwd = this.folders.get(msg.sessionId);
@@ -679,6 +698,7 @@ export class Sessions {
       }
       // Where each plugin server starts: paths in its arguments are read from there by the guards.
       const serverDirs = Object.fromEntries([...launches].map(([name, launch]) => [name, launch.cwd]));
+      const permissionsCurrent = () => !this.unconfirmed.has(start.sessionId);
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
       // Ended, or past its first deadline, while it prepared: it never launches.
@@ -713,6 +733,7 @@ export class Sessions {
                   }
                 : {}),
               serverDirs,
+              permissionsCurrent,
               skillAliases: aliases,
               ...(codexMcp ? { mcp: codexMcp } : {}),
               ...jobServer,
@@ -732,6 +753,7 @@ export class Sessions {
               allowBypass: this.config.allowBypass,
               pluginRoots,
               serverDirs,
+              permissionsCurrent,
               mcpServers: claudeMcp,
               ...(sessionTools ? { sessionTools } : {}),
               usage: this.usage,
@@ -773,6 +795,7 @@ export class Sessions {
         .catch(() => undefined)
         .finally(() => {
           this.live.delete(start.sessionId);
+          this.unconfirmed.delete(start.sessionId);
           this.inputs.end(start.sessionId);
           this.bridges.delete(start.sessionId);
           this.folders.delete(start.sessionId);
