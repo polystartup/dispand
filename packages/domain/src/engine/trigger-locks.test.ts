@@ -47,8 +47,8 @@ function sites(source: string): string[] {
       : [...statement.matchAll(/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(\s*(\w+)\b/g)].map((t) => table(t[1]!));
     const tables = named.filter((t): t is string => !!t && CLASS.includes(t));
     if (tables.length) for (const t of tables) found.push(`lock ${t} ${mode}${skip}`);
-    // A lock that names no table of its own: a builder locked later, or a write's subquery.
-    else if (!of && !/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
+    // A lock whose tables it can't tell: an `of` it can't resolve, or none read before it (a builder locked later, a write's subquery).
+    else if (of ? named.some((t) => !t) : !/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
   }
   // The order's helpers, where they are called: a path routed through them that stops calling them fails here too.
   for (const m of code.matchAll(/(?<!function )\b(lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
@@ -76,6 +76,8 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
   expect(sites(head + `await tx.select().from(attachments).where(inArray(a, tx.select().from(runs))).for("update");`)).toEqual([]);
   expect(sites(head + `await tx.select().from(pollItems).for("update", { skipLocked: true });`)).toEqual(["lock pollItems update skip locked"]);
   expect(sites(head + `const [row] = await query.for("update");`)).toEqual(["lock ? update"]);
+  expect(sites(head + `const [row] = await query.for("update", { of: target });`)).toEqual(["lock ? update"]);
+  expect(sites(`import { agentSkills } from "../db/schema.ts";\nawait query.for("update", { of: [agentSkills] });`)).toEqual([]);
   expect(sites(head + `await tx\n  .update(runs).set(x);\nawait db.delete(tableOf(kind));\nhash.update(text);`)).toEqual(["delete ?", "update runs"]);
   expect(sites(head + `await lockRuns(tx, ids);\nexport async function lockRuns(tx) {}`)).toEqual(["lockRuns"]);
 });
