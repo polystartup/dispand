@@ -114,13 +114,10 @@ export const listing = (workspaceId: string, tableIds: string[]) =>
  * `MAX_AGENT_TABLES`. Those agents are locked by id first (`lockAgents`), as every path taking several does.
  */
 export async function leaveDeletedTables(tx: Tx, workspaceId: string, tableIds: string[]): Promise<void> {
-  if (!tableIds.length) return;
-  // Only those it locked: one saved meanwhile with the table may keep it, a gone table, which no list counts once
-  // it is rewritten (`ownTables`, `joinCreatedTable` keep only the tables that exist).
-  const locked = (await lockAgents(tx, listing(workspaceId, tableIds), "no key update")).map((a) => a.id);
+  if (tableIds.length) await lockAgents(tx, listing(workspaceId, tableIds), "no key update");
   for (const id of tableIds)
     await tx
       .update(agents)
       .set({ dataTables: sql`${agents.dataTables} - ${id}::text` })
-      .where(and(inArray(agents.id, locked), listing(workspaceId, [id])));
+      .where(listing(workspaceId, [id]));
 }
