@@ -1,9 +1,10 @@
-import { createFileRoute, Outlet, redirect, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useRouter, useRouterState } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { usePendingQuestionsStream } from "../components/shell/NotificationsBell.tsx";
+import { WhatWaitsHost } from "../components/spending/WhatWaits.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
 import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
@@ -76,6 +77,7 @@ function Shell() {
   const { t } = useTranslation("shell");
   const { user } = Route.useRouteContext();
   const assistant = useRouterState({ select: (state) => state.location.pathname === "/assistant" });
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   usePendingQuestionsStream();
 
@@ -111,10 +113,14 @@ function Shell() {
             <Sidebar user={user} onNavigate={() => setOpen(false)} />
           </SheetContent>
 
+          {/* Focusable for What waits, which gives it the focus when its opener went with what it changed. */}
           <main
-            className={assistant ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden md:h-dvh" : "mx-auto max-w-4xl px-5 py-8 md:px-12 md:py-14"}
+            tabIndex={-1}
+            className={`outline-none ${assistant ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden md:h-dvh" : "mx-auto max-w-4xl px-5 py-8 md:px-12 md:py-14"}`}
           >
-            <Outlet />
+            <WhatWaitsHost navigations={router}>
+              <Outlet />
+            </WhatWaitsHost>
           </main>
         </div>
       </Sheet>

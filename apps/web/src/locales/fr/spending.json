@@ -116,5 +116,52 @@
     "title": "Dans quel fuseau horaire les budgets comptent-ils ?",
     "text": "Jours et mois repartent à zéro à minuit dans ce fuseau. Celui de votre navigateur est proposé.",
     "save": "Enregistrer"
+  },
+  "waits": {
+    "see": "Voir ce qui attend",
+    "seeWorkspace": "Voir ce qui attend au budget de cet espace de travail",
+    "seeOf": "Voir ce qui attend au budget de {{name}}",
+    "about": "{{name}} : {{state}}",
+    "title": "Ce qui attend",
+    "failed": "Impossible de lire ce qui attend. Réessayez.",
+    "nothing": "Rien n’attend pour l’instant.",
+    "started": "Conversations et Jobs lancés par des personnes",
+    "jobsFrom": "Jobs de {{name}}",
+    "workflowRuns": "Exécutions de workflow",
+    "consults": "Consultations",
+    "itemsFrom": "Éléments de {{name}}",
+    "paused": "{{count}} en pause",
+    "pausedSince_day": "{{count}} en pause depuis {{time}}",
+    "pausedSince_month": "{{count}} en pause depuis le {{time}}",
+    "waiting_day": "{{list}} en attente · de {{first}} à {{last}}",
+    "waiting_month": "{{list}} en attente · du {{first}} au {{last}}",
+    "chatsTheirs": "Seule la personne d’une conversation peut l’arrêter, depuis la conversation.",
+    "ownOnly": "Vous ne pouvez arrêter que ceux que vous avez lancés.",
+    "otherJobs_one": "{{count}} autre Job",
+    "otherJobs_other": "{{count}} autres Jobs",
+    "otherItems_one": "{{count}} autre élément",
+    "otherItems_other": "{{count}} autres éléments",
+    "stop": {
+      "open": "Arrêter ces Jobs",
+      "title_one": "Arrêter {{count}} Job ?",
+      "title_other": "Arrêter {{count}} Jobs ?",
+      "body": "Ils ne reprennent pas. Leurs éléments restent traités ; les éléments en attente continuent d’attendre.",
+      "act": "Les arrêter",
+      "keep": "Les laisser en pause",
+      "done_one": "{{count}} Job arrêté.",
+      "done_other": "{{count}} Jobs arrêtés.",
+      "failed": "Impossible d’arrêter ces Jobs. Réessayez."
+    },
+    "drop": {
+      "open": "Abandonner ces éléments",
+      "title": "Abandonner {{list}} de {{name}} ?",
+      "body": "Ils ne lancent aucun Job. Les Jobs en pause le restent, et les nouveaux éléments lancent encore des Jobs dès que le budget le permet.",
+      "act": "Les abandonner",
+      "keep": "Les laisser en attente",
+      "done_one": "{{count}} élément abandonné.",
+      "done_other": "{{count}} éléments abandonnés.",
+      "doneList": "Abandon effectué : {{list}}.",
+      "failed": "Impossible d’abandonner ces éléments. Réessayez."
+    }
   }
 }

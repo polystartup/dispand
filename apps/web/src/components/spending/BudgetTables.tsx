@@ -6,6 +6,7 @@ import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { SpendAmount, useResetDate } from "./ThisMonth.tsx";
 import { cell, SpendingSection, SpendingTable } from "./Table.tsx";
+import { SeeWhatWaits, waitsSubject } from "./WhatWaits.tsx";
 
 /** This month's reads, as `spending.month` gives them. */
 export type MonthReads = Awaited<ReturnType<typeof api.spending.month>>;
@@ -26,6 +27,7 @@ function useTriggerName() {
  * The Budgets table: every budget at every scope, in its own period, with its state in words. A
  * manager's edit button, named for its subject, opens the budget where it lives: the workspace's
  * and Stem's below, an agent's and a trigger's on its agent's page. A deleted trigger's has none.
+ * A reached one, deleted trigger's too, offers "See what waits" to every reader.
  */
 export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; timeZone: string; manages: boolean }) {
   const { t } = useTranslation("spending");
@@ -94,7 +96,23 @@ export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; 
                   ? t("budgets.none")
                   : format.money.limit(row.limitMicros / MICROS_PER_CENT)}
             </td>
-            <td className={cell}>{state(row)}</td>
+            <td className={cell}>
+              {state(row)}
+              {row.scope !== "stem" && row.reached && (
+                <SeeWhatWaits
+                  manages={manages}
+                  budgets={[
+                    {
+                      subject: waitsSubject(row.scope, row.scope === "agent" ? row.agentId : row.scope === "trigger" ? row.triggerId : null),
+                      period: row.period,
+                      about: t("waits.about", { name: subject(row), state: state(row) }),
+                    },
+                  ]}
+                  label={row.scope === "workspace" ? t("waits.seeWorkspace") : t("waits.seeOf", { name: row.name })}
+                  className="mt-1 flex"
+                />
+              )}
+            </td>
             {manages && <td className={cell}>{edit(row)}</td>}
           </tr>
         ))}
