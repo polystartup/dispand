@@ -2593,8 +2593,9 @@ export class Engine {
           .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
         if (asker) await lockRootOf(tx, asker.runId);
         // The consulted agent before the asking run (`lockAgents`), as an agent's edit or deletion takes an agent before
-        // its runs: its Job is made below. Only one of the asking Job's workspace.
-        if (asking && asker) await lockAgents(tx, and(eq(agents.id, event.payload.agentId), eq(agents.workspaceId, asking.workspaceId)), "share");
+        // its runs: its Job is made below. Only one of the asking Job's workspace it may consult (`openConsult` checks again).
+        if (asking && asker && !(await consultProblem(tx, asker.runId, event.payload.agentId)))
+          await lockAgents(tx, and(eq(agents.id, event.payload.agentId), eq(agents.workspaceId, asking.workspaceId)), "share");
       }
       // The run before its step (`lockRun`). Words, which come many at a time, write only the step and its transcript.
       if (event.type !== "text") {

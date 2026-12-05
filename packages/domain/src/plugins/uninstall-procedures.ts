@@ -154,9 +154,10 @@ export async function removeElements(
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const gone = of("table", false);
   if (gone.length) {
+    // Their agents first, as a table's own deletion takes them, before the delete's cascade reaches its files' organization row.
+    await leaveDeletedTables(tx, workspaceId, gone);
     await tx.delete(fieldsTable).where(and(inArray(fieldsTable.tableId, gone), sql`${fieldsTable.referencesTableId} is not null`));
     await tx.delete(tablesTable).where(inArray(tablesTable.id, gone));
-    await leaveDeletedTables(tx, workspaceId, gone);
   }
   const tableNames = await names(tablesTable);
   for (const id of of("table", true)) {
