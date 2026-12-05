@@ -285,6 +285,16 @@ test("cli › a CLI session past its limit per Job is held there", async () => {
   // A raise of the budget doesn't release it.
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
   expect(await j.step()).toMatchObject({ pendingAction: { paused: "jobLimit" } });
+  // Its session ended, then woken while its limit per Job still holds it: it stays held, its mark kept.
+  await j.emit({ type: "turn-end", turnId: "first", held: true });
+  await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId]));
+  await j.emit({ type: "session-ended" });
+  await w.engine.idle();
+  const steps = w.engine as unknown as { wake(step: unknown): Promise<void> };
+  await steps.wake(await j.step());
+  await w.engine.idle();
+  expect(w.fake.starts).toHaveLength(1);
+  expect(await j.step()).toMatchObject({ resumeAfterSession: { ended: true }, pendingAction: { paused: "jobLimit" } });
 });
 
 test("cli › a report delayed past midnight counts in the period it arrives in", async () => {
