@@ -193,12 +193,18 @@ type StartClaim = { step: StepRow; handed: boolean; end(): void; release(): void
  * A step's sender while it runs (`Engine.deliver`, `Engine.ask`): whether a call came meanwhile (`again`), the
  * holder's work that call asked for (`head`, run first), and what its caller awaits: the next pass (`next`).
  */
-type Sender = { again: boolean; head: (() => Promise<boolean>) | null; next: { done: Promise<void>; settle(): void } | null };
+type Sender = { again: boolean; head: (() => Promise<boolean>) | null; next: { done: Promise<void>; settle(): void; fail(err: unknown): void } | null };
 
-/** A pass of a sender to come, and what settles it. */
+/**
+ * A pass of a sender to come, and what settles it: rejected when that pass fails, so a caller waiting for it
+ * (`deliver`) learns it and can call again. Handled here too: a caller that doesn't wait leaves no unhandled rejection.
+ */
 function nextPass(): NonNullable<Sender["next"]> {
   let settle!: () => void;
-  return { done: new Promise<void>((resolve) => (settle = resolve)), settle: () => settle() };
+  let fail!: (err: unknown) => void;
+  const done = new Promise<void>((resolve, reject) => ((settle = resolve), (fail = reject)));
+  done.catch(() => undefined);
+  return { done, settle: () => settle(), fail: (err) => fail(err) };
 }
 
 /** Who made a Job, for its `job.created` row: the person who started it, the asking Job of a consult, else its agent, fired unattended. */
@@ -2671,14 +2677,16 @@ export class Engine {
     },
     stop: (sessionId: string): Promise<boolean> => {
       spanEvent("engine.carried", { "dispand.carried.kind": "stop", "dispand.session.id": sessionId });
-      return this.adapter.stop(sessionId, CLOUD_SOURCE);
+      // In the session's write turn, as every stop: after a start of it under way.
+      return this.inTurn(sessionId, () => this.adapter.stop(sessionId, CLOUD_SOURCE));
     },
   };
 
   /**
    * The step's sender: the one path that sends its session's chat messages, steers and answers (`inputs`).
    * One pass of it runs at a time; a call made while one runs makes it run once more, and its promise
-   * settles once that next pass has (a caller waits for at most the pass under way and one more).
+   * settles once that next pass has (a caller waits for at most the pass under way and one more), or rejects when
+   * that pass failed: a later call runs it again.
    *
    * For a process that holds the step's place and learns it may owe the step work (written by another
    * process, whose gate refused to send it), a pass first does what `reconcile` does for a session that
@@ -2722,10 +2730,11 @@ export class Engine {
         sender.head = sender.next = null;
         try {
           await this.pass(stepId, head);
+          next?.settle();
         } catch (err) {
           logError("delivery failed", err, { ref: stepId });
+          next?.fail(err);
         }
-        next?.settle();
       } while (sender.again);
     } finally {
       this.senders.delete(stepId);

@@ -3815,3 +3815,49 @@ test("a successful chat cannot reopen on its revoked historical runner", async (
   await expect(engine.sendChat(runId, "Continue?")).rejects.toMatchObject({ code: "CLOSED" });
   expect((await runOf(engine, runId)).run.status).toBe("succeeded");
 });
+
+test("one runner's catch-up holds back no other runner's deliveries", async () => {
+  const context = await ownerContext();
+  const adapter = new Fake(["narrowPermissions"]);
+  const engine = new Engine(context.db, adapter);
+  onTestFinished(() => engine.stop());
+  let seq = 0;
+  const chatOn = async (name: string) => {
+    const { runnerId } = await runnerWithClis(context, name);
+    const harness = asCli(await call(router.harnesses.create, { name, runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+    const agent = await call(router.agents.create, { name: `${name} agent`, harnessId: harness.id, systemPrompt: "" }, { context });
+    const workflow = await call(router.workflows.create, { name: `${name} chat` }, { context });
+    const def: WorkflowDef = {
+      trigger: { type: "manual", field: { id: "n_chat", key: "brief", type: "chat", label: "Brief", agentId: agent.id, prompt: "Ask." } },
+      steps: [],
+      edges: [],
+    };
+    await call(router.workflows.update, { id: workflow.id, name: `${name} chat`, def }, { context });
+    const runId = await engine.startRun(workflow.id);
+    const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+    const sessionId = step!.sessionId!;
+    for (const event of [
+      { type: "turn-start", turnId: "t1", interruptible: true },
+      { type: "turn-end", turnId: "t1" },
+    ] as const)
+      await engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+    return { runnerId, runId, sessionId };
+  };
+  const a = await chatOn("Workstation");
+  const b = await chatOn("Laptop");
+  // Runner A reconnects, and its catch-up waits on A's own session.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const narrow = adapter.narrowPermissions!.bind(adapter);
+  const narrowing = vi.spyOn(adapter, "narrowPermissions").mockImplementation(async (sessionId, db) => {
+    if (sessionId === a.sessionId) await held;
+    return narrow(sessionId, db);
+  });
+  const reconciling = engine.reconcile(a.runnerId, [a.sessionId]);
+  await vi.waitFor(() => expect(narrowing.mock.calls.map(([sessionId]) => sessionId)).toContain(a.sessionId));
+  // Meanwhile a message to runner B's chat goes at once.
+  await engine.sendChat(b.runId, "Hi from B");
+  await vi.waitFor(() => expect(adapter.sent.map(([sessionId, text]) => [sessionId, text])).toContainEqual([b.sessionId, "Hi from B"]));
+  release();
+  await reconciling;
+});

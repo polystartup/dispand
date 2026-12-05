@@ -283,6 +283,23 @@ test("deliver › a stopped step's session is ended and its Tool call cut", asyn
   expect(signal.aborted).toBe(true);
 });
 
+test("deliver › an awaited call rejects when its pass fails, and a later call does the work", async () => {
+  const chatRun = await setup(chat);
+  const runId = await chatRun.engine.startRun(chatRun.workflow.id);
+  const chatStep = await chatRun.step(runId);
+  const elsewhere = new Engine(chatRun.context.db, new FakeAdapter());
+  onTestFinished(() => elsewhere.stop());
+  await elsewhere.stopRun(runId);
+  // A database error under the pass: its caller learns it, rather than take the step as done.
+  const steps = chatRun.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  vi.spyOn(steps, "holderWork").mockRejectedValueOnce(new Error("database unavailable"));
+  await expect(chatRun.engine.deliver(chatStep.id)).rejects.toThrow("database unavailable");
+  expect(chatRun.adapter.stops).toEqual([]);
+  await chatRun.engine.deliver(chatStep.id);
+  await chatRun.engine.idle();
+  expect(chatRun.adapter.stops).toEqual([chatStep.sessionId]);
+});
+
 test("deliver › a step that succeeded keeps its session: it ends it itself", async () => {
   const { workflow, adapter, engine, emit, step } = await setup(button);
   const runId = await engine.startRun(workflow.id);
