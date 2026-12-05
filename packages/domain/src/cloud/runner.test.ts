@@ -1281,6 +1281,15 @@ test("a call a stop cuts before any usage or text is still counted, estimated fr
   expect(row!.inputTokens).toBeGreaterThan(0);
 });
 
+/** A reservation the gate made for a model call of `stepRunId`, which it holds until it is recorded; lists the reservations left. */
+async function reserved(context: Awaited<ReturnType<typeof cloudChat>>["context"], stepRunId: string, connection: string) {
+  await context.db.insert(spending).values({ id: "sp_1", workspaceId: context.workspaceId, scope: "workspace" });
+  await context.db
+    .insert(spendingReservations)
+    .values({ id: "resv_1", workspaceId: context.workspaceId, spendingId: "sp_1", stepRunId, connection, micros: 1_000 });
+  return () => context.db.select({ id: spendingReservations.id }).from(spendingReservations);
+}
+
 test("a recovery while an interrupted turn's model call is still under way leaves its session alone: its reservation stays, nothing is replayed or woken", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -1307,18 +1316,33 @@ test("a recovery while an interrupted turn's model call is still under way leave
   expect(await runner.interrupt(sessionId, (await session()).turnId!)).toBe("requested");
   await vi.waitFor(() => expect(record).toHaveBeenCalled());
   await vi.waitFor(() => expect(internals.driving.has(sessionId)).toBe(false));
-  // What the gate reserved for that call, on the session's step.
-  const { stepRunId } = await session();
-  await context.db.insert(spending).values({ id: "sp_1", workspaceId: context.workspaceId, scope: "workspace" });
-  await context.db
-    .insert(spendingReservations)
-    .values({ id: "resv_1", workspaceId: context.workspaceId, spendingId: "sp_1", stepRunId, connection: runner.connection, micros: 1_000 });
+  const reservations = await reserved(context, (await session()).stepRunId, runner.connection);
   const deliver = vi.spyOn(internals, "deliver");
   const kick = vi.spyOn(internals, "kick");
   expect(await runner.recover()).toEqual([sessionId]);
-  expect(await context.db.select({ id: spendingReservations.id }).from(spendingReservations)).toEqual([{ id: "resv_1" }]);
+  expect(await reservations()).toEqual([{ id: "resv_1" }]);
   expect(deliver).not.toHaveBeenCalled();
   expect(kick).not.toHaveBeenCalled();
+});
+
+test("a recovery held at its gate while a message starts a model call keeps that call's reservation", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Late" };
+  });
+  const { gate, asked, claim } = recoveryHeld();
+  const { runner, sessionId, session, context } = await cloudChat(model, fakeTools().tools, undefined, gate);
+  onTestFinished(() => release());
+  const recovered = runner.recover();
+  await asked;
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  const reservations = await reserved(context, (await session()).stepRunId, runner.connection);
+  claim();
+  expect(await recovered).toEqual([sessionId]);
+  expect(await reservations()).toEqual([{ id: "resv_1" }]);
 });
 
 test("a call stopped while it reserves is neither sent nor counted", async () => {

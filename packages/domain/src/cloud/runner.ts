@@ -457,19 +457,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       .where(liveCloudStep);
     const live: string[] = [];
     for (const { s, runId } of rows) {
-      if (this.driving.has(s.id) || this.locks.has(s.id) || [...this.calls.values()].includes(s.id)) {
+      if (this.driving.has(s.id) || this.locks.has(s.id) || this.calling(s.id)) {
         live.push(s.id);
         continue;
       }
       if (this.gate && !(await this.drives("recover", s.id))) continue;
-      // No call of a session taken over is under way anywhere: what it reserved is given back before it goes on.
-      await releaseStepReservations(this.db, [s.stepRunId]);
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
       const woken = await this.locked(s.id, async () => {
         // An entry woke its loop here while the gate was asked: live as it is, like one driven here
         // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
-        if (this.driving.has(s.id)) return true;
+        if (this.driving.has(s.id) || this.calling(s.id)) return true;
+        // No call of a session taken over is under way anywhere: what it reserved is given back before it goes on.
+        await releaseStepReservations(this.db, [s.stepRunId]);
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;
@@ -497,6 +497,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const answered: ChatItem[] =
       call?.id === inFlight.callId ? [...items, { role: "tool", callId: call.id, name: call.name, result: TEXTS.restarted, isError: true }] : items;
     await this.emit(id, { items: answered, inFlight: null, approvedCall: null }, { type: "tool", name: await this.labelOf(id, inFlight.key), status: "done" });
+  }
+
+  /** Whether a model call of the session is under way here, not yet recorded. */
+  private calling(id: string): boolean {
+    return [...this.calls.values()].includes(id);
   }
 
   /** Runs `work` alone among the session's state changes. */
