@@ -323,7 +323,10 @@ test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of the agent 
   const t = await captureTelemetry();
   onTestFinished(() => stopTelemetry());
   const [, second] = await s.unprocessed().orderBy(asc(events.createdAt), asc(events.id));
-  await s.context.db.update(events).set({ createdAt: new Date(Date.now() + 1000) }).where(eq(events.id, second!.id));
+  await s.context.db
+    .update(events)
+    .set({ createdAt: new Date(Date.now() + 1000) })
+    .where(eq(events.id, second!.id));
   // The order that deadlocked: the tick, holding the first event's trigger, waits for their agent;
   // the deletion takes the second's, then waits for the first's; once the agent is let go, the tick
   // would wait for the second's.

@@ -2,7 +2,6 @@ import { and, count, countDistinct, eq, inArray, isNotNull, isNull, max, min, or
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
-import { lockFires } from "../engine/step-rows.ts";
 import { stored } from "../messages/index.ts";
 import { byOf, type HeldBy, heldByMark } from "./audit.ts";
 import { heldBy } from "./holds.ts";
@@ -36,24 +35,23 @@ type By = Exclude<HeldBy, { scope: "job" }>;
 /**
  * A trigger's waiting items (a poll's) or changes (any other's) name the budget that holds them now,
  * the first in lock order (`holder`), and say so, a retried one too; none once no budget holds the
- * trigger. Under the trigger's lock (`Scheduler.room`), those it flips locked by id first
- * (`lockFires`): the counts and lists of what a budget holds, and its drop, read the holder each
- * names (`itemHeldBy`).
+ * trigger. Under the trigger's lock (`Scheduler.room`), never waiting for one (`SKIP LOCKED`): only
+ * a checkpoint's decline or a drop holds a waiting row meanwhile, and either ends it; one they let
+ * go is marked at the trigger's next `room`. The counts and lists of what a budget holds, and its
+ * drop, read the holder each names (`itemHeldBy`).
  */
 export async function markWaiting(tx: Tx, trigger: { id: string; kind: string }, holder: Applying | undefined): Promise<void> {
-  const poll = trigger.kind === "poll";
-  const table = poll ? pollItems : eventFires;
+  const table = trigger.kind === "poll" ? pollItems : eventFires;
   const by = holder && byOf(holder);
   const flips = and(
     eq(table.triggerId, trigger.id),
     eq(table.status, "deferred"),
     by ? sql`${table.heldBy} is distinct from ${JSON.stringify(by)}::jsonb` : isNotNull(table.heldBy),
   );
-  await lockFires(tx, poll ? { items: flips } : { fires: flips }, "no key update");
   await tx
     .update(table)
     .set(by ? { heldBy: by, message: waitingAt(by) } : { heldBy: null, message: null })
-    .where(flips);
+    .where(inArray(table.id, tx.select({ id: table.id }).from(table).where(flips).for("no key update", { skipLocked: true })));
 }
 
 /** The waiting items budget `by` holds, by the holder each names: its subject, whatever its period, as a step's mark is read (`heldByMark`); any budget's without `by`. */

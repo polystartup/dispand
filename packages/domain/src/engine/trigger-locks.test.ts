@@ -127,8 +127,8 @@ const LISTED: Record<string, string[]> = {
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
   // The tick: each trigger's claim, and each event's, in a transaction of its own. Claims that never
-  // wait (`skipLocked`), an event's matching triggers and their waiting fires through the helpers,
-  // and writes of the triggers, items and fires they hold; a poll's record reads its one trigger first.
+  // wait (`skipLocked`), an event's matching triggers through `lockTriggers`, and writes of the
+  // triggers, items and fires they hold; a poll's record reads its one trigger first.
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
@@ -137,7 +137,6 @@ const LISTED: Record<string, string[]> = {
     "lock triggers no key update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
-    "lockFires",
     "lockTriggers",
     "update eventFires",
     "update pollItems",
@@ -194,9 +193,16 @@ const LISTED: Record<string, string[]> = {
   "spending/scopes.ts": ["lock ? update"],
   // A limit's change reads its one trigger first.
   "spending/settings.ts": ["lock triggers share"],
-  // A drop: items and fires it never waited on (`skipLocked`, in the writes' subqueries). `markWaiting`:
-  // the fires of a trigger the tick holds (`Scheduler.room`), through `lockFires` first.
-  "spending/waits.ts": ["lock ? update skip locked", "lock ? update skip locked", "lockFires", "update ?", "update eventFires", "update pollItems"],
+  // A drop, and `markWaiting` under the trigger the tick holds (`Scheduler.room`): items and fires
+  // they never wait on (`skipLocked`, in the writes' subqueries).
+  "spending/waits.ts": [
+    "lock ? no key update skip locked",
+    "lock ? update skip locked",
+    "lock ? update skip locked",
+    "update ?",
+    "update eventFires",
+    "update pollItems",
+  ],
   // A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   "triggers/procedures.ts": ["lock triggers update", "lockFires", "update pollItems", "update triggers"],
 };

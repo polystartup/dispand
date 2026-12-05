@@ -322,37 +322,40 @@ test(
 );
 
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
-test.skipIf(!onPostgres)("a removal never deadlocks with a tick firing a person's trigger on an agent it deletes: it locks that trigger with the plugin's", async () => {
-  const { ctx, pluginId, elements, named, remove } = await setUp();
-  try {
-    const intake = await named("Intake and research");
-    const clients = await named("Clients");
-    const scheduler = new Scheduler(ctx.db, ctx.engine);
-    const t = await captureTelemetry();
-    onTestFinished(() => stopTelemetry());
-    await call(
-      router.triggers.create,
-      { agentId: intake.id, name: "New client", instructions: "Welcome them.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
-      { context: ctx },
-    );
-    await scheduler.claim();
-    await call(router.rows.create, { tableId: clients.id, values: {} }, { context: ctx });
-    const choices = Object.fromEntries((await elements()).filter((e) => e.reasons.length).map((e) => [e.key, "delete" as const]));
-    const { reviewed } = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
-    // The order that deadlocked: the removal, holding the agent, waits for the plugin's tool; the
-    // tick, holding the person's trigger, waits for the agent; once the tool is let go, the removal
-    // would wait for that trigger.
-    const results = await forced(
-      ctx.db,
-      (tx) => tx.select({ id: schema.tools.id }).from(schema.tools).where(eq(schema.tools.pluginId, pluginId)).for("update"),
-      () => call(router.plugins.uninstall, { id: pluginId, reviewed, choices }, { context: ctx }),
-      () => scheduler.claim(),
-    );
-    expect(results).toEqual([null, null]);
-    expect(await ctx.db.select({ id: schema.agents.id }).from(schema.agents).where(eq(schema.agents.id, intake.id))).toEqual([]);
-    // Nor a deadlock's victim the tick logs and goes on from (a fire, a claim).
-    expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toEqual([]);
-  } finally {
-    remove();
-  }
-});
+test.skipIf(!onPostgres)(
+  "a removal never deadlocks with a tick firing a person's trigger on an agent it deletes: it locks that trigger with the plugin's",
+  async () => {
+    const { ctx, pluginId, elements, named, remove } = await setUp();
+    try {
+      const intake = await named("Intake and research");
+      const clients = await named("Clients");
+      const scheduler = new Scheduler(ctx.db, ctx.engine);
+      const t = await captureTelemetry();
+      onTestFinished(() => stopTelemetry());
+      await call(
+        router.triggers.create,
+        { agentId: intake.id, name: "New client", instructions: "Welcome them.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
+        { context: ctx },
+      );
+      await scheduler.claim();
+      await call(router.rows.create, { tableId: clients.id, values: {} }, { context: ctx });
+      const choices = Object.fromEntries((await elements()).filter((e) => e.reasons.length).map((e) => [e.key, "delete" as const]));
+      const { reviewed } = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
+      // The order that deadlocked: the removal, holding the agent, waits for the plugin's tool; the
+      // tick, holding the person's trigger, waits for the agent; once the tool is let go, the removal
+      // would wait for that trigger.
+      const results = await forced(
+        ctx.db,
+        (tx) => tx.select({ id: schema.tools.id }).from(schema.tools).where(eq(schema.tools.pluginId, pluginId)).for("update"),
+        () => call(router.plugins.uninstall, { id: pluginId, reviewed, choices }, { context: ctx }),
+        () => scheduler.claim(),
+      );
+      expect(results).toEqual([null, null]);
+      expect(await ctx.db.select({ id: schema.agents.id }).from(schema.agents).where(eq(schema.agents.id, intake.id))).toEqual([]);
+      // Nor a deadlock's victim the tick logs and goes on from (a fire, a claim).
+      expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toEqual([]);
+    } finally {
+      remove();
+    }
+  },
+);
