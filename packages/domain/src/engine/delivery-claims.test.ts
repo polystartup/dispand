@@ -71,24 +71,25 @@ test("every write of an answer, a chat message or a steer to a session goes thro
   expect([...new Set(writes.filter((w) => w.file !== ENGINE).map((w) => w.file))]).toEqual([]);
 });
 
+// Named so their entries below fit on one line. `Engine.delivered` marks only an unnumbered (cloud) session's rows at
+// the write; `Engine.heldInputsBack` owes again what a held session may not have read.
+const DELIVERED_ANSWER =
+  "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));";
+const DELIVERED_MESSAGE =
+  "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));";
+const HELD_MESSAGES =
+  "if (sent.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));";
+const HELD_CODEX_MESSAGE =
+  "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));";
+const HELD_CODEX_ANSWER =
+  "await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));";
+
 /** [file, the function it is in (`owner`'s path), its statement, how many such statements, why it writes `delivered_at`]. */
 const WRITES: [string, string, string, number, string][] = [
   // What reached a session whose adapter numbers nothing (the cloud runner's, which took it): delivered.
   // A session its runner's adapter numbered (protocol 43) waits for its receipt.
-  [
-    ENGINE,
-    "Engine.delivered",
-    "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));",
-    1,
-    "a cloud session's answer",
-  ],
-  [
-    ENGINE,
-    "Engine.delivered",
-    "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));",
-    1,
-    "a cloud session's chat message, keeping its first write",
-  ],
+  [ENGINE, "Engine.delivered", DELIVERED_ANSWER, 1, "a cloud session's answer"],
+  [ENGINE, "Engine.delivered", DELIVERED_MESSAGE, 1, "a cloud session's chat message, keeping its first write"],
   // A session found lost: what was written to it since its start proves nothing, and goes again.
   [
     ENGINE,
@@ -112,27 +113,9 @@ const WRITES: [string, string, string, number, string][] = [
     "a steer Codex may not have taken goes again",
   ],
   // A session held at a limit, at its held turn-end and at its end: what it may not have read goes again in its resume's prompt, its claim gone.
-  [
-    ENGINE,
-    "Engine.heldInputsBack",
-    "if (sent.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));",
-    1,
-    "the chat's messages its cut turn didn't answer",
-  ],
-  [
-    ENGINE,
-    "Engine.heldInputsBack",
-    "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));",
-    1,
-    "Codex's input, a message",
-  ],
-  [
-    ENGINE,
-    "Engine.heldInputsBack",
-    "await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));",
-    1,
-    "Codex's input, an answer",
-  ],
+  [ENGINE, "Engine.heldInputsBack", HELD_MESSAGES, 1, "the chat's messages its cut turn didn't answer"],
+  [ENGINE, "Engine.heldInputsBack", HELD_CODEX_MESSAGE, 1, "Codex's input, a message"],
+  [ENGINE, "Engine.heldInputsBack", HELD_CODEX_ANSWER, 1, "Codex's input, an answer"],
   // A runner's receipt (protocol 43), or what its hello lists: what it took is delivered, a numbered start's carriage too.
   [
     ENGINE,
