@@ -148,6 +148,8 @@ class ResumeMap {
 /** The sessions running on this machine, driven by the server's messages. */
 /** The error a session ends with when Dispand stops it. */
 export const STOPPED = "Stopped";
+/** A revoked runner's sessions end with it (`disconnected`). */
+export const RUNNER_REVOKED = "This runner was revoked in Dispand";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
 async function removed(worker: Worker, named: string): Promise<void> {
@@ -273,10 +275,12 @@ export class Sessions {
 
   /**
    * The connection to Dispand is lost: what each session starting or live may call was granted
-   * before, and may have been taken away since. Its tool calls wait for its grants again.
+   * before, and may have been taken away since. Its tool calls wait for its grants again. A revoked
+   * runner never gets them: every session ends, its CLI stopped, and no start still preparing launches.
    */
-  disconnected(): void {
+  disconnected(revoked = false): void {
     this.disconnects += 1;
+    if (revoked) this.stopAll(RUNNER_REVOKED);
   }
 
   /** The live sessions. */
