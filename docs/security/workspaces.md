@@ -74,8 +74,10 @@
   named, checked again under the runs' locks in its transaction, and never from a Job
   (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
   its Inbox item, only while that item is open on its period; from a paused chat, only while the
-  budget is still the period kind and amount the form showed, in the period it showed, read again
-  under the budget's lock in its transaction; never bound to nothing (`spending.topUp`). Agents with `configure` read the same figures through
+  budget is still the period kind and amount the form showed, in the period it showed; never bound
+  to nothing. Both are checked under the lock of the budget's current period row, which a budget's
+  change also takes under the budget before and after it, with the clock read again, so a top-up
+  never lands across a budget change or a reset (`spending.topUp`, `lockPeriod`). Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
   person their Job runs for, except that only that person's own Stem is told their Stem apart: the
   workspace reads any other agent's Job, so to it every Stem is another person's

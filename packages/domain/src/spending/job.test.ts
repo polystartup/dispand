@@ -87,6 +87,8 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   const owner = await ownerContext();
   const harnessId = await writer(owner);
   await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 1 } }, { context: owner });
+  // Its budget's change made and locked this period's row, empty: the test writes its own.
+  await owner.db.delete(spending).where(eq(spending.agentId, "agent_writer"));
   const now = new Date();
   const day = await periodOf(owner.db, "day", "UTC", now);
   const month = await periodOf(owner.db, "month", "UTC", now);

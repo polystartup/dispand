@@ -458,8 +458,11 @@ const letGoOn = managerProcedure
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
-      // Read again in the write: only the shown Jobs a limit per Job still holds now.
-      ids = await answerable(tx, workspaceId, q, input.runIds, readable);
+      // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
+      // never lowers a limit raised since it was shown.
+      const asked = new Set(input.runIds);
+      const held = (await itemJobs(tx, workspaceId, q, readable)).jobs.filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
+      ids = [...new Set(held.map((j) => j.runId))];
       if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
       await tx.update(runs).set({ jobLimitCents: input.cents }).where(inArray(runs.id, ids));
       await recordAudit(tx, {

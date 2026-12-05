@@ -165,6 +165,12 @@ test("job limit item › an answer acts only on the Jobs it showed, and nothing 
   expect(await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.jobLimitAnswered"))).toEqual([
     { details: { scope: "job", answer: "let-go-on", limit: 1000, jobs: 1 } },
   ]);
+  // Its own limit raised to $50 since it was shown: "up to $10" never lowers it.
+  await engine.db.update(runs).set({ jobLimitCents: 5000 }).where(eq(runs.id, b));
+  await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: [b], cents: 1000 }, { context: withEngine })).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  expect((await engine.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, b)))[0]).toEqual({ limit: 5000 });
 
   // Stop acts on the named Job: the last one, so the item closes as stopped by the person.
   expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: [b] }, { context: withEngine })).toEqual({ jobs: 1 });

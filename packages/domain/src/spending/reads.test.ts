@@ -141,6 +141,8 @@ test("the budget rows: the workspace's, each agent's in its own period, read at 
   await agentsOf(owner, await harness(owner), "mia", "max");
   // The writer's own budget, 1 cent a day; and a row a Stem's agent was given, which nothing reads.
   await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 1 } }, { context: owner });
+  // Its budget's change made and locked this period's row, empty: the test writes its own.
+  await owner.db.delete(spending).where(eq(spending.agentId, "agent_writer"));
   await owner.db
     .insert(spendingLimits)
     .values({ id: "limit_stray", workspaceId: owner.workspaceId, kind: "budget", scope: "agent", agentId: "stem_mia", period: "day", amountCents: 1 });
@@ -204,6 +206,8 @@ test("a budget row is reached once its spend leaves no room for the smallest cal
   const owner = await ownerContext();
   await agentsOf(owner, await harness(owner));
   await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 1 } }, { context: owner });
+  // Its budget's change made and locked this period's row, empty: the test writes its own.
+  await owner.db.delete(spending).where(eq(spending.agentId, "agent_writer"));
   const day = await periodOf(owner.db, "day", "UTC", new Date());
   await owner.db.insert(spending).values({
     id: "spend_writer",
@@ -283,6 +287,8 @@ test("the budget rows: each trigger's own, with its subscription use, and a dele
   await agentsOf(owner, await harness(owner), "mia");
   const mail = await triggerOf(owner, "agent_writer", "Mail");
   await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 1 } }, { context: owner });
+  // Its budget's change made and locked this period's row, empty: the test writes its own.
+  await owner.db.delete(spending).where(eq(spending.triggerId, mail));
   // A row a Stem's trigger was given, which nothing reads.
   await owner.db
     .insert(triggers)

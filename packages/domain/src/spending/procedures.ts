@@ -12,7 +12,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { privateViewer, readableRun } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
-import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
+import { claimDecided, lockPeriod, rearmStems, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
@@ -66,11 +66,18 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
     setting = change.setting;
-    // Set at or below what it spent: its pause is this person's decision, and opens no item.
-    if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
-    if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
-    if (change.setting === "triggerBudget" && change.after)
-      await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
+    const budget =
+      change.setting === "budget"
+        ? { subject: { scope: "workspace" } as const, before: change.before, after: change.after }
+        : change.setting === "agentBudget"
+          ? { subject: { scope: "agent", agentId: change.agentId } as const, before: change.before, after: change.after }
+          : change.setting === "triggerBudget"
+            ? { subject: { scope: "trigger", triggerId: change.triggerId, name: change.triggerName } as const, before: change.before, after: change.after }
+            : null;
+    // Its period's row under the budget it replaces, locked as a top-up locks it: one waiting on it reads this change (`lockPeriod`).
+    if (budget?.before) await lockPeriod(tx, at.workspaceId, budget.subject, budget.before, now(context));
+    // Set at or below what it spent: its pause is this person's decision, and opens no item (its row locked likewise).
+    if (budget?.after) await claimDecided(tx, at.workspaceId, budget.subject, budget.after, now(context));
     // Raised (or another period kind): every person's Stem's period with room now may be told reached again.
     if (change.setting === "stemBudget" && (change.after.period !== change.before.period || change.after.cents > change.before.cents))
       await rearmStems(tx, at.workspaceId, change.after, now(context));
@@ -373,7 +380,8 @@ const topUp = managerProcedure
           .limit(MAX_IDS)
       ).map((r) => r.id);
       const of = "questionId" in input ? { questionId: input.questionId } : { seen: input.seen };
-      const done = await topUpBudget(tx, at, subject, input.cents, of, now(context));
+      // The clock read again under the period's lock: a top-up that waited past a reset is refused.
+      const done = await topUpBudget(tx, at, subject, { cents: input.cents, ...of }, () => now(context));
       if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
       if (done === "notPending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
       if (done === "changed") throw new ORPCError("CONFLICT", message("inbox.budget.changed"));

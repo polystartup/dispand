@@ -21,7 +21,7 @@ import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordReached } from "./audit.ts";
-import { closeRelieved, toldOf } from "./items.ts";
+import { closeRelieved, toldOf, topUp } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import type { Applying } from "./scopes.ts";
@@ -494,6 +494,40 @@ test("a top-up from what a form showed is refused once its budget changed: bound
   // As the form shows it now: this month's.
   await call(router.spending.topUp, { subject, cents: 100, ...(await seen(context, "month", 100)) }, { context });
   expect((await rows()).filter((r) => r.topUp !== 0)).toEqual([{ period: "month", topUp: 100 }]);
+});
+
+test("a top-up that waited past its period's reset is refused, as its clock is read again under the period's lock", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const subject = { scope: "agent" as const, agentId: agent.id };
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  await spend(1);
+  const { seen: day } = await seen(context, "day", 100);
+  // Its period is found at the first read; by the time it holds the lock, the day has ended.
+  const times = [new Date()];
+  const clock = () => times.shift() ?? day.end;
+  const at = { workspaceId: context.workspaceId, by: context.ownerId };
+  expect(await context.db.transaction((tx) => topUp(tx, at, subject, { cents: 100, seen: day }, clock))).toBe("changed");
+  expect(await context.db.transaction((tx) => topUp(tx, at, subject, { cents: 100, seen: day }))).toBe("done");
+});
+
+test("an item muted after its month ended mutes nothing new: its month is its period's, not the click's", async () => {
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const b: Applying = { scope: "agent", agentId: agent.id, budget: { cents: 100, period: "day" } };
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "day", cents: 100 } }, { context });
+  // Reached 40 days ago: last month's item, still open after its reset.
+  const before = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+  await context.db.transaction((tx) => recordReached(tx, context.workspaceId, b, 9_000_000, { now: before }));
+  // Muted from a page read before the reset: no Inbox read since has closed it as reset.
+  const [item] = await context.db.select({ id: questions.id }).from(questions).where(eq(questions.kind, "notice"));
+  await call(router.questions.mute, { questionId: item!.id }, { context });
+  const [muted] = await context.db.select({ answer: questions.answer }).from(questions).where(eq(questions.id, item!.id));
+  expect(new Date((muted!.answer as { until: string }).until).getTime()).toBeLessThan(Date.now());
+  // This month's reach is told.
+  await spend(1);
+  await reach(context, b);
+  expect(await reachedItems(context)).toHaveLength(2);
 });
 
 test("a raise closes the item in its own write, and the period's next reach opens a new one", async () => {
