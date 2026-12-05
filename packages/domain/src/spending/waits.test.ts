@@ -322,25 +322,35 @@ test("waits › a Job can't stop or drop what a budget holds", async () => {
 });
 
 test("waits › an item is counted, listed and dropped under the budget it names only, not under another reached one", async () => {
-  const { owner } = await flood();
+  const { owner, harness } = await flood();
   // Writer's own $0 a day holds this item, though the workspace's holds the trigger too: the scheduler named Writer's.
   const writers = { scope: "agent", id: "agent_writer", period: "day" } as const;
   await owner.db
     .insert(spendingLimits)
     .values({ id: "lim_writer", workspaceId: owner.workspaceId, kind: "budget", scope: "agent", agentId: "agent_writer", period: "day", amountCents: 0 });
-  await owner.db.insert(pollItems).values({
-    id: "item_writer",
+  // And Reader's own $0 a day holds Reader's trigger's item: Writer's budget holds none of it.
+  const readers = { scope: "agent", id: "agent_reader", period: "day" } as const;
+  await owner.db
+    .insert(agents)
+    .values({ id: "agent_reader", workspaceId: owner.workspaceId, harnessId: harness.id, ownerId: owner.ownerId, name: "Reader", systemPrompt: "" });
+  await owner.db
+    .insert(triggers)
+    .values({ id: "trg_reader", agentId: "agent_reader", kind: "poll", name: "Reader's feed", config: { kind: "manual", placement: "button" } as never });
+  const item = (id: string, triggerId: string, heldBy: typeof writers | typeof readers) => ({
+    id,
     ownerId: owner.ownerId,
-    triggerId: "trg_invoice",
-    itemId: "item_writer",
+    triggerId,
+    itemId: id,
     content: "{}",
     firstSeen: T3,
-    status: "deferred",
-    heldBy: writers,
-    message: waitingAt(writers),
+    status: "deferred" as const,
+    heldBy,
+    message: waitingAt(heldBy),
   });
+  await owner.db.insert(pollItems).values([item("item_writer", "trg_invoice", writers), item("item_reader", "trg_reader", readers)]);
   expect(await waitingCounts(owner.db, owner.workspaceId, WORKSPACE)).toMatchObject({ pollItems: 3 });
   expect(await waitingCounts(owner.db, owner.workspaceId, writers)).toMatchObject({ pollItems: 1, tableChanges: 0 });
+  expect(await waitingCounts(owner.db, owner.workspaceId, readers)).toMatchObject({ pollItems: 1, tableChanges: 0 });
   expect((await waits(owner)).items.find((i) => i.triggerId === "trg_invoice")).toMatchObject({ pollItems: 2, pollItemIds: ["item_1", "item_2"] });
   expect((await waits(owner, { scope: "agent", agentId: "agent_writer" })).items).toEqual([
     {
@@ -356,15 +366,28 @@ test("waits › an item is counted, listed and dropped under the budget it names
   ]);
   // The workspace's confirmation drops none of Writer's; Writer's drops it, and nothing of the workspace's.
   expect(await drop(owner, { pollItemIds: ["item_writer"] })).toEqual({ items: 0 });
-  expect(await drop(owner, { pollItemIds: ["item_writer", "item_1"], tableChangeIds: ["fire"] }, { scope: "agent", agentId: "agent_writer" })).toEqual({
-    items: 1,
-  });
+  expect(
+    await drop(owner, { pollItemIds: ["item_writer", "item_reader", "item_1"], tableChangeIds: ["fire"] }, { scope: "agent", agentId: "agent_writer" }),
+  ).toEqual({ items: 1 });
   expect(await owner.db.select({ id: pollItems.id, status: pollItems.status }).from(pollItems).orderBy(pollItems.id)).toEqual([
     { id: "item_1", status: "deferred" },
     { id: "item_2", status: "deferred" },
     { id: "item_mia", status: "deferred" },
+    { id: "item_reader", status: "deferred" },
     { id: "item_writer", status: "stopped" },
   ]);
+});
+
+test("waits › a confirmation of one budget stops nothing another budget holds now", async () => {
+  const { owner, mia } = await flood();
+  // Mia's Stem's budget raised, its step's mark not swept yet: the workspace's $0 is what holds it now.
+  await owner.db
+    .update(stepRuns)
+    .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
+    .where(eq(stepRuns.id, "run_stem_step"));
+  await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim_stem"));
+  expect(await stop(mia, ["run_stem"], { scope: "stem" })).toEqual({ jobs: 0 });
+  expect(await statusOf(owner, "run_stem")).toBe("running");
 });
 
 test("waits › a top-up or a raise since the listing: nothing is dropped or stopped, even before the scheduler or the engine marks it", async () => {

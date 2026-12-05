@@ -154,6 +154,28 @@ test("a waiting item names the budget that holds it, the first in lock order, fo
   expect(await waitingCounts(s.db, s.workspaceId)).toMatchObject({ pollItems: 0 });
 });
 
+test("a person's Stem's budget names its waiting items, which only that person's Stem budget lists and drops", async () => {
+  const s = await setup();
+  // The workspace's budget raised: only the person's Stem's, $0 a day, holds their Stem's trigger.
+  await s.db.update(spendingLimits).set({ amountCents: 1000 }).where(eq(spendingLimits.id, "lim"));
+  await s.db.insert(spendingLimits).values({ id: "lim_stem", workspaceId: s.workspaceId, kind: "budget", scope: "stem", period: "day", amountCents: 0 });
+  const stem = await call(router.agents.create, { name: "Stem", harnessId: s.agent.harnessId, systemPrompt: "" }, { context: s.context });
+  await s.db.update(agents).set({ builtIn: "assistant", ownerId: s.ownerId }).where(eq(agents.id, stem.id));
+  const poll = await s.trigger("poll", { nextFireAt: new Date("2026-11-06T00:00:00Z") }, stem.id);
+  await s.db.insert(pollItems).values({ id: "item", ownerId: s.ownerId, triggerId: poll, itemId: "m1", content: "{}", firstSeen: PAST, status: "deferred" });
+  await s.scheduler.claim();
+  const stems = { scope: "stem", id: s.ownerId, period: "day" } as const;
+  expect(await s.db.select({ heldBy: pollItems.heldBy, message: pollItems.message }).from(pollItems)).toEqual([{ heldBy: stems, message: waitingAt(stems) }]);
+  expect((await call(router.spending.waits, { subject: { scope: "workspace" } }, { context: s.context })).items).toEqual([]);
+  expect((await call(router.spending.waits, { subject: { scope: "stem" } }, { context: s.context })).items).toMatchObject([
+    { triggerId: poll, pollItemIds: ["item"] },
+  ]);
+  const drop = (subject: object) => call(router.spending.dropItems, { subject, pollItemIds: ["item"], tableChangeIds: [] } as never, { context: s.context });
+  expect(await drop({ scope: "workspace" })).toEqual({ items: 0 });
+  expect(await drop({ scope: "stem" })).toEqual({ items: 1 });
+  expect(await s.db.select({ status: pollItems.status }).from(pollItems)).toEqual([{ status: "stopped" }]);
+});
+
 test("a held schedule takes no claim meanwhile, and fires once at the end of the hold for its latest time", async () => {
   const s = await setup();
   const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") });

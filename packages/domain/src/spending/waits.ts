@@ -246,18 +246,38 @@ export async function dropWaiting(
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))));
   const stop = { status: "stopped" as const, message: STOPPED_AT_BUDGET };
+  // Only items no other transaction holds: one the scheduler re-marks or starts in its tick (`Scheduler.room`) is
+  // skipped, never waited on under the zone's lock and a spending row's.
   const items = ids.pollItemIds.length
     ? await tx
         .update(pollItems)
         .set(stop)
-        .where(and(inArray(pollItems.id, ids.pollItemIds), inArray(pollItems.triggerId, seen), itemHeldBy(pollItems, by)))
+        .where(
+          inArray(
+            pollItems.id,
+            tx
+              .select({ id: pollItems.id })
+              .from(pollItems)
+              .where(and(inArray(pollItems.id, ids.pollItemIds), inArray(pollItems.triggerId, seen), itemHeldBy(pollItems, by)))
+              .for("update", { skipLocked: true }),
+          ),
+        )
         .returning({ id: pollItems.id })
     : [];
   const changes = ids.tableChangeIds.length
     ? await tx
         .update(eventFires)
         .set(stop)
-        .where(and(inArray(eventFires.id, ids.tableChangeIds), inArray(eventFires.triggerId, seen), itemHeldBy(eventFires, by)))
+        .where(
+          inArray(
+            eventFires.id,
+            tx
+              .select({ id: eventFires.id })
+              .from(eventFires)
+              .where(and(inArray(eventFires.id, ids.tableChangeIds), inArray(eventFires.triggerId, seen), itemHeldBy(eventFires, by)))
+              .for("update", { skipLocked: true }),
+          ),
+        )
         .returning({ id: eventFires.id })
     : [];
   return items.length + changes.length;
