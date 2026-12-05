@@ -124,6 +124,15 @@ test("a manager tops it up for this period only, prefilled with a quarter of its
   expect(onDone).toHaveBeenCalledWith("Let it spend $10 more today. Its work goes on.");
 });
 
+test("a top-up refused because its item was answered or its budget changed meanwhile says nothing was added", async () => {
+  fake.spending.topUp.mockRejectedValue(Object.assign(new Error("changed"), { code: "CONFLICT" }));
+  show(notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day" })));
+  await userEvent.click(screen.getByRole("button", { name: "Let it spend $3 more today" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This budget changed since you saw it, so nothing was added. Check it as it is now before topping it up.",
+  );
+});
+
 test("the top-up field's label and currency follow the language, and an amount it can't read is refused", async () => {
   show(notice(reached({ period: "day" })), undefined, "fr");
   const field = screen.getByRole("textbox", { name: "Complément pour aujourd’hui" });

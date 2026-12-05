@@ -178,6 +178,8 @@ async function putLimit(tx: Tx, at: Setter, { kind, scope, agentId, triggerId, p
 
 /** The workspace's monthly budget (`cents` null: none, kept as a person's removal). */
 export async function setWorkspaceBudget(tx: Tx, at: Setter, cents: number | null): Promise<Change> {
+  // The budget time zone's lock, exclusive, before anything is read or written: no top-up, answer or call reads the limits while this changes them.
+  await lockedZone(tx, at.workspaceId, true);
   const before = (await limitsOf(tx, at.workspaceId)).budget;
   await putLimit(tx, at, { kind: "budget", scope: "workspace", period: "month", cents });
   return changed(tx, at, { setting: "budget", before, after: cents === null ? null : { cents, period: "month" } });
@@ -185,6 +187,8 @@ export async function setWorkspaceBudget(tx: Tx, at: Setter, cents: number | nul
 
 /** Stem's budget, for each person's Stem on its own: always set, so never none. */
 export async function setStemBudget(tx: Tx, at: Setter, budget: Budget): Promise<Change> {
+  // The budget time zone's lock, exclusive, before anything is read or written: no top-up, answer or call reads the limits while this changes them.
+  await lockedZone(tx, at.workspaceId, true);
   const before = (await limitsOf(tx, at.workspaceId)).stem;
   await putLimit(tx, at, { kind: "budget", scope: "stem", period: budget.period, cents: budget.cents });
   return changed(tx, at, { setting: "stemBudget", before, after: budget });
@@ -192,6 +196,8 @@ export async function setStemBudget(tx: Tx, at: Setter, budget: Budget): Promise
 
 /** The limit per Job of the workspace's Jobs whose agent and trigger set none. */
 export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Change> {
+  // The budget time zone's lock, exclusive, before anything is read or written: no top-up, answer or call reads the limits while this changes them.
+  await lockedZone(tx, at.workspaceId, true);
   const before = (await limitsOf(tx, at.workspaceId)).jobLimitCents;
   await putLimit(tx, at, { kind: "jobLimit", scope: "workspace", period: null, cents });
   return changed(tx, at, { setting: "jobLimit", before, after: cents });
@@ -205,9 +211,14 @@ async function limitedAgent(tx: Tx, at: Setter, agentId: string) {
   const [agent] = await tx
     .select({ id: agents.id, name: agents.name, builtIn: agents.builtIn })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, at.by))));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, at.by))))
+    // Shared-locked until the write commits, as a trigger is: a deletion of the agent waits for it, or this waits for the deletion.
+    .for("share");
   if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   if (agent.builtIn) throw new ORPCError("BAD_REQUEST", message("spending.stemAgent"));
+  // Then the budget time zone's lock, exclusive, before anything is read or written: its entity's row first, then the zone, then spending
+  // rows, the order every spending path takes them (`reservations.ts`). No top-up, answer or call reads the limits while this changes them.
+  await lockedZone(tx, at.workspaceId, true);
   return agent;
 }
 
@@ -265,6 +276,9 @@ async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused
   if (trigger.builtIn) throw new ORPCError("BAD_REQUEST", message("spending.stemTrigger"));
   if (chatRefused && trigger.config.kind === "manual" && trigger.config.placement === "chat")
     throw new ORPCError("BAD_REQUEST", message("spending.chatTrigger"));
+  // Then the budget time zone's lock, exclusive, before anything is read or written: its entity's row first, then the zone, then spending
+  // rows, the order every spending path takes them (`reservations.ts`). No top-up, answer or call reads the limits while this changes them.
+  await lockedZone(tx, at.workspaceId, true);
   return trigger;
 }
 

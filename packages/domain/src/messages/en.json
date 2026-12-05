@@ -920,6 +920,7 @@
     },
     "budget": {
       "noBudget": "This budget isn't set: there is nothing to top up.",
+      "changed": "This budget changed since you saw it: read it again before topping it up.",
       "notMutable": "Only an agent's or a trigger's budget item can be muted for the month.",
       "push": {
         "workspace_one": "This workspace reached its monthly budget: its work waits.",

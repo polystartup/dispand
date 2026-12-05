@@ -74,7 +74,13 @@
   own, and a manager any other but another person's chat (another person's Stem's and workflow runs
   they can't read); only managers drop waiting items. Each action acts on the ids its confirmation
   named, checked again under the runs' locks in its transaction, and never from a Job
-  (`spending.stopJobs`, `spending.dropItems`). Agents with `configure` read the same figures through
+  (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
+  its Inbox item, only while that item is open on its period; from a paused chat, only while the
+  budget is still the period kind and amount the form showed, in the period it showed; never bound
+  to nothing. Both are checked under the budget time zone's lock, which every spending setting's
+  change takes exclusively, with the clock read again once the top-up's locks are held, so a top-up
+  never lands across a budget change or a reset (`spending.topUp`). "Let them go on" reads each
+  Job's limit under the same lock and never lowers one raised since it was shown. Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
   person their Job runs for, except that only that person's own Stem is told their Stem apart: the
   workspace reads any other agent's Job, so to it every Stem is another person's

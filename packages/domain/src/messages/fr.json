@@ -920,6 +920,7 @@
     },
     "budget": {
       "noBudget": "Ce budget n’est pas défini : il n’y a rien à compléter.",
+      "changed": "Ce budget a changé depuis que vous l’avez vu : relisez-le avant de le compléter.",
       "notMutable": "Seul l’avis du budget d’un agent ou d’un déclencheur peut être mis en sourdine pour le mois.",
       "push": {
         "workspace_one": "Cet espace de travail a atteint son budget mensuel : son travail attend.",

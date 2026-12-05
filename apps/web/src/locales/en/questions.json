@@ -587,6 +587,7 @@
     "topUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
     "topUpLabel": { "day": "Top-up for today", "month": "Top-up for this month" },
     "topUpFailed": "Couldn't let it spend more. Try again.",
+    "topUpChanged": "This budget changed since you saw it, so nothing was added. Check it as it is now before topping it up.",
     "waitFailed": "Couldn't save your choice. Try again.",
     "done": {
       "toppedUpWaits": {

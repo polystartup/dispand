@@ -12,6 +12,7 @@ import { router } from "../rpc/router.ts";
 import { jobStepOf, ownerContext, recordingDb } from "../runners/test-support.ts";
 import { budgetHolds, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
+import { periodOf } from "./periods.ts";
 import { decide, type Gate, jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
@@ -344,10 +345,12 @@ test("budget › a top-up says whether what it held still waits, as the release 
   const { engine, runId, context: withEngine } = await startJob(context, agent.id, model);
   await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("budget"));
   await engine.idle();
+  // As its chat's form shows the budget: $3 this month.
+  const seen = { period: "month" as const, cents: 300, end: (await periodOf(context.db, "month", "UTC", new Date())).end };
   // $0.10 more can't hold its next call (its worst case is its 16,000-token cap, $0.16, and its input): it still waits.
-  expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 10 }, { context: withEngine })).toEqual({ stillWaits: true });
+  expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 10, seen }, { context: withEngine })).toEqual({ stillWaits: true });
   expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("budget");
   // $20 more lets it go on.
-  expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 2000 }, { context: withEngine })).toEqual({ stillWaits: false });
+  expect(await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 2000, seen }, { context: withEngine })).toEqual({ stillWaits: false });
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
 });

@@ -340,16 +340,17 @@ const dropItems = managerProcedure
 const topUp = managerProcedure
   .use(notJob)
   .input(
-    z.object({
-      subject: z.discriminatedUnion("scope", [
-        z.object({ scope: z.literal("workspace") }),
-        z.object({ scope: z.literal("agent"), agentId: z.string() }),
-        z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
-      ]),
-      cents: Cents.min(1),
-      // Given from its item: only while that item is still open on this period.
-      questionId: z.string().optional(),
-    }),
+    z
+      .object({
+        subject: z.discriminatedUnion("scope", [
+          z.object({ scope: z.literal("workspace") }),
+          z.object({ scope: z.literal("agent"), agentId: z.string() }),
+          z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
+        ]),
+        cents: Cents.min(1),
+      })
+      // Always bound to what the manager saw: its item, only while it is open on this period; or the budget a form showed, only while it is still that.
+      .and(z.union([z.object({ questionId: z.string() }), z.object({ seen: z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents, end: z.date() }) })])),
   )
   .handler(async ({ input, context }) => {
     const at = { workspaceId: context.access.workspaceId, by: context.actorId };
@@ -371,9 +372,11 @@ const topUp = managerProcedure
           // Enough to tell whether its work still waits.
           .limit(MAX_IDS)
       ).map((r) => r.id);
-      const done = await topUpBudget(tx, at, subject, input.cents, { now: now(context), ...(input.questionId ? { questionId: input.questionId } : {}) });
+      const of = "questionId" in input ? { questionId: input.questionId } : { seen: input.seen };
+      const done = await topUpBudget(tx, at, subject, { cents: input.cents, ...of }, () => now(context));
       if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
       if (done === "notPending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+      if (done === "changed") throw new ORPCError("CONFLICT", message("inbox.budget.changed"));
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
     });
     await release();
