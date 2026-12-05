@@ -127,14 +127,16 @@ const LISTED: Record<string, string[]> = {
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
   // The tick: each trigger's claim, and each event's, in a transaction of its own. Claims that never
-  // wait (`skipLocked`), an event's matching triggers through `lockTriggers`, and writes of the
-  // triggers, items and fires they hold; a poll's record reads its one trigger first.
+  // wait (`skipLocked`; a batch's ids, by one statement whose locks end with it), an event's matching
+  // triggers through `lockTriggers`, and writes of the triggers, items and fires they hold; a poll's
+  // record reads its one trigger first.
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
     "lock triggers no key update",
     "lock triggers no key update skip locked",
     "lock triggers no key update skip locked",
+    "lock triggers update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
     "lockTriggers",

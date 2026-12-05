@@ -445,8 +445,16 @@ export class Scheduler {
     const now = this.now();
     const allowed = given !== undefined ? given : await this.allowedOrganizations(now);
     await this.unit(started, (tx) => this.claimSchedules(tx, now, allowed));
-    // An agent's schedule triggers, under the same rules; each fire is a Job.
-    await this.claimEach(started, BATCH, (tx, tried) => this.claimScheduleTrigger(tx, tried, now, allowed));
+    // An agent's schedule triggers, under the same rules; each fire is a Job. The batch: those due now
+    // that no other scheduler holds (one statement's `SKIP LOCKED`, let go as it ends), each claimed after.
+    const due = await this.db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(dueTrigger("schedule", now), triggerWithin(allowed)))
+      .orderBy(asc(triggers.nextFireAt))
+      .limit(BATCH)
+      .for("update", { skipLocked: true });
+    for (const { id } of due) await this.unit(started, (tx) => this.claimScheduleTrigger(tx, id, now, allowed));
     await this.claimEvents(now, allowed, started);
     await this.claimDeferredItems(now, allowed, started);
     return started;
@@ -458,19 +466,6 @@ export class Scheduler {
       started.push(...(await this.db.transaction(work)));
     } catch (err) {
       logError("scheduler.claim failed", err);
-    }
-  }
-
-  /**
-   * Up to `limit` claims, one after the other, each a unit: `next` locks the next due row that no
-   * other scheduler holds (`SKIP LOCKED`) and isn't `tried` yet, and adds it there; the pass ends
-   * once one takes none.
-   */
-  private async claimEach(started: string[], limit: number, next: (tx: Tx, tried: string[]) => Promise<string[]>): Promise<void> {
-    const tried: string[] = [];
-    for (let taken = -1; tried.length > taken && tried.length < limit;) {
-      taken = tried.length;
-      await this.unit(started, (tx) => next(tx, tried));
     }
   }
 
@@ -511,18 +506,14 @@ export class Scheduler {
     return started;
   }
 
-  /** The next due schedule trigger: its fire for its latest time, and its next. */
-  private async claimScheduleTrigger(tx: Tx, tried: string[], now: Date, allowed: Allowed): Promise<string[]> {
+  /** A schedule trigger, still due and held by no other scheduler: its fire for its latest time, and its next. */
+  private async claimScheduleTrigger(tx: Tx, id: string, now: Date, allowed: Allowed): Promise<string[]> {
     const [t] = await tx
       .select()
       .from(triggers)
-      .where(and(dueTrigger("schedule", now), triggerWithin(allowed), notInArray(triggers.id, tried)))
-      .orderBy(asc(triggers.nextFireAt))
-      .limit(1)
+      .where(and(eq(triggers.id, id), dueTrigger("schedule", now), triggerWithin(allowed)))
       .for("update", { skipLocked: true });
-    if (!t) return [];
-    tried.push(t.id);
-    if (t.config.kind !== "schedule" || !t.lastCheckedAt) return [];
+    if (!t || t.config.kind !== "schedule" || !t.lastCheckedAt) return [];
     // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
     const held = await triggerHold(tx, t, now);
     if (held) {
@@ -990,28 +981,34 @@ export class Scheduler {
         }
         return runIds;
       });
+    // The batch, as for schedule triggers: the events due as the pass starts, never those its own Jobs write meanwhile.
+    const due = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .leftJoin(roots, eq(roots.id, events.rootId))
+      .where(and(dueEvent, eventWithin(allowed)))
+      .orderBy(asc(events.createdAt), asc(events.id))
+      .limit(EVENT_BATCH)
+      .for("update", { of: events, skipLocked: true });
     // An event is its workspace's: the triggers of that workspace's agents watch it, whoever made them.
     const watching = new Map<string, TriggerRow[]>();
-    await this.claimEach(started, EVENT_BATCH, (tx, tried) => this.claimEvent(tx, tried, now, allowed, watching));
+    for (const { id } of due) await this.unit(started, (tx) => this.claimEvent(tx, id, now, allowed, watching));
   }
 
   /**
-   * The next due event: its matching triggers (`watching`, read once per workspace) locked together,
-   * in the order's one pass (`lockTriggers`), then their agents shared, a fire recorded and decided
-   * for each, and the event marked processed.
+   * An event, still due and held by no other scheduler: its matching triggers (`watching`, read once
+   * per workspace) locked together, in the order's one pass (`lockTriggers`), then their agents
+   * shared, a fire recorded and decided for each, and the event marked processed.
    */
-  private async claimEvent(tx: Tx, tried: string[], now: Date, allowed: Allowed, watching: Map<string, TriggerRow[]>): Promise<string[]> {
+  private async claimEvent(tx: Tx, id: string, now: Date, allowed: Allowed, watching: Map<string, TriggerRow[]>): Promise<string[]> {
     const [due] = await tx
       .select({ event: events })
       .from(events)
       .leftJoin(roots, eq(roots.id, events.rootId))
-      .where(and(dueEvent, eventWithin(allowed), notInArray(events.id, tried)))
-      .orderBy(asc(events.createdAt), asc(events.id))
-      .limit(1)
+      .where(and(eq(events.id, id), dueEvent, eventWithin(allowed)))
       .for("update", { of: events, skipLocked: true });
     if (!due) return [];
     const { event } = due;
-    tried.push(event.id);
     if (!watching.has(event.workspaceId)) {
       const rows = await tx
         .select({ trigger: triggers })
