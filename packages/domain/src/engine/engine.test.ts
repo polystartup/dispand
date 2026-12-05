@@ -42,7 +42,7 @@ import { packageForRunner } from "../skills/runner-access.ts";
 import { Engine } from "./engine.ts";
 import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
-import { RESUME_PROMPT } from "./answers.ts";
+import { RESUME_PROMPT, resumePrompt } from "./answers.ts";
 import { STATE_UNREADABLE, STOPPED, TOOL_RESTARTED } from "./errors.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
@@ -192,6 +192,44 @@ test("Codex admits a resumed question's answer before queued chat messages", asy
   await emit(session, { type: "turn-start", turnId: "answer", interruptible: true });
   await emit(session, { type: "turn-end", turnId: "answer" });
   await vi.waitFor(() => expect(adapter.sent.at(-1)).toEqual([session, "Next input"]));
+});
+
+test("a Codex resume's start sent again whose rebuilt prompt no longer holds its admitted input owes it again, and its turn won't mark it delivered", async () => {
+  const { context, adapter, engine, workflow, harness, runnerId } = await setup(chatThenStep);
+  await context.db.update(harnessesTable).set({ kind: "codex", permissionMode: "default" }).where(eq(harnessesTable.id, harness.id));
+  const runId = await engine.startRun(workflow.id);
+  const sessionId = adapter.starts[0]!.start.sessionId;
+  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
+  // The admitted input fills the resume's prompt exactly, as it was first built.
+  const text = "x".repeat(TEXT - resumePrompt(null, [], [], []).prompt.length - 2 - "The owner wrote: ".length);
+  await context.db.insert(messages).values({ id: "msg_admitted", runId, stepRunId: step!.id, role: "user", text, carriedIn: 2 });
+  // A resume's start numbered 2, carrying it, cut before the runner took it.
+  await context.db
+    .update(stepRuns)
+    .set({ cliSessionId: "cli_codex", startInput: 2, inputsNumbered: 2, inputsReceived: 1, startDeliveredAt: null, codexInputId: "msg_admitted" })
+    .where(eq(stepRuns.id, step!.id));
+  // Built again, it tells of a question still waiting for the owner: the input no longer fits.
+  await context.db.insert(questions).values({
+    id: "q_waiting",
+    runId,
+    stepRunId: step!.id,
+    sessionId,
+    runnerQuestionId: "rq_waiting",
+    placement: "chat",
+    kind: "question",
+    status: "pending",
+    orphaned: true,
+    payload: { kind: "choice", questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }], multiSelect: false }] },
+  });
+  await engine.reconcile(runnerId, []);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  const again = adapter.starts[1]!.start;
+  expect(again.resumeCliSessionId).toBe("cli_codex");
+  expect(again.prompt).not.toContain(text);
+  const [after] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id));
+  expect(after!.codexInputId).toBeNull();
+  const [owed] = await context.db.select().from(messages).where(eq(messages.id, "msg_admitted"));
+  expect(owed).toMatchObject({ deliveredAt: null, input: null, carriedIn: null });
 });
 
 test("Codex lost-session resume preserves attachment order and does not repeat a completed input", async () => {
