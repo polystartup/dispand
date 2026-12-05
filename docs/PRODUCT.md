@@ -185,7 +185,9 @@ Status: Prototype
     (UTC until set). Once the month's spend reaches it, work **pauses**: a call is never sent past
     it, and nothing is stopped, failed or dropped by the limit. It goes on at the month's reset, or
     at once when the budget is raised or removed. Steps on a person's own subscription cost
-    nothing and never pause.
+    nothing and never pause. Agents with `configure` read the limits and the spend; only a
+    person who manages the workspace changes them, or their own Stem through a proposal they
+    approve, whose spending changes come first, each with its before and after.
 - **Audit** (sidebar, and a section of each Job's page): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or
