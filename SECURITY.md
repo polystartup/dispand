@@ -103,8 +103,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.**
   [`oauth.test.ts`](packages/domain/src/tools/oauth.test.ts): "a redirect to another origin during the token exchange is refused: no code, verifier or secret reaches it",
   "what the server sends back is redacted of the tool's client secret and tokens".
-- **A Web Push carries no content**: a sentence naming the agent or workflow and the item's kind, how many
-  items it announces, and the newest one's random id.
+- **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget) and,
+  when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)

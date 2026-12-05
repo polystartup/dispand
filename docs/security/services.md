@@ -41,11 +41,12 @@
   10 minutes. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
-- **A Web Push carries the name of an agent or workflow, the item's kind, a count and the newest item's random id, nothing else.** What
+- **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
-  sentence naming the agent or workflow and the kind ("Drafting needs your decision."), `itemId` the newest
-  item's opaque id, never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
+  sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.",
+  "This workspace reached its monthly budget: its work waits."), `itemId` the newest item's opaque id (a ULID: its
+  creation time and random bits), never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
   name, which the owner may make business-specific, may pass through that service. The payload is
   encrypted to the browser's keys (RFC 8291) and signed with the install's VAPID key, generated
   once and sealed like the other secrets; a subscription's keys are sealed too, and `push.list`
