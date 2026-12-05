@@ -314,7 +314,8 @@ export class Sessions {
       try {
         session.stop(message);
       } catch (err) {
-        console.error(`dispand-runner: session ${id} stopped, but its end couldn't be recorded:`, (err as Error).message);
+        // Its kind only: a file error's text names local paths.
+        console.error(`dispand-runner: session ${id} stopped, but its end couldn't be recorded: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
       }
     }
   }
