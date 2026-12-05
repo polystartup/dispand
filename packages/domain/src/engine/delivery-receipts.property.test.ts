@@ -16,7 +16,7 @@ import { Engine } from "./engine.ts";
 // every message given in the end; a lost session's resume gives again what the lost one was given.
 
 type Numbered = Extract<ServerToRunner, { n: number }>;
-type Action = "message" | "frame" | "event" | "copy" | "cut" | "reconnect" | "restart";
+type Action = "message" | "frame" | "event" | "copy" | "cut" | "reconnect" | "restart" | "settle";
 
 /** The runner's side of one session's life on it: what its CLI was given, in order, by text. */
 type Life = { given: string[] };
@@ -143,7 +143,7 @@ async function chat() {
 }
 
 const actions = fc.array(
-  fc.constantFrom<Action>("message", "message", "frame", "frame", "frame", "event", "event", "event", "copy", "cut", "reconnect", "restart"),
+  fc.constantFrom<Action>("message", "message", "frame", "frame", "frame", "event", "event", "event", "copy", "cut", "reconnect", "restart", "settle"),
   {
     minLength: 5,
     maxLength: 40,
@@ -161,6 +161,25 @@ test(
           const runId = await engine.startJob(trigger.id, context.ownerId);
           await engine.idle();
           let sent = 0;
+          const words = () => Array.from({ length: sent }, (_, i) => `m${i + 1}`);
+          // A message is given to a session as itself, or in its start's prompt as the owner's words.
+          const gave = (life: Life, word: string) =>
+            life.given.filter((g) => g === word || g.includes(`The owner wrote: ${word}\n`) || g.endsWith(`The owner wrote: ${word}`)).length;
+          /** The link holds until everything in flight has landed. */
+          const settle = async () => {
+            for (let rounds = 0; !runner.quiet && rounds < 200; rounds++) {
+              if (!runner.online) await runner.reconnect();
+              runner.takeFrame();
+              await runner.handleEvent();
+              await engine.idle();
+            }
+            expect(runner.quiet).toBe(true);
+            // Caught up: what any lost session was given, the live one has, in its resume's prompt or after its start (a
+            // start the server never saw received goes again as it was, and what followed it goes again after it).
+            const live = runner.lives.at(-1)!;
+            for (const life of runner.lives.slice(0, -1))
+              for (const word of words()) if (gave(life, word)) expect(gave(live, word), `${word} not given again after the loss`).toBe(1);
+          };
           for (const action of script) {
             if (action === "message") await engine.sendChat(runId, `m${++sent}`);
             else if (action === "frame") runner.takeFrame();
@@ -168,32 +187,17 @@ test(
             else if (action === "copy") runner.copyFrame();
             else if (action === "cut") runner.cut();
             else if (action === "reconnect") await runner.reconnect();
+            else if (action === "settle") await settle();
             else runner.restart();
             await engine.idle();
           }
-          // Then the link holds: everything in flight lands.
-          for (let rounds = 0; !runner.quiet && rounds < 200; rounds++) {
-            if (!runner.online) await runner.reconnect();
-            runner.takeFrame();
-            await runner.handleEvent();
-            await engine.idle();
-          }
-          expect(runner.quiet).toBe(true);
-          const words = Array.from({ length: sent }, (_, i) => `m${i + 1}`);
-          // A message is given to a session as itself, or in its start's prompt as the owner's words.
-          const gave = (life: Life, word: string) =>
-            life.given.filter((g) => g === word || g.includes(`The owner wrote: ${word}\n`) || g.endsWith(`The owner wrote: ${word}`)).length;
-          for (const life of runner.lives) for (const word of words) expect(gave(life, word), `${word} given twice to one session`).toBeLessThanOrEqual(1);
-          for (const word of words)
+          await settle();
+          for (const life of runner.lives) for (const word of words()) expect(gave(life, word), `${word} given twice to one session`).toBeLessThanOrEqual(1);
+          for (const word of words())
             expect(
               runner.lives.some((life) => gave(life, word) === 1),
               `${word} never given`,
             ).toBe(true);
-          // What a lost session was given reaches the last one: in its resume's prompt, or after its start (a start the
-          // server never saw received goes again as it was, and what followed it goes again after it).
-          const last = runner.lives.at(-1)!;
-          for (const life of runner.lives.slice(0, -1))
-            for (const word of words) if (gave(life, word)) expect(gave(last, word), `${word} not given again after the loss`).toBe(1);
           const owed = await context.db
             .select({ id: messages.id })
             .from(messages)
