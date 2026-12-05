@@ -218,8 +218,11 @@ const offersSubmit = (start: { interactive: boolean; expectedOutputs: unknown[] 
  * to the provider: no event, error or row holds one.
  */
 export class CloudRunner implements HarnessAdapter<CloudHarness> {
-  /** What its starts are written on (`start`): this process's sessions, which `recover` reports in the next. */
-  readonly connection = newId("cloud");
+  /**
+   * What its starts are written on (`start`): this process's sessions, which `recover` reports in the next;
+   * and what its calls reserve on, released together once the process is gone (`releaseReservationsOf`).
+   */
+  readonly connection: string;
   private handler: Handler = async () => {};
   private readonly locks = new Map<string, Promise<void>>();
   private readonly driving = new Map<string, Promise<void>>();
@@ -255,8 +258,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       claimTurn?: (sessionId: string) => Promise<boolean>;
       reserve?: (sessionId: string, call: HeldCall) => Promise<Gate>;
       gate?: PlaceGate;
+      /** Its connection, named by the embedder (hosted: the process's lease); a new one by default. */
+      connection?: string;
     },
   ) {
+    this.connection = deps.connection ?? newId("cloud");
     this.gate = deps.gate;
     this.tools = deps.tools;
     this.files = deps.files;
