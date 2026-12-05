@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
-import { GRANT_ENDED, PERSONAL_NEEDS_GVISOR, Sessions, type SessionsOptions } from "./sessions.ts";
+import { GRANT_ENDED, PERSONAL_NEEDS_GVISOR, RUNNER_REVOKED, Sessions, type SessionsOptions } from "./sessions.ts";
 import { GrantChecks } from "./subscriptions/relay.ts";
 
 // A personal start's refusals and its grant's end before launch, on a stand-in sandbox. Its worker,
@@ -137,4 +137,17 @@ test("a permission update while a grant's start waits for its run's previous wor
   sessions.endGrant("grant-1");
   gone();
   await started;
+});
+
+test("a revocation while a grant's start waits for its run's previous worker cancels that start: it never launches", async () => {
+  const { sessions, events, launched } = await setup();
+  let gone!: () => void;
+  (sessions as unknown as { grantRuns: Map<string, Promise<unknown>> }).grantRuns.set("r1", new Promise<void>((r) => (gone = r)));
+  const started = sessions.handle({ type: "session.start", start: start(GRANT) });
+  await vi.waitFor(() => expect((sessions as unknown as { starting: Map<string, unknown> }).starting.has("s1")).toBe(true));
+  sessions.disconnected(true);
+  gone();
+  await started;
+  expect(errors(events)).toEqual([RUNNER_REVOKED]);
+  expect(launched).not.toHaveBeenCalled();
 });
