@@ -148,7 +148,6 @@ export function expectRunLocked(tx: Tx, runId: string): void {
 // A trigger, its runs and its fires, in the one order every path that waits on several of them
 // takes, through the three functions below: the triggers (`lockTriggers`), then the runs
 // (`lockRuns`), then the fires (`lockFires`: poll items, then event fires), each kind sorted by id,
-// with their agents between the triggers and the runs (the tick shares them: `shareAgents`),
 // byte by byte, as JavaScript compares the ids. A path that holds a later kind never waits for an
 // earlier one, so a trigger's deletion, an agent's, a stop, an answer and a checkpoint's decline
 // wait for each other instead of deadlocking. `trigger-locks.test.ts` lists every other lock and

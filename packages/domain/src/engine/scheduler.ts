@@ -88,15 +88,7 @@ async function workspaceOfAgent(tx: Tx, agentId: string): Promise<string> {
   return agent!.workspaceId;
 }
 
-/**
- * The agents of the triggers a claim holds, shared (as `createJob` takes each again), before any of
- * their fires or runs: the order an agent's edit or deletion takes, then runs, then fires.
- */
-async function shareAgents(tx: Tx, agentIds: string[]) {
-  if (agentIds.length) await tx.select({ id: agents.id }).from(agents).where(oneOf(agents.id, agentIds)).orderBy(asc(agents.id)).for("share");
-}
-
-/** `column` is one of `ids`, sent as one parameter however many there are (an event's matching triggers may be). */
+/** `column` is one of `ids`, sent as one parameter however many there are (an event's matching triggers). */
 const oneOf = (column: Column, ids: string[]) => sql`${column} in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
 
 /** What a tick's claims committed, and how many failed (`Scheduler.unit`). */
@@ -971,7 +963,6 @@ export class Scheduler {
       await this.unit(claims, async (tx) => {
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
-        await shareAgents(tx, [trigger.agentId]);
         const room = await this.room(tx, trigger, now);
         if (room === 0) return [];
         const fires = await tx
@@ -1008,8 +999,8 @@ export class Scheduler {
 
   /**
    * An event, still due and held by no other scheduler: its matching triggers (`watching`, read once
-   * per workspace) locked together, in the order's one pass (`lockTriggers`), then their agents
-   * shared, a fire recorded and decided for each, and the event marked processed.
+   * per workspace) locked together, in the order's one pass (`lockTriggers`), a fire recorded and
+   * decided for each, and the event marked processed.
    */
   private async claimEvent(tx: Tx, id: string, now: Date, allowed: Allowed, watching: Map<string, TriggerRow[]>): Promise<string[]> {
     const [due] = await tx
@@ -1050,10 +1041,6 @@ export class Scheduler {
             "no key update",
           )
         ).map(({ id }) => matching.find((t) => t.id === id)!);
-        await shareAgents(
-          tx,
-          locked.map((t) => t.agentId),
-        );
         for (const trigger of locked) {
           const triggerId = trigger.id;
           const [fire] = await tx

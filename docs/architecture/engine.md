@@ -240,8 +240,8 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   and the event is marked processed in the same transaction, so two schedulers never make an
   event's Job twice. Each trigger's deferred fires, and each event with its matches, commit in a
   transaction of their own, which locks the event's matching triggers together, by id
-  (`lockTriggers`, `FOR NO KEY UPDATE`), then shares their agents, so a claim never waits for a
-  trigger while it holds another, and one that fails (rolled back, tried again on the next tick)
+  (`lockTriggers`, `FOR NO KEY UPDATE`), so a claim never waits for a trigger while it holds
+  another, and one that fails (rolled back, tried again on the next tick)
   leaves the others' Jobs. Each fire reads its trigger again under that lock, so no two
   schedulers check its limits at once, and is `stopped` when its root cause was declined at a
   checkpoint, `refused` when the trigger is off or no longer
