@@ -2004,7 +2004,7 @@ export class Engine {
     // cascade over (`lockTriggers`): a stop or a decline locking some of them waits instead of deadlocking.
     const also = alsoTriggers.length ? alsoTriggers : undefined;
     const locked = await lockTriggers(tx, or(inArray(triggers.agentId, agentIds), also && inArray(triggers.id, also)));
-    const theirTriggers = locked.filter((t) => agentIds.includes(t.agentId));
+    const theirTriggers = locked.length ? await tx.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, agentIds)) : [];
     const deleted = await tx
       .select({ id: agents.id, name: agents.name })
       .from(agents)
@@ -2400,16 +2400,11 @@ export class Engine {
       const now = new Date();
       const ofWorkspace = this.db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
       const due = and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace));
-      // Several triggers, so locked by id first (`lockTriggers`), as every path that locks several takes them.
-      await this.db.transaction(async (tx) => {
-        const locked = (await lockTriggers(tx, due, "no key update")).map((t) => t.id);
-        // Only those it locked, as they still are: one a tick moved meanwhile is left as the tick set it.
-        if (locked.length)
-          await tx
-            .update(triggers)
-            .set({ nextFireAt: now })
-            .where(and(inArray(triggers.id, locked), due));
-      });
+      // Several triggers, so locked by id (`lockTriggers`), in the update's own statement: one a tick moves meanwhile is read as it is then.
+      await this.db
+        .update(triggers)
+        .set({ nextFireAt: now })
+        .where(inArray(triggers.id, lockTriggers(this.db, due, "no key update")));
       // The items of the budgets raised or removed close first, so what they still hold is told reached again (`spending/items.ts`).
       if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
       await this.releaseBudgets(workspaceId, why);

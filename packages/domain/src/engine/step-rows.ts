@@ -156,9 +156,13 @@ export function expectRunLocked(tx: Tx, runId: string): void {
 /** Ids compared byte by byte (`collate "C"`), as `lockRuns` compares them, whatever the database's collation. */
 const byId = (id: Column) => sql`${id} collate "C"`;
 
-/** Locks the triggers `where` matches, by id: `FOR UPDATE` to delete or rewrite them, `FOR NO KEY UPDATE` to change a column no key holds. */
-export function lockTriggers(tx: Tx, where: SQL | undefined, mode: "update" | "no key update" = "update") {
-  return tx.select({ id: triggers.id, agentId: triggers.agentId }).from(triggers).where(where).orderBy(byId(triggers.id)).for(mode);
+/**
+ * Locks the triggers `where` matches, by id: `FOR UPDATE` to delete or rewrite them, `FOR NO KEY
+ * UPDATE` to change a column no key holds. Awaited, or as a write's subquery (`inArray(triggers.id,
+ * lockTriggers(…))`), which locks and writes them in one statement.
+ */
+export function lockTriggers(db: Db | Tx, where: SQL | undefined, mode: "update" | "no key update" = "update") {
+  return db.select({ id: triggers.id }).from(triggers).where(where).orderBy(byId(triggers.id)).for(mode);
 }
 
 /**
