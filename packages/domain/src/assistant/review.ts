@@ -106,6 +106,8 @@ export async function reviewSignals(
             eq(questions.addresseeId, personId),
             inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
             eq(agents.builtIn, "assistant"),
+            // The decisions the reader may see: to a shared Job, the person's Assistant's are private.
+            eq(agents.ownerId, sees),
             eq(questions.kind, "approval"),
             eq(questions.status, "answered"),
             gte(questions.answeredAt, new Date(now.getTime() - DECLINED_DAYS * DAY)),

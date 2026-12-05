@@ -107,20 +107,14 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
  * of the Assistant's review, which is the owner's once they turned it on.
  */
 const review = memberProcedure.handler(async ({ context }) => {
+  // Whose Assistant the reader sees: a shared Job reads neither its review's time zone nor its signals.
+  const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
   const [assistantReview] = await context.db
     .select({ config: triggers.config })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(
-      and(
-        eq(agents.ownerId, context.actorId),
-        eq(agents.workspaceId, context.access.workspaceId),
-        eq(triggers.builtIn, "review"),
-        eq(agents.builtIn, "assistant"),
-      ),
-    );
+    .where(and(eq(agents.ownerId, sees), eq(agents.workspaceId, context.access.workspaceId), eq(triggers.builtIn, "review"), eq(agents.builtIn, "assistant")));
   const timezone = assistantReview?.config.kind === "schedule" ? assistantReview.config.timezone : DEFAULT_TIMEZONE;
-  const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
   return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, sees }, (context.now ?? (() => new Date()))(), timezone);
 });
 
