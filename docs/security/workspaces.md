@@ -60,7 +60,9 @@
   person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
   holds now, naming none: in a workspace of two, that count tells a member whether the other
   person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
-  triggers aren't found by the agent and trigger reads, and no Stem's trigger has a row of its own
+  triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; a shared
+  Job a person started reads their own Stem as another person's too, as only that Stem's own Jobs
+  find it (`privateViewer`). No Stem's trigger has a row of its own
   in the Budgets or Limits per Job tables. Prices list a harness's model, the models of the agents
   the reader sees and the prices the reader set, never another person's price on a model only their
   Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to

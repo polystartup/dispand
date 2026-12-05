@@ -8,18 +8,23 @@ import { keepTriggerLimits } from "../spending/kept.ts";
 import { assistantGuard, type AgentChange } from "../agents/builtin.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
-import { memberProcedure } from "../rpc/context.ts";
+import { memberProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { privateViewer } from "../workspace/access.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { canonicalJson, Concurrency, JOB, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 
-/** The workspace's agents a person sees: all but other people's Assistants, which stay their own. */
+/** The workspace's agents a person sees: all but other people's Assistants, which stay their own (`viewerOf` for a caller). */
 export const visible = (workspaceId: string, actorId: string) =>
   and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId)));
 /** The workspace's triggers a person sees: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string, actorId: string) =>
   inArray(triggersTable.agentId, db.select({ id: agents.id }).from(agents).where(visible(workspaceId, actorId)));
+
+/** Whose Assistant a caller sees (`privateViewer`): the person, or no one's for a shared Job. Read before a transaction. */
+const viewerOf = (context: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) =>
+  privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
 
 type Row = typeof triggersTable.$inferSelect;
 type Times = Pick<Row, "nextFireAt" | "lastCheckedAt" | "pollCursor">;
@@ -205,7 +210,7 @@ async function find(db: Db, workspaceId: string, actorId: string, id: string) {
 }
 
 const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() })).handler(async ({ input, context }) => {
-  const agent = await requireAgent(context.db, context.access.workspaceId, context.actorId, input.agentId);
+  const agent = await requireAgent(context.db, context.access.workspaceId, await viewerOf(context), input.agentId);
   await checkConfig(context.db, agent, input.config);
   checkInstructions(input.config, input.instructions);
   const now = (context.now ?? (() => new Date()))();
@@ -250,12 +255,13 @@ const update = memberProcedure
   )
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
+    const viewer = await viewerOf(context);
     const row = await context.db.transaction(async (tx) => {
       // Locked: the scheduler moves a schedule's times under the same lock.
       const [previous] = await tx
         .select()
         .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId, context.actorId)))
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId, viewer)))
         .for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
@@ -271,7 +277,7 @@ const update = memberProcedure
       // A primitive or poll trigger can always be turned off, even once what it watches has changed
       // under it: its config is checked when it is turned on again. A schedule's cron is always checked.
       if ((input.enabled ?? previous.enabled) || config.kind === "schedule" || config.kind === "manual")
-        await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, context.actorId, previous.agentId), config);
+        await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, viewer, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
@@ -311,7 +317,7 @@ const update = memberProcedure
   });
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await find(context.db, context.access.workspaceId, context.actorId, input.id);
+  const row = await find(context.db, context.access.workspaceId, await viewerOf(context), input.id);
   await refuseOwnDelete(context.db, row.pluginId);
   await guard(context.db, row.agentId, { kind: "trigger", triggerId: row.id, delete: true });
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`keepTriggerLimits`).
@@ -325,7 +331,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
 });
 
 const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  await requireAgent(context.db, context.access.workspaceId, context.actorId, input.agentId);
+  await requireAgent(context.db, context.access.workspaceId, await viewerOf(context), input.agentId);
   const rows = await context.db
     .select()
     .from(triggersTable)
@@ -335,7 +341,7 @@ const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(as
 });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return view(context.db, await find(context.db, context.access.workspaceId, context.actorId, input.id), !!context.job);
+  return view(context.db, await find(context.db, context.access.workspaceId, await viewerOf(context), input.id), !!context.job);
 });
 
 export const triggers = { create, update, delete: remove, list, get };
