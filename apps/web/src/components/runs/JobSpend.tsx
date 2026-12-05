@@ -4,6 +4,7 @@ import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useTold } from "../questions/NoticeItem.tsx";
 import { useResetDate } from "../spending/ThisMonth.tsx";
+import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
 
 /** A Job's spend and what holds it, as `spending.job` reads them. */
 export type JobSpending = Awaited<ReturnType<typeof api.spending.job>>;
@@ -73,29 +74,39 @@ export function useGoesOn() {
   };
 }
 
-/** A step's or a Job's hold, and when it goes on, in a manager's or a member's words (`goesOn.*` or `goesOnStep.*`). */
+/**
+ * A step's or a Job's hold, and when it goes on, in a manager's or a member's words (`goesOn.*` or
+ * `goesOnStep.*`); then "See what waits", on every budget holding it: it leads to what waits, not to
+ * raising a budget.
+ */
 export function HoldLines({
   holds,
   zone,
   manages,
   what,
   unpriced = false,
+  live = false,
 }: {
   holds: Hold[];
   zone: string;
   manages: boolean;
   what: "goesOn" | "goesOnStep";
   /** Its held call's model has no price set. */ unpriced?: boolean;
+  /** Its lines, not the button, are a status that says when they change. */ live?: boolean;
 }) {
   const { lines, goesOn } = useHoldLines()(holds, zone);
   const goesOnText = useGoesOn();
+  const budgets = holds.flatMap((h, i) => (h.scope === "jobLimit" ? [] : [{ subject: waitsSubject(h.scope, h.id), period: h.period, about: lines[i] ?? "" }]));
   return (
     <>
-      {lines.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-      {goesOn && <p className="mt-1 text-muted">{goesOnText(`runs:${what}`, goesOn, manages)}</p>}
-      {unpriced && <Unpriced manages={manages} />}
+      <div role={live ? "status" : undefined}>
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        {goesOn && <p className="mt-1 text-muted">{goesOnText(`runs:${what}`, goesOn, manages)}</p>}
+        {unpriced && <Unpriced manages={manages} />}
+      </div>
+      <SeeWhatWaits budgets={budgets} manages={manages} className="mt-2 w-full sm:w-auto" />
     </>
   );
 }
