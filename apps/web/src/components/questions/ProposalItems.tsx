@@ -354,8 +354,10 @@ function SpendingLine({ item }: { item: Items[number] }) {
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
   const { change, before } = item.input as { change: Record<string, unknown>; before: unknown };
-  const shown = (item.shown ?? {}) as { name?: string; inherits?: number; pauses?: Pauses };
-  const name = shown.name ?? "";
+  const shown = (item.shown ?? {}) as { name?: string; agent?: string; inherits?: number; pauses?: Pauses };
+  // A trigger with its agent and its id, as every other item names one: two agents' triggers may share a name.
+  const name = shown.agent ? `${shown.name ?? ""} ${say("ofAgent", { agent: shown.agent })}` : (shown.name ?? "");
+  const triggerId = typeof change.triggerId === "string" ? change.triggerId : null;
   const money = (cents: number) => format.money.limit(cents);
   // A rate in millionths of a dollar per million tokens, exact to the millionth, as the price form shows it.
   const rate = (micros: number) =>
@@ -421,7 +423,15 @@ function SpendingLine({ item }: { item: Items[number] }) {
       : say("pausesBudget", { spent: format.money.spend(pauses.spentMicros), after, date: format.dateTime(pauses.resetsAt) });
   return (
     <div className="mt-1 text-[13px]">
-      <p className="font-medium">{line}</p>
+      <p className="font-medium">
+        {line}
+        {triggerId && (
+          <>
+            {" "}
+            <span className="font-mono text-[12px] text-faint">{triggerId}</span>
+          </>
+        )}
+      </p>
       {pausing && <p className="mt-1 text-danger">{pausing}</p>}
     </div>
   );

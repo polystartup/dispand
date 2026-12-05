@@ -432,15 +432,16 @@
         "agent": "{{name}}'s budget",
         "agent_day": "{{name}}'s daily budget",
         "agent_month": "{{name}}'s monthly budget",
-        "trigger": "{{name}}'s budget",
-        "trigger_day": "{{name}}'s daily budget",
-        "trigger_month": "{{name}}'s monthly budget"
+        "trigger": "the budget of the trigger {{name}}",
+        "trigger_day": "the daily budget of the trigger {{name}}",
+        "trigger_month": "the monthly budget of the trigger {{name}}"
       },
       "jobLimit": {
         "workspace": "this workspace's limit per Job",
         "agent": "{{name}}'s limit per Job",
-        "trigger": "{{name}}'s limit per Job"
+        "trigger": "the limit per Job of the trigger {{name}}"
       },
+      "ofAgent": "of the agent {{agent}}",
       "amount_day": "{{amount}} a day",
       "amount_month": "{{amount}} a month",
       "none": "none",
