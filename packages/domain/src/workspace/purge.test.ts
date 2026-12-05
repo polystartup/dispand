@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { agents, audit, events, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
+import { agents, audit, eventFires, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
@@ -211,14 +211,9 @@ test.skipIf(!onPostgres)("a purge and a tick's claim that deadlock both go on: w
   expect(await people()).not.toContain("sam");
   await purgeArchivedPeople(owner, new Date(now));
   expect(await people()).toEqual([]);
-  // The row's event fires, now or at the next claim.
+  // The row's event is claimed once, by the tick that won or at its next claim: one fire of Pat's trigger.
   await scheduler.claim();
-  expect(
-    await db
-      .select({ id: events.id })
-      .from(events)
-      .where(and(eq(events.tableId, clients.id), isNull(events.processedAt))),
-  ).toEqual([]);
+  expect(await db.select({ id: eventFires.id }).from(eventFires).where(eq(eventFires.triggerId, trigger.id))).toHaveLength(1);
 });
 
 test("a person whose purge deadlocks waits for the next night while the others go; any other failure stops the purge", async () => {
