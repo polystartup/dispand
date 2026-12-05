@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
+import type { SubmitEvent } from "react";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -243,7 +244,7 @@ test("What waits › a navigation elsewhere closes it as it starts, or as it end
 
 test("What waits › its button opens the sheet without submitting the form it sits in", async () => {
   fake.spending.waits.mockResolvedValue(flood());
-  const submit = vi.fn((e: React.FormEvent) => e.preventDefault());
+  const submit = vi.fn((e: SubmitEvent) => e.preventDefault());
   render(
     <QueryClientProvider client={createQueryClient()}>
       <form onSubmit={submit}>
