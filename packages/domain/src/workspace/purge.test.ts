@@ -1,10 +1,15 @@
 import { call } from "@orpc/server";
 import { eq, inArray, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { agents, audit, organizationMembers, organizations, tables, user } from "../db/schema.ts";
+import { agents, audit, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
+import { forced } from "../db/test-support.ts";
+import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { stopTelemetry } from "../telemetry/index.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import { ORGANIZATION_HEADER } from "./authorize.ts";
 import { purgeArchivedPeople } from "./purge.ts";
 
@@ -149,4 +154,60 @@ test("dispand_purge_person runs as its owner with a pinned path, and purges no o
   expect(await purge("pat")).toBe(true);
   expect(await purge("pat")).toBe(false);
   expect(await db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.personPurged"))).toEqual([{ details: { userId: "pat" } }]);
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("a purge that deadlocks with a tick's claim leaves that person to the next night, and purges the others", async () => {
+  const owner = await ownerContext();
+  const { db, organizationId } = owner;
+  const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Claude API", kind: "anthropic", apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" },
+    { context: owner },
+  );
+  const pat = await personContext(owner, "pat", "manager");
+  await personContext(owner, "sam", "member");
+  // Pat's trigger on a table's new rows: the fires the tick records for it are Pat's.
+  const clients = await call(router.tables.create, { name: "Clients" }, { context: pat });
+  await call(router.tables.setPrimitive, { id: clients.id, primitive: true }, { context: pat });
+  const clerk = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context: pat });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "New client", instructions: "Welcome them.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
+    { context: pat },
+  );
+  await call(router.organization.archiveMember, { userId: "pat" }, { context: named });
+  await call(router.organization.archiveMember, { userId: "sam" }, { context: named });
+  const now = Date.now();
+  await db
+    .update(user)
+    .set({ archivedAt: new Date(now - 100 * day) })
+    .where(inArray(user.id, ["pat", "sam"]));
+  await call(router.rows.create, { tableId: clients.id, values: {} }, { context: owner });
+  const scheduler = new Scheduler(db, owner.engine);
+  const t = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  const people = async () =>
+    (
+      await db
+        .select({ id: user.id })
+        .from(user)
+        .where(inArray(user.id, ["pat", "sam"]))
+    ).map((u) => u.id);
+  // The order that deadlocks: the tick, holding the row's event, waits for Pat's trigger; the purge
+  // deletes Pat, then waits for it too, to clear its owner; once it is let go, the tick takes it and
+  // records Pat's fire, which waits for Pat's row.
+  const results = await forced(
+    db,
+    (tx) => tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, trigger.id)).for("update"),
+    () => scheduler.claim(),
+    () => purgeArchivedPeople(owner, new Date(now)),
+  );
+  expect(results).toEqual([null, null]);
+  expect(t.logs().filter((r) => r.body === "people.purge deferred" && r.attributes["db.response.status_code"] === "40P01")).toHaveLength(1);
+  // Sam went that night; Pat goes the next.
+  expect(await people()).toEqual(["pat"]);
+  expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
+  expect(await people()).toEqual([]);
 });

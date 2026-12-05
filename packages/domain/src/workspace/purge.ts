@@ -2,7 +2,7 @@ import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { organizationMembers, organizations, user } from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { errorKind } from "../log.ts";
+import { errorCode, errorKind, logError } from "../log.ts";
 import { currentTraceId, inSpan, meter, tracer } from "../telemetry/index.ts";
 
 const traces = tracer("people");
@@ -31,9 +31,16 @@ export async function purgeArchivedPeople(dbs: { db: Db }, now: Date): Promise<{
     );
     let purged = 0;
     for (const person of due) {
-      // The definer function deletes and records, re-checking that the person may be purged (`dispand_purge_person`).
-      const result = await inScope(SYSTEM, () => dbs.db.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`));
-      if ((result as { rows: { purged: boolean }[] }).rows[0]?.purged) purged++;
+      try {
+        // The definer function deletes and records, re-checking that the person may be purged (`dispand_purge_person`).
+        const result = await inScope(SYSTEM, () => dbs.db.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`));
+        if ((result as { rows: { purged: boolean }[] }).rows[0]?.purged) purged++;
+      } catch (err) {
+        // Deleting the person rewrites the rows they own, after their own: a tick's claim holding some
+        // of them while it writes rows they own deadlocks with it. Rolled back, they wait for the next night.
+        if (errorCode(err) !== "40P01") throw err;
+        logError("people.purge deferred", err);
+      }
     }
     span.setAttribute("dispand.people.purged", purged);
     if (purged > 0) counts.counter("dispand.people.purged").add(purged);
