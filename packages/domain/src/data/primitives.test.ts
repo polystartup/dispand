@@ -117,7 +117,12 @@ test("a parent and a field naming another table lock their own table and key-sha
   const recording = await recordingDb();
   const s = await setup();
   const inRecording = { context: { ...s.context, db: recording.db } };
-  const modes = () => recording.statements.flatMap((q) => /^select .* from "tables" .* for (update|key share)$/s.exec(q)?.[1] ?? []);
+  // Each lock on a table, with the table it names.
+  const locks = () =>
+    recording.bound.splice(0).flatMap(({ query, params }) => {
+      const mode = /^select .* from "tables" .* for (update|key share)$/s.exec(query)?.[1];
+      return mode ? [[params.find((p) => p === s.clients.id || p === s.matters.id), mode]] : [];
+    });
   for (const [own, named, run] of [
     [
       s.matters.id,
@@ -130,10 +135,14 @@ test("a parent and a field naming another table lock their own table and key-sha
       () => call(router.fields.create, { tableId: s.clients.id, name: "Matter", type: "reference", referencesTableId: s.matters.id }, inRecording),
     ],
   ] as const) {
-    recording.statements.length = 0;
+    recording.bound.length = 0;
     await run();
     // The two tables first, in id order: the named one key-shared, so row writes on it never wait.
-    expect(modes()).toEqual(named < own ? ["key share", "update"] : ["update", "key share"]);
+    const expected = [
+      [own, "update"],
+      [named, "key share"],
+    ].sort(([a], [b]) => (a! < b! ? -1 : 1));
+    expect(locks()).toEqual(expected);
   }
   // An empty id names no table.
   await expect(
