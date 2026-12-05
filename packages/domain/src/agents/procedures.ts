@@ -23,7 +23,7 @@ import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { privateViewer } from "../workspace/access.ts";
 import { recordAudit } from "../audit/record.ts";
-import { lockAgents } from "../engine/step-rows.ts";
+import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -114,14 +114,13 @@ export const AgentFields = z.object({
 /**
  * The list with only the owner's own tables of the agent's workspace, in the order given: an id
  * that names none (a table deleted since, someone else's, another workspace's) is left out, never
- * granted and never an error, so an agent whose list outlived a table can still be saved.
+ * granted and never an error, so an agent whose list outlived a table can still be saved. In a
+ * save, the tables it keeps are key-shared by id (`lockTables`) before the agent's row: a table's
+ * deletion waits for the save, or the save for it, and then doesn't find the table.
  */
-export async function ownTables(db: Db, workspaceId: string, scope: TableScope | undefined): Promise<TableScope | undefined> {
+export async function ownTables(db: Db | Tx, workspaceId: string, scope: TableScope | undefined): Promise<TableScope | undefined> {
   if (scope === undefined || scope === "all" || scope.length === 0) return scope;
-  const found = await db
-    .select({ id: tablesTable.id })
-    .from(tablesTable)
-    .where(and(inArray(tablesTable.id, scope), eq(tablesTable.workspaceId, workspaceId)));
+  const found = await lockTables(db, and(inArray(tablesTable.id, scope), eq(tablesTable.workspaceId, workspaceId)), "key share");
   return [...new Set(scope)].filter((id) => found.some((t) => t.id === id));
 }
 
@@ -386,8 +385,9 @@ async function withSkillsAndTools(db: Db, row: Row) {
 const create = memberProcedure.input(AgentFields).handler(async ({ input, context }) => {
   const { skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId);
-  const dataTables = await ownTables(context.db, context.access.workspaceId, input.dataTables);
   const row = await context.db.transaction(async (tx) => {
+    // Its tables first, as every agent's save takes them.
+    const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
     const [row] = await tx
       .insert(agentsTable)
       .values({
@@ -456,13 +456,14 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
   const current = await find(context, id);
   const seen = await visible(context);
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId);
-  const dataTables = await ownTables(context.db, current.workspaceId, input.dataTables);
-  await guard(context.db, id, { kind: "update", bundles, dataTables, skillPackageIds });
-  // A plugin's agent: what now differs from the plugin's values is the owner's override.
-  const overridden = overriddenAfter("agent", current, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
+  await guard(context.db, id, { kind: "update", bundles, dataTables: input.dataTables, skillPackageIds });
   const { row, ended } = await context.db.transaction(async (tx) => {
     // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, current.workspaceId);
+    // Then its tables, before its row (`ownTables`).
+    const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
+    // A plugin's agent: what now differs from the plugin's values is the owner's override.
+    const overridden = overriddenAfter("agent", current, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
     // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
     if (context.expectField) {
       const [locked] = await tx

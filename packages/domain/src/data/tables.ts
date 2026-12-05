@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
+import { lockTables } from "../engine/step-rows.ts";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
@@ -59,6 +60,8 @@ function nameTaken(key: "data.table.nameTaken" | "data.field.nameTaken", name: s
     throw err;
   };
 }
+
+const mineAmong = (workspaceId: string, ids: string[]) => and(inArray(tablesTable.id, ids), eq(tablesTable.workspaceId, workspaceId));
 
 async function lockTable(tx: Tx, workspaceId: string, id: string) {
   const [table] = await tx
@@ -282,6 +285,8 @@ const setPrimitive = memberProcedure
     if (!input.primitive && input.parent) throw new ORPCError("BAD_REQUEST", message("data.table.parentNeedsPrimitive"));
     if (input.parent?.tableId === input.id) throw new ORPCError("BAD_REQUEST", message("data.table.ownParent"));
     const view = await context.db.transaction(async (tx) => {
+      // Both tables in one statement, by id (`lockTables`), as every path holding several takes them.
+      if (input.parent) await lockTables(tx, mineAmong(context.access.workspaceId, [input.id, input.parent.tableId]), "update");
       const table = await lockTable(tx, context.access.workspaceId, input.id);
       let parentFieldId: string | null = null;
       if (input.parent) {
@@ -348,10 +353,11 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
   }
   const field = await context.db
     .transaction(async (tx) => {
+      // The table it names: the owner's, and kept from being deleted meanwhile. Both in one statement, by id (`lockTables`).
+      const named = input.referencesTableId !== undefined && input.referencesTableId !== input.tableId ? input.referencesTableId : undefined;
+      if (named) await lockTables(tx, mineAmong(context.access.workspaceId, [input.tableId, named]), "update");
       await lockTable(tx, context.access.workspaceId, input.tableId);
-      // The table it names: the owner's, and kept from being deleted meanwhile.
-      if (input.referencesTableId !== undefined && input.referencesTableId !== input.tableId)
-        await lockTable(tx, context.access.workspaceId, input.referencesTableId);
+      if (named) await lockTable(tx, context.access.workspaceId, named);
       const [n] = await tx.select({ n: count() }).from(fieldsTable).where(eq(fieldsTable.tableId, input.tableId));
       if (n!.n >= MAX_FIELDS) throw new ORPCError("BAD_REQUEST", message("data.table.fieldLimit", { max: MAX_FIELDS }));
       const [field] = await tx

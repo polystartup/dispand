@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { ownerContext, recordingDb } from "../runners/test-support.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -110,4 +110,22 @@ test("the parent field keeps its place on an unchanged save, and a new one takes
     { context: s.context },
   );
   expect(again.parent!.fieldId).toBe(parent.id);
+});
+
+test("a parent and a field naming another table lock both tables in one statement, by id, before either alone", { tags: ["pglite-only"] }, async () => {
+  // First: it empties the database, which the context below shares.
+  const recording = await recordingDb();
+  const s = await setup();
+  const inRecording = { context: { ...s.context, db: recording.db } };
+  const both = (q: string) => /^select .* from "tables" .* collate "C" for update$/s.test(q);
+  for (const run of [
+    () => call(router.tables.setPrimitive, { id: s.matters.id, primitive: true, parent: { tableId: s.clients.id, required: false } }, inRecording),
+    () => call(router.fields.create, { tableId: s.clients.id, name: "Matter", type: "reference", referencesTableId: s.matters.id }, inRecording),
+  ]) {
+    recording.statements.length = 0;
+    await run();
+    const first = recording.statements.findIndex((q) => / from "tables" .* for update$/s.test(q));
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(both(recording.statements[first]!)).toBe(true);
+  }
 });

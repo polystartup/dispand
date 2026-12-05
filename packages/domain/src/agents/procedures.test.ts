@@ -5,7 +5,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { agents as agentsTable, agentTools, tables as tablesTable, tools, user, organizations, workspaces } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
+import { forced } from "../db/test-support.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, recordingDb } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -557,6 +559,56 @@ test("deleting an agent with a Job going locks the agent before the Job's run, a
   expect(at("agents")).toBeGreaterThanOrEqual(0);
   expect(at("agents")).toBeLessThan(at("runs"));
 });
+
+test(
+  "an agent's save key-shares the tables it lists in one sorted statement, after the consult lock and before its row",
+  { tags: ["pglite-only"] },
+  async () => {
+    // First: it empties the database, which the context below shares.
+    const recording = await recordingDb();
+    const { context, harness } = await setup();
+    const ids = [];
+    for (const name of ["Clients", "Orders"]) ids.push((await call(router.tables.create, { name }, { context })).id);
+    const inRecording = { context: { ...context, db: recording.db } };
+    const fields = { name: "Clerk", harnessId: harness.id, systemPrompt: "", dataTables: ids.toReversed() };
+    const tablesLock = (q: string) => /^select .* from "tables" .* collate "C" for key share$/s.test(q);
+    recording.statements.length = 0;
+    const agent = await call(router.agents.create, fields, inRecording);
+    expect(recording.statements.findIndex(tablesLock)).toBeGreaterThanOrEqual(0);
+    expect(recording.statements.findIndex(tablesLock)).toBeLessThan(recording.statements.findIndex((q) => q.startsWith('insert into "agents"')));
+    recording.statements.length = 0;
+    await call(router.agents.update, { ...fields, id: agent.id }, inRecording);
+    const at = (match: (q: string) => boolean) => recording.statements.findIndex(match);
+    expect(recording.statements.filter(tablesLock)).toHaveLength(1);
+    expect(at((q) => q.includes("pg_advisory_xact_lock"))).toBeLessThan(at(tablesLock));
+    expect(at(tablesLock)).toBeLessThan(at((q) => q.startsWith('update "agents"')));
+  },
+);
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)(
+  "an agent saved with a table while it is deleted never keeps it, in either order, and neither waits on the other in a cycle",
+  async () => {
+    const { context, harness } = await setup();
+    for (const saveFirst of [true, false]) {
+      const table = await call(router.tables.create, { name: saveFirst ? "First" : "Second" }, { context });
+      const fields = { name: saveFirst ? "First" : "Second", harnessId: harness.id, systemPrompt: "", dataTables: [table.id] };
+      const agent = await call(router.agents.create, fields, { context });
+      const save = () => call(router.agents.update, { ...fields, id: agent.id }, { context });
+      const remove = () => call(router.tables.delete, { id: table.id }, { context });
+      // Held, the agent's row makes the save wait at its write (holding the table) and the delete at the agents listing
+      // the table (holding it): whichever comes second waits on the other's table lock.
+      const results = await forced(
+        context.db,
+        (tx) => tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.id, agent.id)).for("update"),
+        saveFirst ? save : remove,
+        saveFirst ? remove : save,
+      );
+      expect(results).toEqual([null, null]);
+      expect((await call(router.agents.get, { id: agent.id }, { context })).dataTables).toEqual([]);
+    }
+  },
+);
 
 test("saving an agent past a CLI session's 20 runner tools names the ones that will be left out; a cloud agent gets no warning", async () => {
   const { context, harness } = await setup();

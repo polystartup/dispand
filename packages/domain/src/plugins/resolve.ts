@@ -560,6 +560,9 @@ async function decideTable(context: Context, actor: AuditActor, c: Conflict, dec
   // One transaction with the table locked as every field operation locks it: the plan, the claim, the changes and the definition commit together or not at all.
   const events: DataEvent[] = [];
   const waiting = await context.db.transaction(async (tx) => {
+    // shortcut: held before `applyTable`'s field operations lock a table they reference, which may come before it by id
+    // (`lockTables`): PostgreSQL rolls one of two such crossing transactions back. Lock the plan's referenced tables up
+    // front, sorted, if that shows up.
     await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.id, c.elementId)).for("update");
     const plan = await tableNow(tx, c);
     if (!plan) {

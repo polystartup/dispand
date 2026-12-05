@@ -115,10 +115,7 @@ export const listing = (workspaceId: string, tableIds: string[]) =>
  */
 export async function leaveDeletedTables(tx: Tx, workspaceId: string, tableIds: string[]): Promise<void> {
   if (tableIds.length) await lockAgents(tx, listing(workspaceId, tableIds), "no key update");
-  // shortcut: an agent saved with one of these tables meanwhile is rewritten too, its row taken after the others (if a
-  // claim shares it and another listed agent at that instant, PostgreSQL rolls one back: a claim retries next tick), or,
-  // saved after this, keeps the gone table's id until its next save (`ownTables`), as before. Closing both needs an
-  // agent's save to lock the tables it lists, in one order with every path locking several tables.
+  // No agent lists them anew meanwhile: its save key-shares its tables first (`ownTables`), and the caller holds them.
   for (const id of tableIds)
     await tx
       .update(agents)
