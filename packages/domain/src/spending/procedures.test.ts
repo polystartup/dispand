@@ -706,6 +706,20 @@ test("a priced model is listed only to whoever may see a use of it, or priced it
   expect(await models(mia)).toEqual(["m", "owners-pick"]);
 });
 
+test("a manager prices a model no agent uses yet: a new harness's own, or any other", async () => {
+  const owner = await ownerContext();
+  const max = await personContext(owner, "max", "manager");
+  // A harness made now: no agent uses its model, nor the other one Max prices ahead of its use.
+  const harness = await endpoint(owner);
+  const rates = { input: 2e6, output: 2e6, cacheRead: 2e6, cacheWrite: 2e6 };
+  for (const model of ["m", "not-used-yet"]) await call(router.spending.setPrice, { harnessId: harness.id, model, price: rates }, { context: max });
+  const listed = (await call(router.spending.prices, undefined, { context: max }))[0]!.models;
+  expect(listed.map((m) => [m.model, m.rates.input, m.set])).toEqual([
+    ["m", 2e6, true],
+    ["not-used-yet", 2e6, true],
+  ]);
+});
+
 test("a price change applies to the calls recorded after it", async () => {
   const context = await ownerContext();
   const harness = await step(context);

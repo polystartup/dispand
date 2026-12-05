@@ -9,11 +9,11 @@ import { pgliteClient } from "../db/test-support.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
-import { jobStepOf, ownerContext, recordingDb } from "../runners/test-support.ts";
+import { jobStepOf, ownerContext, recordingDb, secondWorkspace } from "../runners/test-support.ts";
 import { budgetHolds, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
-import { decide, type Gate, jobLimitOf, RESERVATION_TTL_MS } from "./reservations.ts";
+import { decide, type Gate, jobLimitOf, releaseReservationsOf, RESERVATION_TTL_MS } from "./reservations.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -207,6 +207,55 @@ test("reservations › a dead call's reservation is released by the tick", async
     .where(eq(spendingReservations.connection, "cloud_dead"));
   await new Scheduler(context.db, engine).tick();
   expect(await context.db.select({ id: spendingReservations.id }).from(spendingReservations)).toEqual(fresh.map((id) => ({ id })));
+});
+
+test("reservations › a gone process's reservations are released by its connection, in every workspace; another process's stay", async () => {
+  const context = await ownerContext();
+  await secondWorkspace(context, "ws_b");
+  await context.db.insert(spending).values([
+    { id: "sp_a", workspaceId: context.workspaceId, scope: "workspace" },
+    { id: "sp_b", workspaceId: "ws_b", scope: "workspace" },
+  ]);
+  const held = (id: string, workspaceId: string, spendingId: string, connection: string) => ({
+    id,
+    workspaceId,
+    spendingId,
+    stepRunId: `step_${id}`,
+    connection,
+    micros: 1_000,
+  });
+  await context.db
+    .insert(spendingReservations)
+    .values([
+      held("x_a", context.workspaceId, "sp_a", "process-x"),
+      held("x_b", "ws_b", "sp_b", "process-x"),
+      held("y_a", context.workspaceId, "sp_a", "process-y"),
+    ]);
+  expect(await releaseReservationsOf(context.db, "process-x")).toBe(2);
+  expect(await context.db.select({ id: spendingReservations.id }).from(spendingReservations)).toEqual([{ id: "y_a" }]);
+});
+
+test("reservations › an embedder names the connection its cloud calls reserve on", async () => {
+  const { context, agent } = await workspace(1, 10);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async () => {
+    await held;
+    return { text: "Done." };
+  });
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools, connection: "process-lease_1" });
+  onTestFinished(async () => {
+    release();
+    await engine.stop();
+  });
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Start", agentId: agent.id, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: { ...context, engine } },
+  );
+  await call(router.jobs.start, { triggerId: trigger.id }, { context: { ...context, engine } });
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1), { timeout: 5_000 });
+  expect(await context.db.select({ connection: spendingReservations.connection }).from(spendingReservations)).toEqual([{ connection: "process-lease_1" }]);
 });
 
 test("reservations › the gate locks its spending row after its run's and step's, and gives back the slot before it", { tags: ["pglite-only"] }, async () => {

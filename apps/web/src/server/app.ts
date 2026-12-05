@@ -103,6 +103,11 @@ export type BuildOptions = {
   runnerAdmission?: RunnerAdmission;
   /** Where attachment files' bytes live, for processes on several hosts; by default `DISPAND_FILES_DIR` on local disk. */
   files?: FileStore;
+  /**
+   * The cloud runner's connection, which its calls reserve on (a process's lease, for processes that share one
+   * database): once that process is gone, `releaseReservationsOf` frees what it held. By default a new one.
+   */
+  connection?: string;
 };
 
 const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt?: Promise<App>; __dispandLock?: Promise<DatabaseLock> };
@@ -139,6 +144,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     tools: platformToolCaller(() => app),
     files,
     gate: options.gate,
+    ...(options.connection ? { connection: options.connection } : {}),
   });
   // Filled before anything can call a tool: recovery in `startApp` may already need it.
   return Object.assign(app, {

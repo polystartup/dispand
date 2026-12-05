@@ -236,7 +236,7 @@
   At apply, the approver must be that Stem's person; then the same writes run as the approver,
   one workspace's at a time, in one transaction that also checks that the approver still manages
   the workspace, that the setting is still its `before`, that a price's harness still has the
-  provider and address the person approved, and that the limit per Job an agent's or a trigger's
+  provider and address the person approved and its model is one the person sees, and that the limit per Job an agent's or a trigger's
   Jobs inherit is still the one the person read (a removed override, or one set where there was
   none); any of these failing undoes the write, and Stem proposes again. `budget.set` records the
   approver, "through their Stem", and no id of the Stem's chat or proposal. A proposal lists these
@@ -416,7 +416,8 @@
   the agent, or the tool from the package, deletes its rows, and so does choosing the tool for
   the agent (its `agent_tools` row takes over, starting with a remembered Off, and removing it
   later revives nothing); an agent
-  save that keeps the package keeps them. The write locks the package and its `agent_skills` row. A tool pointed at another address or transport asks for everything
+  save that keeps the package keeps them. The write locks the package, its `agent_skills` row and the
+  package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
   off until a manager turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered

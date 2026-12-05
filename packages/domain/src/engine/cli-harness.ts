@@ -386,9 +386,17 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
 /**
  * What an engine calls besides runners: installed tools (through `connector`, Tool steps run), cloud agents' tools and model clients;
  * `files`, where attachments are kept (a cloud Job reads its chat files and keeps its tools' files there);
- * `gate`, asked before work on a step's place (`PlaceGate`).
+ * `gate`, asked before work on a step's place (`PlaceGate`); `connection`, the cloud runner's
+ * (`CloudRunner.connection`), which its calls reserve on.
  */
-export type EngineDeps = { connector?: ToolConnector; tools?: ToolCaller; client?: (h: ClientHarness) => ModelClient; files?: FileStore; gate?: PlaceGate };
+export type EngineDeps = {
+  connector?: ToolConnector;
+  tools?: ToolCaller;
+  client?: (h: ClientHarness) => ModelClient;
+  files?: FileStore;
+  gate?: PlaceGate;
+  connection?: string;
+};
 
 /**
  * An engine over the hub's runners and the in-process cloud runner: their events go to it, each
@@ -411,6 +419,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     ...(deps.gate ? { gate: deps.gate } : {}),
     ...(deps.client ? { client: deps.client } : {}),
     ...(deps.files ? { files: deps.files } : {}),
+    ...(deps.connection ? { connection: deps.connection } : {}),
   });
   const cli = new CliHarnessAdapter(db, hub, secrets);
   const engine: Engine = new Engine(
