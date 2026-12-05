@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { eq, inArray, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { agents, audit, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
@@ -157,7 +157,7 @@ test("dispand_purge_person runs as its owner with a pinned path, and purges no o
 });
 
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
-test.skipIf(!onPostgres)("a purge that deadlocks with a tick's claim leaves that person to the next night, and purges the others", async () => {
+test.skipIf(!onPostgres)("a purge and a tick's claim that deadlock both go on: whichever is rolled back is tried again", async () => {
   const owner = await ownerContext();
   const { db, organizationId } = owner;
   const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
@@ -204,10 +204,46 @@ test.skipIf(!onPostgres)("a purge that deadlocks with a tick's claim leaves that
     () => scheduler.claim(),
     () => purgeArchivedPeople(owner, new Date(now)),
   );
+  // Neither throws: PostgreSQL rolls back one of them, the purge's person waits for the next night
+  // (`people.purge deferred`) or the claim for the next tick (`scheduler.claim failed`).
   expect(results).toEqual([null, null]);
-  expect(t.logs().filter((r) => r.body === "people.purge deferred" && r.attributes["db.response.status_code"] === "40P01")).toHaveLength(1);
-  // Sam went that night; Pat goes the next.
-  expect(await people()).toEqual(["pat"]);
-  expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
+  expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toHaveLength(1);
+  expect(await people()).not.toContain("sam");
+  await purgeArchivedPeople(owner, new Date(now));
   expect(await people()).toEqual([]);
+});
+
+test("a person whose purge deadlocks waits for the next night while the others go; any other failure stops the purge", async () => {
+  const owner = await ownerContext();
+  const { db, organizationId } = owner;
+  const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
+  await personContext(owner, "pat", "member");
+  await personContext(owner, "sam", "member");
+  await call(router.organization.archiveMember, { userId: "pat" }, { context: named });
+  await call(router.organization.archiveMember, { userId: "sam" }, { context: named });
+  const now = Date.now();
+  await db
+    .update(user)
+    .set({ archivedAt: new Date(now - 100 * day) })
+    .where(inArray(user.id, ["pat", "sam"]));
+  const t = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  const left = async () =>
+    (
+      await db
+        .select({ id: user.id })
+        .from(user)
+        .where(inArray(user.id, ["pat", "sam"]))
+    ).length;
+  const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+  const execute = vi.spyOn(db, "execute");
+  // Whoever goes first deadlocks: the other is purged after it, the same night.
+  execute.mockRejectedValueOnce(deadlock);
+  expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
+  expect(await left()).toBe(1);
+  expect(t.logs().filter((r) => r.body === "people.purge deferred" && r.attributes["db.response.status_code"] === "40P01")).toHaveLength(1);
+  execute.mockRejectedValueOnce(new Error("connection lost"));
+  await expect(purgeArchivedPeople(owner, new Date(now))).rejects.toThrow("connection lost");
+  expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
+  expect(await left()).toBe(0);
 });
