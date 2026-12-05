@@ -354,6 +354,7 @@ export async function reopen(
   spanEvent("engine.reopen", { "dispand.job.id": run.id, "dispand.step.id": step.id, ...(next.sessionId ? { "dispand.session.id": next.sessionId } : {}) });
   out.push({ type: "run", run: runView(reopened, def) }, { type: "step", step: stepView(chat!) });
   // A failed run reopened no longer needs its person: every tab of theirs counts it no more.
-  if (run.status === "failed" && run.ownerId) out.push({ type: "attention", workspaceId: run.workspaceId, ownerId: run.ownerId });
+  const failedFor = run.status === "failed" ? run.ownerId : null;
+  if (failedFor) out.push({ type: "attention", workspaceId: run.workspaceId, ownerId: failedFor });
   return chat!;
 }

@@ -175,13 +175,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
   ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   // A failed run reopened wakes its own person's streams (`Engine.publish`), never looks up their rows.
-  [
-    "engine/step-lifecycle.ts",
-    "reopen",
-    'if (run.status === "failed" && run.ownerId) out.push({ type: "attention", workspaceId: run.workspaceId, ownerId: run.ownerId });',
-    1,
-    "identity",
-  ],
+  ["engine/step-lifecycle.ts", "reopen", 'const failedFor = run.status === "failed" ? run.ownerId : null;', 1, "identity"],
   // Whether the caller is the run's person, who may acknowledge its failure, and the Audit row that names it.
   [
     "jobs/failures.ts",
