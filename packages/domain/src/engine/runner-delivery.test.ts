@@ -10,7 +10,7 @@ test("an answer reaches its session's runner over the socket, and is marked deli
   const id = await s.allow();
   await waitFor(() =>
     expect(s.machine.took.filter((m) => m.type === "session.answer")).toEqual([
-      expect.objectContaining({ questionId: "q-1", answer: { kind: "permission", decision: "allow" } }),
+      expect.objectContaining({ sessionId: s.sessionId, questionId: "q-1", answer: { kind: "permission", decision: "allow" } }),
     ]),
   );
   await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
@@ -37,5 +37,7 @@ test("today, an answer cut on the wire counts as delivered and never goes again"
         .where(and(eq(messages.runId, s.runId), eq(messages.text, "caught up"))),
     ).toHaveLength(1),
   );
+  // And whatever the catch-up started has settled.
+  await s.context.engine.idle();
   expect(s.machine.took.filter((m) => m.type === "session.answer")).toEqual([]);
 });

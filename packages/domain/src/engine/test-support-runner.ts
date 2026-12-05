@@ -42,6 +42,8 @@ export class ScriptedRunner {
   ) {
     this.ws = new WebSocket(url, { headers: { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION) } });
     onTestFinished(() => this.ws.terminate());
+    // A refused upgrade fails the test's wait for the runner online, not the process.
+    this.ws.on("error", () => {});
     this.closed = new Promise((resolve) => this.ws.once("close", () => resolve()));
     this.ws.on("open", () =>
       this.send({
