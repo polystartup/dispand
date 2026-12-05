@@ -1,7 +1,7 @@
 import type { Answer, McpServerRef, QuestionPayload } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { PROTECTED_DENIAL } from "./boundary.ts";
-import { TOOL_DISABLED, toolPolicy, type ToolPolicyOptions } from "./tool-policy.ts";
+import { TOOL_DISABLED, TOOL_UNCONFIRMED, toolPolicy, type ToolPolicyOptions } from "./tool-policy.ts";
 
 const mail: McpServerRef = { name: "mail", type: "runner", tool: "mail", unasked: ["read"], denied: ["purge"] };
 const policy = (more: Partial<ToolPolicyOptions> = {}, refs: McpServerRef[] = [mail]) =>
@@ -117,4 +117,26 @@ test("an input the owner couldn't see whole isn't asked about", async () => {
     message: expect.stringContaining("too large"),
   });
   expect(none.asked).toEqual([]);
+});
+
+test("while its grants may be outdated, a call is refused unless Dispand decides it at the call, one the owner answered meanwhile too", async () => {
+  let current = true;
+  const tools = policy({ current: () => current });
+  expect(tools.check(call("mcp__mail__read"))).toBe("allow");
+  current = false;
+  expect(tools.check(call("mcp__mail__read"))).toEqual({ deny: TOOL_UNCONFIRMED });
+  expect(tools.check(call("mcp__job_tools__lookup"))).toEqual({ deny: TOOL_UNCONFIRMED });
+  expect(tools.check(call("mcp__mail__send"))).toEqual({ deny: TOOL_UNCONFIRMED });
+  expect(await tools.decide(call("mcp__mail__read"), owner(allow()).ask)).toEqual({ allow: false, message: TOOL_UNCONFIRMED });
+  // What those grants don't decide goes on as before: Dispand's own Job server, which authorizes each
+  // call itself, and another server's tool (Dispand's in-process ones), asked about.
+  expect(tools.check(call("mcp__job__propose"))).toBe("allow");
+  expect(tools.check(call("mcp__dispand__request_approval"))).toBe("ask");
+  expect(tools.check(call("mcp__mail__purge"))).toEqual({ deny: TOOL_DISABLED });
+  // Asked while the grants were current, answered once they may not be: refused all the same.
+  current = true;
+  const answered = tools.decide(call("mcp__mail__send"), async () => ((current = false), allow()));
+  expect(await answered).toEqual({ allow: false, message: TOOL_UNCONFIRMED });
+  current = true;
+  expect(tools.check(call("mcp__mail__read"))).toBe("allow");
 });

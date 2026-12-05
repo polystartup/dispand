@@ -79,6 +79,8 @@ export type ClaudeDeps = {
   nativeManaged?: ManagedNative[];
   /** Where each plugin server of the session starts, by its name: paths in its arguments are read from there. */
   serverDirs?: Record<string, string>;
+  /** Whether the session's tool grants are current, read at each call (`ToolPolicyOptions.current`). */
+  permissionsCurrent?: () => boolean;
   /** The session's MCP servers (`mcp.ts` `mcpConfigFor`): each must connect before the first turn. */
   mcpServers?: Record<string, McpServerConfig>;
   /** The name of Dispand's Job server among them, when the session has one: its tools run without a question. */
@@ -204,6 +206,7 @@ function prepareSandbox(start: ClaudeSessionStart, cwd: string, deps: ClaudeDeps
     bypass: start.permissionMode === "bypassPermissions",
     forbidden: codexDenied([...(deps.secrets ?? []), join(cwd, ".claude"), join(cwd, ".codex"), join(cwd, ".mcp.json"), ...pluginRoots]),
     ...(deps.serverDirs ? { serverDirs: deps.serverDirs } : {}),
+    ...(deps.permissionsCurrent ? { current: deps.permissionsCurrent } : {}),
   });
   const native = nativePermissions("claude-code", start.jobToken ? start.rules : undefined);
   return { deps, pluginRoots, nativePlugins, boundary, tools, native };
