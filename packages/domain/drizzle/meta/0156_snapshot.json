@@ -1,6 +1,6 @@
 {
-  "id": "75b81b13-145c-4ce0-93aa-5711c1c712e9",
-  "prevId": "f1a517d4-912c-4f83-af99-11673626d18f",
+  "id": "046918fd-e6d7-40eb-9b59-4c1b8df61503",
+  "prevId": "3f464654-0060-4c2e-a8bd-7b11ca05cbcd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1498,6 +1498,12 @@
         },
         "error": {
           "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "steer_turn": {
+          "name": "steer_turn",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -3152,9 +3158,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "delivering": {
-          "name": "delivering",
-          "type": "text",
+        "input": {
+          "name": "input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carried_in": {
+          "name": "carried_in",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
@@ -5060,9 +5072,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "delivering": {
-          "name": "delivering",
-          "type": "text",
+        "input": {
+          "name": "input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carried_in": {
+          "name": "carried_in",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -7699,6 +7717,32 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "inputs_numbered": {
+          "name": "inputs_numbered",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "inputs_received": {
+          "name": "inputs_received",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "start_input": {
+          "name": "start_input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carry_from": {
+          "name": "carry_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "outputs": {
           "name": "outputs",

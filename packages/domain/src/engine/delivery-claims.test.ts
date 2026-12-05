@@ -4,12 +4,12 @@ import ts from "typescript";
 import { expect, test } from "vitest";
 import { match, named, onThis, optional, owner, parse, shape, statement, statementOf, tokens, unwrap, where } from "../test-support-source.ts";
 
-// An answer or a chat message goes to a session at most once per decision, and that decision is
-// made at use: it goes through `Engine.sendClaimed`, which claims its row (`claimInputs` sets
-// `delivering` where it is still undelivered and unclaimed) and hands the write the row as claimed,
-// never one read earlier; it is marked delivered only once the write reached the session. A resume
-// claims what its prompt carries the same way. These checks fail on a new path that skips the
-// claim, so whoever adds it decides. The sources are read as code (`test-support-source.ts`), not
+// An answer or a chat message goes to a session once per decision, and that decision is made at
+// use: it goes through `Engine.sendOwed`, which reads its row anew, one delivery of the session at a
+// time, and hands the write the row as it is then, never one read earlier. A runner's adapter numbers
+// what it writes (protocol 43): a number already on the runner's connection is written once. A row is
+// delivered only once it reached the session: when the cloud runner took it, or at its receipt.
+// These checks fail on a new path that skips that, so whoever adds it decides. The sources are read as code (`test-support-source.ts`), not
 // lines: what the former line regexes matched is found as runs of tokens, whatever the formatting.
 
 const SRC = join(import.meta.dirname, "..");
@@ -52,7 +52,7 @@ function adapterWrites(source: ts.SourceFile, unclaimed: string[]): { self: ts.N
   return writes;
 }
 
-test("every write of an answer, a chat message or a steer to a session goes through the claim", () => {
+test("every write of an answer, a chat message or a steer to a session goes through sendOwed", () => {
   const unclaimed: string[] = [];
   const writes = SOURCES.filter((s) => s.text.includes("adapter")).flatMap(({ file, source }) =>
     adapterWrites(source(), unclaimed).map((w) => ({ file, ...w })),
@@ -60,9 +60,8 @@ test("every write of an answer, a chat message or a steer to a session goes thro
   expect(unclaimed).toEqual([]);
   const engine = writes.filter((w) => w.file === ENGINE);
   expect(engine.length).toBeGreaterThan(0);
-  // Each comes after the claim (exactly the old `this.sendClaimed(`) in its own function: the same
-  // declaration, not one of the same name.
-  const claims = match(SOURCES.find((s) => s.file === ENGINE)!.source(), ["this", ".", "sendClaimed", "("]).map(([self]) => self!);
+  // Each comes after `this.sendOwed(` in its own function: the same declaration, not one of the same name.
+  const claims = match(SOURCES.find((s) => s.file === ENGINE)!.source(), ["this", ".", "sendOwed", "("]).map(([self]) => self!);
   const claimed = (w: (typeof writes)[number]) => {
     const fn = owner(w.self)?.node;
     return !!fn && claims.some((c) => owner(c)?.node === fn && c.getStart() < w.self.getStart());
@@ -72,30 +71,17 @@ test("every write of an answer, a chat message or a steer to a session goes thro
   expect([...new Set(writes.filter((w) => w.file !== ENGINE).map((w) => w.file))]).toEqual([]);
 });
 
-/** [file, the function it is in (`owner`'s path), its statement, how many such statements, why it writes `delivered_at` or `delivering`]. */
+/** [file, the function it is in (`owner`'s path), its statement, how many such statements, why it writes `delivered_at`]. */
 const WRITES: [string, string, string, number, string][] = [
-  // The claim, then what its write did: delivered, or given back.
-  [
-    ENGINE,
-    "Engine.claimInputs",
-    "return await this.db.update(table as typeof messages).set({ delivering: token }).where(and(inArray(table.id, ids), takeOver ? undefined : isNull(table.deliveredAt), free, still)).returning();",
-    1,
-    "the claim, right before the write (a resume's also takes what the session it replaces received, to carry it again)",
-  ],
+  // What reached a cloud session, which took it: delivered (a runner's waits for its receipt).
   [
     ENGINE,
     "Engine.delivered",
-    "await this.db.update(table as typeof messages).set({ deliveredAt: sql`case when ${unnumbered} then ${at.toISOString()}::timestamptz else ${table.deliveredAt} end`, delivering: null, ...written }).where(eq(table.delivering, token));",
+    "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(unseen(messages));",
     1,
-    "only its own claim's rows (a chat message keeps its first write); a numbered or carried one waits for its receipt",
+    "a cloud session's chat message, keeping its first write: never numbered or carried by a start",
   ],
-  [
-    ENGINE,
-    "Engine.giveBack",
-    "await this.db.update(table).set({ delivering: null }).where(and(eq(table.delivering, token), rows ? inArray(table.id, rows.map((r) => r.id)) : undefined));",
-    1,
-    "only its own claim's rows",
-  ],
+  [ENGINE, "Engine.delivered", "await this.db.update(questions).set({ deliveredAt: at }).where(unseen(questions));", 1, "a cloud session's answer, likewise"],
   // A session found lost: what was written to it since its start proves nothing, and goes again.
   [
     ENGINE,
@@ -111,21 +97,6 @@ const WRITES: [string, string, string, number, string][] = [
     1,
     "answers, as words",
   ],
-  // A single delivery whose write settled just before the loss: its late `delivered` must mark nothing.
-  [
-    ENGINE,
-    "Engine.unconfirm",
-    "await tx.update(messages).set({ delivering: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.delivering, sending)));",
-    1,
-    "the claims of chat messages under way",
-  ],
-  [
-    ENGINE,
-    "Engine.unconfirm",
-    "await tx.update(questions).set({ delivering: null }).where(and(eq(questions.sessionId, step.sessionId!), inArray(questions.delivering, sending)));",
-    1,
-    "the claims of answers under way",
-  ],
   [
     ENGINE,
     "Engine.dropSteers",
@@ -137,21 +108,21 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.heldInputsBack",
-    "if (sent.length) await tx.update(messages).set({ deliveredAt: null, delivering: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));",
+    "if (sent.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));",
     1,
     "the chat's messages its cut turn didn't answer",
   ],
   [
     ENGINE,
     "Engine.heldInputsBack",
-    "await tx.update(messages).set({ deliveredAt: null, delivering: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));",
+    "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));",
     1,
     "Codex's input, a message",
   ],
   [
     ENGINE,
     "Engine.heldInputsBack",
-    "await tx.update(questions).set({ deliveredAt: null, delivering: null, input: null, carriedIn: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));",
+    "await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));",
     1,
     "Codex's input, an answer",
   ],
@@ -224,15 +195,14 @@ const WRITES: [string, string, string, number, string][] = [
   ],
 ];
 
-const delivery = (token: ts.Node) =>
-  named("deliveredAt", "delivering")(token) || (ts.isStringLiteral(token) && ["deliveredAt", "delivering"].includes(token.text));
+const delivery = (token: ts.Node) => named("deliveredAt")(token) || (ts.isStringLiteral(token) && token.text === "deliveredAt");
 
-test("delivered_at and delivering are written only by the claim and the listed sites", () => {
+test("delivered_at is written only at the listed sites", () => {
   const listed = WRITES.map((entry) => ({ entry, shape: shape(statement(entry[2])) }));
   const unclaimed: string[] = [];
   const unlisted: string[] = [];
   const seen = new Map<(typeof WRITES)[number], number>();
-  for (const { file, source } of SOURCES.filter((s) => /deliveredAt|delivering/.test(s.text))) {
+  for (const { file, source } of SOURCES.filter((s) => s.text.includes("deliveredAt"))) {
     // Every `.set(` call, read through `?.`, `!`, parentheses and `as`; each run of tokens the old
     // regex started with (`.set(`) must be one of them.
     const calls: { call: ts.CallExpression; name: ts.Node }[] = [];

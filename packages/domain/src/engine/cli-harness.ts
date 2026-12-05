@@ -186,7 +186,9 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
 
   /**
    * The number a chat message or an answer goes under: its own once given, else the session's next.
-   * Null when the session's start has none yet (the input goes after its start), or the row isn't the session's.
+   * Null when the session's start has none yet (the input goes after its start), the row isn't the
+   * session's, or it no longer needs one: received, or carried by a start (a resume numbered after the
+   * send read it). The number is the decision to send: the first path to number a row sends it.
    */
   private numberInput(sessionId: string, input: InputRow): Promise<number | null> {
     const table = input.table === "messages" ? messages : questions;
@@ -196,11 +198,11 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       if (!step || step.start === null) return null;
       const own = table === messages ? eq(messages.stepRunId, step.id) : eq(questions.sessionId, sessionId);
       const [row] = await tx
-        .select({ input: table.input, carriedIn: table.carriedIn })
+        .select({ input: table.input, carriedIn: table.carriedIn, deliveredAt: table.deliveredAt })
         .from(table)
         .where(and(eq(table.id, input.id), own));
-      // In a resume's prompt: it goes with that start, never as itself too.
-      if (!row || row.carriedIn !== null) return null;
+      // In a resume's prompt (it goes with that start, never as itself too), or received already.
+      if (!row || row.carriedIn !== null || row.deliveredAt) return null;
       if (row.input !== null) return row.input;
       const [given] = await tx
         .update(stepRuns)

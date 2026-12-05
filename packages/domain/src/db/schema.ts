@@ -1064,8 +1064,6 @@ export const messages = pgTable(
     // User messages: when the hub first wrote them to a session, kept when a lost session's delivery is
     // forgotten (`unconfirm`): a fresh session is told only those written before the agent's last answer.
     writtenAt: timestamp("written_at", { withTimezone: true }),
-    // The delivery under way that claimed it (`Engine.claimInputs`): its engine's id, then its own.
-    delivering: text("delivering"),
     // A runner session's input number for it (protocol 43, `cli-harness.ts`), given at its first write and
     // kept while it isn't received; and the start whose prompt carried it (a resume's). Both of its step's session.
     input: integer("input"),
@@ -1329,8 +1327,6 @@ export const questions = pgTable(
     // When the answer reached the session (a runner's receipt, protocol 43; the cloud runner's write).
     // Null while answered: resent when the runner is back.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
-    // The delivery under way that claimed it (`Engine.claimInputs`): its engine's id, then its own.
-    delivering: text("delivering"),
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),

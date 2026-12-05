@@ -336,15 +336,6 @@ export class Engine {
   private readonly starts = new Map<string, Promise<void>>();
   /** Per session, its last delivery asked for: each goes once the one before it settled (`inSession`). */
   private readonly lanes = new Map<string, Promise<void>>();
-  /**
-   * What this engine's delivery claims start with (`claimInputs`): a claim of another engine, one of
-   * a process that stopped, never went and is free again. One engine runs per database (its starts
-   * are claimed in the process too, `claimStart`).
-   */
-  private readonly instance = newId("eng");
-  private claimed = 0;
-  /** This engine's claims whose giving back failed: free again too. */
-  private readonly abandoned = new Set<string>();
   /** Reconciles under way: answers and chat messages wait for them (see `inSession`). */
   private reconciling = 0;
   /** Settles once no reconcile is under way (`holdingDeliveries`). */
@@ -352,10 +343,13 @@ export class Engine {
   /** Reconciles begun so far: a delivery waiting its turn meanwhile reads its rows again. */
   private reconciles = 0;
   private reconcilesDone = () => {};
-  /** Times each session was found lost: a delivery written before the last one doesn't count. */
-  private readonly losses = new Map<string, number>();
-  /** The claims of the single deliveries under way to each session (`sendClaimed`): a loss takes them back. */
-  private readonly sending = new Map<string, Set<string>>();
+  /**
+   * Per session, its single deliveries past their wait for a start (`sendOwed`), until they settle: a
+   * resume waits for them before it reads what it carries. A cloud session's rows have no number to
+   * decide who sends them (protocol 43 numbers a runner's): without this, a write settling after that
+   * read would also go in the resume's prompt.
+   */
+  private readonly sends = new Map<string, Set<Promise<unknown>>>();
   /** Starts and deliveries running without being awaited, until they settle: `stop()` waits for them. */
   private readonly background = new Set<Promise<void>>();
   /** Aborted by `stop()`: tool calls under way are cut, and their steps left for `recover` to fail. */
@@ -3127,7 +3121,8 @@ export class Engine {
     ).filter(isRunBound);
     for (const q of waiting) out.push({ type: "question", question: questionView(q) });
     this.publish(out);
-    // Deliveries still under way are carried too (they never mark a lost session's rows delivered).
+    // Single deliveries already past their wait settle first (`sends`); later ones wait for this start.
+    await Promise.allSettled([...(this.sends.get(sessionId) ?? [])]);
     const answered = await this.toCarry(questions, step);
     // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery would.
     if (step.placement?.kind === "personal") {
@@ -3135,48 +3130,16 @@ export class Engine {
       // Even her own: the request it answers lived in the lost worker, and no replacement restores it (explicit recovery).
       if (answered.length) return this.pausePersonal(step.id, { kind: "resume" }, "worker");
     }
-    // The prompt carries what it claims, as a delivery would (`claimInputs`): not what another path
-    // sent since it was read, and no delivery sends it too; a write still under way goes in it too.
-    // What doesn't fit goes back at once, to follow as messages; what it carries is delivered once
-    // the start is written, and goes back otherwise.
-    const token = this.claimToken();
-    const unwritten = () =>
-      this.endClaim(token, async () => {
-        await this.giveBack(questions, token);
-        await this.giveBack(messages, token);
-      });
+    // Under the start claim, single deliveries to the session wait (`sendOwed`): none sends what the
+    // prompt carries meanwhile, and each reads its row again once the start has settled.
     let laterAnswers: QuestionRow[];
     let laterMessages: MessageRow[];
-    try {
-      // As claimed, checked again: a consult taken back since it was read goes as its refusal.
-      const taken = new Map(
-        (
-          await this.claimInputs(
-            questions,
-            answered.map((q) => q.id),
-            sessionId,
-            token,
-            true,
-          )
-        ).map((q) => [q.id, q]),
-      );
-      const claimedAnswers = await Promise.all(answered.flatMap((q) => (taken.has(q.id) ? [this.checkedAnswer(runBound(taken.get(q.id)!))] : [])));
-      const read = await this.toCarry(messages, step);
-      const claimed = new Set(
-        (
-          await this.claimInputs(
-            messages,
-            read.map((m) => m.id),
-            sessionId,
-            token,
-            true,
-          )
-        ).map((m) => m.id),
-      );
-      const unsent = read.filter((m) => claimed.has(m.id));
+    {
+      // Read through `checkedAnswer` (`toCarry`): a consult taken back since it was answered goes as its refusal.
+      const unsent = await this.toCarry(messages, step);
       const built = resumePrompt(
         step.cliSessionId ? null : step.start!.prompt,
-        claimedAnswers,
+        answered,
         step.harness?.kind === "codex" ? unsent.slice(0, 1) : unsent,
         waiting,
       );
@@ -3188,8 +3151,6 @@ export class Engine {
           .set({ codexInputId: built.messages[0]?.id ?? null })
           .where(eq(stepRuns.id, step.id));
       }
-      await this.giveBack(questions, token, laterAnswers);
-      await this.giveBack(messages, token, laterMessages);
       // What doesn't fit, received by the lost session or not, is owed again: it follows the start, numbered anew.
       await this.oweAgain(
         { id: step.id, sessionId },
@@ -3223,10 +3184,9 @@ export class Engine {
       if (await this.refusedForScope(step)) return;
       await this.auditResume(step);
       const written = async () => {
-        await this.endClaim(token, async () => {
-          await this.delivered(questions, token);
-          await this.delivered(messages, token);
-        });
+        // A cloud session took what its prompt carries; a runner's start carries it until its receipt.
+        await this.delivered(questions, carriedAnswers);
+        await this.delivered(messages, carriedMessages);
         if (!step.resumeAfterSession) {
           // Written, this is the resume a slot was handed for, if one was: a hand-over that met this
           // claim finds it done (unwritten, it stays for the next one). A personal step's pause stays
@@ -3243,9 +3203,7 @@ export class Engine {
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         await this.flush(step);
       };
-      await this.launch(step.harness!, start, step, written, claim, unwritten, renumber);
-    } finally {
-      if (!claim.handed) await unwritten();
+      await this.launch(step.harness!, start, step, written, claim, renumber);
     }
     // What didn't fit follows as messages, after the start on the same connection. The resumed
     // session doesn't know the old question ids: those answers go as words too (orphaned).
@@ -3336,22 +3294,6 @@ export class Engine {
   private async unconfirm(tx: Tx, step: StepRow, out: Out[]) {
     await this.turn(tx, step, "unknown", out);
     await this.dropSteers(tx, step);
-    // A write under way went to the lost session: it won't mark its row delivered.
-    this.losses.set(step.sessionId!, (this.losses.get(step.sessionId!) ?? 0) + 1);
-    // Nor will one that got past that check before it: its claim is taken back here, so its late
-    // `delivered` marks nothing and the resume carries the row. Only those single deliveries' claims:
-    // a replacement start's own are its to settle.
-    const sending = [...(this.sending.get(step.sessionId!) ?? [])];
-    if (sending.length) {
-      await tx
-        .update(messages)
-        .set({ delivering: null })
-        .where(and(eq(messages.stepRunId, step.id), inArray(messages.delivering, sending)));
-      await tx
-        .update(questions)
-        .set({ delivering: null })
-        .where(and(eq(questions.sessionId, step.sessionId!), inArray(questions.delivering, sending)));
-    }
     // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
     // again what its start carried and every input numbered after it (`toCarry`).
     if (step.startInput !== null) {
@@ -3758,11 +3700,11 @@ export class Engine {
       .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(chatQueue.stepRunId, step.id), or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))))
       .returning({ id: chatQueue.id });
-    // Its delivery claim goes too: a write still settling (`delivered`) can't mark it delivered again.
+    // Owed again: a write still settling marks nothing delivered (a runner's waits for its receipt, and this numbers it anew).
     if (sent.length)
       await tx
         .update(messages)
-        .set({ deliveredAt: null, delivering: null, input: null, carriedIn: null })
+        .set({ deliveredAt: null, input: null, carriedIn: null })
         .where(
           and(
             eq(messages.stepRunId, step.id),
@@ -3775,11 +3717,11 @@ export class Engine {
     if (step.harness?.kind === "codex" && step.codexInputId) {
       await tx
         .update(messages)
-        .set({ deliveredAt: null, delivering: null, input: null, carriedIn: null })
+        .set({ deliveredAt: null, input: null, carriedIn: null })
         .where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));
       await tx
         .update(questions)
-        .set({ deliveredAt: null, delivering: null, input: null, carriedIn: null })
+        .set({ deliveredAt: null, input: null, carriedIn: null })
         .where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));
     }
     await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
@@ -4349,15 +4291,7 @@ export class Engine {
    * waiting for it to arrive: every start, first or sent again, goes this way. It claims the
    * session's start first (`claimStart`), unless its caller holds `claim` for it.
    */
-  private async launch(
-    harness: Harness,
-    start: StartParams,
-    step: StepRow,
-    written?: () => Promise<void>,
-    claim?: StartClaim,
-    unwritten?: () => Promise<void>,
-    renumber?: Renumber,
-  ) {
+  private async launch(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, claim?: StartClaim, renumber?: Renumber) {
     // Asked once per start: a caller holding `claim` asked before deciding on it.
     if (!claim && this.gate && !(await this.admits("launch", step))) return;
     // A start already under way, or one written since `step` was read: this one would repeat it,
@@ -4393,7 +4327,7 @@ export class Engine {
         await this.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
         return;
       }
-      own.handed = this.dispatch(harness, sent, step, own, issued?.grant, { written, unwritten, renumber });
+      own.handed = this.dispatch(harness, sent, step, own, issued?.grant, { written, renumber });
     } finally {
       if (!claim) own.end();
     }
@@ -4605,8 +4539,7 @@ export class Engine {
 
   /**
    * Hands a start as it is to the harness without waiting for it to arrive. Once written, the
-   * step records it (and `written` runs); unwritten (`unwritten` runs), the runner's next reconcile
-   * sends it again.
+   * step records it (and `written` runs); unwritten, the runner's next reconcile sends it again.
    */
   private dispatch(
     harness: Harness,
@@ -4614,11 +4547,7 @@ export class Engine {
     step: StepRow,
     claim: StartClaim,
     grant: Grant | undefined,
-    {
-      written,
-      unwritten,
-      renumber,
-    }: { written?: (() => Promise<void>) | undefined; unwritten?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined },
+    { written, renumber }: { written?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined },
   ): boolean {
     // How the start ended, once it has: delivered, waiting for its runner, refused, or failed.
     const outcome = (result: string) => counts.counter("dispand.sessions.started").add(1, { "dispand.harness.kind": harness.kind, "dispand.result": result });
@@ -4636,10 +4565,7 @@ export class Engine {
     // The session's start is claimed (`claim`): it is let go once this settles.
     const sent = (async () => {
       const on = await this.adapter.start(harness, start, grant, renumber);
-      if (!on) {
-        await unwritten?.();
-        return outcome("offline");
-      }
+      if (!on) return outcome("offline");
       // With the connection it went on: a runner reporting on a later one without it lost it (`reconcile`).
       // Delivered now unless its adapter numbered it (a runner's, protocol 43): then its receipt says so.
       await this.db
@@ -4657,7 +4583,6 @@ export class Engine {
       .catch(async (err: unknown) => {
         outcome("failed");
         logError("session start failed", err, { ref: step.id });
-        await unwritten?.().catch((e: unknown) => logError("session start's inputs not given back", e, { ref: step.id }));
         await this.failNow(step, stored("engine.fail.sessionNotStarted"));
       });
     this.keep(sent);
@@ -4751,7 +4676,7 @@ export class Engine {
           if (row?.q.status !== "answered" || !holdsSlot(row.step)) return;
           placement = row.step.placement;
         }
-        await this.sendClaimed(questions, q.id, sessionId, q.runId, q.stepRunId!, async (row) => {
+        await this.sendOwed(questions, q.id, sessionId, q.runId, q.stepRunId!, async (row) => {
           // In a resume's prompt (`carried_in`), it goes with that start, never as itself; on its runner's connection
           // already, nothing is checked again, rewritten or sent. Either way its receipt says when it arrived.
           if (row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
@@ -4806,7 +4731,7 @@ export class Engine {
           ({ step } = row);
         }
         let onItsWay = false;
-        const delivered = await this.sendClaimed(messages, m.id, sessionId, m.runId, step.id, async (row) => {
+        const delivered = await this.sendOwed(messages, m.id, sessionId, m.runId, step.id, async (row) => {
           // In a resume's prompt (`carried_in`), it goes with that start, never as itself; on its runner's connection
           // already, nothing is checked again or sent. Either way its receipt says when it arrived.
           onItsWay = row.carriedIn !== null || (row.input !== null && !!(await this.adapter.onItsWay?.(sessionId, row.input)));
@@ -4873,12 +4798,14 @@ export class Engine {
 
   /**
    * The one place an answer or a chat message goes to its session, decided then: once its root goes
-   * on and its organization may be used (else its step waits, holding no slot), and only if it claims the row.
-   * `write` checks the row as claimed, then writes it: true once it reached the session. A write that
-   * reached it delivers the row; one that didn't, threw, or went to a session lost meanwhile gives it
-   * back. Returns what `write` did, or nothing when it didn't run.
+   * on and its organization may be used (else its step waits, holding no slot), once no start of the
+   * session is under way (a resume's prompt may be carrying it), and only while the row is owed, as
+   * read now. `write` checks the row, then writes it: true once it reached the session. Deliveries to
+   * one session go one at a time (`inSession`), so no two decide on one row at once; a runner's
+   * adapter numbers what it writes (protocol 43), and a second send of a number already on the
+   * runner's connection writes nothing. Returns what `write` did, or nothing when it didn't run.
    */
-  private async sendClaimed<T extends typeof messages | typeof questions>(
+  private async sendOwed<T extends typeof messages | typeof questions>(
     table: T,
     id: string,
     sessionId: string,
@@ -4894,43 +4821,26 @@ export class Engine {
       if (step && !step.pendingAction) await this.holdNow(stepId, { kind: "deliver" });
       return undefined;
     }
-    const losses = this.losses.get(sessionId) ?? 0;
-    const token = this.claimToken();
-    const sending = this.sending.get(sessionId) ?? new Set<string>();
-    this.sending.set(sessionId, sending.add(token));
-    let ok = false;
-    try {
-      const [row] = await this.claimInputs(table, [id], sessionId, token);
+    for (let under = this.starts.get(sessionId); under; under = this.starts.get(sessionId)) await under;
+    const sent = (async () => {
+      const [row] = await this.owed(table, id, sessionId);
       if (!row) return undefined;
-      ok = await write(row);
+      const ok = await write(row);
+      if (ok) await this.delivered(table, [row.id]);
       return ok;
+    })();
+    const sends = this.sends.get(sessionId) ?? new Set<Promise<unknown>>();
+    this.sends.set(sessionId, sends.add(sent));
+    try {
+      return await sent;
     } finally {
-      const reached = ok && (this.losses.get(sessionId) ?? 0) === losses;
-      try {
-        await this.endClaim(token, () => (reached ? this.delivered(table, token) : this.giveBack(table, token)));
-      } finally {
-        sending.delete(token);
-        if (!sending.size && this.sending.get(sessionId) === sending) this.sending.delete(sessionId);
-      }
+      sends.delete(sent);
+      if (!sends.size && this.sends.get(sessionId) === sends) this.sends.delete(sessionId);
     }
   }
 
-  /**
-   * Claims answers or chat messages for `sessionId` right before they go to it, in its prompt or as
-   * writes (`delivering`): those still undelivered (a chat message, while its step still runs that
-   * session) that no claim of this engine still holds. The decision to send is this claim, never a row read
-   * earlier: of the paths that decided on one, only the first to claim it sends it. A resume
-   * (`takeOver`) also takes those whose write is under way: it carries them, as a write to the session
-   * it replaces proves nothing. Returns the rows claimed, as they are now.
-   */
-  private async claimInputs<T extends typeof messages | typeof questions>(
-    table: T,
-    ids: string[],
-    sessionId: string,
-    token: string,
-    takeOver = false,
-  ): Promise<T["$inferSelect"][]> {
-    if (!ids.length) return [];
+  /** The row as it is now, while it is owed to `sessionId`: not delivered, and (a chat message) its step still runs that session. */
+  private owed<T extends typeof messages | typeof questions>(table: T, id: string, sessionId: string): Promise<T["$inferSelect"][]> {
     const still =
       table === messages
         ? inArray(
@@ -4941,69 +4851,30 @@ export class Engine {
               .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP))),
           )
         : eq(questions.sessionId, sessionId);
-    const free = takeOver
-      ? undefined
-      : or(
-          isNull(table.delivering),
-          sql`not starts_with(${table.delivering}, ${`${this.instance}:`})`,
-          this.abandoned.size ? inArray(table.delivering, [...this.abandoned]) : undefined,
-        );
-    return await this.db
-      .update(table as typeof messages)
-      .set({ delivering: token })
-      // A resume also takes those received by the session it replaces that it carries again (`toCarry`).
-      .where(and(inArray(table.id, ids), takeOver ? undefined : isNull(table.deliveredAt), free, still))
-      .returning();
-  }
-
-  /** A new claim, held until it ends (`endClaim`). */
-  private claimToken(): string {
-    return `${this.instance}:${++this.claimed}`;
-  }
-
-  /** Ends a claim once `settle` delivered or gave back its rows; failing that, its rows are free again. */
-  private async endClaim(token: string, settle: () => Promise<void>) {
-    try {
-      await settle();
-    } catch (err) {
-      this.abandoned.add(token);
-      throw err;
-    }
+    return this.db
+      .select()
+      .from(table as typeof messages)
+      .where(and(eq(table.id, id), isNull(table.deliveredAt), still));
   }
 
   /**
-   * A claim's rows reached the session, unless another claim took them since: its claim ends. They
-   * are delivered now unless a runner's adapter numbered them or a numbered start carries them
-   * (protocol 43): their receipt says when (`receipt`).
+   * Rows that reached their session through the cloud runner, which took them: delivered now. A
+   * runner session's rows (numbered by its adapter, or carried by a numbered start) wait for their
+   * receipt (`receipt`, protocol 43).
    */
-  private async delivered(table: typeof messages | typeof questions, token: string) {
+  private async delivered(table: typeof messages | typeof questions, ids: string[]) {
+    if (!ids.length) return;
     const at = new Date();
+    const unseen = (t: typeof messages | typeof questions) => and(inArray(t.id, ids), isNull(t.deliveredAt), isNull(t.input), isNull(t.carriedIn));
+    if (table === questions) {
+      await this.db.update(questions).set({ deliveredAt: at }).where(unseen(questions));
+      return;
+    }
     // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
-    const written = table === messages ? { writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` } : {};
-    const unnumbered = and(isNull(table.input), isNull(table.carriedIn));
     await this.db
-      .update(table as typeof messages)
-      .set({ deliveredAt: sql`case when ${unnumbered} then ${at.toISOString()}::timestamptz else ${table.deliveredAt} end`, delivering: null, ...written })
-      .where(eq(table.delivering, token));
-  }
-
-  /** A claim's rows (or those of `rows`) go back, unless another claim took them since. */
-  private async giveBack(table: typeof messages | typeof questions, token: string, rows?: { id: string }[]) {
-    if (rows && !rows.length) return;
-    await this.db
-      .update(table)
-      .set({ delivering: null })
-      .where(
-        and(
-          eq(table.delivering, token),
-          rows
-            ? inArray(
-                table.id,
-                rows.map((r) => r.id),
-              )
-            : undefined,
-        ),
-      );
+      .update(messages)
+      .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` })
+      .where(unseen(messages));
   }
 
   /** Only one native input is admitted per turn, including the gap before turn-start arrives. */

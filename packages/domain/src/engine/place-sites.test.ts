@@ -20,7 +20,6 @@ const CALLEE = ["adapter", "cloud", "toolSteps"];
 // What says whether a start, an answer or a chat message reached its session.
 const DELIVERY = [
   "deliveredAt",
-  "delivering",
   "startDeliveredAt",
   "startConnection",
   "resumeAfterSession",
@@ -35,7 +34,7 @@ const DELIVERY = [
 
 /**
  * - gated: asks the gate (`this.gate`) before each such call or write and each call of a holder, or makes
- *   them in the arguments of a gated function (the callback `sendClaimed` runs once its gate admits).
+ *   them in the arguments of a gated function (the callback `sendOwed` runs once its gate admits).
  * - holder: runs only where the place is held; each of its callers in the engine is listed too.
  * - forwarded: what it sends goes through an entry a process sharing the database wraps to reach the
  *   holder (the adapter's method, or this entry itself).
@@ -90,12 +89,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.startTool": ["gated", "tool, before the step's claim"],
   "engine.ts#Engine.launch": ["gated", "launch, before claimStart and the grant"],
   "engine.ts#Engine.dispatch": ["holder", "launch's, after its gate"],
-  "engine.ts#Engine.deliverAnswer": ["gated", "answer, in sendClaimed, which runs its write"],
-  "engine.ts#Engine.deliverMessage": ["gated", "message, in sendClaimed, which runs its write"],
-  "engine.ts#Engine.sendClaimed": ["gated", "answer or message, before its hold or its claim"],
-  "engine.ts#Engine.claimInputs": ["holder", "claims for a delivery or a resume, both past the gate"],
-  "engine.ts#Engine.delivered": ["holder", "ends a claim taken past the gate"],
-  "engine.ts#Engine.giveBack": ["holder", "ends a claim taken past the gate"],
+  "engine.ts#Engine.deliverAnswer": ["gated", "answer, in sendOwed, which runs its write"],
+  "engine.ts#Engine.deliverMessage": ["gated", "message, in sendOwed, which runs its write"],
+  "engine.ts#Engine.sendOwed": ["gated", "answer or message, before its hold or its read of the row"],
+  "engine.ts#Engine.delivered": ["holder", "marks what a delivery or a resume past the gate wrote to a cloud session"],
   "engine.ts#Engine.admitCodexInput": ["holder", "a delivery's write, past the gate"],
   "step-lifecycle.ts#NO_TURN": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#NEW_SESSION": ["row", "a new session's rows: its start goes through launch (gated)"],
@@ -112,8 +109,8 @@ const ASKED: Record<string, string[]> = {
   handOver: ["Engine.handOver"],
   wake: ["Engine.wake"],
   flush: ["Engine.answer"],
-  answer: ["Engine.redeliverAnswer", "Engine.sendClaimed"],
-  message: ["Engine.sendClaimed"],
+  answer: ["Engine.redeliverAnswer", "Engine.sendOwed"],
+  message: ["Engine.sendOwed"],
   reconcile: ["Engine.followMoved", "Engine.reconcile"],
   tool: ["Engine.startTool"],
   failTool: ["Engine.failInterruptedTools"],
