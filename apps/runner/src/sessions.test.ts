@@ -149,12 +149,12 @@ test("an id mapped to another run's folder is refused", async () => {
   await expect(stat(join(base, "root", "runs", "run_b"))).rejects.toThrow();
 });
 
-test("stopAll ends every live session with the error and stops its CLI; new sessions wait while not accepting", async () => {
+/** Sessions whose CLI keeps running until it is aborted, with every event they emit and each CLI's options. */
+async function hangingSessions(accepting: () => boolean = () => true) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
   const events: [string, HarnessEvent][] = [];
   const calls: Options[] = [];
-  // A CLI that keeps running until it is aborted.
   const hanging = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     calls.push(options!);
     async function* script(): AsyncGenerator<SDKMessage> {
@@ -164,12 +164,17 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
     }
     return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
   }) as unknown as typeof query;
-  let accepting = true;
   const sessions = new Sessions(
     { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false },
     (sessionId, event) => events.push([sessionId, event]),
-    { claude: { query: hanging }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311", accepting: () => accepting },
+    { claude: { query: hanging }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311", accepting },
   );
+  return { sessions, events, calls };
+}
+
+test("stopAll ends every live session with the error and stops its CLI; new sessions wait while not accepting", async () => {
+  let accepting = true;
+  const { sessions, events, calls } = await hangingSessions(() => accepting);
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
   await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
   await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(2));
@@ -188,25 +193,7 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
 });
 
 test("a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
-  made.push(base);
-  const events: [string, HarnessEvent][] = [];
-  const calls: Options[] = [];
-  // A CLI that keeps running until it is aborted.
-  const hanging = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
-    calls.push(options!);
-    async function* script(): AsyncGenerator<SDKMessage> {
-      await prompt[Symbol.asyncIterator]().next();
-      yield { type: "system", subtype: "init", session_id: "cli-h" } as SDKMessage;
-      await new Promise((resolve) => options!.abortController!.signal.addEventListener("abort", resolve));
-    }
-    return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
-  }) as unknown as typeof query;
-  const sessions = new Sessions(
-    { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false },
-    (sessionId, event) => events.push([sessionId, event]),
-    { claude: { query: hanging }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311" },
-  );
+  const { sessions, events, calls } = await hangingSessions();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
   await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(1));
 
