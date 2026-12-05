@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, max, notInArray } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -93,8 +93,14 @@ async function workspaceOfAgent(tx: Tx, agentId: string): Promise<string> {
  * their fires or runs: the order an agent's edit or deletion takes, then runs, then fires.
  */
 async function shareAgents(tx: Tx, agentIds: string[]) {
-  if (agentIds.length) await tx.select({ id: agents.id }).from(agents).where(inArray(agents.id, agentIds)).orderBy(asc(agents.id)).for("share");
+  if (agentIds.length) await tx.select({ id: agents.id }).from(agents).where(oneOf(agents.id, agentIds)).orderBy(asc(agents.id)).for("share");
 }
+
+/** `column` is one of `ids`, sent as one parameter however many there are (an event's matching triggers may be). */
+const oneOf = (column: Column, ids: string[]) => sql`${column} in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
+
+/** What a tick's claims committed, and how many failed (`Scheduler.unit`). */
+type Claims = { started: string[]; failed: number };
 
 /** A trigger's firing that ends with no Job and won't be tried again, in `tx` with its fire's record. */
 async function skipped(
@@ -255,8 +261,6 @@ export class Scheduler {
   private readonly now: () => Date;
   /** Runs created whose `continueRun` failed: retried every tick (a restart's `recover()` covers the rest). */
   private readonly stalled = new Set<string>();
-  /** The claims of the tick under way that failed (`unit`). */
-  private failedClaims = 0;
   private readonly polls: PollCaller;
 
   constructor(
@@ -368,10 +372,10 @@ export class Scheduler {
     const started: string[] = [];
     const allowed = await this.allowedOrganizations(now);
     const claimScopes = async (db: Db) => unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))]);
-    this.failedClaims = 0;
+    const claims: Claims = { started, failed: 0 };
     let walks: Promise<string[]>;
     try {
-      await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed, started)));
+      await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed, claims)));
       ({ walks } = await this.startWalks(allowed, now));
       await this.engine.announceCheckpoints();
       await this.continueRuns([...this.stalled, ...started]);
@@ -381,7 +385,7 @@ export class Scheduler {
       throw err;
     }
     // A claim that failed fails the tick (`sinceTick`), as when all were one transaction; the others' work stands.
-    if (this.failedClaims) throw new Error(`${this.failedClaims} claim(s) failed`);
+    if (claims.failed) throw new Error(`${claims.failed} claim(s) failed`);
     return { started, walks };
   }
 
@@ -445,12 +449,12 @@ export class Scheduler {
    * organizations. The workflows' schedules, each trigger's claim and each event's (its matching
    * triggers together) commit in a transaction of their own (`unit`), in the passes' order: a claim
    * never waits for a trigger while it holds another's, and one that fails leaves the others' Jobs.
-   * Each one's runs go to `started` once it commits.
+   * Each one's runs go to `claims` once it commits, and so does each failure.
    */
-  async claim(given?: Allowed, started: string[] = []): Promise<string[]> {
+  async claim(given?: Allowed, claims: Claims = { started: [], failed: 0 }): Promise<string[]> {
     const now = this.now();
     const allowed = given !== undefined ? given : await this.allowedOrganizations(now);
-    await this.unit(started, (tx) => this.claimSchedules(tx, now, allowed));
+    await this.unit(claims, (tx) => this.claimSchedules(tx, now, allowed));
     // An agent's schedule triggers, under the same rules; each fire is a Job. The batch: those due now
     // that no other scheduler holds (one statement's `SKIP LOCKED`, let go as it ends), each claimed after.
     const due = await this.db
@@ -460,18 +464,18 @@ export class Scheduler {
       .orderBy(asc(triggers.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
-    for (const { id } of due) await this.unit(started, (tx) => this.claimScheduleTrigger(tx, id, now, allowed));
-    await this.claimEvents(now, allowed, started);
-    await this.claimDeferredItems(now, allowed, started);
-    return started;
+    for (const { id } of due) await this.unit(claims, (tx) => this.claimScheduleTrigger(tx, id, now, allowed));
+    await this.claimEvents(now, allowed, claims);
+    await this.claimDeferredItems(now, allowed, claims);
+    return claims.started;
   }
 
-  /** One claim in a transaction of its own: its runs to `started` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */
-  private async unit(started: string[], work: (tx: Tx) => Promise<string[]>): Promise<void> {
+  /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */
+  private async unit(claims: Claims, work: (tx: Tx) => Promise<string[]>): Promise<void> {
     try {
-      started.push(...(await this.db.transaction(work)));
+      claims.started.push(...(await this.db.transaction(work)));
     } catch (err) {
-      this.failedClaims++;
+      claims.failed++;
       logError("scheduler.claim failed", err);
     }
   }
@@ -842,14 +846,14 @@ export class Scheduler {
    * backlog never holds up another's): as many of each trigger's oldest as it has room for, from
    * their rows, whatever later polls return.
    */
-  private async claimDeferredItems(now: Date, allowed: Allowed, started: string[]): Promise<void> {
+  private async claimDeferredItems(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
     const waiting = await this.db
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
       .where(and(deferredPollItem, pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
-      await this.unit(started, async (tx) => {
+      await this.unit(claims, async (tx) => {
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
         const room = await this.room(tx, trigger, now);
@@ -957,14 +961,14 @@ export class Scheduler {
    * (`event_fires`' unique key), and the event marked processed, deferred fires included. Each
    * trigger's retries, and each event with its fires, in a transaction of its own.
    */
-  private async claimEvents(now: Date, allowed: Allowed, started: string[]): Promise<void> {
+  private async claimEvents(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
     const waiting = await this.db
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
       .where(and(deferredEventFire, eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
-      await this.unit(started, async (tx) => {
+      await this.unit(claims, async (tx) => {
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
         await shareAgents(tx, [trigger.agentId]);
@@ -999,7 +1003,7 @@ export class Scheduler {
       .for("update", { of: events, skipLocked: true });
     // An event is its workspace's: the triggers of that workspace's agents watch it, whoever made them.
     const watching = new Map<string, TriggerRow[]>();
-    for (const { id } of due) await this.unit(started, (tx) => this.claimEvent(tx, id, now, allowed, watching));
+    for (const { id } of due) await this.unit(claims, (tx) => this.claimEvent(tx, id, now, allowed, watching));
   }
 
   /**
@@ -1039,7 +1043,7 @@ export class Scheduler {
         const locked = (
           await lockTriggers(
             tx,
-            inArray(
+            oneOf(
               triggers.id,
               matching.map((t) => t.id),
             ),
