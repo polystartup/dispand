@@ -12,6 +12,7 @@ import {
   runners,
   runs,
   skillPackages,
+  skillPackageTools,
   stepRuns,
   subscriptionEnrollments,
   tools,
@@ -465,9 +466,8 @@ test("runners.move › a tool a skill package gives keeps its Off choices on the
   const s = await setup();
   const { agent, trigger } = await withTool(s);
   await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
-  await s.context.db
-    .insert(skillPackages)
-    .values({ id: "pkg_mail", workspaceId: s.context.workspaceId, name: "Mail desk", description: "Mail.", requiredToolIds: ["tool_mail"] });
+  await s.context.db.insert(skillPackages).values({ id: "pkg_mail", workspaceId: s.context.workspaceId, name: "Mail desk", description: "Mail." });
+  await s.context.db.insert(skillPackageTools).values({ packageId: "pkg_mail", toolId: "tool_mail" });
   const [before] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
   await s.context.db.insert(agentSkillToolPermissions).values({
     agentId: agent.id,

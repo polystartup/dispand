@@ -33,7 +33,7 @@ import { consultsOf, MAX_CONSULTS, pairProblem, ROUTING_MODES, setConsults, type
 import { escalationsOf, MAX_ESCALATIONS, members, setEscalations } from "./escalations.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { leftOut } from "../engine/tooling.ts";
-import { skillsAndTools } from "./skills-and-tools.ts";
+import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
 import { FROZEN_REVISION, heldUnasked, Permission, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
@@ -235,13 +235,10 @@ async function attach(
 ) {
   if (permissions.some((p) => !toolIds.includes(p.toolId))) throw new ORPCError("BAD_REQUEST", message("agent.permissionTool"));
   if (new Set(permissions.map((p) => p.toolId)).size !== permissions.length) throw new ORPCError("BAD_REQUEST", message("agent.permissionOnce"));
-  const pkgs = packageIds.length
-    ? await tx
-        .select({ id: skillPackages.id, name: skillPackages.name, requiredToolIds: skillPackages.requiredToolIds })
-        .from(skillPackages)
-        .where(and(inArray(skillPackages.id, packageIds), eq(skillPackages.workspaceId, workspaceId)))
-        .for("share")
-    : [];
+  const listed = and(inArray(skillPackages.id, packageIds), eq(skillPackages.workspaceId, workspaceId));
+  const shared = packageIds.length ? await tx.select({ id: skillPackages.id }).from(skillPackages).where(listed).for("share") : [];
+  // Their required tools read once they are held: a package save this waited for is seen whole.
+  const pkgs = shared.length ? await tx.select({ id: skillPackages.id, name: skillPackages.name, requiredToolIds }).from(skillPackages).where(listed) : [];
   if (pkgs.length !== packageIds.length) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
   const found = toolIds.length
     ? await tx
@@ -549,7 +546,7 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
     .innerJoin(toolsTable, eq(toolsTable.id, agentTools.toolId))
     .where(and(eq(agentTools.agentId, agent.id), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])));
   const packages = await context.db
-    .select({ id: skillPackages.id, requiredToolIds: skillPackages.requiredToolIds })
+    .select({ id: skillPackages.id, requiredToolIds })
     .from(agentSkills)
     .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
     .where(and(eq(agentSkills.agentId, agent.id), eq(skillPackages.workspaceId, context.access.workspaceId)));

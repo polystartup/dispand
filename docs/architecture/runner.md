@@ -125,7 +125,7 @@
     only with that start, never on its own.
   - **Cloud sessions** are not numbered: the cloud runner's accepted call is their receipt, as
     before. 43 is the first protocol with numbers: the hub turns older runners away, and every
-    session live when its runner updates is resumed once, from its CLI session (migration 0155
+    session live when its runner updates is resumed once, from its CLI session (migration 0157
     counts a start delivered before it as its session's first number, received, and what was
     delivered since as carried by it).
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only

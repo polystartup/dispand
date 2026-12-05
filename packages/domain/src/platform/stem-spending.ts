@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { harnesses } from "../db/schema.ts";
+import { agents, harnesses } from "../db/schema.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { canonicalHash } from "./approvals.ts";
 import { isTheirStem } from "../rpc/context.ts";
@@ -23,8 +23,8 @@ import {
 } from "../spending/procedures.ts";
 import { budgetRow } from "../spending/rows.ts";
 import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
-import type { Change } from "../spending/settings.ts";
-import { readableRun } from "../workspace/access.ts";
+import { type Change, harnessPrices } from "../spending/settings.ts";
+import { privateViewer, readableRun } from "../workspace/access.ts";
 import { authorize, placeOfRun } from "../workspace/authorize.ts";
 import { canonical } from "./approvals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
@@ -41,6 +41,7 @@ const NOT_MANAGER = "Only a person who manages the workspace changes what it may
 const NOT_THEIRS = "Only an item your own person approved applies: propose it, and ask them with request_approval.";
 const MOVED_ENDPOINT = "The harness's provider or address changed since your person approved this price: propose it again.";
 const MOVED_INHERITED = (cents: number) => `The limit per Job it inherits is ${cents} cents now, not the one your person approved: propose it again.`;
+const UNSEEN = "Your person may price a model they see on that harness: its own model, one an agent they see uses, or one they priced.";
 
 /** A Settings › Spending change, with `before`, the setting as it is now (as `propose` says if it isn't). */
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
@@ -114,22 +115,46 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
   // shortcut: `dispand.audit.rows` counts the undone `budget.set` row, as for any write rolled back; count after commit if it matters.
   try {
     await KINDS[name].write(
-      { ...app, at: { workspaceId: job.workspaceId, by: person }, check: (_tx, change) => Promise.reject(new Undone(change)) },
+      {
+        ...app,
+        at: { workspaceId: job.workspaceId, by: person },
+        ...(name === "spending_set_price" ? { first: (tx: Tx) => seen(tx, job, input.change) } : {}),
+        check: (_tx, change) => Promise.reject(new Undone(change)),
+      },
       input.change,
       app.now?.() ?? new Date(),
     );
     throw new Error("a proposed change was kept");
   } catch (err) {
-    if (err instanceof ORPCError) return err.message;
+    if (err instanceof ORPCError || err instanceof Refusal) return err.message;
     if (!(err instanceof Undone)) throw err;
     made = err.change;
   }
   if (canonical(made.before) !== canonical(input.before)) return moved(made.before);
   if (made.setting === "price") return { ...(await endpointOf(app.db, made.harnessId)) };
   const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : null;
+  // A trigger is named with its agent, as every other item names one: two agents' triggers may share a name.
+  const agent = "triggerName" in made ? (await app.db.select({ name: agents.name }).from(agents).where(eq(agents.id, made.agentId)))[0]?.name : undefined;
   const inherits = await inheritedOf(app.db, job.workspaceId, made);
   const pauses = await pausesOf(app.db, job.workspaceId, person, made, inherits);
-  return { ...(named ? { name: named } : {}), ...(inherits === undefined ? {} : { inherits }), ...(pauses ? { pauses } : {}) };
+  return {
+    ...(named ? { name: named } : {}),
+    ...(agent ? { agent } : {}),
+    ...(inherits === undefined ? {} : { inherits }),
+    ...(pauses ? { pauses } : {}),
+  };
+}
+
+/**
+ * Refuses a price on a model the Stem's person doesn't see (`harnessPrices`, read as `privateViewer`:
+ * the harness's own model, those of the agents they see, the prices they set), the same whether a
+ * price is set or not: its write would tell the price before it, maybe one only another person's Stem
+ * uses. Read in the write's transaction, before the write, which would make it theirs.
+ */
+async function seen(tx: Tx, job: JobIdentity, change: Record<string, unknown>): Promise<void> {
+  const { harnessId, model } = change as { harnessId: string; model: string };
+  const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });
+  if (!(await harnessPrices(tx, job.workspaceId, sees)).some((h) => h.id === harnessId && h.models.some((m) => m.model === model))) throw new Refusal(UNSEEN);
 }
 
 /**
@@ -234,6 +259,7 @@ async function applied(
                 const harnessId = (input.change as { harnessId: string }).harnessId;
                 if ((await endpointOf(tx, harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint)
                   throw new Refusal(MOVED_ENDPOINT);
+                await seen(tx, job, input.change);
               },
             }
           : {}),
@@ -249,7 +275,8 @@ async function applied(
       app.now?.() ?? new Date(),
     );
   } catch (err) {
-    if (err instanceof Refusal) return { ok: false, error: err.message };
+    // The write's own refusals too, as at propose.
+    if (err instanceof Refusal || err instanceof ORPCError) return { ok: false, error: err.message };
     throw err;
   }
   return { ok: true, output: change };

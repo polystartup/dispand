@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
-import { skillsAndTools } from "../agents/skills-and-tools.ts";
+import { requiredToolIds, skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, skillPackages, skills, tools, type AgentSnapshot } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
@@ -19,13 +19,12 @@ export async function invokedSnapshot(
     .where(and(eq(agents.id, snapshot.id), eq(agents.workspaceId, workspaceId), eq(agents.builtIn, "assistant")));
   if (!agent) throw new ORPCError("FORBIDDEN", message("engine.skillChatOnly"));
   const [skill] = await db
-    .select({ name: skills.name, packageId: skillPackages.id, package: skillPackages.name, required: skillPackages.requiredToolIds })
+    .select({ name: skills.name, packageId: skillPackages.id, package: skillPackages.name, required: requiredToolIds })
     .from(skills)
     .innerJoin(skillPackages, eq(skillPackages.id, skills.packageId))
     .where(and(eq(skills.id, skillId), eq(skillPackages.workspaceId, workspaceId)));
   if (!skill) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
   if (runnerId === undefined) runnerId = (await db.select().from(harnesses).where(eq(harnesses.id, snapshot.harnessId)))[0]?.runnerId ?? undefined;
-  skill.required = [...new Set(skill.required)];
   const required = skill.required.length
     ? await db
         .select()

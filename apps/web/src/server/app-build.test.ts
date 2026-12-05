@@ -100,6 +100,18 @@ test("buildApp keeps first-run setup on unless told otherwise", async () => {
   expect([on.setup, off.setup]).toEqual([true, false]);
 });
 
+test("buildApp's cloud calls reserve on the connection its embedder names", async () => {
+  const { db } = await recordingDb();
+  const config = loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development");
+  // Through the entry other servers build with, so its option reaches the engine.
+  const app = await buildThroughEntry(db, config, { connection: "process-lease_1" });
+  onTestFinished(async () => {
+    await app.hub.close();
+    await app.engine.stop();
+  });
+  expect((app.engine as unknown as { cloud: { connection: string } }).cloud.connection).toBe("process-lease_1");
+});
+
 test("buildApp hands sign-in throttling to a given storage; without one, the memory store throttles as today", async () => {
   const { db } = await recordingDb();
   const config = { ...loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development"), rateLimit: true };

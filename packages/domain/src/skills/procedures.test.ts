@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { marketplaces, organizations, plugins, skillFiles, skillPackages, tools, user, workspaces } from "../db/schema.ts";
+import { marketplaces, organizations, plugins, skillFiles, skillPackages, skillPackageTools, tools, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 
@@ -91,17 +91,26 @@ test("requiredToolIds of another workspace is NOT_FOUND", async () => {
 
 test("a package lists the tools it requires, by name", async () => {
   const context = await ownerContext();
-  await context.db.insert(tools).values({
+  const gh = {
     id: "tool_gh",
     ownerId: context.ownerId,
     workspaceId: context.workspaceId,
     name: "GitHub",
-    kind: "http",
+    kind: "http" as const,
     url: "https://example.com/mcp",
-    transport: "streamable-http",
-  });
-  const { packageId } = await call(router.skills.create, { ...hello, requiredToolIds: ["tool_gh"] }, { context });
+    transport: "streamable-http" as const,
+  };
+  await context.db.insert(tools).values(gh);
+  await context.db.insert(tools).values({ ...gh, id: "tool_a", name: "Mail", url: "https://example.com/mail" });
+  // Each tool once, listed by id; an update that drops one takes its row away.
+  const { packageId } = await call(router.skills.create, { ...hello, requiredToolIds: ["tool_gh", "tool_a", "tool_gh"] }, { context });
+  expect((await call(router.skills.get, { packageId }, { context })).requiredTools).toEqual([
+    { id: "tool_a", name: "Mail" },
+    { id: "tool_gh", name: "GitHub" },
+  ]);
+  await call(router.skills.update, { ...hello, packageId, requiredToolIds: ["tool_gh"] }, { context });
   expect((await call(router.skills.get, { packageId }, { context })).requiredTools).toEqual([{ id: "tool_gh", name: "GitHub" }]);
+  expect(await context.db.select().from(skillPackageTools)).toEqual([{ packageId, toolId: "tool_gh" }]);
 });
 
 test("another workspace's package is NOT_FOUND; another person's in the workspace is shared, and holds its name", async () => {
