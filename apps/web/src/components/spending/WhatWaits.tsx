@@ -53,13 +53,17 @@ export function WhatWaitsHost({ navigations, children }: { navigations?: Navigat
   const { t } = useTranslation("spending");
   // The budgets it shows, kept while it closes.
   const [state, setState] = useState<Opened & { open: boolean }>({ budgets: [], manages: false, open: false });
-  // Its opener, and the landmark around it, which takes the focus if the opener went.
-  const opener = useRef<{ button: HTMLElement; main: HTMLElement | null } | null>(null);
+  // Its opener, and what holds it (a dialog, else the page's main landmark), which takes the focus if the opener went.
+  const opener = useRef<{ button: HTMLElement; holder: HTMLElement | null } | null>(null);
+  // Closed by a navigation: the next page has the focus to give, not this sheet.
+  const navigated = useRef(false);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!navigations) return;
     const close = ({ hrefChanged }: { hrefChanged: boolean }) => {
-      if (hrefChanged) setState((s) => ({ ...s, open: false }));
+      if (!hrefChanged) return;
+      navigated.current = true;
+      setState((s) => ({ ...s, open: false }));
     };
     const off = [navigations.subscribe("onBeforeNavigate", close), navigations.subscribe("onResolved", close)];
     return () => {
@@ -67,7 +71,8 @@ export function WhatWaitsHost({ navigations, children }: { navigations?: Navigat
     };
   }, [navigations]);
   const open = (opened: Opened, from: HTMLElement) => {
-    opener.current = { button: from, main: from.closest("main") };
+    opener.current = { button: from, holder: from.closest<HTMLElement>('[role="dialog"], main') };
+    navigated.current = false;
     setState({ ...opened, open: true });
   };
   return (
@@ -80,7 +85,9 @@ export function WhatWaitsHost({ navigations, children }: { navigations?: Navigat
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             const back = opener.current;
-            (back?.button.isConnected ? back.button : back?.main)?.focus();
+            if (navigated.current || !back) return;
+            if (back.button.isConnected) back.button.focus();
+            else if (back.holder?.isConnected) focusHolder(back.holder);
           }}
         >
           <SheetHeader className="px-6 pt-6">
@@ -93,6 +100,15 @@ export function WhatWaitsHost({ navigations, children }: { navigations?: Navigat
       </Sheet>
     </Host.Provider>
   );
+}
+
+/** Focuses what held a gone opener: a dialog takes it as it is; the page's main landmark only until the focus moves on, so clicks on its text never focus it. */
+function focusHolder(holder: HTMLElement) {
+  if (!holder.hasAttribute("tabindex")) {
+    holder.setAttribute("tabindex", "-1");
+    holder.addEventListener("blur", () => holder.removeAttribute("tabindex"), { once: true });
+  }
+  holder.focus({ preventScroll: true });
 }
 
 /**

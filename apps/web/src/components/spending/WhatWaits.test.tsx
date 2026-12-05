@@ -205,7 +205,7 @@ test("What waits › a navigation elsewhere closes it as it starts, or as it end
   // The app's shell: the page's main landmark, and the host around the page.
   const Shell = ({ button = true }: { button?: boolean }) => (
     <QueryClientProvider client={client}>
-      <main tabIndex={-1}>
+      <main>
         <WhatWaitsHost navigations={navigations}>{button && <SeeWhatWaits budgets={[budget]} manages />}</WhatWaitsHost>
       </main>
     </QueryClientProvider>
@@ -236,10 +236,24 @@ test("What waits › a navigation elsewhere closes it as it starts, or as it end
   emit("onResolved", false);
   expect(sheet()).toBeTruthy();
 
-  // Its opener gone while it is open: closed, the focus goes to the page's main landmark.
+  // Its opener gone while it is open: closed, the focus goes to the page's main landmark, until it moves on.
   rerender(<Shell button={false} />);
   await userEvent.keyboard("{Escape}");
-  expect(screen.getByRole("main")).toBe(document.activeElement);
+  const main = screen.getByRole("main");
+  expect(main).toBe(document.activeElement);
+  act(() => main.blur());
+  expect(main.hasAttribute("tabindex")).toBe(false);
+
+  // Closed by a navigation, it leaves the focus to the next page.
+  rerender(<Shell />);
+  await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
+  const next = document.createElement("button");
+  document.body.append(next);
+  emit("onBeforeNavigate");
+  act(() => next.focus());
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(next).toBe(document.activeElement);
+  next.remove();
 });
 
 test("What waits › its button opens the sheet without submitting the form it sits in", async () => {
