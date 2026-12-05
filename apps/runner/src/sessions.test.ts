@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
+import { RUNNER_REVOKED, Sessions, type SessionsOptions, STOPPED, withCleanup } from "./sessions.ts";
 import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
@@ -543,6 +543,130 @@ test.each([
   expect(events).toEqual([["ses_1", { type: "error", message: expect.stringMatching(message) }]]);
   expect(fake.calls).toHaveLength(0);
   await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
+});
+
+test("a stop while a start still fetches its plugin's files cancels it: no CLI launches after it", async () => {
+  const { events, fake, sessions, route, ref } = await pluginRunner();
+  const served = route.getMockImplementation()!;
+  let release!: () => void;
+  route.mockImplementation(async (...args) => {
+    await new Promise<void>((r) => (release = r));
+    return served(...args);
+  });
+  const started = sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), mcpServers: [ref] } });
+  await waitFor(() => expect(route).toHaveBeenCalled());
+  const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  release();
+  await Promise.all([started, stopping]);
+  expect(fake.calls).toHaveLength(0);
+  expect(sessions.ids()).toEqual([]);
+  expect(events).toEqual([
+    ["ses_1", { type: "error", message: STOPPED }],
+    ["ses_1", { type: "session-ended" }],
+  ]);
+});
+
+test("a sandboxed start stopped once its worker is made ends once that worker is gone; its stop reports the end after it", async () => {
+  const { events, fake, sessions } = await setup();
+  let make!: () => void;
+  const making = new Promise<void>((r) => (make = r));
+  let gone!: () => void;
+  const going = new Promise<void>((r) => (gone = r));
+  const remove = vi.fn(() => going);
+  const worker = vi.fn(async () => {
+    await making;
+    return { claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove };
+  });
+  (sessions as unknown as { options: SessionsOptions }).options.sandbox = { runtime: "runsc", worker } as unknown as Sandbox;
+  const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await waitFor(() => expect(worker).toHaveBeenCalled());
+  const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  make();
+  await waitFor(() => expect(remove).toHaveBeenCalled());
+  // Its worker isn't gone yet: nothing says the session ended.
+  await new Promise((r) => setTimeout(r, 50));
+  expect(events).toEqual([]);
+  gone();
+  await Promise.all([started, stopping]);
+  expect(fake.calls).toHaveLength(0);
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect(events).toEqual([
+    ["ses_1", { type: "error", message: STOPPED }],
+    ["ses_1", { type: "session-ended" }],
+  ]);
+});
+
+test("shutdown aborts every live CLI at once, not behind a start still preparing, and one that goes live meanwhile once it has", async () => {
+  const { sessions } = await setup();
+  const internals = sessions as unknown as { live: Map<string, unknown>; inFlight: Set<Promise<void>> };
+  const abort = vi.fn();
+  internals.live.set("ses_1", { abort, done: Promise.resolve() });
+  // A start still preparing: a stopped one waiting for the runtime to confirm its worker gone, say.
+  let settle!: () => void;
+  internals.inFlight.add(new Promise<void>((r) => (settle = r)));
+  const shut = sessions.shutdown();
+  expect(abort).toHaveBeenCalledOnce();
+  const late = vi.fn();
+  internals.live.set("ses_2", { abort: late, done: Promise.resolve() });
+  settle();
+  await shut;
+  expect(late).toHaveBeenCalledOnce();
+  expect(abort).toHaveBeenCalledOnce();
+});
+
+test.each(["is vetted", "is refused"])(
+  "a sandboxed start stopped while a tool server's address is vetted, and it %s, sends that server nothing and ends as stopped",
+  async (outcome) => {
+    const { events, fake, sessions } = await setup();
+    let vet!: () => void;
+    const vetting = new Promise<void>((r) => (vet = r));
+    const sent = vi.fn(async () => new Response(null, { status: 500 }));
+    const fetchFor = vi.fn(async () => {
+      await vetting;
+      if (outcome === "is refused") throw new Error("refused");
+      return sent as unknown as typeof fetch;
+    });
+    const remove = vi.fn(async () => undefined);
+    const worker = vi.fn(async () => ({ claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove }));
+    (sessions as unknown as { options: SessionsOptions }).options.sandbox = { runtime: "runsc", worker, fetchFor } as unknown as Sandbox;
+    const github = { name: "github", type: "http" as const, url: "https://api.example.test/mcp", transport: "streamable-http" as const, headers: {} };
+    const started = sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), mcpServers: [github] } });
+    await waitFor(() => expect(fetchFor).toHaveBeenCalled());
+    const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+    vet();
+    await Promise.all([started, stopping]);
+    expect(sent).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalled();
+    expect(fake.calls).toHaveLength(0);
+    expect(events).toEqual([
+      ["ses_1", { type: "error", message: STOPPED }],
+      ["ses_1", { type: "session-ended" }],
+    ]);
+  },
+);
+
+test("a stop while a sandboxed start still fetches its skills cancels it: its worker is never made", async () => {
+  const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
+  made.push(stateDir);
+  let release!: () => void;
+  const fetch = vi.fn(async () => {
+    await new Promise<void>((r) => (release = r));
+    return [];
+  });
+  const { events, fake, sessions } = await setup({ server: "https://dispand.test", token: "t0ken", stateDir, fetch });
+  const worker = vi.fn();
+  (sessions as unknown as { options: SessionsOptions }).options.sandbox = { runtime: "runsc", worker } as unknown as Sandbox;
+  const started = sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  release();
+  await Promise.all([started, stopping]);
+  expect(worker).not.toHaveBeenCalled();
+  expect(fake.calls).toHaveLength(0);
+  expect(events).toEqual([
+    ["ses_1", { type: "error", message: STOPPED }],
+    ["ses_1", { type: "session-ended" }],
+  ]);
 });
 
 test("a session's skills are fetched, loaded as plugins, readable during it, and gone after it", async () => {
