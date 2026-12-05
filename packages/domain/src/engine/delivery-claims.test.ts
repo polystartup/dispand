@@ -5,10 +5,11 @@ import { expect, test } from "vitest";
 import { match, named, onThis, optional, owner, parse, shape, statement, statementOf, tokens, unwrap, where } from "../test-support-source.ts";
 
 // An answer or a chat message goes to a session once per decision, and that decision is made at
-// use: it goes through `Engine.sendOwed`, which reads its row anew, one delivery of the session at a
-// time, and hands the write the row as it is then, never one read earlier. A runner's adapter numbers
-// what it writes (protocol 43): a number already on the runner's connection is written once. A row is
-// delivered only once it reached the session: when the cloud runner took it, or at its receipt.
+// use: only the step's sender writes it (`Engine.inputs`), one row at a time in the session's write
+// turn (`Engine.inTurn`), and each row's writer reads it anew there and hands the write the row as it
+// is then, never one read earlier. A runner's adapter numbers what it writes (protocol 43): a number
+// already on the runner's connection is written once. A row is delivered only once it reached the
+// session: when the cloud runner took it, or at its receipt.
 // These checks fail on a new path that skips that, so whoever adds it decides. The sources are read as code (`test-support-source.ts`), not
 // lines: what the former line regexes matched is found as runs of tokens, whatever the formatting.
 
@@ -52,7 +53,7 @@ function adapterWrites(source: ts.SourceFile, unclaimed: string[]): { self: ts.N
   return writes;
 }
 
-test("every write of an answer, a chat message or a steer to a session goes through sendOwed", () => {
+test("every write of an answer, a chat message or a steer to a session is its sender's, in the session's write turn, on its row read anew", () => {
   const unclaimed: string[] = [];
   const writes = SOURCES.filter((s) => s.text.includes("adapter")).flatMap(({ file, source }) =>
     adapterWrites(source(), unclaimed).map((w) => ({ file, ...w })),
@@ -60,13 +61,29 @@ test("every write of an answer, a chat message or a steer to a session goes thro
   expect(unclaimed).toEqual([]);
   const engine = writes.filter((w) => w.file === ENGINE);
   expect(engine.length).toBeGreaterThan(0);
-  // Each comes after `this.sendOwed(` in its own function: the same declaration, not one of the same name.
-  const claims = match(SOURCES.find((s) => s.file === ENGINE)!.source(), ["this", ".", "sendOwed", "("]).map(([self]) => self!);
-  const claimed = (w: (typeof writes)[number]) => {
+  const source = SOURCES.find((s) => s.file === ENGINE)!.source();
+  // Each comes after its row is read anew (`this.owedAnswer(`, `this.owedMessage(`) in its own function: the same
+  // declaration, not one of the same name.
+  const reads = match(source, ["this", ".", ["owedAnswer", "owedMessage"], "("]).map(([self]) => self!);
+  const read = (w: (typeof writes)[number]) => {
     const fn = owner(w.self)?.node;
-    return !!fn && claims.some((c) => owner(c)?.node === fn && c.getStart() < w.self.getStart());
+    return !!fn && reads.some((r) => owner(r)?.node === fn && r.getStart() < w.self.getStart());
   };
-  expect(engine.filter((w) => !claimed(w)).map((w) => `${owner(w.self)?.path}: this.${w.what} at ${where(w.self)}`)).toEqual([]);
+  expect(engine.filter((w) => !read(w)).map((w) => `${owner(w.self)?.path}: this.${w.what} at ${where(w.self)}`)).toEqual([]);
+  // Those functions are called only by the sender's input section, each inside the arguments of its session's
+  // write turn (`this.inTurn(`), so one row of a session is decided and written at a time.
+  const writers = [...new Set(engine.map((w) => owner(w.self)!.path.split(".").at(-1)!))].sort();
+  expect(writers).toEqual(["writeAnswer", "writeMessage"]);
+  const inTurn = (node: ts.Node) =>
+    !!ts.findAncestor(
+      node.parent,
+      (n) => ts.isCallExpression(n) && onThis(n.expression)?.names.join(".") === "inTurn" && n.arguments.some((a) => a.pos <= node.pos && node.end <= a.end),
+    );
+  const calls = match(source, ["this", ".", writers, "("]).map(([self]) => ({ self: self!, path: owner(self!)?.path, inTurn: inTurn(self!) }));
+  expect(calls.map(({ self, path, inTurn }) => [path, self.parent.getText().split("(")[0], inTurn])).toEqual([
+    ["Engine.inputs", "this.writeAnswer", true],
+    ["Engine.inputs", "this.writeMessage", true],
+  ]);
   // Nowhere else in the package does an engine's adapter get them.
   expect([...new Set(writes.filter((w) => w.file !== ENGINE).map((w) => w.file))]).toEqual([]);
 });

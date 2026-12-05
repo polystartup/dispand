@@ -286,7 +286,7 @@ test("a CLI session's runner gets an agent's answer with who gave it, a person's
       payload: choice,
       answer: yes,
     });
-    return { table: "questions" as const, id };
+    return { table: "questions" as const, id, orphaned: false };
   };
   const by = { type: "agent" as const, agentId: s.expert.id, runId: "run_1", name: "Answerer" };
   await cli.answer(session, "rq_1", yes, by, await asked("rq_1"));

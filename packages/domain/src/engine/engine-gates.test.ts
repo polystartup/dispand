@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { chatQueue, harnesses, messages, personalGrants, runs, stepRuns, tools } from "../db/schema.ts";
+import { chatQueue, harnesses, messages, personalGrants, roots, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
@@ -218,6 +218,27 @@ test("deliver › a message written after the session's start is sent once", asy
   await engine.idle();
   expect(adapter.sent.map(([, text]) => text)).toEqual(["Written elsewhere"]);
   expect((await context.db.select().from(messages).where(eq(messages.runId, runId)))[0]!.deliveredAt).not.toBeNull();
+});
+
+test("deliver › a refused message whose root paused writes nothing, not even a hold", async () => {
+  const { context, workflow, adapter, gate, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(chatStep.sessionId!, { type: "turn-end", turnId: "first" });
+  gate.refuses.add("message");
+  await engine.sendChat(runId, "Written elsewhere");
+  await engine.idle();
+  // Owed to the place's holder, on its slot; then its root pauses at a checkpoint.
+  expect(await step(runId)).toMatchObject({ working: true, pendingAction: null });
+  const [run] = await context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId));
+  await context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  // The gate is asked first: refused, nothing is held either (the slot stays where the holder decides).
+  await engine.deliver(chatStep.id);
+  await engine.idle();
+  expect(adapter.sent).toEqual([]);
+  expect(await step(runId)).toMatchObject({ working: true, pendingAction: null });
+  expect(gate.asked.filter(([work]) => work === "message").length).toBeGreaterThanOrEqual(2);
 });
 
 test("deliver › a stopped step's session is ended and its Tool call cut", async () => {

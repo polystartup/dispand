@@ -156,6 +156,7 @@ sequenceDiagram
   Note over H: events up to hello's lastSeq are handled, so the connection is ready
   H->>E: caught up (live sessions)
   E->>R: what didn't arrive (starts, messages, answers), and stops for sessions no step waits on
+  Note over H,E: each session it decides may get other inputs from then on; one the runner holds, at once
 
   loop while connected
     E->>R: session.start, session.send, session.answer, session.interrupt, session.stop

@@ -497,7 +497,7 @@ test("a steer whose result arrives after the turn's end still lets the next item
   await vi.waitFor(() => expect(adapter.sent).toEqual([[sessionId, "Next"]]));
 });
 
-test("a steer claimed before a restart that never reached the runner goes as any message, and the queue moves on", async () => {
+test("a steer claimed before a restart that never reached the runner goes again as that steer while its turn runs, and the queue moves on", async () => {
   const { adapter, engine, emit, runId, sessionId, runnerId } = await busyChat();
   await engine.sendChat(runId, "Next");
   const { queuedId: now } = await engine.sendChat(runId, "Now");
@@ -507,18 +507,19 @@ test("a steer claimed before a restart that never reached the runner goes as any
   // As a restart between the claim and the write leaves it: claimed, never written.
   await engine.db.update(chatQueue).set({ state: "steering" }).where(eq(chatQueue.id, now!));
   adapter.online = true;
-  // The live session is reconciled: what it never got is sent again, as any message.
+  // The live session is reconciled: what it never got is sent again, as the steer it was, into the turn still running.
   await engine.reconcile(runnerId, [sessionId]);
-  await vi.waitFor(() => expect(adapter.sent).toEqual([[sessionId, "Now"]]));
-  await emit(sessionId, { type: "turn-end", turnId: "first" });
-  await emit(sessionId, { type: "turn-start", turnId: "second", interruptible: true });
-  await emit(sessionId, { type: "turn-end", turnId: "second" });
   await vi.waitFor(() =>
-    expect(adapter.sent).toEqual([
-      [sessionId, "Now"],
-      [sessionId, "Next"],
+    expect(adapter.steers).toEqual([
+      [sessionId, "first", now, "Now"],
+      [sessionId, "first", now, "Now"],
     ]),
   );
+  expect(adapter.sent).toEqual([]);
+  await emit(sessionId, { type: "steer-result", turnId: "first", requestId: now!, outcome: "steered" });
+  await emit(sessionId, { type: "turn-end", turnId: "first" });
+  await vi.waitFor(() => expect(adapter.sent).toEqual([[sessionId, "Next"]]));
+  expect(adapter.steers).toHaveLength(2);
 });
 
 test("a Codex steer its lost session never settled is sent again, as any message, once", async () => {
@@ -1402,17 +1403,15 @@ test("chat sent before the start reached the runner follows the start when the r
   await engine.sendChat(runId, "Hello");
   await engine.idle();
   const chatSession = adapter.starts[0]!.start.sessionId;
+  // Nothing is tried before the start is written.
+  expect(adapter.sent).toEqual([]);
   adapter.online = true;
   await engine.reconcile(runnerId, []);
   await engine.idle();
   expect(adapter.starts).toHaveLength(2);
   expect(adapter.starts[1]!.start).toEqual(adapter.starts[0]!.start);
-  await vi.waitFor(() =>
-    expect(adapter.sent).toEqual([
-      [chatSession, "Hello"],
-      [chatSession, "Hello"],
-    ]),
-  );
+  await vi.waitFor(() => expect(adapter.sent).toEqual([[chatSession, "Hello"]]));
+  expect(adapter.log.slice(-2)).toEqual([`start:${chatSession}`, `send:${chatSession}`]);
   const [m] = await engine.db.select().from(messages).where(eq(messages.runId, runId));
   await delivered(engine, messages, m!.id);
 });
@@ -1873,6 +1872,60 @@ test("a chat message a resume carries is never sent on its own after that resume
   expect(resumed.start.prompt).toContain("The owner wrote: Make it small.");
   // What went to the lost session (if anything) went before the resume's start, never after it.
   expect(s.sent.filter((m) => m.type === "session.send" && m.n > resumed.n)).toEqual([]);
+});
+
+test('a runner\'s "not running" reply resumes a session only once its current start was received', async () => {
+  const s = await numberedChat();
+  const t = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  // Found lost: its resume's start is written, not received yet.
+  await s.engine.reconcile(s.runnerId, []);
+  await s.engine.idle();
+  expect(s.starts().map((m) => m.n)).toEqual([1, 2]);
+  // A reply to an input written before that start: the start decides, and nothing more resumes the session.
+  await s.emit(SESSION_NOT_RUNNING);
+  await s.engine.idle();
+  expect(s.starts()).toHaveLength(2);
+  expect(await t.metrics()).toContainEqual({ name: "dispand.engine.stale_not_running", attributes: {} });
+  // Once the start was received, the reply means the session is gone: it resumes.
+  await s.emit({ type: "received", n: 2 });
+  await s.emit(SESSION_NOT_RUNNING);
+  await s.engine.idle();
+  expect(s.starts().map((m) => m.n)).toEqual([1, 2, 3]);
+});
+
+test("an input is numbered only while no resume of its session is owed, and an answer only as its sender read it", async () => {
+  const s = await numberedChat();
+  const cli = (s.engine as unknown as { adapter: CliHarnessAdapter }).adapter;
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, s.sessionId));
+  await s.context.db.insert(messages).values({ id: "msg_owed", ownerId: s.context.ownerId, runId: s.runId, stepRunId: step!.id, role: "user", text: "Hi" });
+  const message = { table: "messages", id: "msg_owed" } as const;
+  // Found lost (`unconfirm`), its resume not written yet: that resume decides what follows it.
+  await s.context.db.update(stepRuns).set({ carryFrom: 1 }).where(eq(stepRuns.id, step!.id));
+  expect(await cli.send(s.sessionId, "Hi", [], message)).toBe(false);
+  await s.context.db.update(stepRuns).set({ carryFrom: null }).where(eq(stepRuns.id, step!.id));
+  expect(await cli.send(s.sessionId, "Hi", [], message)).toBe(true);
+  // An answer a resume owes as words since its sender read it: refused as an answer, taken as words.
+  const answer = { kind: "permission", decision: "allow" } as const;
+  await s.context.db.insert(questions).values({
+    id: "q_owed",
+    runId: s.runId,
+    stepRunId: step!.id,
+    sessionId: s.sessionId,
+    runnerQuestionId: "rq_1",
+    placement: "notifications",
+    kind: "question",
+    status: "answered",
+    payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
+    answer,
+    orphaned: true,
+  });
+  expect(await cli.answer(s.sessionId, "rq_1", answer, undefined, { table: "questions", id: "q_owed", orphaned: false })).toBe(false);
+  expect(await cli.send(s.sessionId, "The owner allowed it.", [], { table: "questions", id: "q_owed", orphaned: true })).toBe(true);
+  expect(s.sent.flatMap((m) => (m.type === "session.send" ? [[m.type, m.n]] : []))).toEqual([
+    ["session.send", 2],
+    ["session.send", 3],
+  ]);
 });
 
 /** An engine whose cloud sessions run on a CloudRunner with a scripted model; CLI ones go to the fake adapter. */
@@ -3564,7 +3617,10 @@ test("a Job whose start went to the runner's previous connection resumes on the 
 
 test("an answer's delivery decided on a row read before a resume carried it sends nothing", async () => {
   const { context, adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
-  const internals = engine as unknown as { deliverAnswer(q: QuestionRow): void };
+  const internals = engine as unknown as {
+    inTurn(sessionId: string, write: () => Promise<boolean>): Promise<boolean>;
+    writeAnswer(step: StepRow, q: QuestionRow): Promise<boolean>;
+  };
   const runId = await engine.startRun(workflow.id);
   const { sessionId } = adapter.starts[0]!.start;
   await engine.idle();
@@ -3576,13 +3632,14 @@ test("an answer's delivery decided on a row read before a resume carried it send
   await engine.answer(asked!.id, { kind: "permission", decision: "allow" });
   await engine.idle();
   const [read] = await context.db.select().from(questions).where(eq(questions.id, asked!.id));
+  const [stepRead] = await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
   adapter.online = true;
   await engine.reconcile(runnerId, []);
   await engine.idle();
   expect(adapter.starts.at(-1)!.start.prompt).toContain("The owner allowed Bash.");
   const answers = adapter.answers.length;
-  // A path that read the answer before the resume was written delivers it now.
-  internals.deliverAnswer(runBound(read!));
+  // A pass that read the answer before the resume was written writes it now, in the session's turn.
+  expect(await internals.inTurn(sessionId, () => internals.writeAnswer(stepRead!, runBound(read!)))).toBe(true);
   await engine.idle();
   expect(adapter.answers).toHaveLength(answers);
 });
@@ -3648,36 +3705,24 @@ async function chatWithUnsent() {
   return { ...env, sessionId, message: message!, answer, sent };
 }
 
-// The owner answers (its flush sends what the chat missed) while the runner's reconcile sends it
-// too (after the reconcile, as a redelivery). Whichever decided on a row read before the other
-// sent it sends nothing.
-test.each(["flush", "redelivery"] as const)(
-  "a chat message read undelivered by one path while another sends it goes once (the %s read first)",
-  async (first) => {
-    const { context, engine, runnerId, sessionId, message, answer, sent } = await chatWithUnsent();
-    if (first === "flush") {
-      const read = holdQuery(context.db, /from "messages" where .*"messages"\."delivered_at" is null/, "after");
-      const answering = answer();
-      await read.held;
-      await engine.reconcile(runnerId, [sessionId]);
-      await delivered(engine, messages, message.id);
-      read.release();
-      await answering;
-    } else {
-      const read = holdQuery(context.db, /from "messages" inner join "step_runs"/, "after");
-      await engine.reconcile(runnerId, [sessionId]);
-      await read.held;
-      await answer();
-      // Sent at once, the flush's delivery settles before the held read goes on (only that read is
-      // left). Waiting its turn behind the held read, it has nothing to settle.
-      const background = (engine as unknown as { background: Set<unknown> }).background;
-      if (sent().length) await vi.waitFor(() => expect(background.size).toBe(1));
-      read.release();
-    }
-    await engine.idle();
-    expect(sent()).toHaveLength(1);
-  },
-);
+// The owner answers (its sender's pass sends what the chat missed) while the runner's reconcile asks for the
+// same. One pass runs per step at a time: whichever asked second runs after it, reads the rows again, and
+// sends nothing more.
+test.each(["answer", "reconcile"] as const)("a chat message asked for by two paths at once goes once (the %s's pass first)", async (first) => {
+  const { context, engine, runnerId, sessionId, message, answer, sent } = await chatWithUnsent();
+  // The first pass holds once it has read what is owed.
+  const read = holdQuery(context.db, /from "messages" where .*"messages"\."delivered_at" is null/, "after");
+  const asked = first === "answer" ? answer() : engine.reconcile(runnerId, [sessionId]);
+  await read.held;
+  await (first === "answer" ? engine.reconcile(runnerId, [sessionId]) : answer());
+  // Asked again meanwhile: nothing goes before the pass under way does.
+  expect(sent()).toEqual([]);
+  read.release();
+  await asked;
+  await engine.idle();
+  expect(sent()).toHaveLength(1);
+  await delivered(engine, messages, message.id);
+});
 
 test("a steer asked for during a reconcile still joins its turn when that turn runs on", async () => {
   const { context, adapter, engine, runnerId, runId, sessionId } = await busyChat();

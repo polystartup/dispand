@@ -21,6 +21,8 @@ type Written = {
   narrowPermissions: (sessionId: string, db?: Db) => Promise<boolean>;
   answer: (sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow) => Promise<boolean>;
   onItsWay: (sessionId: string, n: number) => Promise<boolean>;
+  undecided: (source: string, sessionId: string) => Promise<void> | null;
+  decide: (source: string, connection: string, sessionId: string) => void;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
@@ -40,6 +42,8 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   stop: true,
   holdSession: true,
   onItsWay: true,
+  undecided: true,
+  decide: true,
 };
 
 /**
@@ -107,6 +111,8 @@ export class FakeAdapter implements HarnessAdapter {
   declare narrowPermissions?: Members["narrowPermissions"];
   declare holdSession?: Members["holdSession"];
   declare onItsWay?: Members["onItsWay"];
+  declare undecided?: Members["undecided"];
+  declare decide?: Members["decide"];
 
   /** `has`: the optional members this fake has, none by default. */
   constructor(has: Optional[] = []) {
@@ -127,6 +133,9 @@ export class FakeAdapter implements HarnessAdapter {
       },
       // This fake numbers nothing (a cloud session's adapter doesn't either): what it takes is delivered.
       onItsWay: async () => false,
+      // Its runner's catch-up decides every session at once: nothing waits for it.
+      undecided: () => null,
+      decide: () => {},
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }

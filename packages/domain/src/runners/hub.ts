@@ -37,9 +37,10 @@ type CaughtUpHandler = (runnerId: string, sessions: HeldSession[], connection: s
 export type NumberedInput = Extract<ServerToRunner, { n: number }>;
 /**
  * What became of a numbered input (`sendInput`): written now; already on the connection (`carried`:
- * written on it, or taken before its `hello`); refused as a gap; or not written (`offline`).
+ * written on it, or taken before its `hello`); refused as a gap; not written while the connection's
+ * catch-up hasn't decided its session (`undecided`, see `decided`); or not written (`offline`).
  */
-export type InputWrite = "written" | "carried" | "gap" | "offline";
+export type InputWrite = "written" | "carried" | "gap" | "undecided" | "offline";
 
 // Bounds on what one runner can make the server hold, over all its connections: a larger frame
 // closes its connection (1009), and so does sending faster than its events are handled, past these
@@ -115,6 +116,12 @@ type Connection = {
   written: Map<string, number>;
   /** Ended (see `retire`): whatever else arrives is dropped. */
   retired: boolean;
+  /** Set once its catch-up handler has returned or thrown, or it ended: no session waits for its catch-up any more. */
+  caughtUp: boolean;
+  /** The sessions its catch-up has decided (`decide`). */
+  decided: Set<string>;
+  /** By session, what waits for its catch-up to decide it (`decided`), settled then. */
+  waiters: Map<string, { done: Promise<void>; settle(): void }>;
 };
 
 type Pending = { conn: Connection; raw: string; bytes: number };
@@ -212,8 +219,9 @@ export class RunnerHub {
    * (protocol 43): written on its ready connection unless the runner has it there already
    * (`carried`), and never past the next number the runner lacks there (`gap`), so the runner,
    * which takes them in order, never sees a gap. A start goes past any number (it retires those
-   * before it). Another input of a session the runner doesn't hold is written as is: its "not
-   * running" reply makes the server resume the session. Counted by outcome.
+   * before it). Another input of a session the runner doesn't hold waits while the connection's
+   * catch-up hasn't decided that session (`undecided`: it may be lost, and resumed); then it is
+   * written as is: its "not running" reply makes the server resume the session. Counted by outcome.
    */
   async sendInput(runnerId: string, msg: NumberedInput): Promise<InputWrite> {
     const result = await this.writeInput(runnerId, msg);
@@ -228,6 +236,7 @@ export class RunnerHub {
     const held = conn.inputs.get(sessionId);
     if (held !== undefined && msg.n <= held) return "carried";
     if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
+    if (msg.type !== "session.start" && held === undefined && !conn.caughtUp && !conn.decided.has(sessionId)) return "undecided";
     // One entry per session this server started or resumed on the runner during the connection, which goes with it.
     if (msg.type === "session.start" || held !== undefined) conn.inputs.set(sessionId, msg.n);
     try {
@@ -244,6 +253,40 @@ export class RunnerHub {
     if (conn.written.size >= 10_000) conn.written.clear();
     conn.written.set(`${sessionId}:${msg.n}`, performance.now());
     return "written";
+  }
+
+  /**
+   * What a session's inputs wait for on the runner's ready connection: its catch-up deciding the session
+   * (`decide`: it may be lost), or that catch-up ending, or the connection's. Null when nothing is to wait
+   * for: no ready connection, its catch-up over, the session held there (listed by its `hello`, or started
+   * on it), or decided.
+   */
+  decided(runnerId: string, sessionId: string): Promise<void> | null {
+    const conn = this.connections.get(runnerId);
+    if (!conn?.ready || conn.caughtUp || conn.inputs.has(sessionId) || conn.decided.has(sessionId)) return null;
+    let waiter = conn.waiters.get(sessionId);
+    if (!waiter) {
+      let settle!: () => void;
+      waiter = { done: new Promise<void>((resolve) => (settle = resolve)), settle: () => settle() };
+      conn.waiters.set(sessionId, waiter);
+    }
+    return waiter.done;
+  }
+
+  /** The catch-up of connection `connection` decided the session: its inputs may go there (`decided`). */
+  decide(runnerId: string, connection: string, sessionId: string): void {
+    const conn = this.connections.get(runnerId);
+    if (conn?.id !== connection) return;
+    conn.decided.add(sessionId);
+    conn.waiters.get(sessionId)?.settle();
+    conn.waiters.delete(sessionId);
+  }
+
+  /** The connection's catch-up is over (or the connection is): nothing waits for it any more. */
+  private caughtUp(conn: Connection) {
+    conn.caughtUp = true;
+    for (const waiter of conn.waiters.values()) waiter.settle();
+    conn.waiters.clear();
   }
 
   /** Whether input `n` of the session is on the runner's ready connection: written there, or taken before its `hello`. */
@@ -477,6 +520,9 @@ export class RunnerHub {
       retired: false,
       inputs: new Map(),
       written: new Map(),
+      caughtUp: false,
+      decided: new Set(),
+      waiters: new Map(),
     };
     this.connectionOf.set(ws, conn);
     // A malformed frame (unmasked, bad opcode…) makes `ws` emit `error` (without a listener it would
@@ -551,6 +597,7 @@ export class RunnerHub {
   private retire(conn: Connection, code?: number, reason?: string) {
     if (!conn.retired) {
       conn.retired = true;
+      this.caughtUp(conn);
       counts.counter("dispand.runner.disconnects").add(1);
       if (this.connections.get(conn.runnerId) === conn) {
         this.connections.delete(conn.runnerId);
@@ -654,8 +701,10 @@ export class RunnerHub {
       .where(eq(runners.id, conn.runnerId));
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
     conn.catchUp = { lastSeq: msg.lastSeq, sessions: msg.sessions };
-    // What this hello lists, and nothing a former hello of the connection did.
+    // What this hello lists, and nothing a former hello of the connection did: its catch-up decides anew.
     conn.inputs = new Map(msg.sessions.map((held) => [held.id, held.received]));
+    conn.caughtUp = false;
+    conn.decided = new Set();
   }
 
   /**
@@ -681,14 +730,21 @@ export class RunnerHub {
     w.resolve(msg);
   }
 
-  /** Once the events sent before `hello` are handled: ready, then the caught-up handler. */
+  /**
+   * Once the events sent before `hello` are handled: ready, then the caught-up handler. Meanwhile a session's
+   * inputs wait for the handler to decide that session (`decided`), unless the runner holds it.
+   */
   private async catchUp(conn: Connection, state: RunnerState) {
     if (!conn.catchUp || state.lastSeq < conn.catchUp.lastSeq) return;
     const { sessions } = conn.catchUp;
     conn.catchUp = undefined;
-    // Ready first: what the handler resends goes out now (the engine holds other deliveries until it is done).
+    // Ready first: what the handler resends goes out now.
     conn.ready = true;
-    await this.caughtUpHandler(conn.runnerId, sessions, conn.id);
+    try {
+      await this.caughtUpHandler(conn.runnerId, sessions, conn.id);
+    } finally {
+      this.caughtUp(conn);
+    }
   }
 
   private async event(conn: Connection, state: RunnerState, msg: Extract<RunnerToServer, { type: "event" }>) {

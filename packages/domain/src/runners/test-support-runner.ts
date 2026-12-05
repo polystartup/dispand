@@ -5,7 +5,15 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { call } from "@orpc/server";
-import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, ReceivedInputs, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
+import {
+  type HarnessEvent,
+  parseServerMessage,
+  PROTOCOL_VERSION,
+  ReceivedInputs,
+  type RunnerToServer,
+  type ServerToRunner,
+  SESSION_NOT_RUNNING,
+} from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -33,6 +41,9 @@ export class ScriptedRunner {
   wasCut = false;
   /** While set, receipts wait (`release`): taken, said later. */
   holding = false;
+  /** Set to reply "not running" to an input of a session it doesn't hold, once per session on this connection, as a runner does. */
+  replyNotRunning = false;
+  private readonly toldNotRunning = new Set<string>();
   private readonly held: (() => void)[] = [];
   readonly closed: Promise<void>;
 
@@ -67,6 +78,10 @@ export class ScriptedRunner {
       const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
       const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");
       if (taken === "gap") return this.ws.close(4003, "input gap");
+      if (taken === "unheld" && this.replyNotRunning && !this.toldNotRunning.has(sessionId)) {
+        this.toldNotRunning.add(sessionId);
+        this.emit(sessionId, SESSION_NOT_RUNNING);
+      }
       if (taken !== "take") return;
       this.machine.took.push(msg);
       if (this.cut?.type === msg.type) return this.terminate();
@@ -162,8 +177,11 @@ export async function startedJob({ kind = "claude-code", chat = false }: { kind?
     return q.id;
   };
   const question = async (id: string) => (await context.db.select().from(questions).where(eq(questions.id, id)))[0]!;
-  /** A consult of `expert` the session asked, answered: recorded as its Job's answer would be, then sent (`Engine.deliver`, as its place's holder). */
-  const consulted = async () => {
+  /**
+   * A consult of `expert` the session asked, answered (`text`): recorded as its Job's answer would be, then sent
+   * (`Engine.deliver`, as its place's holder) unless `send` is false.
+   */
+  const consulted = async (text = "Yes, go ahead.", send = true) => {
     const id = `q_consult_${++asked}`;
     await context.db.insert(questions).values({
       id,
@@ -175,11 +193,11 @@ export async function startedJob({ kind = "claude-code", chat = false }: { kind?
       kind: "consult",
       status: "answered",
       payload: { kind: "consult", agentId: expert.id, question: "Go ahead?" },
-      answer: { kind: "consult", outcome: "answered", text: "Yes, go ahead." },
+      answer: { kind: "consult", outcome: "answered", text },
       answeredAt: new Date(),
       answeredBy: { type: "agent", agentId: expert.id, runId: "run_expert", name: "Expert" },
     });
-    await context.engine.deliver(step.id);
+    if (send) await context.engine.deliver(step.id);
     return id;
   };
   /** The consult right is taken back. */

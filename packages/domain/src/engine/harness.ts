@@ -64,8 +64,11 @@ export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissi
   restricted?: true;
 };
 
-/** The row a session's input is built from (protocol 43): a chat message, or an answer (given as itself, or as words). */
-export type InputRow = { table: "messages" | "questions"; id: string };
+/**
+ * The row a session's input is built from (protocol 43): a chat message, or an answer (given as itself, or
+ * as words: `orphaned`, as its sender read it).
+ */
+export type InputRow = { table: "messages"; id: string } | { table: "questions"; id: string; orphaned: boolean };
 
 /**
  * Runs in the transaction that gives a start its new number `n` (protocol 43), once every input of the
@@ -112,6 +115,13 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    * Only a runner's adapter numbers inputs.
    */
   onItsWay?(sessionId: string, n: number): Promise<boolean>;
+  /**
+   * What the session's inputs wait for on runner `source` (`RunnerHub.decided`): its connection's catch-up
+   * deciding the session, while that catch-up runs; null when nothing is to wait for. Only a runner's adapter has one.
+   */
+  undecided?(source: string, sessionId: string): Promise<void> | null;
+  /** The catch-up of `source`'s connection `connection` decided the session (`RunnerHub.decide`). */
+  decide?(source: string, connection: string, sessionId: string): void;
   interrupt?(sessionId: string, turnId: string): Promise<InterruptOutcome>;
   /**
    * Holds a session at a limit (a runner's, protocol 42): its running turn is cut, it starts no

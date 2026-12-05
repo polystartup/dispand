@@ -33,8 +33,9 @@
   tool calls, and its CLI sessions' calls to the Job and tools endpoints. We decided on a parent
   rather than links alone because what a Job did, from its trigger to its tool calls, is then
   read as one trace, and the Audit rows written in that work carry its id. The
-  engine traces each session start (`engine.session.start`, inside the Job for a Job) and
-  each runner event but text deltas (`engine.event`, which are only counted), and counts runs
+  engine traces each session start (`engine.session.start`, inside the Job for a Job), each
+  pass of a step's sender (`engine.deliver`, inside the Job too) and each runner event but text
+  deltas (`engine.event`, which are only counted), and counts runs
   created and finished (with their duration), questions opened and answered (with their
   wait) and sessions started. The runner hub counts connection attempts by outcome,
   disconnects and messages by type, and traces each message but streamed words

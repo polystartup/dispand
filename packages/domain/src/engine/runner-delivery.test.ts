@@ -1,9 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { messages, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
+import { answerText, RESUME_PROMPT } from "./answers.ts";
 import type { CliHarness, HarnessAdapter } from "./harness.ts";
 
 // A session's start, chat messages and answers reach a runner numbered, over a real WebSocket, and are
@@ -286,4 +289,173 @@ test("a Codex steer cut on the wire goes again as that steer while its turn runs
     ["session.send", 2],
     ["session.answer", 3],
   ]);
+});
+
+/** Holds the engine's first call of `name` (one of its own steps) until `go`; `reached` once it is held there. */
+function stallFirst(engine: object, name: string) {
+  let reach!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  let go!: () => void;
+  const gate = new Promise<void>((resolve) => (go = resolve));
+  const steps = engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const original = steps[name]!.bind(engine);
+  let first = true;
+  vi.spyOn(steps, name).mockImplementation(async (...args: unknown[]) => {
+    if (first) {
+      first = false;
+      reach();
+      await gate;
+    }
+    return original(...args);
+  });
+  return { reached, go };
+}
+
+/** Polls `check` until it holds or `ms` have passed: what one branch does at once and another only after a release. */
+async function within(check: () => boolean, ms: number) {
+  for (const end = Date.now() + ms; Date.now() < end && !check();) await new Promise((resolve) => setTimeout(resolve, 25));
+}
+
+/** A consult's answer whose words fit a frame, not a resume's prompt beside the prompt's own text: a resume owes it as words. */
+function owedAsWords() {
+  const header = answerText({
+    payload: { kind: "consult", agentId: "a", question: "Go ahead?" },
+    answer: { kind: "consult", outcome: "answered", text: "" },
+    answeredBy: { type: "agent", agentId: "a", runId: "r", name: "Expert" },
+  });
+  const text = "x".repeat(TEXT - header.length - 1);
+  expect(RESUME_PROMPT.length + 2 + header.length + text.length).toBeGreaterThan(TEXT);
+  return text;
+}
+
+test("an answer a resume owes as words, read by a send before the loss, goes as words, never to a question the resumed session doesn't hold", async () => {
+  const s = await startedJob();
+  const text = owedAsWords();
+  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  const id = await s.consulted(text, false);
+  const delivering = s.context.engine.deliver(s.stepId);
+  // The send has read the answer, owed and not orphaned; then the runner restarts.
+  await checking.reached;
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await within(() => s.machine.took.slice(mark).some((m) => m.type === "session.start"), 1500);
+  checking.go();
+  await delivering;
+  await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
+  await s.context.engine.idle();
+  const after = s.machine.took.slice(mark);
+  expect(after[0]?.type).toBe("session.start");
+  expect(after.filter((m) => m.type === "session.answer")).toEqual([]);
+  expect(after.filter((m) => m.type === "session.send" && m.text.includes(text))).toHaveLength(1);
+});
+
+test("an answer whose session is found lost while it is being sent never reaches the lost session, and the session resumes once", async () => {
+  const s = await startedJob();
+  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  s.runner().emit(s.sessionId, {
+    type: "question",
+    questionId: "q-1",
+    payload: { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false },
+  });
+  const q = await pendingQuestion(s.context.engine, s.runId);
+  const answering = s.context.engine.answer(q.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
+  await checking.reached;
+  // The runner restarted: its catch-up finds the session lost, and the resume waits while the answer's send goes on.
+  const resuming = stallFirst(s.context.engine, "resumeClaimed");
+  const mark = s.machine.seen.length;
+  await s.reconnect([], (runner) => (runner.replyNotRunning = true));
+  await resuming.reached;
+  checking.go();
+  await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.answer"), 1500);
+  resuming.go();
+  await answering;
+  await waitFor(async () => expect((await s.question(q.id)).deliveredAt).not.toBeNull());
+  await s.context.engine.idle();
+  const after = s.machine.seen.slice(mark);
+  expect(after[0]?.type).toBe("session.start");
+  expect(after.filter((m) => m.type === "session.start")).toHaveLength(1);
+});
+
+test("an answer a resume of a running session owes as words, read by a send before that resume, goes as words after its start, never as an answer", async () => {
+  const s = await startedJob();
+  const text = owedAsWords();
+  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  const id = await s.consulted(text, false);
+  const delivering = s.context.engine.deliver(s.stepId);
+  // The send has read the answer, owed and not orphaned; then a slot is handed to resume the session, whose loss
+  // nothing recorded (no resume is owed from a start: only the answer's change refuses the stale send).
+  await checking.reached;
+  await s.context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "resume" } })
+    .where(eq(stepRuns.id, s.stepId));
+  expect(await s.row()).toMatchObject({ working: true, carryFrom: null });
+  const mark = s.machine.took.length;
+  await (s.context.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(s.stepId);
+  checking.go();
+  await delivering;
+  await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
+  await s.context.engine.idle();
+  const after = s.machine.took.slice(mark);
+  expect(after[0]?.type).toBe("session.start");
+  expect(s.machine.seen.filter((m) => m.type === "session.answer")).toEqual([]);
+  expect(after.filter((m) => m.type === "session.send" && m.text.includes(text))).toHaveLength(1);
+});
+
+/** Holds the first query matching `match` once it has run, until `release`: `held` once it is held there. */
+function holdQueryAfter(db: object, match: RegExp) {
+  type Query = (...args: unknown[]) => Promise<unknown>;
+  const client = (db as { $client: { query: Query } }).$client;
+  const query: Query = client.query.bind(client);
+  let reach!: () => void;
+  const held = new Promise<void>((resolve) => (reach = resolve));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let done = false;
+  vi.spyOn(client, "query").mockImplementation(async (...args: unknown[]) => {
+    const text = typeof args[0] === "string" ? args[0] : (args[0] as { text: string }).text;
+    if (done || !match.test(text)) return query(...args);
+    done = true;
+    const result = await query(...args);
+    reach();
+    await gate;
+    return result;
+  });
+  return { held, release };
+}
+
+test("a chat message sent while the runner's catch-up hasn't decided its session takes no number and goes nowhere until it is decided", async () => {
+  const s = await startedJob({ chat: true });
+  // The runner restarted: its catch-up has listed its steps, and decided none yet, when the owner writes.
+  const listing = holdQueryAfter(s.context.db, /from "step_runs" inner join "runs" .*"step_runs"\."runner_id" = /);
+  const mark = s.machine.seen.length;
+  await s.reconnect([]);
+  await listing.held;
+  await s.context.engine.sendChat(s.runId, "Hi");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(s.machine.seen.slice(mark)).toEqual([]);
+  const [hi] = (await s.context.db.select().from(messages).where(eq(messages.runId, s.runId))).filter((m) => m.role === "user");
+  expect(hi).toMatchObject({ text: "Hi", input: null, deliveredAt: null });
+  listing.release();
+  // Found lost: the resume's start takes the next number and carries it; nothing goes on its own.
+  await waitFor(() => expect(s.machine.seen.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
+  const resumed = s.machine.seen.at(-1) as Extract<Numbered, { type: "session.start" }>;
+  expect(resumed.start.prompt).toContain("The owner wrote: Hi");
+  await waitFor(async () => expect((await s.context.db.select().from(messages).where(eq(messages.id, hi!.id)))[0]!.deliveredAt).not.toBeNull());
+  await s.context.engine.idle();
+  expect(s.machine.seen.slice(mark)).toHaveLength(1);
+});
+
+test("an answer a running Codex turn waits for goes past an earlier one owed as words that the turn doesn't take", async () => {
+  const s = await startedJob({ kind: "codex", chat: true });
+  s.runner().emit(s.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
+  await waitFor(async () => expect((await s.row()).turnStatus).toBe("running"));
+  // Owed as words (a lost session asked it): Codex takes it only as the input of a turn of its own, not while one runs.
+  const words = await s.consulted("Yes.", false);
+  await s.context.db.update(questions).set({ orphaned: true }).where(eq(questions.id, words));
+  await s.context.engine.deliver(s.stepId);
+  const id = await s.allow();
+  await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
+  expect(s.machine.took.filter((m) => m.type === "session.answer")).toHaveLength(1);
+  expect((await s.question(words)).deliveredAt).toBeNull();
 });
