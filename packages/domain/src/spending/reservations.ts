@@ -94,15 +94,17 @@ export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMi
  * reservation); held when its limit per Job, or a budget in force on it (the workspace's, its
  * agent's, its person's Stem's) after its settled spend alone, has no room for its worst case; told
  * to wait when only other calls' reservations take the room; else its worst case is reserved on each
- * budget's row of the periods of `now`, for `connection` (when given), and it goes at `now`, at that price.
+ * budget's row of the periods of the clock read under that lock (or of `at`), for `connection` (when given), and it goes at that instant, at that price.
  */
-export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?: string, now = new Date()): Promise<Gate> {
+export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?: string, at?: Date): Promise<Gate> {
   const s = await stepOf(tx, stepId);
   // A step on its person's own subscription costs nothing and is never held.
-  if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: [], at: now };
+  if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: [], at: at ?? new Date() };
   // The budget time zone's lock before the limits are read: a spending setting's change takes it exclusively, so a call that
   // waited on one reads the limits it set, never the ones it replaced.
   const zone = await lockedZone(tx, s.workspaceId);
+  // The clock read once the lock is held: a gate that waited past a period's end reserves in the period it goes in.
+  const now = at ?? new Date();
   const cost = await priced(tx, s, call);
   const worst = cost?.worst ?? 0;
   const price = cost ? { price: cost.price } : {};
