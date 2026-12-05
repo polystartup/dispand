@@ -49,7 +49,7 @@
   what the runner lacks and decides each session (`decide`); meanwhile an input of a session the
   runner doesn't hold there waits for that session's decision (`decided`); if the handler fails
   the connection is dropped and the next `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
-  closes its socket; it is refused while a harness uses the runner. A manager first moves the
+  closes its socket (4001), and the runner ends its sessions rather than keep them for a reconnect; it is refused while a harness uses the runner. A manager first moves the
   runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
   transaction locks both runner rows, refuses a target that never connected or can't run a moved
   harness (its CLI, and what `cliProblem` asks of a start) and a source that holds a personal
