@@ -465,13 +465,13 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
       const woken = await this.locked(s.id, async () => {
-        // What its step reserved is given back: no call of a session taken over is under way anywhere. A call
-        // of its step under way here (its own, or a reopened chat's newer session's) keeps what it reserved.
-        const reserving = [...this.calls.values()].some((c) => c.step === s.stepRunId);
-        await releaseStepReservations(this.db, [s.stepRunId], reserving ? this.connection : undefined);
         // An entry woke its loop here while the gate was asked: live as it is, like one driven here
         // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
         if (this.driving.has(s.id) || this.calling(s.id)) return true;
+        // No call of a session taken over is under way anywhere: what its step reserved is given back. Not while a
+        // call of its step is under way here (a reopened chat's newer session's): reservations don't say whose
+        // they are, and one left behind is released once stale (`releaseStaleReservations`).
+        if (![...this.calls.values()].some((c) => c.step === s.stepRunId)) await releaseStepReservations(this.db, [s.stepRunId]);
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;

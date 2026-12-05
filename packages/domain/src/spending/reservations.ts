@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { spendingCalls, spendingReservations } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -141,16 +141,10 @@ export async function releaseReservation(db: Db | Tx, ids: string[]): Promise<vo
   if (ids.length > 0) await db.delete(spendingReservations).where(inArray(spendingReservations.id, ids));
 }
 
-/**
- * The reservations of steps whose sessions this process takes over (`CloudRunner.recover`): no call of theirs is under way
- * anywhere, but for `keep`'s (this process's connection, while a call of the step is under way here).
- */
-export async function releaseStepReservations(db: Db, stepIds: string[], keep?: string): Promise<number> {
+/** The reservations of steps whose sessions this process takes over (`CloudRunner.recover`): no call of theirs is under way anywhere. */
+export async function releaseStepReservations(db: Db, stepIds: string[]): Promise<number> {
   if (stepIds.length === 0) return 0;
-  const gone = await db
-    .delete(spendingReservations)
-    .where(and(inArray(spendingReservations.stepRunId, stepIds), keep === undefined ? undefined : ne(spendingReservations.connection, keep)))
-    .returning({ id: spendingReservations.id });
+  const gone = await db.delete(spendingReservations).where(inArray(spendingReservations.stepRunId, stepIds)).returning({ id: spendingReservations.id });
   if (gone.length) emitLog("spending", "info", "reservations of recovered sessions released", { "dispand.spending.released": gone.length });
   return gone.length;
 }

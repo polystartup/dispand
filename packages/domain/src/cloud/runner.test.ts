@@ -1327,7 +1327,7 @@ test("a recovery while an interrupted turn's model call is still under way leave
   expect(kick).not.toHaveBeenCalled();
 });
 
-test("a recovery held at its gate while a message starts a model call keeps that call's reservation, and gives back a former process's", async () => {
+test("a recovery held at its gate while a message starts a model call keeps that call's reservation", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   const model = fakeModel(async () => {
@@ -1341,8 +1341,7 @@ test("a recovery held at its gate while a message starts a model call keeps that
   await asked;
   await runner.send(sessionId, "First input");
   await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
-  // This call's, and one a process that drove the session before left behind.
-  const reservations = await reserved(context, (await session()).stepRunId, [runner.connection, "cloud_gone"]);
+  const reservations = await reserved(context, (await session()).stepRunId, [runner.connection]);
   claim();
   expect(await recovered).toEqual([sessionId]);
   expect(await reservations()).toEqual([{ id: "resv_1" }]);
