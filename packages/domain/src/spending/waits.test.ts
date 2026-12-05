@@ -366,12 +366,8 @@ test("waits › an item is counted, listed and dropped under the budget it names
       tableChangeIds: [],
     },
   ]);
-  // The workspace's confirmation drops none of Writer's; nor Writer's while the workspace's budget, spent too, holds
-  // the trigger first, as the scheduler's next look would mark it.
+  // The workspace's confirmation drops none of Writer's; Writer's drops it, and nothing of the workspace's or Reader's.
   expect(await drop(owner, { pollItemIds: ["item_writer"] })).toEqual({ items: 0 });
-  expect(await drop(owner, { pollItemIds: ["item_writer"] }, { scope: "agent", agentId: "agent_writer" })).toEqual({ items: 0 });
-  // The workspace's raised: Writer's drops it, and nothing of the workspace's or Reader's.
-  await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
   expect(
     await drop(owner, { pollItemIds: ["item_writer", "item_reader", "item_1"], tableChangeIds: ["fire"] }, { scope: "agent", agentId: "agent_writer" }),
   ).toEqual({ items: 1 });
@@ -386,13 +382,11 @@ test("waits › an item is counted, listed and dropped under the budget it names
 
 test("waits › a confirmation of one budget stops nothing another budget holds now", async () => {
   const { owner, mia } = await flood();
-  // Her step's mark names her Stem's budget, but the workspace's, spent too, holds it first, as the engine's next sweep marks it.
+  // Her step's mark names her Stem's budget, raised since: only the workspace's holds it now, before the engine's sweep marks it so.
   await owner.db
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
-  expect(await stop(mia, ["run_stem"], { scope: "stem" })).toEqual({ jobs: 0 });
-  // Her Stem's budget raised: only the workspace's holds it.
   await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim_stem"));
   expect(await stop(mia, ["run_stem"], { scope: "stem" })).toEqual({ jobs: 0 });
   expect(await statusOf(owner, "run_stem")).toBe("running");

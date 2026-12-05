@@ -501,7 +501,10 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A
   person's stop or drop of what a budget holds acts only on what it still holds when it commits:
   the stop reads each Job's hold again under its runs' locks (`stillHeld`); the drop reads the budget
-  under the zone's lock and its period row's, and skips items the scheduler holds meanwhile.
+  under the zone's lock and its period row's, and the clock once locked, and skips items the
+  scheduler holds meanwhile. Marks say where work is listed (the first budget in lock order that
+  holds it); a stop or a drop of one budget acts on what names it while that budget still holds it,
+  even if another budget, spent since, would be named first at the next sweep or tick.
   A reached budget opens one Inbox item (`spending/items.ts`), to whoever last set it while they
   manage, else the organization owner (a person's Stem's to that person). Its period's reach is
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
