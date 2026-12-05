@@ -159,9 +159,5 @@
     "estimated": "This conversation: about {{amount}}",
     "subscription": "This conversation: {{amount}} of subscription use",
     "both": "This conversation: about {{amount}} ({{split}})"
-  },
-  "topUp": {
-    "releases_day": "Let it spend {{amount}} more today: {{list}} go on too",
-    "releases_month": "Let it spend {{amount}} more this month: {{list}} go on too"
   }
 }

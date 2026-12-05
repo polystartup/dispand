@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
@@ -53,6 +54,17 @@ function RunPage() {
     retry: false,
     refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
   });
+  // Read once more when it finishes while open: the poll stops then, and its last calls are recorded before the run ends.
+  const refetchSpending = spending.refetch;
+  const watched = useRef(false);
+  const finished = run ? !!run.finishedAt : undefined;
+  useEffect(() => {
+    if (finished === false) watched.current = true;
+    else if (finished && watched.current) {
+      watched.current = false;
+      void refetchSpending();
+    }
+  }, [finished, refetchSpending]);
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
 

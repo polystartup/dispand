@@ -10,36 +10,37 @@ vi.mock("@tanstack/react-router", async (original) => ({
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
 }));
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
+type Outputs = import("../test/fake-api.ts").Outputs;
 
 afterEach(cleanup);
 
-/** `runs.stream` gives a running Job, then stays open. */
-function streamJob() {
+/** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
+function streamJob(finish?: Promise<void>) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
-      yield {
-        type: "snapshot",
-        steps: [],
-        messages: [],
-        queue: [],
-        questions: [],
-        run: {
-          id: "job",
-          source: "agent",
-          workflowId: null,
-          version: 1,
-          agentId: "agent_1",
-          deletedAgentName: null,
-          triggerId: null,
-          status: "running",
-          error: null,
-          createdAt: new Date(0),
-          finishedAt: null,
-          harness: null,
-          trigger: { type: "manual" },
-        },
+      const run: Outputs["runs"]["get"]["run"] = {
+        id: "job",
+        source: "agent",
+        workflowId: null,
+        version: 1,
+        agentId: "agent_1",
+        deletedAgentName: null,
+        triggerId: null,
+        status: "running",
+        error: null,
+        createdAt: new Date(0),
+        finishedAt: null,
+        trigger: { type: "manual" as const },
       };
+      yield { type: "snapshot", steps: [], messages: [], queue: [], questions: [], run };
+      if (finish) {
+        await finish;
+        const over: typeof run = { ...run, status: "succeeded", finishedAt: new Date(1) };
+        // Its final snapshot, read once the stream lets go.
+        fake.runs.get.mockResolvedValue({ steps: [], messages: [], queue: [], questions: [], run: over });
+        yield { type: "run", run: over };
+      }
       await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
     })(),
   );
@@ -97,4 +98,34 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
   expect(await screen.findByText("Paused: this Job reached its $5 limit per Job.")).toBeTruthy();
   expect(screen.getByText("Estimated cost: $0.19 of a $5 limit")).toBeTruthy();
   expect(screen.getByText("paused")).toBeTruthy();
+});
+
+test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
+  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
+  let done!: () => void;
+  streamJob(new Promise<void>((resolve) => (done = resolve)));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const spent = (estimatedMicros: number) => ({
+    spend: { estimatedMicros, subscriptionMicros: 0 },
+    limitCents: null,
+    steps: [],
+    subscription: null,
+    paused: null,
+    holds: [],
+    held: [],
+    unpriced: false,
+    timeZone: "UTC",
+  });
+  fake.spending.job.mockResolvedValue(spent(100_000));
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Estimated cost: $0.10")).toBeTruthy();
+  // Its last call recorded, then it finishes: read once more, with no poll after.
+  fake.spending.job.mockResolvedValue(spent(190_000));
+  act(() => done());
+  expect(await screen.findByText("Estimated cost: $0.19")).toBeTruthy();
 });
