@@ -3128,7 +3128,7 @@ export class Engine {
     for (const q of waiting) out.push({ type: "question", question: questionView(q) });
     this.publish(out);
     // Deliveries still under way are carried too (they never mark a lost session's rows delivered).
-    const answered = await this.carried(questions, step);
+    const answered = await this.toCarry(questions, step);
     // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery would.
     if (step.placement?.kind === "personal") {
       if (!(await this.personalUse(step.id, answered, { kind: "resume" }))) return;
@@ -3161,7 +3161,7 @@ export class Engine {
         ).map((q) => [q.id, q]),
       );
       const claimedAnswers = await Promise.all(answered.flatMap((q) => (taken.has(q.id) ? [this.checkedAnswer(runBound(taken.get(q.id)!))] : [])));
-      const read = await this.carried(messages, step);
+      const read = await this.toCarry(messages, step);
       const claimed = new Set(
         (
           await this.claimInputs(
@@ -3353,7 +3353,7 @@ export class Engine {
         .where(and(eq(questions.sessionId, step.sessionId!), inArray(questions.delivering, sending)));
     }
     // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
-    // again what its start carried and every input numbered after it (`carried`).
+    // again what its start carried and every input numbered after it (`toCarry`).
     if (step.startInput !== null) {
       await tx
         .update(stepRuns)
@@ -3389,9 +3389,9 @@ export class Engine {
    * (a Codex session's messages: only its admitted input, never a completed turn's).
    * Answers are read through `checkedAnswer`.
    */
-  private async carried(table: typeof questions, step: StepRow): Promise<QuestionRow[]>;
-  private async carried(table: typeof messages, step: StepRow): Promise<MessageRow[]>;
-  private async carried(table: typeof messages | typeof questions, step: StepRow): Promise<QuestionRow[] | MessageRow[]> {
+  private async toCarry(table: typeof questions, step: StepRow): Promise<QuestionRow[]>;
+  private async toCarry(table: typeof messages, step: StepRow): Promise<MessageRow[]>;
+  private async toCarry(table: typeof messages | typeof questions, step: StepRow): Promise<QuestionRow[] | MessageRow[]> {
     // As the step is now: its loss may have been recorded since its caller read it (`unconfirm`).
     const [now] = await this.db.select({ from: stepRuns.carryFrom, admitted: stepRuns.codexInputId }).from(stepRuns).where(eq(stepRuns.id, step.id));
     const from = now?.from ?? null;
@@ -3539,7 +3539,7 @@ export class Engine {
   /**
    * A consult's answer, as its asker may get it now: when a right was taken back since it was
    * recorded, its recorded answer is replaced by the reason, for good, and never sent. Every
-   * path that sends answers reads them through here: each send's (`deliverAnswer`), a resume's carriage (`carried`, `startAgain`).
+   * path that sends answers reads them through here: each send's (`deliverAnswer`), a resume's carriage (`toCarry`, `startAgain`).
    */
   private async checkedAnswer(q: QuestionRow): Promise<QuestionRow> {
     if (q.remember && q.answer?.kind === "permission" && q.answer.decision === "allow") {
@@ -4936,7 +4936,7 @@ export class Engine {
     return await this.db
       .update(table as typeof messages)
       .set({ delivering: token })
-      // A resume also takes those received by the session it replaces that it carries again (`carried`).
+      // A resume also takes those received by the session it replaces that it carries again (`toCarry`).
       .where(and(inArray(table.id, ids), takeOver ? undefined : isNull(table.deliveredAt), free, still))
       .returning();
   }
