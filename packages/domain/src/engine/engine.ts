@@ -2999,6 +2999,18 @@ export class Engine {
                 else await this.holdNow(step.id, { kind: "deliver" });
               }
             } else if (!liveSessions.includes(step.resumeAfterSession.sessionId)) {
+              // Its replacement's start was numbered and never received (its write failed, or the server stopped
+              // first): it goes again under its number, as any such start does, and once written the step has
+              // replaced its session.
+              if (numbered && !step.startDeliveredAt) {
+                if (!holdsSlot(step) || (await this.refusedForScope(step))) return;
+                const replaced = step.id;
+                await this.launchHere(step.harness!, step.start!, step, async () => {
+                  await this.db.update(stepRuns).set({ resumeAfterSession: null }).where(eq(stepRuns.id, replaced));
+                });
+                this.ask(step.id);
+                return;
+              }
               if (step.resumeAfterSession.ended) return this.resumeHere(step);
               // It resumes the step in this turn, once this decision is over.
               await this.retired(step.resumeAfterSession.sessionId, runnerId);

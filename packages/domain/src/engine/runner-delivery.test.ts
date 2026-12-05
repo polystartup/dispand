@@ -521,3 +521,19 @@ test("a start decided in its session's write turn, after a send there, is never 
   await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.start"), 1000);
   expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
 });
+
+test("a replacement's start numbered and never written goes again under its number on the next connection", async () => {
+  const s = await startedJob();
+  // The session was held and ended, and its replacement's start numbered (2), but its write was lost: the runner
+  // dropped, or the server stopped, before it went.
+  await s.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: s.sessionId, ended: true }, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null })
+    .where(eq(stepRuns.id, s.stepId));
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
+  await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null, startInput: 2 }));
+  await s.context.engine.idle();
+  expect(s.machine.took.slice(mark)).toHaveLength(1);
+});
