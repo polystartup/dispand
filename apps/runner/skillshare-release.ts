@@ -20,17 +20,17 @@ export function verifySkillshare(arch: SkillshareArch, archive: Uint8Array): voi
 /** The longest a refusal's own wait is honoured: past it, the next attempt goes anyway. */
 const MAX_WAIT_MS = 60_000;
 
-/** How long a refusal asks to wait, in ms: its `Retry-After` (seconds or a date), else GitHub's rate-limit reset. */
+/** How long a refusal asks to wait, in ms: its `Retry-After` (seconds or a date), else GitHub's rate-limit reset once none is left. */
 function askedWait(response: Response): number | undefined {
   const retryAfter = response.headers.get("retry-after");
-  const reset = response.headers.get("x-ratelimit-reset");
+  const reset = response.headers.get("x-ratelimit-remaining") === "0" ? response.headers.get("x-ratelimit-reset") : null;
   const at = retryAfter ? (/^\d+$/.test(retryAfter) ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter)) : reset ? Number(reset) * 1000 : NaN;
   return Number.isFinite(at) ? Math.min(Math.max(0, at - Date.now()), MAX_WAIT_MS) : undefined;
 }
 
 /**
  * Each archive (about 12 MB) downloads in seconds. A stalled transfer, and a refusal that may pass
- * (403, which the release host answers under load or a rate limit, 429 and 5xx), are tried again
+ * (403, which the release host answers under load or a rate limit, 408, 429 and 5xx), are tried again
  * after a wait: as long as the host asks, else `backoffMs`; three attempts in all. Any other status fails at once.
  */
 export async function downloadRelease(url: string, timeoutMs = 60_000, backoffMs = [2_000, 10_000]): Promise<Buffer> {
@@ -41,7 +41,7 @@ export async function downloadRelease(url: string, timeoutMs = 60_000, backoffMs
       const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
       if (!response.ok) {
         const error = new Error(`Skillshare release download failed (${response.status})`);
-        if (response.status !== 403 && response.status !== 429 && response.status < 500) throw Object.assign(error, { permanent: true });
+        if (![403, 408, 429].includes(response.status) && response.status < 500) throw Object.assign(error, { permanent: true });
         wait = askedWait(response) ?? wait;
         throw error;
       }

@@ -70,6 +70,23 @@ test("a GitHub rate limit waits until its reset, and a server error is retried t
   expect(await download).toEqual(archive);
 });
 
+test("a 403 with quota left waits the backoff, not until the quota's reset, and a 408 is retried", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: 1_000_000_000_000 });
+  const answers = [
+    new Response("", { status: 403, headers: { "x-ratelimit-remaining": "40", "x-ratelimit-reset": String(1_000_000_000 + 3_000) } }),
+    new Response("", { status: 408 }),
+    new Response(archive),
+  ];
+  const fetch = vi.fn(() => Promise.resolve(answers.shift()!));
+  vi.stubGlobal("fetch", fetch);
+  const download = downloadRelease(URL_, 60_000, [2_000, 10_000]);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await download).toEqual(archive);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
 test("a permanent refusal fails at once, with no retry", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   const fetch = vi.fn(() => Promise.resolve(new Response("not found", { status: 404 })));
