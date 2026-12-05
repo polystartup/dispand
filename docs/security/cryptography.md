@@ -10,10 +10,10 @@ updates this page.
   parameter named as a secret or a plugin's secret settings, OAuth sign-ins, push keys, Job tokens)
   are sealed with AES-256-GCM under `DISPAND_SECRET_KEY`, a 256-bit key, and the key is rotated by
   sealing each of them again under a new one. How both work:
-  [secrets-and-telemetry.md](secrets-and-telemetry.md) and `deploy/README.md`. Any other secret in a
-  tool address (in its path, or in a query parameter whose name isn't one of those
-  [workspaces.md](workspaces.md) lists) is stored as typed and shown to members: it belongs in a
-  header.
+  [secrets-and-telemetry.md](secrets-and-telemetry.md) and `deploy/README.md`. Any other secret
+  typed into a tool address (in its path, or in a query parameter whose name `splitSecretUrl`
+  doesn't recognize as a secret's) is stored as typed and shown to members: it belongs in a header
+  ([workspaces.md](workspaces.md)).
 - **The tokens the server makes are 256 random bits, which it finds by their SHA-256 digest and
   never stores in the clear**: a runner's token, a workspace invitation, a subscription enrollment
   challenge, an OAuth tool's `state` and a Job's token (the last two are also kept sealed, as the
