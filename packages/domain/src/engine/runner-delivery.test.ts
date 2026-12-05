@@ -240,8 +240,15 @@ test("a Codex steer numbered but never written goes again as that steer while it
   s.runner().emit(s.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
   await waitFor(async () => expect((await s.row()).turnStatus).toBe("running"));
   const { queuedId } = await s.context.engine.sendChat(s.runId, "Also this");
-  // Its write fails once it has its number.
-  vi.spyOn(s.context.hub as unknown as { write: () => Promise<void> }, "write").mockRejectedValueOnce(new Error("closed"));
+  // Its write fails once it has its number (no other frame's).
+  const hub = s.context.hub as unknown as { write: (ws: unknown, msg: { type: string }) => Promise<void> };
+  const write = hub.write.bind(hub);
+  let failed = false;
+  vi.spyOn(hub, "write").mockImplementation((ws, msg) => {
+    if (failed || msg.type !== "session.send") return write(ws, msg);
+    failed = true;
+    return Promise.reject(new Error("closed"));
+  });
   await s.context.engine.steerQueued(s.runId, queuedId!);
   await s.context.engine.idle();
   await s.reconnect([{ id: s.sessionId, received: 1 }]);

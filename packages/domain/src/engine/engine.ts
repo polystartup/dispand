@@ -4821,7 +4821,8 @@ export class Engine {
         });
         // Sent as any message (a redelivery), or a steer that never reached the harness (it goes
         // again as any message): no steer-result will settle it. One on its way already keeps what it was sent as,
-        // and so does a steer numbered but not written: its resend joins its turn while that runs.
+        // and so does a Codex steer numbered but not written: its resend joins its turn while that runs (Codex takes no
+        // message of another turn meanwhile).
         if (delivered !== undefined && !onItsWay && (!steer || !delivered))
           await this.db
             .update(chatQueue)
@@ -4830,7 +4831,7 @@ export class Engine {
               and(
                 eq(chatQueue.id, m.id),
                 eq(chatQueue.state, "steering"),
-                steer
+                steer && step.harness?.kind === "codex"
                   ? notExists(
                       this.db
                         .select()
