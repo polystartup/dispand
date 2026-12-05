@@ -31,7 +31,7 @@ import { PROXY_SPEC, PROXY_TOKEN, ProxySpec, runProxy } from "./mcp-proxy.ts";
 import { codexDenied } from "./boundary.ts";
 import { clearSessions } from "./skills.ts";
 import { Connection } from "./connection.ts";
-import { ID, type PluginServer } from "@dispand/runner-protocol";
+import { ID, INPUT_GAP, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
 import { MIN_CLAUDE, Sessions, withCleanup } from "./sessions.ts";
 import { atLeast } from "./versions.ts";
@@ -468,8 +468,7 @@ async function run(args: string[]) {
     backlogPath: join(state, "backlog.jsonl"),
     hello: async () => {
       const clis = await withSubscriptions(detected.clis);
-      sessions.connected();
-      return { type: "hello", runnerVersion: pkg.version, clis, tools: Object.keys(local), liveSessions: sessions.ids() };
+      return { type: "hello", runnerVersion: pkg.version, clis, tools: Object.keys(local), sessions: sessions.connected() };
     },
     onMessage: (msg) => {
       if (msg.type === "subscription.enrolled") return subscriptions.enrolled(msg);
@@ -522,7 +521,7 @@ async function run(args: string[]) {
       if (msg.type === "tool.discover") return discover(msg.requestId, msg.tool);
       if (msg.type === "tool.call") return call(msg.requestId, msg.tool, msg.action, msg.arguments);
       // In order per session (`Sessions.handle`): one session's slow start holds up no other.
-      sessions.handle(msg).catch((err: unknown) => console.error("dispand-runner:", err));
+      sessions.receive(msg).catch((err: unknown) => console.error("dispand-runner:", err));
     },
     // Dispand has been unreachable too long: stop working rather than keep piling up events.
     onBacklogFull: () => sessions.stopAll("Dispand unreachable: the runner's backlog is full"),
@@ -580,6 +579,7 @@ async function run(args: string[]) {
     forbidden: machineConfigPaths(dir, env),
     resumeMap: join(state, "sessions.json"),
     accepting: () => !conn.backlogFull,
+    onGap: () => conn.reconnect(INPUT_GAP, "input gap"),
     skills: { server: config.server, token, stateDir: skillsState },
     personal: { checks: grantChecks, credential },
   });

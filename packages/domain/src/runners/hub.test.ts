@@ -16,7 +16,7 @@ import { audit, harnesses, runners, runs, subscriptionChallenges, subscriptionEn
 import { NOT_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { match, named, optional, owner, parse, shape, statement, statementOf, type Step, where } from "../test-support-source.ts";
-import { RunnerHub } from "./hub.ts";
+import { type NumberedInput, RunnerHub } from "./hub.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
 import { pair } from "./pairing.ts";
@@ -114,7 +114,7 @@ function fakeRunner(url: string, token: string) {
   };
 }
 
-const hello: RunnerToServer = { type: "hello", runnerVersion: "0.1.0", clis: { claude: "2.1.0" }, tools: [], liveSessions: [], lastSeq: 0 };
+const hello: RunnerToServer = { type: "hello", runnerVersion: "0.1.0", clis: { claude: "2.1.0" }, tools: [], sessions: [], lastSeq: 0 };
 const event = (seq: number, e: HarnessEvent = { type: "text", delta: `d${seq}` }): RunnerToServer => ({
   type: "event",
   seq,
@@ -294,12 +294,7 @@ test("an event whose handler fails is not acked, and the runner is disconnected"
 
 test("send to an offline runner returns false and nothing is kept for later", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
-  const answer: ServerToRunner = {
-    type: "session.answer",
-    sessionId: "ses_1",
-    questionId: "q1",
-    answer: { kind: "permission", decision: "allow" },
-  };
+  const answer: ServerToRunner = { type: "session.stop", sessionId: "ses_1" };
   expect(await context.hub.send(runnerId, answer)).toBe(false);
 
   // Connected but no hello yet: not ready either.
@@ -320,9 +315,62 @@ test("send after hello returns true and the runner receives it", async () => {
   await runner.opened;
   runner.send(hello);
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
-  const msg: ServerToRunner = { type: "session.send", sessionId: "ses_1", text: "go on" };
+  const msg: ServerToRunner = { type: "session.stop", sessionId: "ses_1" };
   expect(await context.hub.send(runnerId, msg)).toMatch(/^conn_/);
   expect(await runner.next()).toEqual(msg);
+});
+
+test("a numbered input is written once per connection, never past the next number its runner lacks there", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const send = (n: number, sessionId = "ses_1"): NumberedInput => ({ type: "session.send", sessionId, n, text: `m${n}` });
+  // What the runner gets but the stops its catch-up sends to the sessions it lists that no step runs.
+  const inputs = async (runner: ReturnType<typeof fakeRunner>, count: number) => {
+    const got: ServerToRunner[] = [];
+    while (got.length < count) {
+      const msg = await runner.next();
+      if (msg.type !== "session.stop") got.push(msg);
+    }
+    return got;
+  };
+  expect(await context.hub.sendInput(runnerId, send(3))).toBe("offline");
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // Taken before its hello: on its way already.
+  expect(await context.hub.sendInput(runnerId, send(2))).toBe("carried");
+  expect(await context.hub.sendInput(runnerId, send(4))).toBe("gap");
+  expect(await context.hub.sendInput(runnerId, send(3))).toBe("written");
+  expect(await context.hub.sendInput(runnerId, send(3))).toBe("carried");
+  expect([context.hub.inputOnItsWay(runnerId, "ses_1", 3), context.hub.inputOnItsWay(runnerId, "ses_1", 4)]).toEqual([true, false]);
+  expect(await inputs(runner, 1)).toEqual([send(3)]);
+  // A session it doesn't hold: its start goes whatever its number (it retires those before it), then what follows it.
+  const start: NumberedInput = {
+    type: "session.start",
+    n: 7,
+    start: {
+      sessionId: "ses_2",
+      harness: "claude-code",
+      permissionMode: "default",
+      cwd: { mode: "per-run", runKey: "run_2" },
+      systemPrompt: "",
+      prompt: "hi",
+      expectedOutputs: [],
+      interactive: true,
+      skills: [],
+      mcpServers: [],
+    },
+  };
+  expect(await context.hub.sendInput(runnerId, start)).toBe("written");
+  expect(await context.hub.sendInput(runnerId, send(8, "ses_2"))).toBe("written");
+  expect(await inputs(runner, 2)).toEqual([start, send(8, "ses_2")]);
+  // A new connection holds what its hello says, nothing the last one wrote.
+  const again = fakeRunner(url, token);
+  await again.opened;
+  again.send({ ...hello, sessions: [{ id: "ses_1", received: 3 }] });
+  await vi.waitFor(() => expect(context.hub.inputOnItsWay(runnerId, "ses_1", 3)).toBe(true));
+  expect(context.hub.inputOnItsWay(runnerId, "ses_2", 8)).toBe(false);
+  expect(await context.hub.sendInput(runnerId, send(9, "ses_2"))).toBe("written");
 });
 
 test("a write failing mid-reconnect returns false, and the next send on the new connection works", async () => {
@@ -336,7 +384,7 @@ test("a write failing mid-reconnect returns false, and the next send on the new 
   vi.spyOn(WebSocket.prototype, "send").mockImplementationOnce(function (this: WebSocket, _data: unknown, cb?: (err?: Error) => void) {
     cb?.(new Error("socket closed"));
   } as WebSocket["send"]);
-  const lost: ServerToRunner = { type: "session.send", sessionId: "ses_1", text: "lost" };
+  const lost: ServerToRunner = { type: "session.stop", sessionId: "ses_1" };
   expect(await context.hub.send(runnerId, lost)).toBe(false);
 
   const second = fakeRunner(url, token);
@@ -344,7 +392,7 @@ test("a write failing mid-reconnect returns false, and the next send on the new 
   await first.closed;
   second.send(hello);
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
-  const next: ServerToRunner = { type: "session.send", sessionId: "ses_1", text: "next" };
+  const next: ServerToRunner = { type: "session.interrupt", sessionId: "ses_1" };
   expect(await context.hub.send(runnerId, next)).toMatch(/^conn_/);
   expect(await second.next()).toEqual(next);
 });
@@ -815,21 +863,21 @@ test("caught up: the handler runs once the events sent before hello are handled,
   context.hub.onCaughtUp(async (id, live) => {
     expect(id).toBe(runnerId);
     expect(context.hub.isOnline(runnerId)).toBe(true);
-    log.push(`caught up ${live.join(",")}`);
+    log.push(`caught up ${live.map((s) => `${s.id}@${s.received}`).join(",")}`);
   });
   const runner = fakeRunner(url, token);
   await runner.opened;
-  runner.send({ ...hello, liveSessions: ["ses_1"], lastSeq: 2 });
+  runner.send({ ...hello, sessions: [{ id: "ses_1", received: 1 }], lastSeq: 2 });
   runner.send(event(1));
   expect(await runner.next()).toEqual({ type: "ack", seq: 1 });
   expect(await context.hub.send(runnerId, { type: "session.interrupt", sessionId: "ses_1" })).toBe(false);
   runner.send(event(2));
   expect(await runner.next()).toEqual({ type: "ack", seq: 2 });
-  await vi.waitFor(() => expect(log).toEqual(["event d1", "event d2", "caught up ses_1"]));
+  await vi.waitFor(() => expect(log).toEqual(["event d1", "event d2", "caught up ses_1@1"]));
   // Events after the hello's lastSeq don't reconcile again.
   runner.send(event(3));
   expect(await runner.next()).toEqual({ type: "ack", seq: 3 });
-  expect(log).toEqual(["event d1", "event d2", "caught up ses_1", "event d3"]);
+  expect(log).toEqual(["event d1", "event d2", "caught up ses_1@1", "event d3"]);
 });
 
 test("each connection is named: its caught-up report and what is written on it carry its id, a reconnect's another", async () => {

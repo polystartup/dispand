@@ -78,16 +78,16 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.claimInputs",
-    "return await this.db.update(table as typeof messages).set({ delivering: token }).where(and(inArray(table.id, ids), isNull(table.deliveredAt), free, still)).returning();",
+    "return await this.db.update(table as typeof messages).set({ delivering: token }).where(and(inArray(table.id, ids), takeOver ? undefined : isNull(table.deliveredAt), free, still)).returning();",
     1,
-    "the claim, right before the write",
+    "the claim, right before the write (a resume's also takes what the session it replaces received, to carry it again)",
   ],
   [
     ENGINE,
     "Engine.delivered",
-    "await this.db.update(table as typeof messages).set({ deliveredAt: at, delivering: null, ...written }).where(eq(table.delivering, token));",
+    "await this.db.update(table as typeof messages).set({ deliveredAt: sql`case when ${unnumbered} then ${at.toISOString()}::timestamptz else ${table.deliveredAt} end`, delivering: null, ...written }).where(eq(table.delivering, token));",
     1,
-    "only its own claim's rows (a chat message keeps its first write)",
+    "only its own claim's rows (a chat message keeps its first write); a numbered or carried one waits for its receipt",
   ],
   [
     ENGINE,
@@ -129,7 +129,7 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.dropSteers",
-    'if (dropped.length && step.harness?.kind === "codex") await tx.update(messages).set({ deliveredAt: null }).where(inArray(messages.id, dropped.map((d) => d.id)));',
+    'if (dropped.length && step.harness?.kind === "codex") await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, dropped.map((d) => d.id)));',
     1,
     "a steer Codex may not have taken goes again",
   ],
@@ -137,23 +137,61 @@ const WRITES: [string, string, string, number, string][] = [
   [
     ENGINE,
     "Engine.heldInputsBack",
-    "if (sent.length) await tx.update(messages).set({ deliveredAt: null, delivering: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));",
+    "if (sent.length) await tx.update(messages).set({ deliveredAt: null, delivering: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));",
     1,
     "the chat's messages its cut turn didn't answer",
   ],
   [
     ENGINE,
     "Engine.heldInputsBack",
-    "await tx.update(messages).set({ deliveredAt: null, delivering: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));",
+    "await tx.update(messages).set({ deliveredAt: null, delivering: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));",
     1,
     "Codex's input, a message",
   ],
   [
     ENGINE,
     "Engine.heldInputsBack",
-    "await tx.update(questions).set({ deliveredAt: null, delivering: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));",
+    "await tx.update(questions).set({ deliveredAt: null, delivering: null, input: null, carriedIn: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));",
     1,
     "Codex's input, an answer",
+  ],
+  // A runner's receipt (protocol 43), or what its hello lists: what it took is delivered, a numbered start's carriage too.
+  [
+    ENGINE,
+    "Engine.receipt",
+    "await tx.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at.toISOString()}::timestamptz)` }).where(and(eq(messages.stepRunId, step.id), upTo(messages)));",
+    1,
+    "chat messages numbered or carried up to the receipt's number",
+  ],
+  [
+    ENGINE,
+    "Engine.receipt",
+    "await tx.update(questions).set({ deliveredAt: at }).where(and(eq(questions.sessionId, step.sessionId!), upTo(questions)));",
+    1,
+    "answers numbered or carried up to the receipt's number",
+  ],
+  // A resume: what doesn't fit its prompt, received by the lost session or not, follows its start as owed.
+  [
+    ENGINE,
+    "Engine.resumeClaimed",
+    "for (const [table, rows] of [[questions, laterAnswers], [messages, laterMessages]] as const) if (rows.length) await this.db.update(table as typeof messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(table.id, rows.map((r) => r.id)));",
+    1,
+    "owed again, numbered anew after the start",
+  ],
+  // A resume's start sent again whose prompt, built anew, no longer holds them: owed again, numbered anew after it.
+  [
+    ENGINE,
+    "Engine.startAgain",
+    "await this.db.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));",
+    1,
+    "answers, as words",
+  ],
+  [
+    ENGINE,
+    "Engine.startAgain",
+    "await this.db.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));",
+    1,
+    "chat messages",
   ],
   // Provider activity proves the admitted Codex input (claimed when it was sent) arrived.
   [

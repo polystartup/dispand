@@ -52,7 +52,7 @@ test("shutdown aborts live CLIs without an error, flushes the pending delta, kee
     token: "t",
     seqPath: join(base, "state.json"),
     backlogPath,
-    hello: () => ({ type: "hello", runnerVersion: "0", clis: {}, tools: [], liveSessions: [] }),
+    hello: () => ({ type: "hello", runnerVersion: "0", clis: {}, tools: [], sessions: [] }),
     onMessage: () => {},
   });
   const emitted: HarnessEvent[] = [];
@@ -123,7 +123,7 @@ test("shutdown waits for a start still preparing its folder, which then cleans u
     server: "http://127.0.0.1:1",
     token: "t",
     seqPath: join(base, "state.json"),
-    hello: () => ({ type: "hello", runnerVersion: "0", clis: {}, tools: [], liveSessions: [] }),
+    hello: () => ({ type: "hello", runnerVersion: "0", clis: {}, tools: [], sessions: [] }),
     onMessage: () => {},
   });
   const sessions = new Sessions(

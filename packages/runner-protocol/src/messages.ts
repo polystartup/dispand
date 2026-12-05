@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { id, jsonObject, record, short, string, text } from "./bounds.ts";
-import { Answer, HarnessEvent, HoldReason, OutputField } from "./harness.ts";
+import { Answer, HarnessEvent, HoldReason, InputNumber, OutputField } from "./harness.ts";
 import { PluginOperation, PluginReport } from "./plugins.ts";
 import { MAX_RESULT_FILES } from "./files.ts";
 import { isAttachmentPath, isMemoryPath } from "./paths.ts";
@@ -38,12 +38,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
  * change a runner of the previous version can't parse or honor; the hub turns older runners away.
  */
-export const PROTOCOL_VERSION = 42;
+export const PROTOCOL_VERSION = 43;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:8704d3bf58d292e524be6049d30ffbccb0fa1bc50814a3a9d28376055f00dc9d";
+export const PROTOCOL_DIGEST = "sha256:e9d6aafa67a1585a1687a69142b0c7fae15ec338d9abb06bce8fd45016dc20eb";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -53,7 +53,7 @@ export class ProtocolError extends Error {
 /** Event seqs: any safe integer, stored in Postgres `bigint` columns (`runners.last_seq`, `runner_events.seq`). */
 const MAX_SEQ = Number.MAX_SAFE_INTEGER;
 
-/** The most sessions a runner runs at once: `hello` lists them all. */
+/** The most sessions a runner runs at once: `hello` lists them all, starting ones included. */
 export const MAX_LIVE_SESSIONS = 1000;
 
 /** The name the runner gives Dispand's Job server among a session's MCP servers: its tools are `mcp__job__<tool>`. */
@@ -247,11 +247,14 @@ const StartFields = {
 export const ClaudePermissionMode = z.enum(["default", "acceptEdits", "plan", "bypassPermissions"]);
 export const CodexPermissionMode = z.enum(["default", "bypassPermissions"]);
 
-/** Everything the runner needs to start a CLI session. */
+/**
+ * Everything the runner needs to start a CLI session. Strict (protocol 43): a runner refuses a start
+ * holding a field it doesn't know, rather than start without what that field asks.
+ */
 export const SessionStart = z
   .discriminatedUnion("harness", [
-    z.object({ ...StartFields, harness: z.literal("claude-code"), permissionMode: ClaudePermissionMode }),
-    z.object({ ...StartFields, harness: z.literal("codex"), permissionMode: CodexPermissionMode }),
+    z.strictObject({ ...StartFields, harness: z.literal("claude-code"), permissionMode: ClaudePermissionMode }),
+    z.strictObject({ ...StartFields, harness: z.literal("codex"), permissionMode: CodexPermissionMode }),
   ])
   .refine((start) => !start.rules || !!start.jobToken, "native rules require a Job token");
 export type SessionStart = z.infer<typeof SessionStart>;
@@ -297,7 +300,11 @@ export const ServerToRunner = z.discriminatedUnion("type", [
   z.object({ type: z.literal("commands.request"), requestId: id().min(1), harness: z.enum(["claude-code", "codex"]), sessionId: id().optional() }),
   z.object({ type: z.literal("models.request"), requestId: id().min(1), harness: z.enum(["claude-code", "codex"]) }),
   z.object({ type: z.literal("plugin.request"), requestId: id().min(1), operation: PluginOperation }),
-  z.object({ type: z.literal("session.start"), start: SessionStart }),
+  /**
+   * `n` (protocol 43): the session's input number, on its start, its chat messages and its answers alike
+   * (`InputNumber`). The runner takes each once, in order, and says so with a `received` event (`inputs.ts`).
+   */
+  z.object({ type: z.literal("session.start"), n: InputNumber, start: SessionStart }),
   z.object({ type: z.literal("session.permissions"), sessionId: id(), servers: z.array(SessionToolPermissions).max(50) }),
   /**
    * A chat message. `files`: what the person attached to it, which the runner fetches from
@@ -307,16 +314,17 @@ export const ServerToRunner = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("session.send"),
     sessionId: id(),
+    n: InputNumber,
     text: text(),
     files: z.array(SessionFile).max(MAX_RESULT_FILES).optional(),
     /**
      * Steers: the message joins turn `turnId` while it runs, where the CLI can (protocol 33).
      * Otherwise (another turn or none runs, or the CLI can't steer) it goes as an ordinary
-     * message. Either way it is delivered once, and `steer-result` says which.
+     * message. Either way it is taken once, and `steer-result` says which.
      */
     steer: z.object({ turnId: id().min(1), requestId: id().min(1) }).optional(),
   }),
-  z.object({ type: z.literal("session.answer"), sessionId: id(), questionId: id(), answer: Answer }),
+  z.object({ type: z.literal("session.answer"), sessionId: id(), n: InputNumber, questionId: id(), answer: Answer }),
   /**
    * Cuts the session's running turn. `hold` (protocol 42): the server holds the session, which then starts no other
    * turn and says so with a `held` turn-end, at once when no turn runs. A hold cuts whatever turn runs, so it is never
@@ -365,7 +373,8 @@ export const RunnerToServer = z.discriminatedUnion("type", [
     clis: RunnerClis,
     /** The names of the runner's own MCP servers (`mcpServers` in its config). */
     tools: z.array(McpServerName).max(100),
-    liveSessions: z.array(id()).max(MAX_LIVE_SESSIONS),
+    /** Every session the runner is starting or running, with the highest input number it took of each (protocol 43). */
+    sessions: z.array(z.object({ id: id(), received: InputNumber })).max(MAX_LIVE_SESSIONS),
     /** The highest seq among the events the runner resends after this `hello` (0: none). */
     lastSeq: z.int().min(0).max(MAX_SEQ),
   }),

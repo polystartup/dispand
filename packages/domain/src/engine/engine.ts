@@ -72,7 +72,8 @@ import { tableIdsOf } from "../workflows/data-steps.ts";
 import { deriveExpectedOutputs } from "../workflows/derive.ts";
 import { loopOf, nodesOf, type WorkflowDef, type WorkflowNode } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
-import { CLOUD_SOURCE, type Harness, type HarnessAdapter, type InterruptOutcome, isCloud, type StartParams } from "./harness.ts";
+import { CLOUD_SOURCE, type Harness, type HarnessAdapter, type InterruptOutcome, isCloud, type Renumber, type StartParams } from "./harness.ts";
+import type { HeldSession } from "../runners/hub.ts";
 import type { PlaceGate, PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling } from "./tooling.ts";
@@ -1163,7 +1164,7 @@ export class Engine {
       if (!live || !chat.harness || item.skillId) throw new EngineError("CLOSED", message("engine.steerUnavailable"));
       const [steered] = await tx
         .update(chatQueue)
-        .set({ state: "steering", text: "", files: null, updatedAt: new Date() })
+        .set({ state: "steering", text: "", files: null, steerTurn: chat.turnId, updatedAt: new Date() })
         .where(eq(chatQueue.id, item.id))
         .returning();
       out.push({ type: "queued", queued: queuedView(steered!) });
@@ -1252,11 +1253,19 @@ export class Engine {
     for (const step of rows) await this.resume(step);
   }
 
-  /** Sends the answers and chat messages that wait for the step's session (it holds a slot). */
+  /**
+   * Sends the answers and chat messages that wait for the step's session (it holds a slot): those a
+   * runner's adapter numbered first, in their numbers' order (a runner takes them in that order and
+   * refuses a gap), then the others, answers first.
+   */
   private async flush(step: StepRow) {
     const { id: stepId, sessionId } = step;
-    for (const q of await this.undeliveredAnswers(sessionId!)) this.deliverAnswer(q, step.placement);
-    for (const m of await undeliveredMessages(this.db, stepId)) this.deliverMessage(step, m);
+    const inputs = [
+      ...(await this.undeliveredAnswers(sessionId!)).map((q) => ({ n: q.input, go: () => this.deliverAnswer(q, step.placement) })),
+      ...(await undeliveredMessages(this.db, stepId)).map((m) => ({ n: m.input, go: () => this.deliverMessage(step, m) })),
+    ];
+    const order = (n: number | null) => n ?? Number.MAX_SAFE_INTEGER;
+    for (const { go } of inputs.sort((a, b) => order(a.n) - order(b.n))) go();
   }
 
   /**
@@ -1351,7 +1360,8 @@ export class Engine {
             .returning();
           if (!claimed || (await this.refusedForScope(claimed))) return;
           await this.launch(claimed.harness!, claimed.start!, claimed, undefined, claim);
-          for (const m of await undeliveredMessages(this.db, claimed.id)) this.deliverMessage(claimed, m);
+          if (claimed.startInput !== null) await this.flush(claimed);
+          else for (const m of await undeliveredMessages(this.db, claimed.id)) this.deliverMessage(claimed, m);
         } finally {
           claim.end();
         }
@@ -2598,8 +2608,8 @@ export class Engine {
               .returning();
       if (!step) return null;
       annotate({ "dispand.job.id": step.runId, "dispand.step.id": step.id });
-      // Any event but words ends the step's messages: their parts fold into their text, under the step's row written above.
-      if (event.type !== "text") {
+      // Any event but words (and receipts, which say nothing of the reply) ends the step's messages: their parts fold into their text, under the step's row written above.
+      if (event.type !== "text" && event.type !== "received") {
         await foldParts(tx, step.id);
         this.streamed.delete(step.id);
       }
@@ -2870,8 +2880,17 @@ export class Engine {
    * once. Throws on failure: the hub then drops the connection and the next `hello` retries.
    * `connection`: the one `liveSessions` came on (the hub calls this as it turns ready). Every start
    * written on it came after that report; one written on an earlier connection came before it.
+   *
+   * A runner (protocol 43) lists the sessions it is starting or running, each with the highest input
+   * number it took: recorded first, as its receipts would be. A session its adapter numbered is then
+   * decided from receipts and that list alone: listed, what it lacks goes again in order; absent with
+   * its start received, it was lost and resumes; absent with its start never received, the start goes
+   * again under its number. The rules below that read a start's write (its connection, its events,
+   * "already running") are for the others: cloud sessions, and starts from before the bump.
    */
-  async reconcile(runnerId: string, liveSessions: string[], connection?: string): Promise<void> {
+  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
+    const liveSessions = listed.map((s) => (typeof s === "string" ? s : s.id));
+    const received = new Map(listed.flatMap((s) => (typeof s === "string" ? [] : [[s.id, s.received] as const])));
     await this.holdingDeliveries(async () => {
       const steps = await this.db
         .select({ step: stepRuns, run: runs.status, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
@@ -2888,6 +2907,8 @@ export class Engine {
           continue;
         }
         const sessionId = listed.sessionId!;
+        const took = received.get(sessionId);
+        if (took !== undefined) await this.receivedAtHello(listed, took);
         // Its run has ended (`closeEnded`): it goes on while its turn is under way on its live
         // session, or while its start may still be on its way (written on this connection, or being
         // written); otherwise it closes, and its live session is told to end.
@@ -2906,7 +2927,7 @@ export class Engine {
               await this.flush(step);
               continue;
             }
-            if (!live && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
+            if (!live && step.startInput === null && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
             await this.failNow(step, RUN_ENDED);
             if (live) this.stopSession(sessionId, runnerId);
           } finally {
@@ -2922,7 +2943,10 @@ export class Engine {
         if (!claim) continue;
         try {
           let step = claim.step;
-          if (!liveSessions.includes(sessionId) && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) continue;
+          // Numbered by its adapter: decided from receipts and the runner's list alone (see above).
+          const numbered = step.startInput !== null;
+          if (!numbered && !liveSessions.includes(sessionId) && step.startDeliveredAt && connection !== undefined && step.startConnection === connection)
+            continue;
           // A session held at a limit, still live: told again (it may have missed it), it ends held again once nothing
           // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`). Let go meanwhile
           // (`letGoCli`), it is told to end, as the release did.
@@ -2935,9 +2959,10 @@ export class Engine {
           }
           if (step.resumeAfterSession) {
             if (liveSessions.includes(sessionId)) {
+              // Listed, a numbered start was received: its receipt from the list above says so.
               await this.db
                 .update(stepRuns)
-                .set({ resumeAfterSession: null, pendingAction: null, startDeliveredAt: new Date(), startConnection: null })
+                .set({ resumeAfterSession: null, pendingAction: null, ...(numbered ? {} : { startDeliveredAt: new Date(), startConnection: null }) })
                 .where(eq(stepRuns.id, step.id));
               await this.adapter.narrowPermissions?.(sessionId);
               // Nothing goes to a run that may not work now (`rootGoing`): it waits, held.
@@ -2957,8 +2982,10 @@ export class Engine {
           }
           if (liveSessions.includes(sessionId)) await this.adapter.narrowPermissions?.(sessionId);
           // Its events came (its CLI session id among them): the start reached the runner, though the
-          // server stopped before recording its write. Resending it would hit the folder it made.
-          if (!step.startDeliveredAt && (step.cliSessionId || step.lastActivityAt)) {
+          // server stopped before recording its write. Resending it would hit the folder it made. A
+          // numbered start's receipt says so instead: a resume's start has its CLI session id and events
+          // of the session it replaced.
+          if (!numbered && !step.startDeliveredAt && (step.cliSessionId || step.lastActivityAt)) {
             const startDeliveredAt = step.startedAt ?? new Date(0);
             await this.db.update(stepRuns).set({ startDeliveredAt }).where(eq(stepRuns.id, step.id));
             claim.step = step = { ...step, startDeliveredAt };
@@ -2990,9 +3017,11 @@ export class Engine {
             // Queued again after its root was paused: it goes when handed a slot (`handOver`).
             if (!holdsSlot(step)) continue;
             if (await this.refusedForScope(step)) continue;
+            // A numbered one goes again under its number, as it was (`launch`, `startAgain`).
             await this.launch(step.harness!, step.start!, step, undefined, claim);
-            // Chat messages sent before the start ever reached the runner go right after it.
-            for (const m of await undeliveredMessages(this.db, step.id)) this.deliverMessage(step, m);
+            // Chat messages sent before the start ever reached the runner go right after it; numbered ones in their order.
+            if (numbered) await this.flush(step);
+            else for (const m of await undeliveredMessages(this.db, step.id)) this.deliverMessage(step, m);
           } else if (!liveSessions.includes(sessionId)) {
             // Lost under the claim it was found lost under: no other start of it settles between the two.
             await this.unconfirmNow(step);
@@ -3099,7 +3128,7 @@ export class Engine {
     for (const q of waiting) out.push({ type: "question", question: questionView(q) });
     this.publish(out);
     // Deliveries still under way are carried too (they never mark a lost session's rows delivered).
-    const answered = await this.undeliveredAnswers(sessionId);
+    const answered = await this.carried(questions, step);
     // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery would.
     if (step.placement?.kind === "personal") {
       if (!(await this.personalUse(step.id, answered, { kind: "resume" }))) return;
@@ -3132,7 +3161,7 @@ export class Engine {
         ).map((q) => [q.id, q]),
       );
       const claimedAnswers = await Promise.all(answered.flatMap((q) => (taken.has(q.id) ? [this.checkedAnswer(runBound(taken.get(q.id)!))] : [])));
-      const read = await undeliveredMessages(this.db, step.id);
+      const read = await this.carried(messages, step);
       const claimed = new Set(
         (
           await this.claimInputs(
@@ -3161,6 +3190,29 @@ export class Engine {
       }
       await this.giveBack(questions, token, laterAnswers);
       await this.giveBack(messages, token, laterMessages);
+      // What doesn't fit, received by the lost session or not, is owed again: it follows the start, numbered anew.
+      for (const [table, rows] of [
+        [questions, laterAnswers],
+        [messages, laterMessages],
+      ] as const)
+        if (rows.length)
+          await this.db
+            .update(table as typeof messages)
+            .set({ deliveredAt: null, input: null, carriedIn: null })
+            .where(
+              inArray(
+                table.id,
+                rows.map((r) => r.id),
+              ),
+            );
+      // A runner's start (protocol 43) is numbered anew, in the transaction that retires what the lost
+      // session never received: what its prompt carries is delivered once that start is received.
+      const carriedAnswers = built.answers.map((q) => q.id);
+      const carriedMessages = built.messages.map((m) => m.id);
+      const renumber: Renumber = async (tx, n) => {
+        if (carriedAnswers.length) await tx.update(questions).set({ carriedIn: n }).where(inArray(questions.id, carriedAnswers));
+        if (carriedMessages.length) await tx.update(messages).set({ carriedIn: n }).where(inArray(messages.id, carriedMessages));
+      };
       let start: StartParams;
       if (step.cliSessionId) start = { ...step.start!, prompt: built.prompt, resumeCliSessionId: step.cliSessionId };
       else {
@@ -3200,7 +3252,7 @@ export class Engine {
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
         await this.flush(step);
       };
-      await this.launch(step.harness!, start, step, written, claim, unwritten);
+      await this.launch(step.harness!, start, step, written, claim, unwritten, renumber);
     } finally {
       if (!claim.handed) await unwritten();
     }
@@ -3281,7 +3333,7 @@ export class Engine {
     if (dropped.length && step.harness?.kind === "codex")
       await tx
         .update(messages)
-        .set({ deliveredAt: null })
+        .set({ deliveredAt: null, input: null, carriedIn: null })
         .where(
           inArray(
             messages.id,
@@ -3309,6 +3361,15 @@ export class Engine {
         .set({ delivering: null })
         .where(and(eq(questions.sessionId, step.sessionId!), inArray(questions.delivering, sending)));
     }
+    // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
+    // again what its start carried and every input numbered after it (`carried`).
+    if (step.startInput !== null) {
+      await tx
+        .update(stepRuns)
+        .set({ carryFrom: step.startInput })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.startInput, step.startInput)));
+      return;
+    }
     // The new session of a reopened chat has not received any old transcript messages.
     if (step.resumeAfterSession && !step.startDeliveredAt) return;
     const since = step.startDeliveredAt ?? new Date(0);
@@ -3330,19 +3391,138 @@ export class Engine {
       .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));
   }
 
+  /**
+   * The answers or chat messages a resume carries, in their order: those owed (never received); for a
+   * runner session lost after its start was numbered (`carryFrom`, protocol 43), also what that start
+   * carried and every one numbered after it, taken or not: the gone CLI may have lost any of them
+   * (a Codex session's messages: only its admitted input, never a completed turn's).
+   * Answers are read through `checkedAnswer`.
+   */
+  private async carried(table: typeof questions, step: StepRow): Promise<QuestionRow[]>;
+  private async carried(table: typeof messages, step: StepRow): Promise<MessageRow[]>;
+  private async carried(table: typeof messages | typeof questions, step: StepRow): Promise<QuestionRow[] | MessageRow[]> {
+    // As the step is now: its loss may have been recorded since its caller read it (`unconfirm`).
+    const [now] = await this.db.select({ from: stepRuns.carryFrom, admitted: stepRuns.codexInputId }).from(stepRuns).where(eq(stepRuns.id, step.id));
+    const from = now?.from ?? null;
+    const admitted = now?.admitted ? eq(table.id, now.admitted) : undefined;
+    const again =
+      from === null
+        ? undefined
+        : or(table === messages && step.harness?.kind === "codex" ? undefined : or(eq(table.carriedIn, from), gt(table.input, from)), admitted);
+    if (table === messages)
+      return this.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), or(isNull(messages.deliveredAt), again)))
+        .orderBy(asc(messages.position));
+    const rows = await this.db
+      .select()
+      .from(questions)
+      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), or(isNull(questions.deliveredAt), again)))
+      .orderBy(asc(questions.answeredAt));
+    return Promise.all(rows.filter(isRunBound).map((q) => this.checkedAnswer(q)));
+  }
+
+  /**
+   * A runner session's start (protocol 43) that was never received, as it goes again under its number:
+   * built anew from rows, as every send is. A resume's prompt carries again what it carried
+   * (`carried_in`), each answer checked again, and resumes the CLI session. A start that resumes no
+   * CLI session gets a fresh folder: the runner may have made the first before the connection went.
+   */
+  private async startAgain(step: StepRow): Promise<StartParams> {
+    const n = step.startInput!;
+    const sessionId = step.sessionId!;
+    const answers = (
+      await this.db
+        .select()
+        .from(questions)
+        .where(and(eq(questions.sessionId, sessionId), eq(questions.carriedIn, n)))
+        .orderBy(asc(questions.answeredAt))
+    ).filter(isRunBound);
+    const carried = await this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.carriedIn, n)))
+      .orderBy(asc(messages.position));
+    let start: StartParams = step.start!;
+    if (step.cliSessionId || answers.length || carried.length || n > 1) {
+      const waiting = (
+        await this.db
+          .select()
+          .from(questions)
+          .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "pending"), eq(questions.orphaned, true)))
+      ).filter(isRunBound);
+      const built = resumePrompt(step.cliSessionId ? null : start.prompt, await Promise.all(answers.map((q) => this.checkedAnswer(q))), carried, waiting);
+      // What a check made longer since no longer fits: owed again, to follow the start.
+      // Received by a lost session or not, it is owed again, numbered anew after the start (as `resumeClaimed`'s overflow).
+      const later = [...built.laterAnswers.map((q) => q.id), ...built.laterMessages.map((m) => m.id)];
+      if (later.length) {
+        await this.db.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));
+        await this.db.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));
+      }
+      start = { ...start, prompt: built.prompt, ...(step.cliSessionId ? { resumeCliSessionId: step.cliSessionId } : {}) };
+    }
+    if (start.resumeCliSessionId) return start;
+    const runKey = `${step.runId}-${step.id}-${Date.now().toString(36)}`;
+    await this.db
+      .update(stepRuns)
+      .set({ start: { ...step.start!, runKey } })
+      .where(eq(stepRuns.id, step.id));
+    return { ...start, runKey };
+  }
+
+  /**
+   * A runner's receipt of the session's inputs up to `n` (protocol 43), in an event's transaction or
+   * from its `hello` (`source`): its start is delivered once `n` reaches its number, and so is what
+   * that start carries; so is every input numbered up to `n`.
+   */
+  private async receipt(tx: Tx, step: StepRow, n: number, source: "receipt" | "hello") {
+    counts.counter("dispand.engine.receipts").add(1, { "dispand.receipt.source": source });
+    const start = step.startInput !== null && n >= step.startInput && !step.startDeliveredAt;
+    if (n <= step.inputsReceived && !start) return;
+    const at = new Date();
+    await tx
+      .update(stepRuns)
+      .set({ inputsReceived: sql`greatest(${stepRuns.inputsReceived}, ${n})`, ...(start ? { startDeliveredAt: at } : {}) })
+      .where(eq(stepRuns.id, step.id));
+    const upTo = (table: typeof messages | typeof questions) => and(isNull(table.deliveredAt), or(lte(table.input, n), lte(table.carriedIn, n)));
+    await tx
+      .update(messages)
+      .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at.toISOString()}::timestamptz)` })
+      .where(and(eq(messages.stepRunId, step.id), upTo(messages)));
+    await tx
+      .update(questions)
+      .set({ deliveredAt: at })
+      .where(and(eq(questions.sessionId, step.sessionId!), upTo(questions)));
+    spanEvent("engine.receipt", { "dispand.step.id": step.id, "dispand.session.id": step.sessionId!, "dispand.receipt.source": source });
+  }
+
+  /** What the runner listed in its `hello` as taken (`received`) is recorded as its receipts would be. */
+  private async receivedAtHello(step: StepRow, n: number) {
+    await this.db.transaction(async (tx) => {
+      const [now] = await tx
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!)))
+        .for("update");
+      if (now) await this.receipt(tx, now, n, "hello");
+    });
+  }
+
+  /** The session's answers not received yet, as recorded: each send checks its own again (`deliverAnswer`), after its own place's gate. */
   private async undeliveredAnswers(sessionId: string) {
     const rows = await this.db
       .select()
       .from(questions)
       .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "answered"), isNull(questions.deliveredAt)))
       .orderBy(asc(questions.answeredAt));
-    return Promise.all(rows.filter(isRunBound).map((q) => this.checkedAnswer(q)));
+    return rows.filter(isRunBound);
   }
 
   /**
    * A consult's answer, as its asker may get it now: when a right was taken back since it was
    * recorded, its recorded answer is replaced by the reason, for good, and never sent. Every
-   * path that sends answers reads them through here (`undeliveredAnswers`, `redeliverAnswer`).
+   * path that sends answers reads them through here: each send's (`deliverAnswer`), a resume's carriage (`carried`, `startAgain`).
    */
   private async checkedAnswer(q: QuestionRow): Promise<QuestionRow> {
     if (q.remember && q.answer?.kind === "permission" && q.answer.decision === "allow") {
@@ -3373,7 +3553,8 @@ export class Engine {
       .set({ answer: failed(problem) })
       .where(and(eq(questions.id, q.id), isNull(questions.deliveredAt)))
       .returning();
-    return replaced ? runBound(replaced) : q;
+    // One its session received before, which a resume carries again, keeps its record and goes as the refusal.
+    return replaced ? runBound(replaced) : { ...q, answer: failed(problem) };
   }
 
   /** Execution reports own activity; receiving work or holding a slot does not prove a turn started. */
@@ -3564,7 +3745,7 @@ export class Engine {
     if (sent.length)
       await tx
         .update(messages)
-        .set({ deliveredAt: null, delivering: null })
+        .set({ deliveredAt: null, delivering: null, input: null, carriedIn: null })
         .where(
           and(
             eq(messages.stepRunId, step.id),
@@ -3577,11 +3758,11 @@ export class Engine {
     if (step.harness?.kind === "codex" && step.codexInputId) {
       await tx
         .update(messages)
-        .set({ deliveredAt: null, delivering: null })
+        .set({ deliveredAt: null, delivering: null, input: null, carriedIn: null })
         .where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));
       await tx
         .update(questions)
-        .set({ deliveredAt: null, delivering: null })
+        .set({ deliveredAt: null, delivering: null, input: null, carriedIn: null })
         .where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));
     }
     await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
@@ -3702,6 +3883,9 @@ export class Engine {
         return null;
       case "cli-session":
         await tx.update(stepRuns).set({ cliSessionId: event.cliSessionId }).where(eq(stepRuns.id, step.id));
+        return null;
+      case "received":
+        await this.receipt(tx, step, event.n, "receipt");
         return null;
       case "text":
         await this.text(tx, step, event, out);
@@ -3844,9 +4028,9 @@ export class Engine {
         if (step.placement?.kind === "personal" && (step.pendingAction as { paused?: unknown } | null)?.paused && !(await stepGrant(tx, step.id))) return null;
         // A session held at a limit and being ended (`holdCli`): its end fails nothing, it resumes once the limit lets it.
         if (!event.kind && endingHeld(step)) return null;
-        // A start resent to a session the runner still has: it is live, nothing failed.
+        // A start resent to a session the runner still has: it is live, nothing failed. A numbered one's receipt came first.
         if (event.kind === "already-running") {
-          await tx.update(stepRuns).set({ startDeliveredAt: new Date() }).where(eq(stepRuns.id, step.id));
+          if (step.startInput === null) await tx.update(stepRuns).set({ startDeliveredAt: new Date() }).where(eq(stepRuns.id, step.id));
           return null;
         }
         if (event.kind === "not-running") {
@@ -4155,6 +4339,7 @@ export class Engine {
     written?: () => Promise<void>,
     claim?: StartClaim,
     unwritten?: () => Promise<void>,
+    renumber?: Renumber,
   ) {
     // Asked once per start: a caller holding `claim` asked before deciding on it.
     if (!claim && this.gate && !(await this.admits("launch", step))) return;
@@ -4163,6 +4348,12 @@ export class Engine {
     const own = claim ?? (await this.claimStart(step));
     if (!own) return;
     try {
+      // A runner session's start numbered and never received: on its runner's connection already, nothing more
+      // (no grant, no write; its receipt is on its way); otherwise it goes again under its number, as it was.
+      if (!renumber && own.step.startInput !== null && !own.step.startDeliveredAt) {
+        if (await this.adapter.onItsWay?.(own.step.sessionId!, own.step.startInput)) return;
+        start = await this.startAgain(own.step);
+      }
       const sent = await withMemory(this.db, harness, step, start);
       // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
       if (!sent) return await this.failNow(step, STATE_UNREADABLE);
@@ -4185,7 +4376,7 @@ export class Engine {
         await this.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
         return;
       }
-      own.handed = this.dispatch(harness, sent, step, own, written, issued?.grant, unwritten);
+      own.handed = this.dispatch(harness, sent, step, own, issued?.grant, { written, unwritten, renumber });
     } finally {
       if (!claim) own.end();
     }
@@ -4405,9 +4596,12 @@ export class Engine {
     start: StartParams,
     step: StepRow,
     claim: StartClaim,
-    written?: () => Promise<void>,
-    grant?: Grant,
-    unwritten?: () => Promise<void>,
+    grant: Grant | undefined,
+    {
+      written,
+      unwritten,
+      renumber,
+    }: { written?: (() => Promise<void>) | undefined; unwritten?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined },
   ): boolean {
     // How the start ended, once it has: delivered, waiting for its runner, refused, or failed.
     const outcome = (result: string) => counts.counter("dispand.sessions.started").add(1, { "dispand.harness.kind": harness.kind, "dispand.result": result });
@@ -4424,15 +4618,19 @@ export class Engine {
     }
     // The session's start is claimed (`claim`): it is let go once this settles.
     const sent = (async () => {
-      const on = await this.adapter.start(harness, start, grant);
+      const on = await this.adapter.start(harness, start, grant, renumber);
       if (!on) {
         await unwritten?.();
         return outcome("offline");
       }
       // With the connection it went on: a runner reporting on a later one without it lost it (`reconcile`).
+      // Delivered now unless its adapter numbered it (a runner's, protocol 43): then its receipt says so.
       await this.db
         .update(stepRuns)
-        .set({ startDeliveredAt: new Date(), startConnection: typeof on === "string" ? on : null })
+        .set({
+          startDeliveredAt: sql`case when ${stepRuns.startInput} is null then now() else ${stepRuns.startDeliveredAt} end`,
+          startConnection: typeof on === "string" ? on : null,
+        })
         .where(eq(stepRuns.id, step.id));
       await written?.();
       // Last: a failure above is counted once, as failed.
@@ -4537,15 +4735,23 @@ export class Engine {
           placement = row.step.placement;
         }
         await this.sendClaimed(questions, q.id, sessionId, q.runId, q.stepRunId!, async (row) => {
+          // In a resume's prompt (`carried_in`), it goes with that start, never as itself; on its runner's connection
+          // already, nothing is checked again, rewritten or sent. Either way its receipt says when it arrived.
+          if (row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
           const checked = await this.checkedAnswer(runBound(row));
           if (placement?.kind === "personal" && checked.stepRunId && !(await this.personalAnswer(checked))) return false;
           if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id))) return false;
+          const input = { table: "questions", id: checked.id } as const;
           // Who answered goes with the answer itself: an agent's is never shown as the owner's.
           return checked.orphaned
-            ? this.adapter.send(sessionId, answerText(checked))
-            : checked.answeredBy?.type === "agent"
-              ? this.adapter.answer(sessionId, checked.runnerQuestionId!, checked.answer!, checked.answeredBy)
-              : this.adapter.answer(sessionId, checked.runnerQuestionId!, checked.answer!);
+            ? this.adapter.send(sessionId, answerText(checked), [], input)
+            : this.adapter.answer(
+                sessionId,
+                checked.runnerQuestionId!,
+                checked.answer!,
+                checked.answeredBy?.type === "agent" ? checked.answeredBy : undefined,
+                input,
+              );
         });
       },
       (err) => logError("answer delivery failed", err, { ref: q.id }),
@@ -4559,7 +4765,19 @@ export class Engine {
       sessionId,
       m.runId,
       async (again) => {
-        if (again) {
+        // Sent again (a redelivery, a catch-up's resend): a numbered steer still on its way goes as that steer (protocol 43),
+        // so a Codex input admitted for its turn never meets it as a message of the next one. One never numbered never
+        // reached a runner, and goes as any message.
+        const replayed = !steer;
+        if (replayed) {
+          const [queued] = await this.db
+            .select({ steerTurn: chatQueue.steerTurn })
+            .from(chatQueue)
+            .innerJoin(messages, eq(messages.id, chatQueue.id))
+            .where(and(eq(chatQueue.id, m.id), eq(chatQueue.state, "steering"), isNotNull(messages.input)));
+          steer = queued?.steerTurn ?? undefined;
+        }
+        if (again || (replayed && steer)) {
           const [row] = await this.db
             .select({ step: stepRuns })
             .from(messages)
@@ -4570,15 +4788,23 @@ export class Engine {
           if (row.step.turnId !== steer || row.step.turnStatus !== "running") steer = undefined;
           ({ step } = row);
         }
+        let onItsWay = false;
         const delivered = await this.sendClaimed(messages, m.id, sessionId, m.runId, step.id, async (row) => {
+          // In a resume's prompt (`carried_in`), it goes with that start, never as itself; on its runner's connection
+          // already, nothing is checked again or sent. Either way its receipt says when it arrived.
+          onItsWay = row.carriedIn !== null || (row.input !== null && !!(await this.adapter.onItsWay?.(sessionId, row.input)));
+          if (onItsWay) return true;
           if (step.placement?.kind === "personal" && !(await this.personalUse(step.id))) return false;
           if (!steer && step.harness?.kind === "codex" && !(await this.admitCodexInput(sessionId, row.id))) return false;
           const files = row.files ?? [];
-          return steer && this.adapter.steer ? this.adapter.steer(sessionId, steer, row.id, row.text, files) : this.adapter.send(sessionId, row.text, files);
+          const input = { table: "messages", id: row.id } as const;
+          return steer && this.adapter.steer
+            ? this.adapter.steer(sessionId, steer, row.id, row.text, files)
+            : this.adapter.send(sessionId, row.text, files, input);
         });
         // Sent as any message (a redelivery), or a steer that never reached the harness (it goes
-        // again as any message): no steer-result will settle it.
-        if (delivered !== undefined && (!steer || !delivered))
+        // again as any message): no steer-result will settle it. One on its way already keeps what it was sent as.
+        if (delivered !== undefined && !onItsWay && (!steer || !delivered))
           await this.db
             .update(chatQueue)
             .set({ state: "dispatched", updatedAt: new Date() })
@@ -4693,7 +4919,8 @@ export class Engine {
     return await this.db
       .update(table as typeof messages)
       .set({ delivering: token })
-      .where(and(inArray(table.id, ids), isNull(table.deliveredAt), free, still))
+      // A resume also takes those received by the session it replaces that it carries again (`carried`).
+      .where(and(inArray(table.id, ids), takeOver ? undefined : isNull(table.deliveredAt), free, still))
       .returning();
   }
 
@@ -4712,14 +4939,19 @@ export class Engine {
     }
   }
 
-  /** A claim's rows reached the session: delivered, unless another claim took them since. */
+  /**
+   * A claim's rows reached the session, unless another claim took them since: its claim ends. They
+   * are delivered now unless a runner's adapter numbered them or a numbered start carries them
+   * (protocol 43): their receipt says when (`receipt`).
+   */
   private async delivered(table: typeof messages | typeof questions, token: string) {
     const at = new Date();
     // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
     const written = table === messages ? { writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` } : {};
+    const unnumbered = and(isNull(table.input), isNull(table.carriedIn));
     await this.db
       .update(table as typeof messages)
-      .set({ deliveredAt: at, delivering: null, ...written })
+      .set({ deliveredAt: sql`case when ${unnumbered} then ${at.toISOString()}::timestamptz else ${table.deliveredAt} end`, delivering: null, ...written })
       .where(eq(table.delivering, token));
   }
 
@@ -4748,6 +4980,8 @@ export class Engine {
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
       if (step?.harness?.kind !== "codex" || !step.start?.interactive) return true;
       if (!step.working || !ACTIVE_STEP.includes(step.status) || !(await rootGoing(tx, step.runId, this.refused, step.id))) return false;
+      // The admitted input passes as itself, a resend of it too (written, not received yet): nothing goes before it.
+      if (step.codexInputId) return step.codexInputId === inputId;
       const [answer] = await tx
         .select()
         .from(questions)
@@ -4756,7 +4990,6 @@ export class Engine {
         .limit(1);
       const first = answer ?? (await undeliveredMessages(tx, step.id))[0];
       if (first?.id !== inputId) return false;
-      if (step.codexInputId) return step.codexInputId === inputId;
       if (step.turnStatus !== "idle") return false;
       await tx.update(stepRuns).set({ codexInputId: inputId }).where(eq(stepRuns.id, step.id));
       return true;
@@ -4770,9 +5003,9 @@ export class Engine {
       .innerJoin(stepRuns, eq(stepRuns.id, questions.stepRunId))
       .where(eq(questions.id, id));
     if (row?.q.status !== "answered" || row.q.deliveredAt || !holdsSlot(row.step)) return;
-    // Before `checkedAnswer`, which may rewrite the answer: nothing is written where the delivery isn't admitted.
+    // Its send checks it (`checkedAnswer`, which may rewrite it) once admitted: nothing is written where the delivery isn't.
     if (this.gate && !(await this.admits("answer", row.step))) return;
-    this.deliverAnswer(await this.checkedAnswer(runBound(row.q)), row.step.placement);
+    this.deliverAnswer(runBound(row.q), row.step.placement);
   }
 
   private async redeliverMessage(id: string) {

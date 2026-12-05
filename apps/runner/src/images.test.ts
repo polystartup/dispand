@@ -89,6 +89,7 @@ test("› every server-triggered launch is refused by the image until the sandbo
       for (const msg of launches) ws.send(JSON.stringify(msg));
       const start: ServerToRunner = {
         type: "session.start",
+        n: 1,
         start: {
           sessionId: "s1",
           harness: "claude-code",

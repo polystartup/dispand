@@ -1,4 +1,4 @@
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import type { Answer, ClaudeSessionStart, Grant, HoldReason, SessionStart } from "@dispand/runner-protocol";
 import type { AnsweredBy, MessageFile } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
@@ -64,11 +64,24 @@ export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissi
   restricted?: true;
 };
 
+/** The row a session's input is built from (protocol 43): a chat message, or an answer (given as itself, or as words). */
+export type InputRow = { table: "messages" | "questions"; id: string };
+
+/**
+ * Runs in the transaction that gives a start its new number `n` (protocol 43), once every input of the
+ * session never received is retired: what a resume's start carries in its prompt is recorded there.
+ */
+export type Renumber = (tx: Tx, n: number) => Promise<void>;
+
 /**
  * How the engine drives a harness, cloud or runner alike. Each call resolves true once the message reached
- * the harness (for a runner: the hub wrote it to the socket), false when it couldn't (the runner
- * is offline or catching up). Nothing is queued: the engine resends what wasn't delivered when
- * the runner is back (`Engine.reconcile`).
+ * the harness, false when it couldn't (the runner is offline or catching up). Nothing is queued: the
+ * engine resends what wasn't delivered when the runner is back (`Engine.reconcile`).
+ *
+ * A cloud session's harness took the message once it resolves true: it is delivered. A runner's
+ * (protocol 43) numbers a session's start, chat messages and answers as it writes them (`input`, the
+ * row each is built from), and true means written on the runner's connection, or on it already: the
+ * session's `received` event, its receipt, is what makes it delivered.
  */
 export interface HarnessAdapter<H extends Harness = Harness> {
   /**
@@ -76,18 +89,29 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    * it went on (a runner's, `RunnerHub.sendOn`; the cloud runner's own), or true when none is named;
    * false when it wasn't written.
    */
-  start(harness: H, start: StartParams, grant?: Grant): Promise<string | boolean>;
+  /**
+   * A runner's start goes again under its number while that number was never received, unless
+   * `renumber` asks for a new one (a resume), given in the transaction it runs in.
+   */
+  start(harness: H, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean>;
   /** `files`: what the person attached to this chat message, attachments of the session's Job. */
-  send(sessionId: string, text: string, files?: MessageFile[]): Promise<boolean>;
+  send(sessionId: string, text: string, files?: MessageFile[], input?: InputRow): Promise<boolean>;
   /**
    * Sends a message that joins turn `turnId` while it runs, as `steering` says;
    * otherwise it goes like `send`, once either way. A `steer-result` event with `requestId` then
-   * says whether it joined the turn (`steered`) or went as the next message (`queued`).
+   * says whether it joined the turn (`steered`) or went as the next message (`queued`). `requestId`
+   * is its chat message's id: a runner's adapter numbers that row.
    */
   steer?(sessionId: string, turnId: string, requestId: string, text: string, files?: MessageFile[]): Promise<boolean>;
   narrowPermissions?(sessionId: string, db?: Db): Promise<boolean>;
   /** `by`: the agent that gave it (`inbox`), which the session is told with the answer; none for a person's. */
-  answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer): Promise<boolean>;
+  answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow): Promise<boolean>;
+  /**
+   * Whether the session's input numbered `n` is on its runner's connection already (written there, or
+   * taken before its `hello`): a delivery asked for again sends nothing and checks nothing anew.
+   * Only a runner's adapter numbers inputs.
+   */
+  onItsWay?(sessionId: string, n: number): Promise<boolean>;
   interrupt?(sessionId: string, turnId: string): Promise<InterruptOutcome>;
   /**
    * Holds a session at a limit (a runner's, protocol 42): its running turn is cut, it starts no

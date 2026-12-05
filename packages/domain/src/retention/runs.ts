@@ -70,6 +70,10 @@ export const RUN_ROWS = [
       "cliSessionId",
       "resumeAfterSession",
       "eventSeq",
+      "inputsNumbered",
+      "inputsReceived",
+      "startInput",
+      "carryFrom",
       "startedAt",
       "finishedAt",
       "harnessId",
@@ -93,10 +97,14 @@ export const RUN_ROWS = [
   rows(
     messages,
     ["text", "files", "toolCall", "result"],
-    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "delivering"],
+    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "delivering", "input", "carriedIn"],
   ),
   // A message still queued is closed (`removed`), so nothing edits, steers or sends it again.
-  rows(chatQueue, ["text", "files", "error"], ["id", "position", "ownerId", "runId", "stepRunId", "state", "skillId", "ackedAt", "createdAt", "updatedAt"]),
+  rows(
+    chatQueue,
+    ["text", "files", "error"],
+    ["id", "position", "ownerId", "runId", "stepRunId", "state", "skillId", "steerTurn", "ackedAt", "createdAt", "updatedAt"],
+  ),
   rows(artifacts, ["title", "code"], ["id", "runId", "stepRunId", "messageId", "format", "replaces", "createdAt"]),
   rows(
     questions,
@@ -122,6 +130,8 @@ export const RUN_ROWS = [
       "consumedAt",
       "deliveredAt",
       "delivering",
+      "input",
+      "carriedIn",
       "orphaned",
       "rootId",
       "consultRunId",

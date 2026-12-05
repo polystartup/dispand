@@ -107,6 +107,7 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
     case "question":
       return { type: e.type, questionId: protocolString(e.questionId, ID), payload: payload(e.payload, maxBytes) };
     case "session-ended":
+    case "received":
       return e;
     case "turn-start":
       return { type: e.type, turnId: protocolString(e.turnId, ID), interruptible: e.interruptible };

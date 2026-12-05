@@ -16,7 +16,12 @@
   owner's own machine: these limits contain its mistakes, not a hostile runner, which a workspace manager
   revokes. A runner older than the server's protocol is refused (426) only once its token is
   known, and a `tool.discovered` reply only answers a request sent to the runner that replies. A runner's events only reach the sessions the engine started on that runner; events
-  for any other session are ignored. The pairing code travels in the environment
+  for any other session are ignored, receipts included (protocol 43): a runner that claims to have
+  taken inputs of its own sessions it never took only loses them, which it could already do by
+  dropping them. Numbers come from the server only; the runner refuses an input past the next one
+  it lacks by closing the connection, so nothing is taken out of order. An input sent again is
+  checked as on its first send and built from its rows at that moment: no frame is stored, and a
+  Job's token stays sealed at rest. The pairing code travels in the environment
   (`DISPAND_PAIRING_CODE`), never in a command line other local users could read. Tokens
   and codes are never logged, and logs carry no error text, only its kind and
   Postgres code.

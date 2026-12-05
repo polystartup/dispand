@@ -37,7 +37,8 @@ stopped fails rather than reopening it. Deleted agents stay closed. The runner m
 it.
 
 Migration 0070 adds nullable `step_runs.resume_after_session`. It records the former session
-and whether its process has ended, until the resumed start is written. Protocol 22 adds
+and whether its process has ended, until the resumed start is written (for a runner's session,
+received: protocol 43). Protocol 22 adds
 `session-ended`: a requested stop acknowledges only after the CLI process exits and its
 session files are cleaned up, or immediately when the process is absent. A logical `result`
 can arrive earlier and proves no process exit. Events of the old session cannot affect the

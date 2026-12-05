@@ -18,7 +18,20 @@ const SOURCES = FILES.map((file) => ({ file, source: parse(file, readFileSync(jo
 const DOT = [".", "?."];
 const CALLEE = ["adapter", "cloud", "toolSteps"];
 // What says whether a start, an answer or a chat message reached its session.
-const DELIVERY = ["deliveredAt", "delivering", "startDeliveredAt", "startConnection", "resumeAfterSession", "codexInputId"];
+const DELIVERY = [
+  "deliveredAt",
+  "delivering",
+  "startDeliveredAt",
+  "startConnection",
+  "resumeAfterSession",
+  "codexInputId",
+  // A runner session's input numbers (protocol 43).
+  "inputsNumbered",
+  "inputsReceived",
+  "startInput",
+  "carriedIn",
+  "carryFrom",
+];
 
 /**
  * - gated: asks the gate (`this.gate`) before each such call or write and each call of a holder, or makes
@@ -54,6 +67,17 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.resume": ["gated", "resume, before it claims the start"],
   "engine.ts#Engine.resumeClaimed": ["holder", "runs under a start claim its gated caller took"],
   "engine.ts#Engine.unconfirm": ["holder", "a lost session, found by its holder"],
+  "engine.ts#Engine.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
+  "engine.ts#Engine.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
+  "engine.ts#Engine.startAgain": ["holder", "runs in launch, under the start claim its gated caller took"],
+  "cli-harness.ts#CliHarnessAdapter.numberStart": [
+    "forwarded",
+    "the adapter's start numbers what the hub's sendInput then writes, which a process sharing the database wraps to reach the runner's holder",
+  ],
+  "cli-harness.ts#CliHarnessAdapter.numberInput": [
+    "forwarded",
+    "the adapter's send and answer number what the hub's sendInput then writes, wrapped as a start is",
+  ],
   "engine.ts#Engine.unconfirmNow": ["holder", "a lost session, found by its holder"],
   "engine.ts#Engine.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
@@ -77,6 +101,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "step-lifecycle.ts#replacement": ["row", "a new session's rows: its start goes through resume (gated)"],
   "step-lifecycle.ts#freshSession": ["row", "a fresh session's rows: its start goes through openSession's launch (gated)"],
   "step-lifecycle.ts#retell": ["row", "which messages a fresh session is told and sent: they go after its launch (gated)"],
+  "step-lifecycle.ts#forgetInputs": ["row", "a new session id's: its messages keep no number of the former one, and go through the delivery claim (gated)"],
 };
 
 /** Where the engine asks for each kind of work (`this.admits("…"`), by function, once per ask: a move or a new ask fails until listed. */

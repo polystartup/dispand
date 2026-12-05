@@ -1,0 +1,200 @@
+import { call } from "@orpc/server";
+import { type HarnessEvent, ReceivedInputs, type ServerToRunner } from "@dispand/runner-protocol";
+import fc from "fast-check";
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { messages } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import type { RunnerHub } from "../runners/hub.ts";
+import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { CliHarnessAdapter } from "./cli-harness.ts";
+import { Engine } from "./engine.ts";
+
+// Random sends, cuts, copies, reconnects and runner restarts between the real engine and CLI adapter
+// and a runner taking inputs by its own rule (`ReceivedInputs`), over a link held in memory. What the
+// runner's CLI is given is the evidence, never rows: each message once per session it runs, in order;
+// every message given in the end; a lost session's resume gives again what the lost one was given.
+
+type Numbered = Extract<ServerToRunner, { n: number }>;
+type Action = "message" | "frame" | "event" | "copy" | "cut" | "reconnect" | "restart";
+
+/** The runner's side of one session's life on it: what its CLI was given, in order, by text. */
+type Life = { given: string[] };
+
+/** A runner on a link held in memory: one connection at a time, its frames and events in flight in order. */
+class MemoryRunner {
+  online = true;
+  private inputs = new ReceivedInputs();
+  /** On the current connection: what the runner holds, as its hello and the writes since say (`RunnerHub.sendInput`). */
+  private held = new Map<string, number>();
+  private readonly toRunner: Numbered[] = [];
+  /** Events not handled by the server yet: kept across a cut (the runner's backlog), lost in a restart. */
+  private readonly toServer: [string, HarnessEvent][] = [];
+  private seq = 0;
+  readonly lives: Life[] = [];
+  private life: Life | undefined;
+
+  readonly hub: Pick<RunnerHub, "isOnline" | "send" | "sendInput" | "inputOnItsWay"> = {
+    isOnline: () => this.online,
+    send: async () => (this.online ? "conn" : false),
+    sendInput: async (_runnerId, msg) => {
+      if (!this.online) return "offline";
+      const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+      const held = this.held.get(id);
+      if (held !== undefined && msg.n <= held) return "carried";
+      if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
+      if (msg.type === "session.start" || held !== undefined) this.held.set(id, msg.n);
+      this.toRunner.push(msg);
+      return "written";
+    },
+    inputOnItsWay: (_runnerId, id, n) => this.online && (this.held.get(id) ?? 0) >= n,
+  };
+
+  /** The engine it reports to, set once made (the engine's adapter holds this runner's hub). */
+  engine!: Engine;
+
+  constructor(private readonly runnerId: string) {}
+
+  /** The runner takes the next frame in flight, as its CLI would. */
+  takeFrame() {
+    const msg = this.toRunner.shift();
+    if (!msg) return;
+    const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+    const taken = this.inputs.take(id, msg.n, msg.type === "session.start");
+    if (taken === "gap") throw new Error(`a gap on the wire: ${msg.n}`);
+    if (taken !== "take") return;
+    this.toServer.push([id, { type: "received", n: msg.n }]);
+    if (msg.type === "session.start") {
+      this.life = { given: [msg.start.prompt] };
+      this.lives.push(this.life);
+      this.toServer.push([id, { type: "cli-session", cliSessionId: "cli-1" }]);
+    } else if (msg.type === "session.send") this.life!.given.push(msg.text);
+    const turnId = `t${this.seq}`;
+    this.toServer.push([id, { type: "turn-start", turnId, interruptible: true }], [id, { type: "turn-end", turnId }]);
+  }
+
+  copyFrame() {
+    if (this.toRunner[0]) this.toRunner.unshift(this.toRunner[0]);
+  }
+
+  /** The server handles the next event in flight. */
+  async handleEvent() {
+    const next = this.toServer.shift();
+    if (next) await this.engine.onHarnessEvent(next[0], next[1], { runnerId: this.runnerId, seq: ++this.seq });
+  }
+
+  /** The connection dies: what was in flight to the runner is lost. */
+  cut() {
+    this.online = false;
+    this.toRunner.length = 0;
+  }
+
+  /** The runner's process restarts: it holds no session, and its unacked receipts are gone with it. */
+  restart() {
+    this.cut();
+    this.inputs = new ReceivedInputs();
+    this.life = undefined;
+    this.toServer.length = 0;
+  }
+
+  /** A new connection: its hello, the events before it handled, then the catch-up. */
+  async reconnect() {
+    this.cut();
+    while (this.toServer.length) await this.handleEvent();
+    const listed = this.inputs.listed();
+    this.held = new Map(listed.map((s) => [s.id, s.received]));
+    this.online = true;
+    await this.engine.reconcile(this.runnerId, listed);
+  }
+
+  get quiet(): boolean {
+    return this.online && !this.toRunner.length && !this.toServer.length;
+  }
+}
+
+async function chat() {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(router.agents.create, { name: "Agent", harnessId: harness.id, systemPrompt: "" }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Chat", agentId: agent.id, instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runner = new MemoryRunner(runnerId);
+  const engine = new Engine(
+    context.db,
+    new CliHarnessAdapter(context.db, runner.hub as RunnerHub, context.secrets),
+    undefined,
+    undefined,
+    undefined,
+    context.secrets,
+  );
+  runner.engine = engine;
+  return { context, engine, runner, trigger };
+}
+
+const actions = fc.array(
+  fc.constantFrom<Action>("message", "message", "frame", "frame", "frame", "event", "event", "event", "copy", "cut", "reconnect", "restart"),
+  {
+    minLength: 5,
+    maxLength: 40,
+  },
+);
+
+test(
+  "each message is given once per session the runner runs, all of them in the end, and a lost session's again to its resume",
+  { timeout: 120_000 },
+  async () => {
+    await fc.assert(
+      fc.asyncProperty(actions, async (script) => {
+        const { context, engine, runner, trigger } = await chat();
+        try {
+          const runId = await engine.startJob(trigger.id, context.ownerId);
+          await engine.idle();
+          let sent = 0;
+          for (const action of script) {
+            if (action === "message") await engine.sendChat(runId, `m${++sent}`);
+            else if (action === "frame") runner.takeFrame();
+            else if (action === "event") await runner.handleEvent();
+            else if (action === "copy") runner.copyFrame();
+            else if (action === "cut") runner.cut();
+            else if (action === "reconnect") await runner.reconnect();
+            else runner.restart();
+            await engine.idle();
+          }
+          // Then the link holds: everything in flight lands.
+          for (let rounds = 0; !runner.quiet && rounds < 200; rounds++) {
+            if (!runner.online) await runner.reconnect();
+            runner.takeFrame();
+            await runner.handleEvent();
+            await engine.idle();
+          }
+          expect(runner.quiet).toBe(true);
+          const words = Array.from({ length: sent }, (_, i) => `m${i + 1}`);
+          // A message is given to a session as itself, or in its start's prompt as the owner's words.
+          const gave = (life: Life, word: string) =>
+            life.given.filter((g) => g === word || g.includes(`The owner wrote: ${word}\n`) || g.endsWith(`The owner wrote: ${word}`)).length;
+          for (const life of runner.lives) for (const word of words) expect(gave(life, word), `${word} given twice to one session`).toBeLessThanOrEqual(1);
+          for (const word of words)
+            expect(
+              runner.lives.some((life) => gave(life, word) === 1),
+              `${word} never given`,
+            ).toBe(true);
+          for (let i = 1; i < runner.lives.length; i++)
+            for (const word of words)
+              if (gave(runner.lives[i - 1]!, word)) expect(gave(runner.lives[i]!, word), `${word} not given again after the loss`).toBe(1);
+          const owed = await context.db
+            .select({ id: messages.id })
+            .from(messages)
+            .where(and(eq(messages.runId, runId), eq(messages.role, "user")));
+          expect(owed).toHaveLength(sent);
+        } finally {
+          await engine.stop();
+        }
+      }),
+      { numRuns: 60 },
+    );
+  },
+);
