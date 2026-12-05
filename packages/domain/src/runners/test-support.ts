@@ -21,6 +21,7 @@ import { createSecretBox } from "../secrets.ts";
 import { pgliteClient } from "../db/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { RunnerHub } from "./hub.ts";
+import type { ServerToRunner } from "@dispand/runner-protocol";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 
 // On globalThis, not in this module: a test that resets modules (`vi.resetModules()`) loads it again
@@ -260,6 +261,18 @@ export async function approveAs(db: Db, proposalId: string, userId: string) {
     answeredBy: { type: "user", userId },
   });
   await db.update(schema.proposals).set({ status: "approved", questionId }).where(eq(schema.proposals.id, proposalId));
+}
+
+/**
+ * A hub that records what it writes, for tests of the CLI adapter without a runner: its runner is
+ * online while `online` says so, on one connection that never ends.
+ */
+export function recordingHub(sent: ServerToRunner[], online = () => true): RunnerHub {
+  const hub: Pick<RunnerHub, "isOnline" | "send"> = {
+    isOnline: () => online(),
+    send: async (_runnerId, msg) => (online() ? (sent.push(msg), "conn_test") : false),
+  };
+  return hub as RunnerHub;
 }
 
 /** A fixture runner whose last report detected both CLIs. */

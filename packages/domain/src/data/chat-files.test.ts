@@ -12,9 +12,8 @@ import { Engine } from "../engine/engine.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { handleRunnerAttachment } from "../runners/attachments.ts";
-import type { RunnerHub } from "../runners/hub.ts";
 import { pair } from "../runners/pairing.ts";
-import { ownerContext, recordScopes, refusing, runnerWithClis } from "../runners/test-support.ts";
+import { ownerContext, recordingHub, recordScopes, refusing, runnerWithClis } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { MAX_FILE_BYTES, MAX_JOB_BYTES, sweepAttachments } from "./files.ts";
 
@@ -29,8 +28,8 @@ async function setup() {
   const harness = await call(router.harnesses.create, { name: "CLI", kind: "claude-code", runnerId, permissionMode: "default" }, { context: base });
   const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: base });
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_runner: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const engine = new Engine(base.db, new CliHarnessAdapter(base.db, hub as unknown as RunnerHub, base.secrets), undefined, undefined, undefined, base.secrets);
+  const hub = recordingHub(sent);
+  const engine = new Engine(base.db, new CliHarnessAdapter(base.db, hub, base.secrets), undefined, undefined, undefined, base.secrets);
   onTestFinished(() => engine.stop());
   const context = { ...base, engine };
   const hold = (name: string, bytes: Buffer = PNG, as = context) => call(router.files.hold, { file: new File([new Uint8Array(bytes)], name) }, { context: as });

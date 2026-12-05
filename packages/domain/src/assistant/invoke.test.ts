@@ -9,8 +9,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import type { RunnerHub } from "../runners/hub.ts";
-import { launchedStep, runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { launchedStep, runnerWithClis, ownerContext, recordingHub } from "../runners/test-support.ts";
 import { readSkill } from "../skills/cloud.ts";
 import { invokedSnapshot } from "./invoke.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
@@ -33,8 +32,8 @@ async function setup() {
   );
   const [skill] = await base.db.select().from(skills).where(eq(skills.packageId, pkg.packageId));
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_runner: string, msg: ServerToRunner) => (sent.push(msg), true) };
-  const engine = new Engine(base.db, new CliHarnessAdapter(base.db, hub as unknown as RunnerHub, base.secrets), undefined, undefined, undefined, base.secrets);
+  const hub = recordingHub(sent);
+  const engine = new Engine(base.db, new CliHarnessAdapter(base.db, hub, base.secrets), undefined, undefined, undefined, base.secrets);
   onTestFinished(() => engine.stop());
   return { context: { ...base, engine }, runnerId, assistant, pkg, skill: skill!, sent, engine };
 }
