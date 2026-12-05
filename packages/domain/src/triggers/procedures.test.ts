@@ -263,18 +263,16 @@ test.skipIf(!onPostgres)("deleting a trigger while its Jobs are stopped never de
     { context },
   );
   const job = (id: string) =>
-    context.db
-      .insert(runs)
-      .values({
-        id,
-        workspaceId: context.workspaceId,
-        ownerId: context.ownerId,
-        source: "agent",
-        version: 1,
-        agentId: agent.id,
-        triggerId: trigger.id,
-        status: "running",
-      });
+    context.db.insert(runs).values({
+      id,
+      workspaceId: context.workspaceId,
+      ownerId: context.ownerId,
+      source: "agent",
+      version: 1,
+      agentId: agent.id,
+      triggerId: trigger.id,
+      status: "running",
+    });
   await job("run_a");
   await job("run_b");
   // The first by id written again: a scan of the table, as the delete's foreign key clears their trigger, meets it last.

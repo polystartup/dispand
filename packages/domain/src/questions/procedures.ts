@@ -468,7 +468,7 @@ const letGoOn = managerProcedure
         .select({ id: runs.id })
         .from(runs)
         .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), activeRun, readable))
-        .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, runs.id)
+        .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, sql`${runs.id} collate "C"`)
         .for("no key update");
       await lockedZone(tx, workspaceId);
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer

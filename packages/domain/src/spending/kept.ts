@@ -21,7 +21,8 @@ export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[])
     .select({ id: runs.id })
     .from(runs)
     .where(inArray(runs.triggerId, ids))
-    .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, runs.id)
+    // Ids compared byte by byte (`collate "C"`), as the engine compares them, whatever the database's collation.
+    .orderBy(sql`coalesce((${runs.cause}->>'depth')::int, 0)`, sql`${runs.id} collate "C"`)
     .for("no key update");
   const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: triggers.name });
   await keepTriggerLimits(tx, workspaceId, gone);
