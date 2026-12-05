@@ -85,7 +85,8 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     .select({ stepRunId: spendingCalls.stepRunId, sizeEstimated: sql<boolean>`bool_or(${spendingCalls.estimated})`, ...spendColumns })
     .from(spendingCalls)
     .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)))
-    .groupBy(spendingCalls.stepRunId);
+    .groupBy(spendingCalls.stepRunId)
+    .orderBy(spendingCalls.stepRunId);
   const steps = await db
     .select({
       id: stepRuns.id,
@@ -99,7 +100,9 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     })
     .from(stepRuns)
     .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
-    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)))
+    // In a set order: the steps' holds and the Job's union of them come out the same every read.
+    .orderBy(stepRuns.id);
   const actorId = steps.map((s) => (s.placement?.kind === "personal" ? s.placement.actorId : null)).find(Boolean);
   const [subscriber] = actorId && actorId !== reader.id ? await db.select({ name: user.name }).from(user).where(eq(user.id, actorId)) : [];
   const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
