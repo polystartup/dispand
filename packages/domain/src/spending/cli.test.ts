@@ -98,6 +98,7 @@ test("cli › a Claude Code session past its budget is held at the next report, 
   await j.emit({ type: "turn-end", held: true });
   await vi.waitFor(() => expect(w.fake.stops).toEqual([j.sessionId, j.sessionId]));
   await j.emit({ type: "session-ended" });
+  await w.engine.idle();
   expect(await j.step()).toMatchObject({ status: "running", resumeAfterSession: { sessionId: j.sessionId, ended: true }, pendingAction: { paused: "budget" } });
   expect(w.fake.starts).toHaveLength(1);
   // Raised: its transcript resumes in a new turn.
@@ -176,6 +177,7 @@ test("cli › a cloud call's reservation holds no CLI session, what was settled 
   await b.emit({ type: "turn-end", turnId: "first", held: true });
   await b.emit({ type: "session-ended" });
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
+  await w.engine.idle();
   expect(await b.step()).toMatchObject({ working: false, pendingAction: { paused: "budget" }, resumeAfterSession: { sessionId: b.sessionId, ended: true } });
   expect(w.fake.starts).toHaveLength(2);
 });

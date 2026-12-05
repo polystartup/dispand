@@ -140,7 +140,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
    * `renumber` asks for a new one. A new one retires, in its transaction, every input of the session
    * that was never received (none goes again under its number: a resume carries it, or it is owed
    * again), then `renumber` records what the start carries. Null when the step has no such session,
-   * or when a start that isn't renumbered was received.
+   * when a start that isn't renumbered was received, or when the session's start is no longer the one
+   * `renumber` expects (another resume numbered it since: a resume is numbered once).
    */
   private numberStart(sessionId: string, renumber?: Renumber): Promise<number | null> {
     return this.db.transaction(async (tx) => {
@@ -153,6 +154,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       if (!step) return null;
       // Received since its sender read it (a retry of it): nothing goes again.
       if (!renumber && step.start !== null) return step.received ? null : step.start;
+      if (renumber && step.start !== renumber.expect) return null;
       const n = step.numbered + 1;
       const numbered = <T extends typeof messages | typeof questions>(table: T) =>
         and(isNull(table.deliveredAt), or(isNotNull(table.input), isNotNull(table.carriedIn)));
@@ -165,7 +167,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         .set({ input: null, carriedIn: null })
         .where(and(eq(questions.sessionId, sessionId), numbered(questions)));
       await tx.update(stepRuns).set({ inputsNumbered: n, startInput: n, startDeliveredAt: null, carryFrom: null }).where(eq(stepRuns.id, step.id));
-      await renumber?.(tx, n);
+      await renumber?.carried(tx, n);
       return n;
     });
   }
@@ -239,7 +241,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
   }
 
   /** In its session's turn (`Engine.inTurn`): after the inputs written before it, before those written after. */
-  async start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean> {
+  async start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean | null> {
     const { runKey, jobMemory, ...start } = params;
     const jobToken = await this.jobToken(params.sessionId);
     const [stored] = jobToken
@@ -287,7 +289,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     // Numbered once built, right before it goes (none while its runner is away): a start that failed before has no number.
     if (!this.hub.isOnline(harness.runnerId)) return false;
     const n = await this.numberStart(params.sessionId, renumber);
-    if (n === null) return false;
+    if (n === null) return null;
     msg.n = n;
     const written = await this.hub.sendInput(harness.runnerId, msg);
     const sent = written === "written" || written === "carried";

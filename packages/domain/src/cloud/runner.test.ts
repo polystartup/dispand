@@ -13,6 +13,7 @@ import { Engine } from "../engine/engine.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
 import { answerText, RESUME_PROMPT } from "../engine/answers.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, pendingQuestion, runEnded, whenRun } from "../runners/test-support.ts";
@@ -1439,4 +1440,50 @@ test("an answer read before a cloud resume whose prompt would owe it as words re
   const items = model.inputs.at(-1)!.items;
   const given = items.filter((i) => (i.role === "tool" && i.result.includes(text)) || (i.role === "user" && i.text.includes(text)));
   expect(given).toHaveLength(1);
+});
+
+test("on boot, a reopened chat's resume still being decided when the cloud sessions are listed reaches the model once", async () => {
+  const model = fakeModel(
+    () => ({ text: "First answer.", toolCalls: [{ id: "end1", name: "submit_outputs", args: {} }] }),
+    () => ({ text: "Second answer.", toolCalls: [{ id: "end2", name: "submit_outputs", args: {} }] }),
+  );
+  const { context, engine, agent } = await setup(buttonStep, { client: model.client });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(async () => expect((await stepOf(engine, runId, trigger.id)).cliSessionId).toBeTruthy());
+  await engine.sendChat(runId, "First request.");
+  await until(engine, runId, "succeeded");
+  // Reopened: its new session's resume is decided in that session's write turn, held there before its cloud session is written.
+  const resuming = stallFirst(engine, "auditResume");
+  await engine.sendChat(runId, "One more thing.");
+  await resuming.reached;
+  const { sessionId } = await stepOf(engine, runId, trigger.id);
+  // Boot work lists the cloud sessions meanwhile (`CloudRunner.recover`): the new one isn't written yet, so it isn't listed.
+  const cloud = (engine as unknown as { cloud: CloudRunner }).cloud;
+  const live = await cloud.recover();
+  expect(live).not.toContain(sessionId);
+  // The reconcile of what it listed decides on the new session in that turn, behind the resume.
+  const turns = engine as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const inTurn = turns.inTurn!.bind(engine);
+  let queued!: () => void;
+  const deciding = new Promise<void>((resolve) => (queued = resolve));
+  vi.spyOn(turns, "inTurn").mockImplementation((...args: unknown[]) => {
+    const turn = inTurn(...args);
+    if (args[0] === sessionId) queued();
+    return turn;
+  });
+  const reconciled = engine.reconcile(CLOUD_SOURCE, live, cloud.connection);
+  await deciding;
+  resuming.go();
+  await reconciled;
+  await until(engine, runId, "succeeded");
+  await engine.idle();
+  // Written by this process after the listing, on its own connection: not lost, so not resumed a second time.
+  const [session] = await engine.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId!));
+  const told = [...session!.items.flatMap((i) => (i.role === "user" ? [i.text] : [])), ...session!.queued.map((q) => (typeof q === "string" ? q : q.text))];
+  expect(told.filter((text) => text.includes("One more thing."))).toHaveLength(1);
 });

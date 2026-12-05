@@ -954,8 +954,9 @@ export const stepRuns = pgTable(
     // When the start (or the last resume) reached the session: a runner's receipt of it (protocol 43), the
     // cloud runner's own write of it. Null: not received.
     startDeliveredAt: timestamp("start_delivered_at", { withTimezone: true }),
-    // The connection that start was written on (`RunnerHub.sendOn`, or the cloud runner's): a runner
-    // that reports on a later one without the session lost it. Null: not known, as on an earlier one.
+    // The connection a cloud session's start was written on (the cloud runner's own, one per process): a
+    // session missing from that runner's list at boot whose start went on it isn't lost. Null: not known, or a
+    // runner's session (its receipts decide).
     startConnection: text("start_connection"),
     // When the session last reported something (any event but an error): proof its start arrived.
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
