@@ -309,7 +309,14 @@ export class Sessions {
   stopAll(message: string): void {
     this.stops += 1;
     this.stopMessage = message;
-    for (const session of this.live.values()) session.stop(message);
+    for (const [id, session] of this.live) {
+      // Each is stopped, even after one whose end couldn't be recorded (a full disk): its CLI is stopped all the same.
+      try {
+        session.stop(message);
+      } catch (err) {
+        console.error(`dispand-runner: session ${id} stopped, but its end couldn't be recorded:`, (err as Error).message);
+      }
+    }
   }
 
   /** A sandboxed live session's tools, narrowed with its permissions. */
