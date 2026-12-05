@@ -285,7 +285,7 @@ test("an event of workspace B never fires A's trigger with the same owner", asyn
   expect(await s.unprocessed()).toEqual([]);
 });
 
-test("an event whose claim fails is rolled back alone: another's Job stands, and it fires on the next tick", async () => {
+test("an event whose claim fails is rolled back alone: another's Job stands and goes on, the tick fails, and it fires on the next", async () => {
   const s = await setup();
   const created = await s.watch(s.clerk.id, { operations: ["created"] });
   const updated = await s.watch(s.clerk.id);
@@ -298,12 +298,14 @@ test("an event whose claim fails is rolled back alone: another's Job stands, and
     if (event.operation === "updated") throw new Error("database hiccup");
     return lockRoot(tx, event);
   });
-  const [first] = await s.scheduler.claim();
-  expect(await s.jobsOf(created.id)).toMatchObject([{ id: first }]);
+  // Failed, as a tick whose claim failed was before (its health doesn't count it), once the others' Jobs went on.
+  await expect(s.scheduler.tick()).rejects.toThrow("1 claim(s) failed");
+  expect(await s.jobsOf(created.id)).toHaveLength(1);
+  expect(s.adapter.starts).toHaveLength(1);
   expect(await s.firesOf(updated.id)).toEqual([]);
   expect(await s.unprocessed()).toHaveLength(1);
   failing.mockRestore();
-  const [second] = await s.scheduler.claim();
+  const [second] = await s.scheduler.tick();
   expect(await s.jobsOf(updated.id)).toMatchObject([{ id: second }]);
   expect(await s.unprocessed()).toEqual([]);
 });

@@ -255,6 +255,8 @@ export class Scheduler {
   private readonly now: () => Date;
   /** Runs created whose `continueRun` failed: retried every tick (a restart's `recover()` covers the rest). */
   private readonly stalled = new Set<string>();
+  /** The claims of the tick under way that failed (`unit`). */
+  private failedClaims = 0;
   private readonly polls: PollCaller;
 
   constructor(
@@ -366,17 +368,21 @@ export class Scheduler {
     const started: string[] = [];
     const allowed = await this.allowedOrganizations(now);
     const claimScopes = async (db: Db) => unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))]);
+    this.failedClaims = 0;
+    let walks: Promise<string[]>;
     try {
       await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed, started)));
-      const { walks } = await this.startWalks(allowed, now);
+      ({ walks } = await this.startWalks(allowed, now));
       await this.engine.announceCheckpoints();
       await this.continueRuns([...this.stalled, ...started]);
-      return { started, walks };
     } catch (err) {
       // The runs its claims committed before it failed go on from the next tick.
       for (const runId of started) this.stalled.add(runId);
       throw err;
     }
+    // A claim that failed fails the tick (`sinceTick`), as when all were one transaction; the others' work stands.
+    if (this.failedClaims) throw new Error(`${this.failedClaims} claim(s) failed`);
+    return { started, walks };
   }
 
   /**
@@ -465,6 +471,7 @@ export class Scheduler {
     try {
       started.push(...(await this.db.transaction(work)));
     } catch (err) {
+      this.failedClaims++;
       logError("scheduler.claim failed", err);
     }
   }
