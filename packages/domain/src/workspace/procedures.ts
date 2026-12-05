@@ -12,6 +12,7 @@ import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob, personOrTheirStem } from "../rpc/context.ts";
 import { DEFAULT_TIMEZONE } from "../workflows/schedule.ts";
+import { privateViewer } from "./access.ts";
 
 /** How many Jobs of one root cause go before a person is asked to let them go on. */
 export const Checkpoint = z.number().int().min(1).max(100_000);
@@ -119,7 +120,8 @@ const review = memberProcedure.handler(async ({ context }) => {
       ),
     );
   const timezone = assistantReview?.config.kind === "schedule" ? assistantReview.config.timezone : DEFAULT_TIMEZONE;
-  return reviewSignals(context.db, context.access.workspaceId, context.actorId, (context.now ?? (() => new Date()))(), timezone);
+  const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
+  return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, sees }, (context.now ?? (() => new Date()))(), timezone);
 });
 
 export const workspace = {

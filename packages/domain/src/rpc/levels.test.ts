@@ -4,6 +4,7 @@ import { runnerWithClis, jobIdentity, ownerContext, personContext } from "../run
 import { eq } from "drizzle-orm";
 import { agents, questions, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { newId } from "../ids.ts";
 import { router } from "./router.ts";
 
 const forbidden = { code: "FORBIDDEN" };
@@ -200,7 +201,7 @@ test("levels › a shared agent's Job, started by a person, can't read that pers
   await expect(call(router.jobs.get, { id: chat.runId }, { context: job })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("levels › a shared agent's Job, started by a person, finds their Assistant through no Job tool: its agent, model, triggers or memory", async () => {
+test("levels › a shared agent's Job, started by a person, finds their Assistant through no Job tool: its agent, model, triggers, memory, chats or Questions", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
@@ -208,6 +209,18 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   // A model no shared agent uses: naming it would tell the Assistant apart.
   await owner.db.update(agents).set({ model: "owners-pick" }).where(eq(agents.id, stem.agentId));
   const chat = await call(router.jobs.start, { triggerId: stem.triggerId }, { context: owner });
+  // A Question of the chat open four days: the workspace's review would name it and its chat.
+  await owner.db.insert(questions).values({
+    id: newId("q"),
+    ownerId: owner.ownerId,
+    addresseeId: owner.ownerId,
+    runId: chat.runId,
+    placement: "notifications",
+    kind: "question",
+    status: "pending",
+    createdAt: new Date(Date.now() - 4 * 86_400_000),
+    payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
+  });
   const clerk = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: owner });
   const button = await call(
     router.triggers.create,
@@ -219,9 +232,12 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   const ids = { ownerId: owner.ownerId, workspaceId: owner.workspaceId };
   const shared = as({ ...ids, runId, agentId: clerk.id });
   const own = as({ ...ids, runId: chat.runId, agentId: stem.agentId });
-  // Every Job tool that reads an agent, its triggers or its memory.
+  // Every Job tool that reads an agent, its triggers, its memory, its Jobs or their Questions.
+  const lists = ["agents_list", "jobs_list", "workspace_review"];
   const reads: [string, unknown][] = [
     ["agents_list", {}],
+    ["jobs_list", {}],
+    ["workspace_review", {}],
     ["agents_get", { id: stem.agentId }],
     ["agents_tool_ask", { id: stem.agentId }],
     ["triggers_list", { agentId: stem.agentId }],
@@ -230,13 +246,14 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   ];
   for (const [name, input] of reads) {
     const read = JSON.stringify(await shared(name, input));
-    expect(read, name).not.toContain(stem.agentId);
-    expect(read, name).not.toContain("owners-pick");
-    if (name !== "agents_list") expect(JSON.parse(read), name).toMatchObject({ ok: false });
+    for (const own of [stem.agentId, stem.triggerId, chat.runId, "owners-pick"]) expect(read, name).not.toContain(own);
+    expect(JSON.parse(read), name).toMatchObject({ ok: lists.includes(name) });
     // The Assistant's own Job still finds it, as its person does.
     expect(await own(name, input), name).toMatchObject({ ok: true });
   }
   expect(JSON.stringify(await own("agents_list", {}))).toContain("owners-pick");
+  for (const name of ["jobs_list", "workspace_review"]) expect(JSON.stringify(await own(name, {})), name).toContain(chat.runId);
+  expect(JSON.stringify(await call(router.workspace.review, undefined, { context: owner }))).toContain(chat.runId);
   expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(stem.agentId);
   await expect(call(router.triggers.get, { id: stem.triggerId }, { context: owner })).resolves.toMatchObject({ id: stem.triggerId });
 });
