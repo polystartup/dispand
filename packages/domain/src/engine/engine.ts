@@ -3191,20 +3191,11 @@ export class Engine {
       await this.giveBack(questions, token, laterAnswers);
       await this.giveBack(messages, token, laterMessages);
       // What doesn't fit, received by the lost session or not, is owed again: it follows the start, numbered anew.
-      for (const [table, rows] of [
-        [questions, laterAnswers],
-        [messages, laterMessages],
-      ] as const)
-        if (rows.length)
-          await this.db
-            .update(table as typeof messages)
-            .set({ deliveredAt: null, input: null, carriedIn: null })
-            .where(
-              inArray(
-                table.id,
-                rows.map((r) => r.id),
-              ),
-            );
+      await this.oweAgain(
+        step.id,
+        laterAnswers.map((q) => q.id),
+        laterMessages.map((m) => m.id),
+      );
       // A runner's start (protocol 43) is numbered anew, in the transaction that retires what the lost
       // session never received: what its prompt carries is delivered once that start is received.
       const carriedAnswers = built.answers.map((q) => q.id);
@@ -3454,19 +3445,13 @@ export class Engine {
       ).filter(isRunBound);
       const built = resumePrompt(step.cliSessionId ? null : start.prompt, await Promise.all(answers.map((q) => this.checkedAnswer(q))), carried, waiting);
       // What a check made longer since no longer fits: owed again, to follow the start.
-      // Received by a lost session or not, it is owed again, numbered anew after the start (as `resumeClaimed`'s overflow).
-      const later = [...built.laterAnswers.map((q) => q.id), ...built.laterMessages.map((m) => m.id)];
-      if (later.length)
-        await this.db.transaction(async (tx) => {
-          await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));
-          await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));
-          // A Codex input this start no longer carries isn't its turn's: the turn's start must not mark it delivered.
-          if (step.codexInputId && later.includes(step.codexInputId))
-            await tx
-              .update(stepRuns)
-              .set({ codexInputId: null })
-              .where(and(eq(stepRuns.id, step.id), eq(stepRuns.codexInputId, step.codexInputId)));
-        });
+      // What no longer fits is owed again, as `resumeClaimed`'s overflow is, while this start is still not received.
+      await this.oweAgain(
+        step.id,
+        built.laterAnswers.map((q) => q.id),
+        built.laterMessages.map((m) => m.id),
+        n,
+      );
       start = { ...start, prompt: built.prompt, ...(step.cliSessionId ? { resumeCliSessionId: step.cliSessionId } : {}) };
     }
     if (start.resumeCliSessionId) return start;
@@ -3476,6 +3461,30 @@ export class Engine {
       .set({ start: { ...step.start!, runKey } })
       .where(eq(stepRuns.id, step.id));
     return { ...start, runKey };
+  }
+
+  /**
+   * What a resume's start doesn't carry, received by a lost session or not, is owed again (protocol 43):
+   * numbered anew after that start, an answer as words (`orphaned`), and no longer Codex's admitted input,
+   * which the turn's start would mark delivered. Both resume paths go through here (`resumeClaimed`,
+   * `startAgain`). The step first, as every path takes it before its rows; with `start`, only while that
+   * start is the step's and not received (a receipt meanwhile delivered what it carried).
+   */
+  private async oweAgain(stepId: string, answers: string[], owed: string[], start?: number): Promise<void> {
+    if (!answers.length && !owed.length) return;
+    await this.db.transaction(async (tx) => {
+      const [step] = await tx
+        .select({ startInput: stepRuns.startInput, startDeliveredAt: stepRuns.startDeliveredAt, codexInputId: stepRuns.codexInputId })
+        .from(stepRuns)
+        .where(eq(stepRuns.id, stepId))
+        .for("update");
+      if (!step || (start !== undefined && (step.startInput !== start || step.startDeliveredAt))) return;
+      if (answers.length)
+        await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, answers));
+      if (owed.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, owed));
+      if (step.codexInputId && [...answers, ...owed].includes(step.codexInputId))
+        await tx.update(stepRuns).set({ codexInputId: null }).where(eq(stepRuns.id, stepId));
+    });
   }
 
   /**

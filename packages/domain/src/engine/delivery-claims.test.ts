@@ -170,26 +170,18 @@ const WRITES: [string, string, string, number, string][] = [
     1,
     "answers numbered or carried up to the receipt's number",
   ],
-  // A resume: what doesn't fit its prompt, received by the lost session or not, follows its start as owed.
+  // A resume's start, first built or built again: what it doesn't carry, received by the lost session or not, follows it as owed.
   [
     ENGINE,
-    "Engine.resumeClaimed",
-    "for (const [table, rows] of [[questions, laterAnswers], [messages, laterMessages]] as const) if (rows.length) await this.db.update(table as typeof messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(table.id, rows.map((r) => r.id)));",
-    1,
-    "owed again, numbered anew after the start",
-  ],
-  // A resume's start sent again whose prompt, built anew, no longer holds them: owed again, numbered anew after it.
-  [
-    ENGINE,
-    "Engine.startAgain",
-    "await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, later));",
+    "Engine.oweAgain",
+    "if (answers.length) await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, answers));",
     1,
     "answers, as words",
   ],
   [
     ENGINE,
-    "Engine.startAgain",
-    "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, later));",
+    "Engine.oweAgain",
+    "if (owed.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, owed));",
     1,
     "chat messages",
   ],

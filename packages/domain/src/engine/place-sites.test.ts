@@ -70,6 +70,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
   "engine.ts#Engine.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
   "engine.ts#Engine.startAgain": ["holder", "runs in launch, under the start claim its gated caller took"],
+  "engine.ts#Engine.oweAgain": ["holder", "runs in resumeClaimed and startAgain, under the start claim their gated callers took"],
   "cli-harness.ts#CliHarnessAdapter.numberStart": [
     "forwarded",
     "the adapter's start numbers what the hub's sendInput then writes, which a process sharing the database wraps to reach the runner's holder",
