@@ -8,6 +8,8 @@ test("a package's required tools become one row each on upgrade, the workspace's
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0155_validate_value_checks");
+  // Two workspaces: past the install's limit of one.
+  await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   await db.execute(sql`insert into organizations (id) values ('org'), ('org_b')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org'), ('space_b', 'org_b')`);
   await db.execute(sql`insert into tools (id, workspace_id, name, kind, url, transport) values
