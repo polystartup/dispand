@@ -173,16 +173,18 @@ test("after signing out, that browser's subscription is gone and it gets no push
 test("three items within the window send one push with count 3, naming the newest", async () => {
   const { context, ask, sent, subscribe, sender } = await setup();
   await subscribe("phone");
-  // The items are written first: the window opens at start, and how long three writes take is no part of it.
-  await ask();
-  await ask();
-  const newest = await ask("approval");
-  const s = sender(200);
+  // The window opens at start and outlasts the test: the items arrive within it whatever a write takes, and its end is the flush.
+  const s = sender();
   s.start();
+  await ask();
   context.engine.questionChanged(context.workspaceId);
+  await ask();
   context.engine.questionChanged(context.workspaceId);
+  const newest = await ask("approval");
   context.engine.questionChanged(context.workspaceId);
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent).toHaveLength(0);
+  await s.flush();
+  expect(sent).toHaveLength(1);
   expect(sent[0]!.payload).toEqual({ text: rendered("en", "push.approval", { agent: "Drafting", count: 3 }), count: 3, itemId: newest });
   expect(sent[0]!.payload.text).toBe("Drafting needs your decision, and 3 items wait in all.");
   await s.flush();
