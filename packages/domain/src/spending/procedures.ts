@@ -13,6 +13,7 @@ import { privateViewer, readableRun } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
+import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, NOTHING_WAITS, stoppable, whatWaits } from "./waits.ts";
@@ -61,8 +62,10 @@ async function reader(context: InitialContext & Admitted) {
 /** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
 async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
   const at = { workspaceId: context.access.workspaceId, by: context.actorId };
+  let setting: Change["setting"] | undefined;
   const release = await context.db.transaction(async (tx) => {
     const change = await write(tx, at);
+    setting = change.setting;
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
@@ -77,6 +80,9 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
   });
   // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
   await release();
+  // A limit per Job changed: the Jobs past it now sit on their source's Approval, and those it let go leave it.
+  if ((setting === "jobLimit" || setting === "agentJobLimit" || setting === "triggerJobLimit") && (await reconcileJobLimits(context.db, at.workspaceId)))
+    context.engine.questionChanged(at.workspaceId);
 }
 
 /** The workspace's limits and its month, as members read them. */

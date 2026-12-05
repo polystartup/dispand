@@ -73,8 +73,8 @@ type Options = {
  * was asked, that it hasn't reached. Read across workspaces under SYSTEM, so by ids and kinds only.
  */
 const unsent = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
-/** What waits, read in a workspace's scope: of the notices, only a reached budget's item is pushed. */
-const waiting = and(unsent, or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' = 'reached'`));
+/** What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are pushed. */
+const waiting = and(unsent, or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`));
 /** An item's workspace: its run's, or, for a notice, its spending row's. */
 const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId})`);
 const reaching = and(eq(pushSubscriptions.ownerId, questions.addresseeId), gt(questions.createdAt, pushSubscriptions.createdAt));
@@ -258,7 +258,9 @@ export class PushSender {
                 agent: (budget.scope === "trigger" ? budget.agentName : budget.name) ?? "",
                 count: items.length,
               })
-            : rendered(language, `push.${kind}`, { agent, count: items.length });
+            : newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "jobLimit"
+              ? rendered(language, "inbox.jobLimit.push", { agent: newest.payload.agentName ?? "", count: items.length })
+              : rendered(language, `push.${kind}`, { agent, count: items.length });
           const payload: PushPayload = { text, count: items.length, itemId: newest.itemId };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];
           await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: newest.endpoint, keys }, JSON.stringify(payload), {

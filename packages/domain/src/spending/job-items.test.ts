@@ -1,0 +1,238 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import type { ToolCaller } from "../cloud/runner.ts";
+import { fakeModel, say, type Script } from "../cloud/test-model.ts";
+import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { createEngine } from "../engine/cli-harness.ts";
+import { router } from "../rpc/router.ts";
+import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
+import { reconcileHeldJobLimits, reconcileJobLimits } from "./job-items.ts";
+
+type Owner = Awaited<ReturnType<typeof ownerContext>>;
+
+const tools: ToolCaller = {
+  specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+  call: async () => ({ text: "ok", isError: false }),
+};
+/** A model call of 100,000 input tokens that asks for one more tool call. */
+let calls = 0;
+const paid: Script = () => ({ toolCalls: [{ id: `c_${++calls}`, name: "Tool", args: {} }], usage: { input: 100_000, output: 0 } });
+
+/** An agent "Invoice clerk" on a priced cloud harness, and a way to add its Jobs. */
+async function clerk(context: Owner) {
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  await context.db
+    .insert(modelPrices)
+    .values({ harnessId: harness.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
+  const agent = await call(router.agents.create, { name: "Invoice clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  const trigger = (id: string, name: string) =>
+    context.db.insert(triggers).values({
+      id,
+      ownerId: context.ownerId,
+      agentId: agent.id,
+      kind: "poll",
+      name,
+      config: { kind: "poll", toolId: "tool_1", action: "list", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 },
+    } as never);
+  /** A running Job that spent `dollars`, held at its limit per Job unless `running`. */
+  const job = async (
+    id: string,
+    dollars: number,
+    { triggerId, running = false, ownerId = context.ownerId }: { triggerId?: string; running?: boolean; ownerId?: string } = {},
+  ) => {
+    await context.db.insert(runs).values({
+      id,
+      workspaceId: context.workspaceId,
+      ownerId,
+      source: "agent",
+      version: 1,
+      agentId: agent.id,
+      status: "running",
+      ...(triggerId ? { jobTriggerId: triggerId, jobTriggerName: "New invoice" } : {}),
+    });
+    await context.db.insert(stepRuns).values({
+      id: `step_${id}`,
+      runId: id,
+      nodeId: "job",
+      status: "running",
+      harnessId: harness.id,
+      ...(running ? {} : { pendingAction: { kind: "deliver", paused: "jobLimit", need: 100_000 } as never }),
+    });
+    await context.db.insert(spendingCalls).values({
+      id: `call_${id}`,
+      workspaceId: context.workspaceId,
+      at: new Date(),
+      runId: id,
+      stepRunId: `step_${id}`,
+      harnessId: harness.id,
+      model: "m",
+      agentId: agent.id,
+      agentName: "Invoice clerk",
+      ...(triggerId ? { triggerId, triggerName: "New invoice" } : {}),
+      inputTokens: 1,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      cacheWrite1hTokens: 0,
+      outputTokens: 1,
+      costMicros: dollars * 1e6,
+    });
+  };
+  return { agent, trigger, job };
+}
+
+const items = async (context: Owner) => (await call(router.questions.notices, { status: "all" }, { context })).filter((n) => n.notice.notice === "jobLimit");
+
+test("job limit item › one Approval per source, and later Jobs join it while it is open", async () => {
+  const context = await ownerContext();
+  const { trigger, job } = await clerk(context);
+  await trigger("trg_invoice", "New invoice");
+  await job("run_a", 5, { triggerId: "trg_invoice" });
+  await job("run_b", 5, { triggerId: "trg_invoice" });
+  expect(await reconcileJobLimits(context.db, context.workspaceId)).toBe(1);
+  await job("run_c", 6, { triggerId: "trg_invoice" });
+  const [item] = await items(context);
+  expect(item).toMatchObject({ status: "pending", notice: { source: { kind: "trigger", triggerId: "trg_invoice" }, agentName: "Invoice clerk" } });
+  expect(item!.jobLimit!.jobs.map((j) => j.runId).sort()).toEqual(["run_a", "run_b", "run_c"]);
+  expect(item!.jobLimit!.jobs[0]).toMatchObject({ limitCents: 500 });
+  // A Job with no trigger is its own source.
+  await job("run_alone", 5);
+  expect((await items(context)).map((i) => (i.notice as { source: { kind: string } }).source.kind).sort()).toEqual(["job", "trigger"]);
+});
+
+test("job limit item › lowering the workspace default opens it for running Jobs past the new amount; a raise lets them leave and closes it", async () => {
+  const context = await ownerContext();
+  const { job } = await clerk(context);
+  await job("run_a", 3, { running: true });
+  expect(await reconcileJobLimits(context.db, context.workspaceId)).toBe(0);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 200 }, { context });
+  const [item] = await items(context);
+  expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_a", limitCents: 200 }] } });
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context });
+  expect((await items(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" }, answeredBy: { type: "nobody" } });
+});
+
+test("job limit item › a Job held before this slice gets its Approval at the next tick, with no settings write", async () => {
+  const context = await ownerContext();
+  const { job } = await clerk(context);
+  await job("run_a", 5);
+  expect(await reconcileHeldJobLimits(context.db)).toEqual([context.workspaceId]);
+  expect(await context.db.select({ action: audit.action }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(1);
+});
+
+test("job limit item › an answer acts only on the Jobs it showed, and nothing answers it for the owner", async () => {
+  const context = await ownerContext();
+  // $10 per million tokens: each call costs $1, so each Job is held at the $5 default after its fifth.
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  await context.db
+    .insert(modelPrices)
+    .values({ harnessId: harness.id, model: "m", inputMicros: 1e7, outputMicros: 1e7, cacheReadMicros: 1e7, cacheWriteMicros: 1e7 });
+  const agent = await call(router.agents.create, { name: "Invoice clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  const model = fakeModel(...Array.from({ length: 10 }, () => paid), say("Done."));
+  const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
+  onTestFinished(() => engine.stop());
+  const withEngine = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { name: "New invoice", agentId: agent.id, instructions: "Go", config: { kind: "manual", placement: "button" } },
+    { context: withEngine },
+  );
+  const a = (await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine })).runId;
+  const b = (await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine })).runId;
+  await vi.waitFor(async () => {
+    for (const id of [a, b]) expect((await jobStepOf(engine.db, id)).pendingAction?.paused).toBe("jobLimit");
+  });
+  await engine.idle();
+  await reconcileJobLimits(engine.db, context.workspaceId);
+  const [item] = await items(withEngine);
+  expect(item!.jobLimit!.jobs.map((j) => j.runId).sort()).toEqual([a, b].sort());
+  await expect(call(router.questions.acknowledge, { questionId: item!.id }, { context: withEngine })).rejects.toMatchObject({ code: "CONFLICT" });
+
+  // Shown Job A only: B stays held, and the item stays open for it.
+  expect(await call(router.questions.letGoOn, { questionId: item!.id, runIds: [a, "run_gone"], cents: 1000 }, { context: withEngine })).toEqual({ jobs: 1 });
+  await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, a)))[0]!.status).toBe("succeeded"));
+  expect((await engine.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, b)))[0]).toEqual({ limit: null });
+  const [still] = await items(withEngine);
+  expect(still).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: b }] } });
+  expect(await engine.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "budget.jobLimitAnswered"))).toEqual([
+    { details: { scope: "job", answer: "let-go-on", limit: 1000, jobs: 1 } },
+  ]);
+
+  // Stop acts on the named Job: the last one, so the item closes as stopped by the person.
+  expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: [b] }, { context: withEngine })).toEqual({ jobs: 1 });
+  // Stopped by hand, as `stopRuns` ends a run: failed, with its stop recorded.
+  expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, b)))[0]!.status).toBe("failed");
+  expect((await items(withEngine))[0]).toMatchObject({
+    status: "answered",
+    answer: { kind: "notice", action: "stopped" },
+    answeredBy: { type: "user", userId: context.ownerId },
+  });
+});
+
+test("job limit item › after its trigger is deleted, the item stays and its limit doesn't move to the agent's", async () => {
+  const context = await ownerContext();
+  const { agent, trigger, job } = await clerk(context);
+  await trigger("trg_invoice", "New invoice");
+  await call(router.spending.setJobLimit, { scope: "trigger", triggerId: "trg_invoice", cents: 300 }, { context });
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: agent.id, cents: 2000 }, { context });
+  await job("run_a", 3, { triggerId: "trg_invoice" });
+  await reconcileJobLimits(context.db, context.workspaceId);
+  await call(router.triggers.delete, { id: "trg_invoice" }, { context });
+  await reconcileJobLimits(context.db, context.workspaceId);
+  const [item] = await items(context);
+  expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_a", limitCents: 300 }] } });
+});
+
+test("job limit item › a workflow's agent step at its limit opens an Approval whose source is its workflow run, its starter's alone", async () => {
+  const context = await ownerContext();
+  const mia = await personContext(context, "mia", "member");
+  const { job } = await clerk(context);
+  await job("run_flow", 5, { ownerId: "mia" });
+  await context.db.update(runs).set({ source: "workflow" }).where(eq(runs.id, "run_flow"));
+  await reconcileJobLimits(context.db, context.workspaceId);
+  const [item] = await items(mia);
+  expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } }, jobLimit: { jobs: [{ runId: "run_flow" }] } });
+  // Nobody else is told of it, and it never moves to someone who couldn't read it.
+  expect(await items(context)).toEqual([]);
+  await reconcileJobLimits(context.db, context.workspaceId);
+  expect(await items(context)).toEqual([]);
+  // Its limit is its run's, for every agent step: only the agent's limit, raised in settings, lets one step go.
+  await context.db.update(questions).set({ addresseeId: context.ownerId, ownerId: context.ownerId }).where(eq(questions.id, item!.id));
+  await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_flow"], cents: 1000 }, { context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+});
+
+test("job limit item › a former manager can't answer it, and it moves to the owner even while the limit's last setter manages", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const ana = await personContext(owner, "ana", "manager");
+  const { job } = await clerk(owner);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: ana });
+  // Pat's own Job: the item goes to Pat, who manages.
+  await job("run_pat", 5, { ownerId: "pat" });
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  const [item] = await items(pat);
+  expect(item).toMatchObject({ status: "pending" });
+
+  await owner.db
+    .update(workspaceMembers)
+    .set({ role: "member" })
+    .where(and(eq(workspaceMembers.userId, "pat")));
+  await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_pat"], cents: 1000 }, { context: pat })).rejects.toThrow();
+  // Still addressed to Pat until the next reconcile: stopping a trigger's Jobs takes a manager, read now.
+  await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_pat"] }, { context: pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  expect((await items(owner)).map((i) => i.id)).toEqual([item!.id]);
+  expect(await items(ana)).toEqual([]);
+  expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });
+});
