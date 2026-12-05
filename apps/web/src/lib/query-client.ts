@@ -60,6 +60,9 @@ const makesStale: Record<string, string[]> = {
   "workflows.delete": ["workflows.list", "pages"],
   // Read again by `Dashboard` once the last queued layout is saved: a read between two saves would move a widget back.
   "widgets.saveLayout": [],
+  // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).
+  "spending.stopJobs": [],
+  "spending.dropItems": [],
 };
 
 /**
