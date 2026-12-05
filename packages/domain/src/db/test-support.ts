@@ -40,10 +40,16 @@ export const settled = (p: Promise<unknown>) =>
 
 /**
  * Forces two operations into an order on a PostgreSQL server: `hold` locks a row in a transaction of
- * its own, `first` starts and waits for it, then `second` starts and waits too, and the row is let go.
- * Returns what each threw, or null.
+ * its own, `first` starts and waits for it, then `second` starts and waits too, then `third`, if any,
+ * starts and either waits or ends, and the row is let go. Returns what each threw, or null.
  */
-export async function forced(db: Db, hold: (tx: Tx) => Promise<unknown>, first: () => Promise<unknown>, second: () => Promise<unknown>): Promise<unknown[]> {
+export async function forced(
+  db: Db,
+  hold: (tx: Tx) => Promise<unknown>,
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>,
+  third?: () => Promise<unknown>,
+): Promise<unknown[]> {
   const wait = { timeout: 10_000 };
   let held!: () => void;
   let release!: () => void;
@@ -60,8 +66,14 @@ export async function forced(db: Db, hold: (tx: Tx) => Promise<unknown>, first: 
     await vi.waitFor(async () => expect(await waitingSessions(db)).toBe(1), wait);
     const b = settled(second());
     await vi.waitFor(async () => expect(await waitingSessions(db)).toBe(2), wait);
+    const c = third && settled(third());
+    if (c) {
+      let ended = false;
+      void c.then(() => (ended = true));
+      await vi.waitFor(async () => expect(ended || (await waitingSessions(db)) === 3).toBe(true), wait);
+    }
     release();
-    return await Promise.all([a, b]);
+    return await Promise.all(c ? [a, b, c] : [a, b]);
   } finally {
     release();
     await holder;

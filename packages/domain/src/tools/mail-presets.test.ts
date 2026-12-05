@@ -125,7 +125,7 @@ function fakeGmail(mailbox: { id: string }[], calls: Record<string, unknown>[]):
   ];
 }
 
-test("Gmail: an OAuth tool whose sign-in asks for reading and drafts only, offline, from a server that lists without a token; its preset polls new threads page by page", async () => {
+test("Gmail: an OAuth tool whose sign-in asks for the read and compose scopes only, offline, from a server that lists without a token; its preset polls new threads page by page", async () => {
   const w = await world();
   const as = await startFakeAuthServer({ client: { id: "google-client", secret: "google-s3cret" } });
   onTestFinished(as.close);

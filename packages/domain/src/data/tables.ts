@@ -240,8 +240,9 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
       .where(and(eq(fieldsTable.referencesTableId, input.id), ne(fieldsTable.tableId, input.id)))
       .limit(1);
     if (referring) throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
-    await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
+    // Its agents right after the table (`lockAgents`), before the delete's cascade reaches its files' organization row.
     await leaveDeletedTables(tx, context.access.workspaceId, [input.id]);
+    await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
   });
   publish(context.dataEvents, input.id);
 });

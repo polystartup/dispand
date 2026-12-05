@@ -328,6 +328,11 @@ export async function createProposal(
       const writes = tools.filter(proposable).map((t) => t.name);
       return { error: `Item ${i + 1}: ${item.tool} is not a write you can propose. What you can propose: ${writes.join(", ") || "nothing"}.` };
     }
+    // What the workspace may spend leads, so a raise is never one line among many.
+    if (tool.spending && items.some((earlier) => !tools.find((t) => t.name === earlier.tool)?.spending))
+      return {
+        error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
+      };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, number>();
     // Set in mapRefs' callback, which TypeScript can't follow: typed so it isn't narrowed to null.
@@ -372,7 +377,13 @@ export async function createProposal(
 }
 
 /** An item of a proposal, by its index. */
-export type ItemAt = { proposalId: string; index: number; toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[] };
+/** `shown`: what the person read of the item when they approved it (`PlatformTool.shown`). */
+export type ItemAt = {
+  proposalId: string;
+  index: number;
+  toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
+  shown?: unknown;
+};
 
 /**
  * Uses up one approved write of the Job: an item of one of its approved proposals (or the one
@@ -412,11 +423,12 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
       // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
       const items = proposal.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
       await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-      const permissions = proposal.items[index]!.toolPermissions;
+      const { toolPermissions: permissions, shown } = proposal.items[index]!;
       return {
         proposalId: proposal.id,
         index,
         ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
+        ...(shown !== undefined ? { shown } : {}),
       };
     }
     return null;
@@ -649,6 +661,13 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
   return { id: row.id, status: row.status, plugin: row.plugin ? generatedName(row.plugin) : null, ...(await itemsView(db, ownerId, row.items)) };
 }
 
+/** What the person gets of `shown`: a price's `endpoint` fingerprint is only its apply's check. */
+function seenOf(tool: string, shown: unknown): unknown {
+  if (tool !== "spending_set_price" || !shown) return shown;
+  const { name, at } = shown as { name?: string; at?: string };
+  return { name, at };
+}
+
 /** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
 export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) {
   const wanted = new Map<ProposalName["kind"], Set<string>>();
@@ -820,7 +839,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
         creates: createsOf(tool) ?? null,
         createdId: createdId ?? null,
         ...(toolPermissions ? { tools: toolPermissions.map((p) => ({ toolId: p.toolId, runs: p.unasked })) } : {}),
-        ...(shown !== undefined ? { shown } : {}),
+        ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
         ...(before ? { before } : {}),
       };
     }),

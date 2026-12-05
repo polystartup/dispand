@@ -35,24 +35,23 @@ type By = Exclude<HeldBy, { scope: "job" }>;
 /**
  * A trigger's waiting items (a poll's) or changes (any other's) name the budget that holds them now,
  * the first in lock order (`holder`), and say so, a retried one too; none once no budget holds the
- * trigger. Under the trigger's lock (`Scheduler.room`): the counts and lists of what a budget holds,
- * and its drop, read the holder each names (`itemHeldBy`).
+ * trigger. Under the trigger's lock (`Scheduler.room`), never waiting for one (`SKIP LOCKED`): only
+ * a checkpoint's decline or a drop holds a waiting row meanwhile, and either ends it; one they let
+ * go is marked at the trigger's next `room`. The counts and lists of what a budget holds, and its
+ * drop, read the holder each names (`itemHeldBy`).
  */
 export async function markWaiting(tx: Tx, trigger: { id: string; kind: string }, holder: Applying | undefined): Promise<void> {
   const table = trigger.kind === "poll" ? pollItems : eventFires;
-  const waiting = and(eq(table.triggerId, trigger.id), eq(table.status, "deferred"));
-  if (!holder) {
-    await tx
-      .update(table)
-      .set({ heldBy: null, message: null })
-      .where(and(waiting, isNotNull(table.heldBy)));
-    return;
-  }
-  const by = byOf(holder);
+  const by = holder && byOf(holder);
+  const flips = and(
+    eq(table.triggerId, trigger.id),
+    eq(table.status, "deferred"),
+    by ? sql`${table.heldBy} is distinct from ${JSON.stringify(by)}::jsonb` : isNotNull(table.heldBy),
+  );
   await tx
     .update(table)
-    .set({ heldBy: by, message: waitingAt(by) })
-    .where(and(waiting, sql`${table.heldBy} is distinct from ${JSON.stringify(by)}::jsonb`));
+    .set(by ? { heldBy: by, message: waitingAt(by) } : { heldBy: null, message: null })
+    .where(inArray(table.id, tx.select({ id: table.id }).from(table).where(flips).for("no key update", { skipLocked: true })));
 }
 
 /** The waiting items budget `by` holds, by the holder each names: its subject, whatever its period, as a step's mark is read (`heldByMark`); any budget's without `by`. */

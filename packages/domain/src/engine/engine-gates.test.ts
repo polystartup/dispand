@@ -1,13 +1,14 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { chatQueue, harnesses, messages, personalGrants, roots, runs, stepRuns, tools } from "../db/schema.ts";
+import { audit, chatQueue, harnesses, messages, personalGrants, roots, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
 import type { ToolStep, WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
 import { TOOL_RESTARTED } from "./errors.ts";
+import { CLOUD_SOURCE } from "./harness.ts";
 import { FakeAdapter as Fake } from "./test-support.ts";
 import type { Place, PlaceGate, PlaceWork } from "./places.ts";
 
@@ -280,6 +281,106 @@ test("deliver › a stopped step's session is ended and its Tool call cut", asyn
   expect(signal.aborted).toBe(false);
   await toolRun.engine.deliver(toolStep.id);
   expect(signal.aborted).toBe(true);
+});
+
+test("deliver › a step that succeeded keeps its session: it ends it itself", async () => {
+  const { workflow, adapter, engine, emit, step } = await setup(button);
+  const runId = await engine.startRun(workflow.id);
+  const noteStep = await step(runId);
+  // Its last model call may still be under way: a stop now would cut it, and lose its usage.
+  await emit(noteStep.sessionId!, { type: "result", text: "Done: the note." });
+  await engine.idle();
+  expect(await step(runId)).toMatchObject({ status: "succeeded" });
+  const stops = [...adapter.stops];
+  await engine.deliver(noteStep.id);
+  await engine.idle();
+  expect(adapter.stops).toEqual(stops);
+});
+
+test("a stopped step's sessions end, the one it was replacing too while that one is still owed its end", async () => {
+  // Stopped here: its session and the one it waits to replace are told to end.
+  const here = await setup(chat);
+  const hereRun = await here.engine.startRun(here.workflow.id);
+  const replacing = await here.step(hereRun);
+  await here.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: "ses_old", ended: false } })
+    .where(eq(stepRuns.id, replacing.id));
+  await here.engine.stopRun(hereRun);
+  expect(here.adapter.stops).toEqual([replacing.sessionId, "ses_old"]);
+
+  // Stopped by another process: its place's holder delivers both ends.
+  const held = await setup(chat);
+  const heldRun = await held.engine.startRun(held.workflow.id);
+  const owed = await held.step(heldRun);
+  await held.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: "ses_old", ended: false } })
+    .where(eq(stepRuns.id, owed.id));
+  const elsewhere = new Engine(held.context.db, new FakeAdapter());
+  onTestFinished(() => elsewhere.stop());
+  await elsewhere.stopRun(heldRun);
+  await held.engine.deliver(owed.id);
+  await held.engine.idle();
+  expect(held.adapter.stops).toEqual([owed.sessionId, "ses_old"]);
+
+  // A held CLI turn drains in the step's own session: it is told once.
+  const draining = await setup(chat);
+  const drainingRun = await draining.engine.startRun(draining.workflow.id);
+  const drained = await draining.step(drainingRun);
+  await draining.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: drained.sessionId!, ended: false } })
+    .where(eq(stepRuns.id, drained.id));
+  await draining.engine.stopRun(drainingRun);
+  expect(draining.adapter.stops).toEqual([drained.sessionId]);
+
+  // One that has ended already isn't told again.
+  const ended = await setup(chat);
+  const endedRun = await ended.engine.startRun(ended.workflow.id);
+  const done = await ended.step(endedRun);
+  await ended.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: "ses_old", ended: true } })
+    .where(eq(stepRuns.id, done.id));
+  await ended.engine.stopRun(endedRun);
+  expect(ended.adapter.stops).toEqual([done.sessionId]);
+});
+
+// `carried`: what the process driving a cloud session runs for a call another process's gate carried to it.
+
+test("carried › an interrupt runs the session's own interrupt here, and writes nothing of the caller's", async () => {
+  const { context, workflow, engine, emit, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  await emit(chatStep.sessionId!, { type: "turn-start", turnId: "first", interruptible: true });
+  const before = await step(runId);
+  const audited = (await context.db.select().from(audit)).length;
+  const adapter = new Fake(["interrupt"]);
+  const driver = new Engine(context.db, adapter);
+  onTestFinished(() => driver.stop());
+  expect(await driver.carried.interrupt(chatStep.sessionId!, "first")).toBe("requested");
+  expect(adapter.interrupts).toEqual([[chatStep.sessionId, "first"]]);
+  // The caller records it (its Audit row) and withdraws its turn: the driver does neither again.
+  expect((await context.db.select().from(audit)).length).toBe(audited);
+  expect(await step(runId)).toEqual(before);
+  // An adapter that can't interrupt, or fails to, answers so.
+  expect(await new Engine(context.db, new Fake()).carried.interrupt(chatStep.sessionId!, "first")).toBe("failed");
+  adapter.interrupt = () => Promise.reject(new Error("gone"));
+  expect(await driver.carried.interrupt(chatStep.sessionId!, "first")).toBe("failed");
+});
+
+test("carried › a stop ends the cloud session here, whatever its step's state", async () => {
+  const { context, workflow, engine, step } = await setup(chat);
+  const runId = await engine.startRun(workflow.id);
+  const chatStep = await step(runId);
+  const adapter = new Fake();
+  const driver = new Engine(context.db, adapter);
+  onTestFinished(() => driver.stop());
+  expect(await driver.carried.stop(chatStep.sessionId!)).toBe(true);
+  expect(adapter.stops).toEqual([chatStep.sessionId]);
+  expect(adapter.stopSources).toEqual([CLOUD_SOURCE]);
+  expect(await step(runId)).toMatchObject({ status: "running" });
 });
 
 test("deliver › called twice at once, each row goes once", async () => {
