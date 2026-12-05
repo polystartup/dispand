@@ -398,6 +398,7 @@ test("every scope at its caps: the runner's files fill what the start leaves, un
   const systemPrompt = `${"€".repeat(100_000)}\n\n${memoryPrompt(memory, true)}`;
   const msg = {
     type: "session.start" as const,
+    n: 1,
     start: {
       sessionId: "ses_1",
       harness: "claude-code" as const,

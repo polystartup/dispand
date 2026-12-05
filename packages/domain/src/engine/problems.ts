@@ -14,7 +14,7 @@ import type { CliHarness, StartParams } from "./harness.ts";
 type RunnerRow = typeof runners.$inferSelect;
 
 /** Why the runner would refuse this start (the protocol's `SessionStart`), in the owner's words; null if it wouldn't. */
-export function startProblem(harness: CliHarness, { runKey, ...start }: StartParams): string | null {
+export function startProblem(harness: CliHarness, { runKey, jobMemory: _memory, ...start }: StartParams): string | null {
   const parsed = SessionStart.safeParse({
     ...start,
     harness: harness.kind,

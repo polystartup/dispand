@@ -13,7 +13,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, untagged } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, recordingHub, untagged } from "../runners/test-support.ts";
 
 const SECRET = "Should the merger with the other firm go ahead?";
 const choice: QuestionPayload = {
@@ -268,14 +268,32 @@ test("a CLI session's runner gets an agent's answer with who gave it, a person's
   const s = await setup();
   const session = (await s.stepOf((await s.jobOf(s.clerk)).runId)).sessionId!;
   const sent: ServerToRunner[] = [];
-  const hub = { send: async (_runnerId: string, msg: ServerToRunner) => sent.push(msg) > 0 };
-  const cli = new CliHarnessAdapter(s.context.db, hub as never);
+  const cli = new CliHarnessAdapter(s.context.db, recordingHub(sent));
+  // Its session's start numbered first: answers follow it.
+  await s.context.db.update(stepRuns).set({ startInput: 1, inputsNumbered: 1 }).where(eq(stepRuns.sessionId, session));
+  const asked = async (runnerQuestionId: string) => {
+    const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, session));
+    const id = `q_${runnerQuestionId}`;
+    await s.context.db.insert(questions).values({
+      id,
+      runId: step!.runId,
+      stepRunId: step!.id,
+      sessionId: session,
+      runnerQuestionId,
+      placement: "notifications",
+      kind: "question",
+      status: "answered",
+      payload: choice,
+      answer: yes,
+    });
+    return { table: "questions" as const, id };
+  };
   const by = { type: "agent" as const, agentId: s.expert.id, runId: "run_1", name: "Answerer" };
-  await cli.answer(session, "rq_1", yes, by);
-  await cli.answer(session, "rq_2", yes);
+  await cli.answer(session, "rq_1", yes, by, await asked("rq_1"));
+  await cli.answer(session, "rq_2", yes, undefined, await asked("rq_2"));
   expect(sent).toEqual([
-    { type: "session.answer", sessionId: session, questionId: "rq_1", answer: attributed(yes, "Answerer") },
-    { type: "session.answer", sessionId: session, questionId: "rq_2", answer: yes },
+    { type: "session.answer", sessionId: session, n: 2, questionId: "rq_1", answer: attributed(yes, "Answerer") },
+    { type: "session.answer", sessionId: session, n: 3, questionId: "rq_2", answer: yes },
   ]);
 });
 

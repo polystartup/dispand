@@ -213,6 +213,10 @@ Update the app first (Run it, above), then each runner:
 The volume or the config directory keeps the pairing, so nothing is paired again. Give a runner the
 time to stop (it takes up to 10 s): killed, it loses the output it hadn't saved yet.
 
+Protocol 43 (a session's messages and answers count as delivered once the runner says it took
+them): every session running when its runner updates resumes once from its CLI session, carrying
+what it was sent since it started, as any runner restart does.
+
 The container runner's `latest` image and the app's are published separately from `main`, so one
 can be ahead for a while: run the image Settings names rather than `latest`. A runner still refused
 after an update logs which way: on 426 it is behind; on 400 it is usually ahead of the app, and

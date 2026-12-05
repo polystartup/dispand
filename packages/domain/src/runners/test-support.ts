@@ -265,12 +265,24 @@ export async function approveAs(db: Db, proposalId: string, userId: string) {
 
 /**
  * A hub that records what it writes, for tests of the CLI adapter without a runner: its runner is
- * online while `online` says so, on one connection that never ends.
+ * online while `online` says so, on one connection that never ends, where a numbered input
+ * (`sendInput`, protocol 43) is written once.
  */
 export function recordingHub(sent: ServerToRunner[], online = () => true): RunnerHub {
-  const hub: Pick<RunnerHub, "isOnline" | "send"> = {
+  // One connection that never ends: each session's highest number written on it.
+  const written = new Map<string, number>();
+  const hub: Pick<RunnerHub, "isOnline" | "send" | "sendInput" | "inputOnItsWay"> = {
     isOnline: () => online(),
     send: async (_runnerId, msg) => (online() ? (sent.push(msg), "conn_test") : false),
+    sendInput: async (_runnerId, msg) => {
+      if (!online()) return "offline";
+      const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+      if (msg.n <= (written.get(sessionId) ?? 0)) return "carried";
+      written.set(sessionId, msg.n);
+      sent.push(msg);
+      return "written";
+    },
+    inputOnItsWay: (_runnerId, sessionId, n) => online() && n <= (written.get(sessionId) ?? 0),
   };
   return hub as RunnerHub;
 }

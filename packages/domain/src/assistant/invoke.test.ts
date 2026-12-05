@@ -238,8 +238,10 @@ async function idleChat(kind: "codex" | "claude-code", sandboxed: boolean) {
   const runId = await s.engine.startJob(s.assistant.triggerId, s.context.ownerId);
   await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
-  await s.engine.onHarnessEvent(start.sessionId, { type: "cli-session", cliSessionId: "cli_1" }, { runnerId: s.runnerId, seq: 1 });
-  await s.engine.onHarnessEvent(start.sessionId, { type: "turn-end" }, { runnerId: s.runnerId, seq: 2 });
+  // The runner takes the start and says so before anything else (protocol 43).
+  await s.engine.onHarnessEvent(start.sessionId, { type: "received", n: 1 }, { runnerId: s.runnerId, seq: 1 });
+  await s.engine.onHarnessEvent(start.sessionId, { type: "cli-session", cliSessionId: "cli_1" }, { runnerId: s.runnerId, seq: 2 });
+  await s.engine.onHarnessEvent(start.sessionId, { type: "turn-end" }, { runnerId: s.runnerId, seq: 3 });
   await s.context.db.insert(tools).values({
     id: "tool_new",
     ownerId: s.context.ownerId,
@@ -283,7 +285,7 @@ test("a skill that brings tools is refused in a sandboxed Codex chat with a thre
 
 test("a sandboxed Codex chat that ended is refused too: continuing it resumes the same thread", async () => {
   const s = await idleChat("codex", true);
-  await s.engine.onHarnessEvent(s.start.sessionId, { type: "result", text: "Done" }, { runnerId: s.runnerId, seq: 3 });
+  await s.engine.onHarnessEvent(s.start.sessionId, { type: "result", text: "Done" }, { runnerId: s.runnerId, seq: 4 });
   await vi.waitFor(async () => expect((await s.context.db.select().from(runs).where(eq(runs.id, s.runId)))[0]?.status).toBe("succeeded"));
   await expect(call(router.runs.sendChat, { runId: s.runId, text: "/writer:writer go", skillId: s.withTool.id }, { context: s.context })).rejects.toMatchObject(
     { data: { key: "engine.skillCodexTools" } },

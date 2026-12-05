@@ -106,7 +106,9 @@
   `onHarnessEvent` only writes and returns; replays are dropped per step run by `event_seq`
   (the highest runner seq handled, raised in the same transaction as the event's effects), and
   only the session's own runner may report on it. Starts, answers and chat messages
-  carry `delivered_at` (`start_delivered_at`), set once the hub wrote them; a chat message also
+  carry `delivered_at` (`start_delivered_at`): for a runner's session, set by the runner's
+  receipt of the input's number (protocol 43, [acknowledged delivery](runner.md)); for a cloud
+  session, once the cloud runner took it. A chat message also
   keeps `written_at`, its first write, when a lost session's delivery is forgotten, so a chat that
   starts fresh elsewhere is told only the messages written before the agent's last answer began
   (`retell`) and is sent the others again. An answer or a chat
@@ -118,27 +120,26 @@
   stopped is free again. A session's deliveries go one after another in the order they were
   asked for (`inSession`), whatever each awaits before its write. On boot `recover()`
   continues active runs; on every runner `hello`, once caught up (a session that ended meanwhile
-  is closed by then), `reconcile` handles each open session on it: live → undelivered answers and
-  messages go now; lost after its start was written (or after any event of it: the start
-  arrived though its write wasn't recorded) → resumed from its CLI session id with a prompt
-  carrying every answer and chat message written since its start or last resume (no event proves
-  which of them it read, so it may get some twice; a write still under way then gives its row
-  back; pending questions become `orphaned`: their
-  answer goes as a message); start never written → sent once. A session of a run that has ended
+  is closed by then), `reconcile` handles each open session on it. A runner's session (protocol
+  43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
+  it hasn't taken goes now, in number order; absent with its start received → resumed from its CLI
+  session id, under a new number, with a prompt carrying again what the lost session's start
+  carried and every input numbered after it (the CLI may have read some of them, so it may get
+  them twice; pending questions become `orphaned`: their answer goes as a message); absent with its
+  start never received → that start goes again under its number. A cloud session keeps the
+  rules below: lost after its start was written → resumed; start never written → sent once. A session of a run that has ended
   goes on only while live with its turn under way (its permissions narrowed, what it missed sent),
   and its step closes otherwise (see Harness slots). It decides on each step once no
   start of it is under way (it waits for one that is), under its own claim of the session's start
-  (`claimSettled`). Each start records the runner connection it was written on
+  (`claimSettled`). Each start records the connection it was written on
   (`start_connection`, from `RunnerHub.send`; the cloud runner's own for a cloud session), and the
-  hub reconciles each connection once, as it turns ready: a session missing from that report whose
-  start was written on that very connection came after the report and is left alone; one written
-  on an earlier connection, or on none known (before this was recorded), was lost. No clock is
-  compared. Every start is claimed in the process first
+  hub reconciles each connection once, as it turns ready: for a cloud session, one missing from
+  that report whose start was written on that very connection came after the report and is left
+  alone; one written on an earlier connection was lost. No clock is compared. Every start is claimed in the process first
   (`claimStart`), then reads its step again: one decided on a row read before another start of
   it was written sends nothing. Answers and chat messages asked
   for during a reconcile, or while the runner's "session is not running" error resumes the
-  session, wait in their turn and go after it, against the rows it left; "already running" counts as a
-  delivered start. A completed step's
+  session, wait in their turn and go after it, against the rows it left. A completed step's
   pending questions expire, and a resumed session's new question expires the orphaned ones.
   Events for closed steps are ignored. `runs.stream` is an oRPC event iterator: a snapshot,
   then every changed row. Every stream (`runs.stream`, `questions.stream`) sends an SSE comment

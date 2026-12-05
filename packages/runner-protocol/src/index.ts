@@ -19,6 +19,7 @@ export {
   GRANT_ENDED,
   HarnessEvent,
   HoldReason,
+  InputNumber,
   MAX_USAGE_MODEL,
   MAX_USAGE_TOKENS,
   ModelUsage,
@@ -57,6 +58,7 @@ export {
   SessionToolPermissions,
 } from "./messages.ts";
 
+export { INPUT_GAP, ReceivedInputs, type Taken } from "./inputs.ts";
 export { Grant, MAX_GRANT_TTL_MS, SubscriptionHarness, SubscriptionStatus } from "./subscriptions.ts";
 export { PluginHarness, PluginName, PluginSource, PluginOperation, PluginReport, nativeSourceKey, workspacePluginContent } from "./plugins.ts";
 export { JOB_FILES_PATH, RUNNER_ATTACHMENTS_PATH, MAX_FILE_BYTES, MAX_RESULT_BODY_BYTES, MAX_RESULT_FILES, resultRefusal } from "./files.ts";

@@ -28,7 +28,7 @@ const hello = (): Omit<Extract<RunnerToServer, { type: "hello" }>, "lastSeq"> =>
   runnerVersion: "0.1.0",
   clis: { claude: "2.1.0" },
   tools: [],
-  liveSessions: [],
+  sessions: [],
 });
 const text = (delta: string): HarnessEvent => ({ type: "text", delta });
 /** Fixes the reconnect jitter: each wait is `value` times the most it may be. */
@@ -852,7 +852,7 @@ test("a connection that gets nothing back for a ping is ended, and the runner co
 test("a frame still arriving keeps its connection: one slower than the pings gets through whole", async () => {
   // It answers no ping and writes one message by hand, a piece every 20 ms over about 5 pings, as
   // a slow downlink carries a big frame with the pong waiting behind it.
-  const message: ServerToRunner = { type: "session.send", sessionId: "ses_1", text: "x".repeat(20_000) };
+  const message: ServerToRunner = { type: "session.send", sessionId: "ses_1", n: 2, text: "x".repeat(20_000) };
   const wss = new WebSocketServer({ noServer: true, autoPong: false });
   const http = createServer();
   let connections = 0;

@@ -156,6 +156,7 @@ test("run reports installed CLIs and launches a Codex installed after startup on
     ws!.send(
       JSON.stringify({
         type: "session.start",
+        n: 1,
         start: {
           sessionId: "s1",
           harness: "codex",
@@ -186,6 +187,7 @@ test("run reports installed CLIs and launches a Codex installed after startup on
     ws!.send(
       JSON.stringify({
         type: "session.start",
+        n: 1,
         start: {
           sessionId: "s2",
           harness: "codex",

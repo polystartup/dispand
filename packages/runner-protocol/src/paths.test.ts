@@ -84,13 +84,19 @@ test("a crafted target path naming a control file, or outside the attachments fo
   ]) {
     expect(isAttachmentPath(p), p).toBe(false);
     expect(
-      () => parseServerMessage(JSON.stringify({ type: "session.send", sessionId: "ses_1", text: "hi", files: [{ attachmentId: "att_1", path: p }] })),
+      () => parseServerMessage(JSON.stringify({ type: "session.send", sessionId: "ses_1", n: 2, text: "hi", files: [{ attachmentId: "att_1", path: p }] })),
       p,
     ).toThrow();
   }
   expect(
     parseServerMessage(
-      JSON.stringify({ type: "session.send", sessionId: "ses_1", text: "hi", files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.md" }] }),
+      JSON.stringify({
+        type: "session.send",
+        sessionId: "ses_1",
+        n: 2,
+        text: "hi",
+        files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.md" }],
+      }),
     ),
   ).toMatchObject({ files: [{ path: ".dispand/attachments/att_1/file.md" }] });
 });

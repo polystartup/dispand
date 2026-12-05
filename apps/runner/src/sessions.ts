@@ -6,6 +6,7 @@ import {
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
   MAX_LIVE_SESSIONS,
+  ReceivedInputs,
   type ServerToRunner,
   SESSION_ALREADY_RUNNING,
   SESSION_NOT_RUNNING,
@@ -44,6 +45,26 @@ import { type CredentialSource, type GrantChecks, GrantRelay, SUBSCRIPTION_PROVI
 
 type Emit = (sessionId: string, event: HarnessEvent) => void;
 
+/** What `Sessions` handles of Dispand's messages: a session's. */
+type SessionMessage = Exclude<
+  ServerToRunner,
+  {
+    type:
+      | "ack"
+      | "clis.request"
+      | "tool.discover"
+      | "tool.call"
+      | "plugin.request"
+      | "models.request"
+      | "commands.request"
+      | "subscription.enrolled"
+      | "grant.checked"
+      | "grant.end";
+  }
+>;
+/** A message whose number, if it has one, was taken already (`Sessions.receive`). */
+type Unnumbered<T> = T extends { n: number } ? Omit<T, "n"> : T;
+
 export type SessionsOptions = {
   /** The container supervisor's sandbox: each session's CLI runs in a worker of its own. Without it, on this machine. */
   sandbox?: Sandbox;
@@ -57,6 +78,8 @@ export type SessionsOptions = {
   resumeMap: string;
   /** False while Dispand can't take more events (the connection's backlog is full): no session starts. */
   accepting?: () => boolean;
+  /** An input came past the next number a session lacks (a gap, `ReceivedInputs`): the connection is closed, so its catch-up resends them in order. */
+  onGap?: () => void;
   /** The `claude` version last detected (undefined if none): older than `MIN_CLAUDE` starts nothing. */
   claudeVersion: string | undefined;
   /**
@@ -171,6 +194,8 @@ export class Sessions {
   private readonly ending = new Set<Promise<unknown>>();
   /** Sessions between their start message and their launch: they count against the limit too. */
   private readonly starting = new Map<string, SessionStart>();
+  /** The input numbers each session starting or live took (protocol 43): `hello` lists them. */
+  private readonly inputs = new ReceivedInputs();
   private stopMessage = "";
   /** Each grant's relay and session, until that session has ended. */
   private readonly grants = new Map<string, { relay: GrantRelay; sessionId: string; runKey: string; worker?: Worker; retire: () => void }>();
@@ -193,9 +218,10 @@ export class Sessions {
   /** Sessions already told "not running" on this connection, so a stream of messages is one event. */
   private readonly toldNotRunning = new Set<string>();
 
-  /** A new connection to Dispand: "not running" may be said once more per session. */
-  connected(): void {
+  /** A new connection to Dispand: "not running" may be said once more per session. Returns what its `hello` lists (`listed`). */
+  connected(): { id: string; received: number }[] {
     this.toldNotRunning.clear();
+    return this.listed();
   }
 
   private notRunning(sessionId: string) {
@@ -234,8 +260,14 @@ export class Sessions {
     void held.worker?.remove().catch(() => undefined);
   }
 
+  /** The live sessions. */
   ids(): string[] {
     return [...this.live.keys()];
+  }
+
+  /** Every session starting or live, with the highest input number it took: what `hello` lists. */
+  listed(): { id: string; received: number }[] {
+    return this.inputs.listed();
   }
 
   /** For a runner that is stopping: no session starts, every live CLI is aborted silently; settles once they have exited. */
@@ -264,27 +296,31 @@ export class Sessions {
   private readonly queues = new Map<string, Promise<void>>();
 
   /**
-   * Handles a server message after the earlier ones for the same session; messages for other
-   * sessions don't wait for it. Settles once this one is handled.
+   * A session's message from Dispand (protocol 43): a numbered input (`n`) is taken once, in order,
+   * and said so (`received`) before anything it causes; a copy is dropped, and a gap closes the
+   * connection (`ReceivedInputs`). Then it is handled as `handle` says.
    */
-  handle(
-    msg: Exclude<
-      ServerToRunner,
-      {
-        type:
-          | "ack"
-          | "clis.request"
-          | "tool.discover"
-          | "tool.call"
-          | "plugin.request"
-          | "models.request"
-          | "commands.request"
-          | "subscription.enrolled"
-          | "grant.checked"
-          | "grant.end";
+  receive(msg: SessionMessage): Promise<void> {
+    if ("n" in msg) {
+      const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+      const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");
+      if (taken === "duplicate") return Promise.resolve();
+      if (taken === "gap") {
+        console.error(`dispand-runner: input ${msg.n} of session ${sessionId} came out of order, reconnecting`);
+        this.options.onGap?.();
+        return Promise.resolve();
       }
-    >,
-  ): Promise<void> {
+      // Not held: not taken, and told "not running" (`dispatch`).
+      if (taken === "take") this.emit(sessionId, { type: "received", n: msg.n });
+    }
+    return this.handle(msg);
+  }
+
+  /**
+   * Handles a server message after the earlier ones for the same session; messages for other
+   * sessions don't wait for it. Settles once this one is handled. Its number, if any, was taken (`receive`).
+   */
+  handle(msg: Unnumbered<SessionMessage>): Promise<void> {
     if (msg.type === "session.permissions") {
       const preparing = this.starting.get(msg.sessionId);
       if (preparing) {
@@ -331,28 +367,16 @@ export class Sessions {
     return session.commands();
   }
 
-  private async dispatch(
-    msg: Exclude<
-      ServerToRunner,
-      {
-        type:
-          | "ack"
-          | "clis.request"
-          | "tool.discover"
-          | "tool.call"
-          | "plugin.request"
-          | "models.request"
-          | "commands.request"
-          | "subscription.enrolled"
-          | "grant.checked"
-          | "grant.end";
-      }
-    >,
-  ): Promise<void> {
+  private async dispatch(msg: Unnumbered<SessionMessage>): Promise<void> {
     if (msg.type === "session.start") {
-      const started = this.start(msg.start);
+      const attempt = { live: false };
+      const started = this.start(msg.start, attempt);
       this.inFlight.add(started);
-      return started.finally(() => this.inFlight.delete(started));
+      return started.finally(() => {
+        this.inFlight.delete(started);
+        // A start that never went live (refused, failed, cancelled) holds the session no more.
+        if (!attempt.live) this.inputs.end(msg.start.sessionId);
+      });
     }
     const session = this.live.get(msg.sessionId);
     if (msg.type === "session.interrupt" && msg.turnId !== undefined && msg.requestId !== undefined) {
@@ -398,7 +422,8 @@ export class Sessions {
     } else await session.interrupt();
   }
 
-  private async start(start: SessionStart) {
+  /** `attempt.live`: set once the session is live, which then holds what it took until it ends. */
+  private async start(start: SessionStart, attempt: { live: boolean }) {
     let recorded = false;
     /** How the launched session ended, for its log line: its last result or error, never their words. */
     let outcome = "exited";
@@ -717,6 +742,7 @@ export class Sessions {
       const steer = session.steer?.bind(session);
       if (steer) session.steer = (turnId, text) => steer(turnId, resolve(text));
       this.live.set(start.sessionId, session);
+      attempt.live = true;
       // Its tools narrow with the session: servers by URL stay, the others only while still granted.
       if (sessionTools) {
         const tools = sessionTools;
@@ -747,6 +773,7 @@ export class Sessions {
         .catch(() => undefined)
         .finally(() => {
           this.live.delete(start.sessionId);
+          this.inputs.end(start.sessionId);
           this.bridges.delete(start.sessionId);
           this.folders.delete(start.sessionId);
           this.staged.delete(start.sessionId);

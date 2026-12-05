@@ -1,45 +1,48 @@
 // Test support: a runner on a real WebSocket to the test context's hub, scripted by its test. The
-// hub and the engine are real; the runner records the session frames it takes, can cut its
-// connection when a frame of a chosen type comes (before reading it), and runs a script's CLI.
+// hub and the engine are real; the runner takes a session's numbered inputs by the runner's own rule
+// (`ReceivedInputs`, protocol 43), can cut its connection when a frame of a chosen type comes (before
+// reading it, or before its receipt goes), hold its receipts, and run a script's CLI.
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { call } from "@orpc/server";
-import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
+import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, ReceivedInputs, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
-import { questions, stepRuns } from "../db/schema.ts";
+import { agentConsults, agents, questions, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { pair } from "./pairing.ts";
 import { launchedStep, ownerContext, pendingQuestion } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
 
-/** A frame that goes to a session: its start, a chat message, an answer. */
-export type SessionFrame = Extract<ServerToRunner, { type: "session.start" | "session.send" | "session.answer" }>;
+export type Numbered = Extract<ServerToRunner, { n: number }>;
 
 /** What crosses a socket and the database takes longer on PostgreSQL than the default wait. */
 export const waitFor = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 15_000 });
 
-/** What every connection of one test's runner shares: its event seqs (which keep growing), and the session frames it took. */
-type Machine = { seq: number; took: SessionFrame[] };
+/** What every runner connection of one test shares: its event seqs (which keep growing), every numbered frame it got, and what each session took. */
+type Machine = { seq: number; seen: Numbered[]; took: Numbered[] };
 
 /** One connection of the scripted runner. */
 export class ScriptedRunner {
   readonly ws: WebSocket;
-  /** Set to cut the connection when a session frame of this type comes, before the runner reads it. */
-  cut: { type: SessionFrame["type"] } | undefined;
+  readonly inputs = new ReceivedInputs();
+  /** Set to cut the connection at the next numbered frame of this type: `before` it is read, or `receipt` once taken, before its receipt goes. */
+  cut: { type: Numbered["type"]; at: "before" | "receipt" } | undefined;
   /** Set once its `cut` ended the connection. */
   wasCut = false;
-  /** Called with each session frame taken: a script's CLI. */
-  onTaken: ((msg: SessionFrame) => void) | undefined;
+  /** While set, receipts wait (`release`): taken, said later. */
+  holding = false;
+  private readonly held: (() => void)[] = [];
   readonly closed: Promise<void>;
 
   constructor(
     url: string,
     token: string,
     private readonly machine: Machine,
-    liveSessions: string[],
+    held: { id: string; received: number }[],
   ) {
+    for (const { id, received } of held) this.inputs.take(id, received, true);
     this.ws = new WebSocket(url, { headers: { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION) } });
     onTestFinished(() => this.ws.terminate());
     // A refused upgrade fails the test's wait for the runner online, not the process.
@@ -51,21 +54,42 @@ export class ScriptedRunner {
         runnerVersion: "0.0.0-test",
         clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true } },
         tools: [],
-        liveSessions,
+        sessions: this.inputs.listed(),
         lastSeq: 0,
       }),
     );
     this.ws.on("message", (data) => {
       // ws hands a message, text or binary, as one Buffer.
       const msg = parseServerMessage((data as Buffer).toString());
-      if (msg.type !== "session.start" && msg.type !== "session.send" && msg.type !== "session.answer") return;
-      if (this.cut?.type === msg.type) {
-        this.wasCut = true;
-        return this.ws.terminate();
-      }
+      if (!("n" in msg)) return;
+      this.machine.seen.push(msg);
+      if (this.cut?.type === msg.type && this.cut.at === "before") return this.terminate();
+      const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+      const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");
+      if (taken === "gap") return this.ws.close(4003, "input gap");
+      if (taken !== "take") return;
       this.machine.took.push(msg);
+      if (this.cut?.type === msg.type) return this.terminate();
+      const receipt = () => this.emit(sessionId, { type: "received", n: msg.n });
+      if (this.holding) this.held.push(receipt);
+      else receipt();
       this.onTaken?.(msg);
     });
+  }
+
+  /** Called with each input taken, once receipted (or held): a script's CLI. */
+  onTaken: ((msg: Numbered) => void) | undefined;
+
+  /** Its cut: the connection ends, no close handshake. */
+  private terminate() {
+    this.wasCut = true;
+    this.ws.terminate();
+  }
+
+  /** Says the receipts held so far, in order. */
+  release() {
+    this.holding = false;
+    for (const receipt of this.held.splice(0)) receipt();
   }
 
   emit(sessionId: string, event: HarnessEvent) {
@@ -77,8 +101,11 @@ export class ScriptedRunner {
   }
 }
 
-/** A Job on a Claude Code harness of a paired runner, its session started and taken; the scripted runner connected. */
-export async function startedJob() {
+/**
+ * A Job on a harness of a paired runner (Claude Code, or a Codex chat), its session started and taken;
+ * the runner script connected. Its agent may consult another (`expert`), listed when the Job starts.
+ */
+export async function startedJob({ kind = "claude-code", chat = false }: { kind?: "claude-code" | "codex"; chat?: boolean } = {}) {
   const context = await ownerContext();
   const server = createServer((_req, res) => res.end("ok"));
   server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => context.hub));
@@ -87,14 +114,17 @@ export async function startedJob() {
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/runner/ws`;
   const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
   const { runnerId, token } = await pair(context.db, pairingCode);
-  const machine: Machine = { seq: 0, took: [] };
+  const machine: Machine = { seq: 0, seen: [], took: [] };
   let runner = new ScriptedRunner(url, token, machine, []);
   await waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
-  const harness = await call(router.harnesses.create, { name: "CLI", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const harness = await call(router.harnesses.create, { name: "CLI", runnerId, kind, permissionMode: "default" }, { context });
   const agent = await call(router.agents.create, { name: "Agent", harnessId: harness.id, systemPrompt: "" }, { context });
+  const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "" }, { context });
+  await context.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, agent.id));
+  await context.db.insert(agentConsults).values({ agentId: agent.id, consultedId: expert.id });
   const trigger = await call(
     router.triggers.create,
-    { name: "Go", agentId: agent.id, instructions: "Do it", config: { kind: "manual", placement: "button" } },
+    { name: "Go", agentId: agent.id, instructions: "Do it", config: { kind: "manual", placement: chat ? "chat" : "button" } },
     { context },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
@@ -105,14 +135,14 @@ export async function startedJob() {
   await waitFor(async () => expect((await row()).startDeliveredAt).not.toBeNull());
   runner.emit(sessionId, { type: "cli-session", cliSessionId: "cli-1" });
   /**
-   * A new connection of the runner, reporting `liveSessions`; the last one is cut first if still open.
+   * A new connection of the runner, holding what `held` says; the last one is cut first if still open.
    * `setUp` scripts it before it says hello: its catch-up may send at once.
    */
-  const reconnect = async (liveSessions: string[], setUp?: (runner: ScriptedRunner) => void) => {
+  const reconnect = async (held: { id: string; received: number }[], setUp?: (runner: ScriptedRunner) => void) => {
     runner.ws.terminate();
     await runner.closed;
     await waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(false));
-    const next = new ScriptedRunner(url, token, machine, liveSessions);
+    const next = new ScriptedRunner(url, token, machine, held);
     runner = next;
     setUp?.(next);
     // Online, or ended by its own cut (its catch-up may have sent what the cut waits for): nothing else counts.
@@ -132,5 +162,27 @@ export async function startedJob() {
     return q.id;
   };
   const question = async (id: string) => (await context.db.select().from(questions).where(eq(questions.id, id)))[0]!;
-  return { context, machine, runId, runnerId, sessionId, stepId: step.id, row, reconnect, allow, question, runner: () => runner };
+  /** A consult of `expert` the session asked, answered: recorded as its Job's answer would be, then sent (`Engine.deliver`, as its place's holder). */
+  const consulted = async () => {
+    const id = `q_consult_${++asked}`;
+    await context.db.insert(questions).values({
+      id,
+      runId,
+      stepRunId: step.id,
+      sessionId,
+      runnerQuestionId: `rq-${asked}`,
+      placement: "notifications",
+      kind: "consult",
+      status: "answered",
+      payload: { kind: "consult", agentId: expert.id, question: "Go ahead?" },
+      answer: { kind: "consult", outcome: "answered", text: "Yes, go ahead." },
+      answeredAt: new Date(),
+      answeredBy: { type: "agent", agentId: expert.id, runId: "run_expert", name: "Expert" },
+    });
+    await context.engine.deliver(step.id);
+    return id;
+  };
+  /** The consult right is taken back. */
+  const revoke = () => context.db.delete(agentConsults).where(eq(agentConsults.agentId, agent.id));
+  return { context, machine, runId, runnerId, sessionId, stepId: step.id, row, reconnect, allow, question, consulted, revoke, runner: () => runner };
 }

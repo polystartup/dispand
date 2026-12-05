@@ -56,6 +56,7 @@ const cases: Record<HarnessEvent["type"], unknown> = {
   "interrupt-result": { type: "interrupt-result", turnId: "turn_1", requestId: "req_1", outcome: "requested" },
   "steer-result": { type: "steer-result", turnId: bad(300), requestId: bad(300), outcome: "steered" },
   "session-ended": { type: "session-ended" },
+  received: { type: "received", n: 7 },
   "outputs-accepted": { type: "outputs-accepted", values: { summary: huge } },
   result: { type: "result", text: huge },
   error: { type: "error", message: huge },

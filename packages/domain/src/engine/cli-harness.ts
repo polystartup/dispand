@@ -11,11 +11,11 @@ import {
   type SessionFile,
   type SessionStart,
 } from "@dispand/runner-protocol";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
-import { agents, plugins, runs, stepRuns, type MessageFile } from "../db/schema.ts";
+import { agents, messages, plugins, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { usedOnRunner } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling } from "./tooling.ts";
@@ -24,7 +24,7 @@ import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
 import { logError } from "../log.ts";
-import type { RunnerHub } from "../runners/hub.ts";
+import type { NumberedInput, RunnerHub } from "../runners/hub.ts";
 import { Engine } from "./engine.ts";
 import { attributed } from "./answers.ts";
 import { CloudRunner, combineToolCallers, noTools, type ToolCaller } from "../cloud/runner.ts";
@@ -34,7 +34,7 @@ import type { SecretBox } from "../secrets.ts";
 import { connectorToolExecutor, InstalledTools } from "../tools/executor.ts";
 import { discoverUnlisted } from "../tools/store.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
-import { type AgentAnswerer, type CliHarness, type HarnessAdapter, type InterruptOutcome, type StartParams } from "./harness.ts";
+import { type AgentAnswerer, type CliHarness, type HarnessAdapter, type InputRow, type InterruptOutcome, type Renumber, type StartParams } from "./harness.ts";
 import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
@@ -59,8 +59,16 @@ export function chatFiles(text: string, files: MessageFile[]): { text: string; f
 const MAX_FRAME_BYTES = 1024 * 1024;
 const FRAME_MARGIN_BYTES = 32 * 1024;
 
-/** CLI harnesses: sessions run on a runner, reached through the hub. */
+/**
+ * CLI harnesses: sessions run on a runner, reached through the hub. A session's start, chat messages
+ * and answers are numbered here (protocol 43): each at its first write, in the order written, and
+ * written one at a time per session (its turn), so the wire carries them in number order. A number
+ * stays its row's while it isn't received: a write asked for again goes under it. The session's
+ * receipt (`received`, `Engine.apply`) is what marks them delivered.
+ */
 export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
+  /** Per session, its numbered write under way: the next one is numbered and written once it settles. */
+  private readonly turns = new Map<string, Promise<unknown>>();
   private readonly interrupts = new Map<string, { runnerId: string; sessionId: string; turnId: string; finish: (outcome: InterruptOutcome) => void }>();
   constructor(
     private readonly db: Db,
@@ -128,7 +136,106 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     };
   }
 
-  async start(harness: CliHarness, params: StartParams, grant?: Grant): Promise<string | false> {
+  /**
+   * Runs `work` once the session's numbered writes asked for before it have settled. Taken as it is
+   * asked for, before any read: a resume's start asked for before a message is written before it.
+   */
+  private inTurn<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+    const turn = (this.turns.get(sessionId) ?? Promise.resolve()).then(work);
+    const settled = turn.catch(() => undefined);
+    this.turns.set(sessionId, settled);
+    void settled.then(() => {
+      if (this.turns.get(sessionId) === settled) this.turns.delete(sessionId);
+    });
+    return turn;
+  }
+
+  /**
+   * The number the session's start goes under: its current one while it was never received, unless
+   * `renumber` asks for a new one. A new one retires, in its transaction, every input of the session
+   * that was never received (none goes again under its number: a resume carries it, or it is owed
+   * again), then `renumber` records what the start carries. Null when the step has no such session,
+   * or when a start that isn't renumbered was received.
+   */
+  private numberStart(sessionId: string, renumber?: Renumber): Promise<number | null> {
+    return this.db.transaction(async (tx) => {
+      const [step] = await tx
+        .select({ id: stepRuns.id, numbered: stepRuns.inputsNumbered, start: stepRuns.startInput, received: stepRuns.startDeliveredAt })
+        .from(stepRuns)
+        .where(eq(stepRuns.sessionId, sessionId))
+        .for("update");
+      if (!step) return null;
+      // Received since its sender read it (a retry of it): nothing goes again.
+      if (!renumber && step.start !== null) return step.received ? null : step.start;
+      const n = step.numbered + 1;
+      const numbered = <T extends typeof messages | typeof questions>(table: T) =>
+        and(isNull(table.deliveredAt), or(isNotNull(table.input), isNotNull(table.carriedIn)));
+      await tx
+        .update(messages)
+        .set({ input: null, carriedIn: null })
+        .where(and(eq(messages.stepRunId, step.id), numbered(messages)));
+      await tx
+        .update(questions)
+        .set({ input: null, carriedIn: null })
+        .where(and(eq(questions.sessionId, sessionId), numbered(questions)));
+      await tx.update(stepRuns).set({ inputsNumbered: n, startInput: n, startDeliveredAt: null, carryFrom: null }).where(eq(stepRuns.id, step.id));
+      await renumber?.(tx, n);
+      return n;
+    });
+  }
+
+  /**
+   * The number a chat message or an answer goes under: its own once given, else the session's next.
+   * Null when the session's start has none yet (the input goes after its start), or the row isn't the session's.
+   */
+  private numberInput(sessionId: string, input: InputRow): Promise<number | null> {
+    const table = input.table === "messages" ? messages : questions;
+    return this.db.transaction(async (tx) => {
+      // Locked: a session reopened meanwhile (new session, counters reset) waits, or is found gone.
+      const [step] = await tx.select({ id: stepRuns.id, start: stepRuns.startInput }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
+      if (!step || step.start === null) return null;
+      const own = table === messages ? eq(messages.stepRunId, step.id) : eq(questions.sessionId, sessionId);
+      const [row] = await tx
+        .select({ input: table.input, carriedIn: table.carriedIn })
+        .from(table)
+        .where(and(eq(table.id, input.id), own));
+      // In a resume's prompt: it goes with that start, never as itself too.
+      if (!row || row.carriedIn !== null) return null;
+      if (row.input !== null) return row.input;
+      const [given] = await tx
+        .update(stepRuns)
+        .set({ inputsNumbered: sql`${stepRuns.inputsNumbered} + 1` })
+        .where(eq(stepRuns.id, step.id))
+        .returning({ n: stepRuns.inputsNumbered });
+      // By its table's name: what writes runs, triggers or fires is read off the code (`trigger-locks.test.ts`).
+      if (input.table === "messages") await tx.update(messages).set({ input: given!.n }).where(eq(messages.id, input.id));
+      else await tx.update(questions).set({ input: given!.n }).where(eq(questions.id, input.id));
+      return given!.n;
+    });
+  }
+
+  /** Writes a numbered chat message or answer, under its session's turn: true once it is on the runner's connection. */
+  private numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
+    return this.inTurn(sessionId, async () => {
+      const runnerId = await this.runnerOf(sessionId);
+      // Numbered at its first send: nothing is, while its runner is away. Every engine path names the row.
+      if (!input || !this.hub.isOnline(runnerId)) return false;
+      const n = await this.numberInput(sessionId, input);
+      if (!n) return false;
+      const written = await this.hub.sendInput(runnerId, frame(n));
+      return written === "written" || written === "carried";
+    });
+  }
+
+  async onItsWay(sessionId: string, n: number): Promise<boolean> {
+    return this.hub.inputOnItsWay(await this.runnerOf(sessionId), sessionId, n);
+  }
+
+  start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean> {
+    return this.inTurn(params.sessionId, () => this.startInTurn(harness, params, grant, renumber));
+  }
+
+  private async startInTurn(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean> {
     const { runKey, jobMemory, ...start } = params;
     const jobToken = await this.jobToken(params.sessionId);
     const [stored] = jobToken
@@ -153,8 +260,9 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     // What this start names, kept on the step for the run view: ids and names only.
     const ids = (tooling.nativePlugins ?? []).map((p) => p.pluginId);
     const named = ids.length ? await this.db.select({ pluginId: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
-    const msg: ServerToRunner = {
+    const msg: NumberedInput = {
       type: "session.start",
+      n: 0,
       start: {
         ...start,
         harness: harness.kind,
@@ -172,16 +280,21 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       const memory = jobMemoryFiles(jobMemory, MAX_FRAME_BYTES - Buffer.byteLength(JSON.stringify(msg)) - FRAME_MARGIN_BYTES);
       if (memory.length) msg.start.memory = memory;
     }
-    // The connection it went on (`reconcile` tells a start the runner's report predates from one it lost).
-    const connection = await this.hub.send(harness.runnerId, msg);
-    // Only a start the runner took: a failed one leaves the last delivered list.
-    if (connection)
+    // Numbered once built, right before it goes (none while its runner is away): a start that failed before has no number.
+    if (!this.hub.isOnline(harness.runnerId)) return false;
+    const n = await this.numberStart(params.sessionId, renumber);
+    if (n === null) return false;
+    msg.n = n;
+    const written = await this.hub.sendInput(harness.runnerId, msg);
+    const sent = written === "written" || written === "carried";
+    // Only a start the runner got: a failed one leaves the last delivered list.
+    if (sent)
       await this.db
         .update(stepRuns)
         .set({ nativePlugins: named.sort((a, b) => a.name.localeCompare(b.name)) })
         .where(eq(stepRuns.sessionId, params.sessionId))
         .catch((err: unknown) => logError("step native plugins not saved", err));
-    return connection;
+    return sent;
   }
 
   async narrowPermissions(sessionId: string, db: Db = this.db): Promise<boolean> {
@@ -196,17 +309,23 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     });
   }
 
-  async send(sessionId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
-    return this.deliver(await this.runnerOf(sessionId), { type: "session.send", sessionId, ...chatFiles(text, files) });
+  send(sessionId: string, text: string, files: MessageFile[] = [], input?: InputRow): Promise<boolean> {
+    return this.numbered(sessionId, input, (n) => ({ type: "session.send", sessionId, n, ...chatFiles(text, files) }));
   }
 
-  async steer(sessionId: string, turnId: string, requestId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
-    return this.deliver(await this.runnerOf(sessionId), { type: "session.send", sessionId, ...chatFiles(text, files), steer: { turnId, requestId } });
+  steer(sessionId: string, turnId: string, requestId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
+    return this.numbered(sessionId, { table: "messages", id: requestId }, (n) => ({
+      type: "session.send",
+      sessionId,
+      n,
+      ...chatFiles(text, files),
+      steer: { turnId, requestId },
+    }));
   }
 
-  async answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer): Promise<boolean> {
+  answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow): Promise<boolean> {
     // The protocol's answer has no answerer: an agent's says it in its own words.
-    return this.deliver(await this.runnerOf(sessionId), { type: "session.answer", sessionId, questionId, answer: by ? attributed(answer, by.name) : answer });
+    return this.numbered(sessionId, input, (n) => ({ type: "session.answer", sessionId, n, questionId, answer: by ? attributed(answer, by.name) : answer }));
   }
 
   stop(sessionId: string, runnerId: string): Promise<boolean> {
@@ -243,7 +362,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     if (pending?.runnerId === runnerId && pending.sessionId === sessionId && pending.turnId === event.turnId) pending.finish(event.outcome);
   }
 
-  private async deliver(runnerId: string, msg: ServerToRunner): Promise<boolean> {
+  private async deliver(runnerId: string, msg: Exclude<ServerToRunner, { n: number }>): Promise<boolean> {
     return !!(await this.hub.send(runnerId, msg));
   }
 
@@ -310,8 +429,8 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     cli.acknowledge(runnerId, sessionId, event);
     return engine.onHarnessEvent(sessionId, event, { runnerId, seq });
   });
-  hub.onCaughtUp(async (runnerId, liveSessions, connection) => {
-    await engine.reconcile(runnerId, liveSessions, connection);
+  hub.onCaughtUp(async (runnerId, sessions, connection) => {
+    await engine.reconcile(runnerId, sessions, connection);
     // Not awaited: its replies come through this connection's receive loop, which waits on this handler.
     void discoverUnlisted(db, hub, engine, runnerId).catch((err: unknown) => logError("runner tools not listed on connect", err, { runnerId }));
   });

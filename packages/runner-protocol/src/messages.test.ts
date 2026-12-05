@@ -17,6 +17,59 @@ import {
 } from "./index.ts";
 import { PROTOCOL_DIGEST } from "./messages.ts";
 
+/**
+ * Each server message by what it needs from the connection (protocol 43): every new one must be put here.
+ * - numbered: a session's start, chat message or answer, which must reach it once; it carries `n` and
+ *   the runner receipts it (`inputs.ts`);
+ * - idempotent: built from rows and sent again as often as needed (a hold is sent again by each reconcile);
+ * - request: a call whose caller waits for the reply, and fails when the connection drops;
+ * - reply: the hub's answer to something the runner sent, which the runner repeats or asks again;
+ * - enrollment: a one-time challenge's confirmation, which a person starts over when it is lost.
+ */
+const KINDS = {
+  "session.start": "numbered",
+  "session.send": "numbered",
+  "session.answer": "numbered",
+  "session.permissions": "idempotent",
+  "session.stop": "idempotent",
+  "grant.end": "idempotent",
+  "session.interrupt": "request",
+  "clis.request": "request",
+  "commands.request": "request",
+  "models.request": "request",
+  "plugin.request": "request",
+  "tool.discover": "request",
+  "tool.call": "request",
+  ack: "reply",
+  "grant.checked": "reply",
+  "subscription.enrolled": "enrollment",
+} as const satisfies Record<ServerToRunner["type"], string>;
+
+test("every server message is classified, and only a session's start, chat messages and answers are numbered", () => {
+  const types = ServerToRunner.options.map((o) => o.shape.type.value).sort();
+  expect(Object.keys(KINDS).sort()).toEqual(types);
+  const numbered = ServerToRunner.options.filter((o) => "n" in o.shape).map((o) => o.shape.type.value);
+  expect(numbered.sort()).toEqual(
+    Object.entries(KINDS)
+      .flatMap(([type, kind]) => (kind === "numbered" ? [type] : []))
+      .sort(),
+  );
+});
+
+test("a start with a field the runner doesn't know is refused, never started without it", () => {
+  expect(() => parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, later: true } }))).toThrow(ProtocolError);
+  expect(() => parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...codexStart, later: true } }))).toThrow(ProtocolError);
+  expect(parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start }))).toMatchObject({ n: 1 });
+});
+
+test("a numbered input has its number, from 1", () => {
+  for (const n of [undefined, 0, -1, 1.5])
+    expect(() => parseServerMessage(JSON.stringify({ type: "session.send", sessionId: "ses_1", n, text: "hi" }))).toThrow(ProtocolError);
+  expect(parseRunnerMessage(JSON.stringify({ type: "event", seq: 1, sessionId: "ses_1", event: { type: "received", n: 3 } }))).toMatchObject({
+    event: { type: "received", n: 3 },
+  });
+});
+
 test("targeted interrupts require a request id and turn id together", () => {
   for (const target of [{ turnId: "turn_1" }, { requestId: "request_1" }]) {
     expect(ServerToRunner.safeParse({ type: "session.interrupt", sessionId: "ses_1", ...target }).success).toBe(false);
@@ -108,7 +161,7 @@ const codexStart: SessionStart = { ...start, harness: "codex", permissionMode: "
 
 test("native rule snapshots are bounded and require a Job token", () => {
   const rules = { allow: ["Bash(npm test:*)"], deny: ["Edit"] };
-  const message = (extra: object) => JSON.stringify({ type: "session.start", start: { ...start, ...extra } });
+  const message = (extra: object) => JSON.stringify({ type: "session.start", n: 1, start: { ...start, ...extra } });
   expect(() => parseServerMessage(message({ rules }))).toThrow(ProtocolError);
   expect(parseServerMessage(message({ jobToken: "dj_abc", rules }))).toMatchObject({ start: { rules } });
   for (const bad of [
@@ -146,35 +199,38 @@ const serverMessages: ServerToRunner[] = [
     requestId: "req_workspace",
     operation: { action: "add-workspace", name: "dispand-skillpkg_1", targets: ["codex"], dryRun: true, files: [{ path: "writing/SKILL.md", base64: "eA==" }] },
   },
-  { type: "session.start", start },
-  { type: "session.start", start: { ...start, expectedOutputs: [] } },
-  { type: "session.start", start: codexStart },
-  { type: "session.start", start: { ...start, jobToken: "dj_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ" } },
+  { type: "session.start", n: 1, start },
+  { type: "session.start", n: 1, start: { ...start, expectedOutputs: [] } },
+  { type: "session.start", n: 1, start: codexStart },
+  { type: "session.start", n: 1, start: { ...start, jobToken: "dj_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ" } },
   { type: "tool.discover", requestId: "req_1", tool: "fetch" },
   { type: "tool.discover", requestId: "req_4", tool: pluginServer },
   { type: "tool.call", requestId: "req_5", tool: pluginServer, action: "search", arguments: {} },
-  { type: "session.start", start: { ...start, mcpServers: [{ name: "case_law", type: "plugin", ...pluginServer, unasked: ["search"] }] } },
+  { type: "session.start", n: 1, start: { ...start, mcpServers: [{ name: "case_law", type: "plugin", ...pluginServer, unasked: ["search"] }] } },
   { type: "tool.call", requestId: "req_3", tool: "mail", action: "search", arguments: { query: "is:unread" } },
-  { type: "session.send", sessionId: "ses_1", text: "more" },
+  { type: "session.send", sessionId: "ses_1", n: 2, text: "more" },
   {
     type: "session.answer",
     sessionId: "ses_1",
+    n: 3,
     questionId: "q1",
     answer: { kind: "choice", answers: { "Which one?": "A", "Which ones?": ["B", "C"] } },
   },
   {
     type: "session.answer",
     sessionId: "ses_1",
+    n: 4,
     questionId: "q2",
     answer: { kind: "permission", decision: "deny", message: "not now" },
   },
   {
     type: "session.answer",
     sessionId: "ses_1",
+    n: 5,
     questionId: "q3",
     answer: { kind: "confirm-outputs", confirmed: false, feedback: "shorter" },
   },
-  { type: "session.send", sessionId: "ses_1", text: "also this", steer: { turnId: "turn_1", requestId: "msg_1" } },
+  { type: "session.send", sessionId: "ses_1", n: 2, text: "also this", steer: { turnId: "turn_1", requestId: "msg_1" } },
   { type: "session.interrupt", sessionId: "ses_1" },
   { type: "session.interrupt", sessionId: "ses_1", turnId: "turn_1", requestId: "req_1" },
   { type: "session.interrupt", sessionId: "ses_1", hold: "budget" },
@@ -190,10 +246,10 @@ const runnerMessages: RunnerToServer[] = [
     runnerVersion: "0.1.0",
     clis: { claude: "2.1.0", codex: { version: "0.166.0", signedIn: true } },
     tools: ["fetch"],
-    liveSessions: ["ses_1"],
+    sessions: [{ id: "ses_1", received: 2 }],
     lastSeq: 3,
   },
-  { type: "hello", runnerVersion: "0.1.0", clis: {}, tools: [], liveSessions: [], lastSeq: 0 },
+  { type: "hello", runnerVersion: "0.1.0", clis: {}, tools: [], sessions: [], lastSeq: 0 },
   {
     type: "tool.discovered",
     requestId: "req_1",
@@ -275,23 +331,23 @@ describe("server to runner", () => {
   });
 
   test("a fixed cwd throws: sessions run only in fresh per-run folders", () => {
-    const msg = { type: "session.start", start: { ...start, cwd: { mode: "fixed", path: "/home/me/work" } } };
+    const msg = { type: "session.start", n: 1, start: { ...start, cwd: { mode: "fixed", path: "/srv/work" } } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
   });
 
   test("duplicate expected output names throw", () => {
     const field = { name: "summary", type: "string" };
-    const msg = { type: "session.start", start: { ...start, expectedOutputs: [field, { ...field, description: "again" }] } };
+    const msg = { type: "session.start", n: 1, start: { ...start, expectedOutputs: [field, { ...field, description: "again" }] } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
   });
 
   test("an empty resumeCliSessionId throws", () => {
-    const msg = { type: "session.start", start: { ...start, resumeCliSessionId: "" } };
+    const msg = { type: "session.start", n: 1, start: { ...start, resumeCliSessionId: "" } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
   });
 
   test("protocol 2: a hello without lastSeq or tools throws", () => {
-    const hello = { type: "hello", runnerVersion: "0.1.0", clis: {}, tools: [], liveSessions: [], lastSeq: 0 };
+    const hello = { type: "hello", runnerVersion: "0.1.0", clis: {}, tools: [], sessions: [], lastSeq: 0 };
     expect(parseRunnerMessage(JSON.stringify(hello))).toEqual(hello);
     for (const key of ["lastSeq", "tools"]) {
       const old: Record<string, unknown> = { ...hello };
@@ -301,19 +357,19 @@ describe("server to runner", () => {
   });
 
   test("an mcp server named dispand is refused", () => {
-    const msg = { type: "session.start", start: { ...start, mcpServers: [{ name: "dispand", type: "runner", tool: "fetch" }] } };
+    const msg = { type: "session.start", n: 1, start: { ...start, mcpServers: [{ name: "dispand", type: "runner", tool: "fetch" }] } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
   });
 
   test.each(["", "has space", "a/b", "x".repeat(65)])("an mcp server named %j is refused", (name) => {
-    const msg = { type: "session.start", start: { ...start, mcpServers: [{ name, type: "runner", tool: "fetch" }] } };
+    const msg = { type: "session.start", n: 1, start: { ...start, mcpServers: [{ name, type: "runner", tool: "fetch" }] } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
   });
 
   test("21 headers are refused", () => {
     const headers = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`X-H${i}`, "v"]));
     const server = { name: "github", type: "http", url: "https://example.test/mcp", transport: "sse", headers };
-    const msg = { type: "session.start", start: { ...start, mcpServers: [server] } };
+    const msg = { type: "session.start", n: 1, start: { ...start, mcpServers: [server] } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
     const twenty = { ...server, headers: Object.fromEntries(Object.entries(headers).slice(0, 20)) };
     expect(parseServerMessage(JSON.stringify({ ...msg, start: { ...start, mcpServers: [twenty] } }))).toMatchObject({ type: "session.start" });
@@ -321,10 +377,10 @@ describe("server to runner", () => {
 
   test("a codex start with acceptEdits is refused", () => {
     for (const permissionMode of ["acceptEdits", "plan"]) {
-      const msg = { type: "session.start", start: { ...codexStart, permissionMode } };
+      const msg = { type: "session.start", n: 1, start: { ...codexStart, permissionMode } };
       expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
     }
-    expect(parseServerMessage(JSON.stringify({ type: "session.start", start: { ...codexStart, permissionMode: "default" } }))).toMatchObject({
+    expect(parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...codexStart, permissionMode: "default" } }))).toMatchObject({
       start: { harness: "codex", permissionMode: "default" },
     });
   });
@@ -333,12 +389,12 @@ describe("server to runner", () => {
     for (const key of ["skills", "mcpServers"]) {
       const old: Record<string, unknown> = { ...start };
       delete old[key];
-      expect(() => parseServerMessage(JSON.stringify({ type: "session.start", start: old }))).toThrow(ProtocolError);
+      expect(() => parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: old }))).toThrow(ProtocolError);
     }
   });
 
   test("per-run key with path separators throws", () => {
-    const msg = { type: "session.start", start: { ...start, cwd: { mode: "per-run", runKey: "../etc" } } };
+    const msg = { type: "session.start", n: 1, start: { ...start, cwd: { mode: "per-run", runKey: "../etc" } } };
     expect(() => parseServerMessage(JSON.stringify(msg))).toThrow(ProtocolError);
   });
 });
@@ -364,26 +420,27 @@ describe("bounds", () => {
     const raw = JSON.stringify({
       type: "session.answer",
       sessionId: "ses_1",
+      n: 1,
       questionId: "qst_1",
       answer: { kind: "choice", answers: { [question]: "Yes" } },
     });
     expect(parseServerMessage(raw)).toMatchObject({ type: "session.answer" });
   });
 
-  test("a 1 MB hello with 500,000 live sessions is refused at once", () => {
+  test("a 1 MB hello with 500,000 sessions is refused at once", () => {
     const raw = JSON.stringify({
       type: "hello",
       runnerVersion: "0.1.0",
       clis: {},
       tools: [],
       lastSeq: 0,
-      liveSessions: Array.from({ length: 500_000 }, (_, i) => i % 10),
+      sessions: Array.from({ length: 500_000 }, (_, i) => i % 10),
     });
     const heap = process.memoryUsage().heapUsed;
     // One issue, not one per item: the length is checked before the (all invalid) items.
     const refusal = refusalOf(raw);
     expect(refusal.match(/✖/g)).toHaveLength(1);
-    expect(refusal).toContain("→ at liveSessions");
+    expect(refusal).toContain("→ at sessions");
     expect(process.memoryUsage().heapUsed - heap).toBeLessThan(64 * 1024 * 1024);
   });
 
@@ -537,34 +594,36 @@ describe("output names", () => {
 });
 
 test("a start's Job token is a short token, never a URL or a header", () => {
-  const withToken = (jobToken: unknown) => () => parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, jobToken } }));
+  const withToken = (jobToken: unknown) => () => parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, jobToken } }));
   expect(withToken("dj_abc-DEF_123")).not.toThrow();
   for (const bad of ["", "has space", "https://evil.test/mcp/job", "a\nb", "x".repeat(201), 3, { token: "x" }]) expect(withToken(bad)).toThrow(ProtocolError);
   // A server name can't hold `__`: `mcp__job__x__tool` would read as the Job server's tool `x__tool`.
   // Nor start or end with `_`: `job_` would give `mcp__job___tool`.
   for (const name of ["job__external", "a__b", "__job", "job__", "job_", "_job", "_", "a_"]) {
     expect(() =>
-      parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, mcpServers: [{ name, type: "runner", tool: "fetch" }] } })),
+      parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, mcpServers: [{ name, type: "runner", tool: "fetch" }] } })),
     ).toThrow(ProtocolError);
   }
   for (const name of ["github", "my_server", "a-b_c", "jobs", "job-2"]) {
     expect(() =>
-      parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, mcpServers: [{ name, type: "runner", tool: "fetch" }] } })),
+      parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, mcpServers: [{ name, type: "runner", tool: "fetch" }] } })),
     ).not.toThrow();
   }
   // Nor the name of the Job's tools server.
   expect(() =>
-    parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, mcpServers: [{ name: "job_tools", type: "runner", tool: "fetch" }] } })),
+    parseServerMessage(
+      JSON.stringify({ type: "session.start", n: 1, start: { ...start, mcpServers: [{ name: "job_tools", type: "runner", tool: "fetch" }] } }),
+    ),
   ).toThrow(ProtocolError);
   // The Job server's name is the runner's to give.
   expect(() =>
-    parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, mcpServers: [{ name: "job", type: "runner", tool: "fetch" }] } })),
+    parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, mcpServers: [{ name: "job", type: "runner", tool: "fetch" }] } })),
   ).toThrow(ProtocolError);
 });
 
 test("a start's unasked names are exposed tool names only: nothing in them can name another server's tool", () => {
   const withUnasked = (unasked: unknown) => () =>
-    parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, jobToken: "dj_abc", unasked } }));
+    parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, jobToken: "dj_abc", unasked } }));
   expect(withUnasked(["github_list_issues_0123456789abcdef", "a"])).not.toThrow();
   expect(withUnasked(Array.from({ length: 500 }, (_, i) => `n${i}`))).not.toThrow();
   for (const bad of [["a__b"], ["Bash"], ["x".repeat(49)], [""], ["a b"], ["a/b"], [3], "a", Array.from({ length: 501 }, (_, i) => `n${i}`)]) {
@@ -573,7 +632,7 @@ test("a start's unasked names are exposed tool names only: nothing in them can n
 });
 
 test("a start's memory files are a scope's index or entry paths a CLI never loads as instructions", () => {
-  const withMemory = (memory: unknown) => () => parseServerMessage(JSON.stringify({ type: "session.start", start: { ...start, memory } }));
+  const withMemory = (memory: unknown) => () => parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, memory } }));
   const file = (scope: string, path: string) => [{ scope, path, text: "x" }];
   for (const scope of ["workspace", "agent", "tables/tbl_01J"]) expect(withMemory(file(scope, "MEMORY.md"))).not.toThrow();
   const longest = `${"a/".repeat(10).slice(0, 18)}${"b".repeat(99)}.md`;
@@ -613,7 +672,7 @@ test("permission updates carry bounded server-local action names", () => {
 test("denials carry full action names in starts and permission updates", () => {
   const denied = ["send.email", "a".repeat(200)];
   const ref = { name: "mail", type: "runner", tool: "gmail", denied };
-  const message = { type: "session.start", start: { ...start, mcpServers: [ref] } };
+  const message = { type: "session.start", n: 1, start: { ...start, mcpServers: [ref] } };
   expect(parseServerMessage(JSON.stringify(message))).toEqual(message);
   const update = { type: "session.permissions", sessionId: "session_1", servers: [{ name: "mail", unasked: [], denied }] };
   expect(parseServerMessage(JSON.stringify(update))).toEqual(update);
@@ -624,7 +683,7 @@ test("denials carry full action names in starts and permission updates", () => {
 });
 
 test("remembered permission answers carry only supported scopes and other answer kinds cannot remember", () => {
-  const message = { type: "session.answer", sessionId: "session_1", questionId: "q_1" };
+  const message = { type: "session.answer", sessionId: "session_1", n: 1, questionId: "q_1" };
   for (const remember of ["run", "always"])
     for (const decision of ["allow", "deny"]) {
       const answer = { kind: "permission", decision, remember };

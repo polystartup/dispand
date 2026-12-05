@@ -42,7 +42,7 @@ import { packageForRunner } from "../skills/runner-access.ts";
 import { Engine } from "./engine.ts";
 import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
-import { RESUME_PROMPT } from "./answers.ts";
+import { RESUME_PROMPT, resumePrompt } from "./answers.ts";
 import { STATE_UNREADABLE, STOPPED, TOOL_RESTARTED } from "./errors.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
@@ -194,6 +194,44 @@ test("Codex admits a resumed question's answer before queued chat messages", asy
   await vi.waitFor(() => expect(adapter.sent.at(-1)).toEqual([session, "Next input"]));
 });
 
+test("a Codex resume's start sent again whose rebuilt prompt no longer holds its admitted input owes it again, and its turn won't mark it delivered", async () => {
+  const { context, adapter, engine, workflow, harness, runnerId } = await setup(chatThenStep);
+  await context.db.update(harnessesTable).set({ kind: "codex", permissionMode: "default" }).where(eq(harnessesTable.id, harness.id));
+  const runId = await engine.startRun(workflow.id);
+  const sessionId = adapter.starts[0]!.start.sessionId;
+  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
+  // The admitted input fills the resume's prompt exactly, as it was first built.
+  const text = "x".repeat(TEXT - resumePrompt(null, [], [], []).prompt.length - 2 - "The owner wrote: ".length);
+  await context.db.insert(messages).values({ id: "msg_admitted", runId, stepRunId: step!.id, role: "user", text, carriedIn: 2 });
+  // A resume's start numbered 2, carrying it, cut before the runner took it.
+  await context.db
+    .update(stepRuns)
+    .set({ cliSessionId: "cli_codex", startInput: 2, inputsNumbered: 2, inputsReceived: 1, startDeliveredAt: null, codexInputId: "msg_admitted" })
+    .where(eq(stepRuns.id, step!.id));
+  // Built again, it tells of a question still waiting for the owner: the input no longer fits.
+  await context.db.insert(questions).values({
+    id: "q_waiting",
+    runId,
+    stepRunId: step!.id,
+    sessionId,
+    runnerQuestionId: "rq_waiting",
+    placement: "chat",
+    kind: "question",
+    status: "pending",
+    orphaned: true,
+    payload: { kind: "choice", questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }], multiSelect: false }] },
+  });
+  await engine.reconcile(runnerId, []);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  const again = adapter.starts[1]!.start;
+  expect(again.resumeCliSessionId).toBe("cli_codex");
+  expect(again.prompt).not.toContain(text);
+  const [after] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id));
+  expect(after!.codexInputId).toBeNull();
+  const [owed] = await context.db.select().from(messages).where(eq(messages.id, "msg_admitted"));
+  expect(owed).toMatchObject({ deliveredAt: null, input: null, carriedIn: null });
+});
+
 test("Codex lost-session resume preserves attachment order and does not repeat a completed input", async () => {
   const { context, adapter, engine, emit, workflow, harness, runnerId } = await setup(chatThenStep);
   await context.db.update(harnessesTable).set({ kind: "codex", permissionMode: "default", maxWorking: 1 }).where(eq(harnessesTable.id, harness.id));
@@ -216,7 +254,7 @@ test("Codex lost-session resume preserves attachment order and does not repeat a
   await engine.sendChat(runId, "After file");
   // The completed input is acknowledged, while queued inputs survive a lost session.
   await emit(session, { type: "turn-end", turnId: "completed" });
-  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(session, "File input", files));
+  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(session, "File input", files, expect.objectContaining({ table: "messages" })));
   await engine.reconcile(runnerId, []);
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   expect(adapter.starts[1]!.start.prompt).not.toContain("Completed input");
@@ -224,7 +262,7 @@ test("Codex lost-session resume preserves attachment order and does not repeat a
   expect(adapter.sent).toHaveLength(2);
   await emit(session, { type: "turn-start", turnId: "resumed", interruptible: true });
   await emit(session, { type: "turn-end", turnId: "resumed" });
-  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(session, "File input", files));
+  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(session, "File input", files, expect.objectContaining({ table: "messages" })));
   await vi.waitFor(() => expect(adapter.sent).toHaveLength(3));
   await emit(session, { type: "turn-start", turnId: "file", interruptible: true });
   await emit(session, { type: "turn-end", turnId: "file" });
@@ -288,6 +326,19 @@ const buttonThenStep = (agentId: string): WorkflowDef => ({
   steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId, prompt: "Write a note." }],
   edges: [{ from: "n_go", to: "n_note" }],
 });
+
+/** The runner says, as its `hello` does, that it took each start `sent` holds (protocol 43): what makes a start delivered. */
+const tookStarts = (engine: Engine, runnerId: string, sent: ServerToRunner[]) =>
+  engine.reconcile(
+    runnerId,
+    sent.flatMap((m) => (m.type === "session.start" ? [{ id: m.start.sessionId, received: m.n }] : [])),
+  );
+
+/** A workflow run's session (no Job's), started on the setup's fake harness: a CLI start numbers its step's inputs. */
+async function workflowSession(s: Awaited<ReturnType<typeof setup>>) {
+  await s.engine.startRun(s.workflow.id);
+  return s.adapter.starts.at(-1)!.start.sessionId;
+}
 
 async function runOf(engine: Engine, runId: string) {
   const [run] = await engine.db.select().from(runs).where(eq(runs.id, runId));
@@ -379,14 +430,17 @@ test.each(["claude-code", "codex"] as const)("send now steers a pending queued m
   const runId = await engine.startRun(workflow.id);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   const sessionId = (sent[0] as Extract<ServerToRunner, { type: "session.start" }>).start.sessionId;
+  // The runner takes each input as it comes, and says so before anything it causes (protocol 43).
+  await emit({ type: "received", n: 1 });
   await emit({ type: "turn-start", turnId: "first", interruptible: true });
   const { queuedId: later } = await engine.sendChat(runId, "Later");
   const { queuedId: now } = await engine.sendChat(runId, "Also this");
   await engine.steerQueued(runId, now!);
   const sends = () => sent.filter((m) => m.type === "session.send");
-  await vi.waitFor(() => expect(sends()).toEqual([{ type: "session.send", sessionId, text: "Also this", steer: { turnId: "first", requestId: now } }]));
+  await vi.waitFor(() => expect(sends()).toEqual([{ type: "session.send", sessionId, n: 2, text: "Also this", steer: { turnId: "first", requestId: now } }]));
   const item = async (id: string) => (await context.db.select().from(chatQueue).where(eq(chatQueue.id, id)))[0]!;
   expect((await item(now!)).state).toBe("steering");
+  await emit({ type: "received", n: 2 });
   await emit({ type: "steer-result", turnId: "first", requestId: now!, outcome: "steered" });
   expect(await item(now!)).toMatchObject({ state: "dispatched", ackedAt: expect.any(Date) });
   // The one waiting before it goes at the turn's end, as any message.
@@ -1499,9 +1553,9 @@ test("a Codex step on a runner that never reported starts: the runner decides", 
 test("a Codex start reaches the runner as a Codex session", async () => {
   const sent: ServerToRunner[] = [];
   const hub = recordingHub(sent);
-  const { context } = await setup(buttonThenStep);
-  const adapter = new CliHarnessAdapter(context.db, hub);
-  const start: StartParams = { sessionId: "ses_1", runKey: "run-1", systemPrompt: "", prompt: "Hi", expectedOutputs: [], interactive: false };
+  const s = await setup(buttonThenStep);
+  const adapter = new CliHarnessAdapter(s.context.db, hub);
+  const start: StartParams = { sessionId: await workflowSession(s), runKey: "run-1", systemPrompt: "", prompt: "Hi", expectedOutputs: [], interactive: false };
   await adapter.start({ id: "h", runnerId: "r", kind: "codex", permissionMode: "default" }, start);
   expect(parseServerMessage(JSON.stringify(sent[0]))).toMatchObject({ type: "session.start", start: { harness: "codex", permissionMode: "default" } });
 });
@@ -1637,25 +1691,24 @@ test("start refuses a workflow with issues", async () => {
   await expect(call(router.runs.start, { workflowId: workflow.id }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
-test("the CLI adapter builds the runner's session.start from the harness and reports the write", async () => {
-  const { context, harness, runnerId } = await setup(buttonThenStep);
-  const sent: [string, ServerToRunner][] = [];
+test("the CLI adapter builds the runner's session.start from the harness, numbered, and reports the write", async () => {
+  const { context, harness, engine, workflow, adapter: fake } = await setup(buttonThenStep);
+  await engine.startRun(workflow.id);
+  const sessionId = fake.starts[0]!.start.sessionId;
+  const sent: ServerToRunner[] = [];
   let online = true;
-  const hub = {
-    send: async (id: string, msg: ServerToRunner) => {
-      sent.push([id, msg]);
-      return online;
-    },
-  };
-  const adapter = new CliHarnessAdapter(context.db, hub as unknown as RunnerHub);
-  const params: StartParams = { sessionId: "ses_x", runKey: "run_1", systemPrompt: "S", prompt: "P", expectedOutputs: [], interactive: false };
+  const adapter = new CliHarnessAdapter(
+    context.db,
+    recordingHub(sent, () => online),
+  );
+  const params: StartParams = { sessionId, runKey: "run_1", systemPrompt: "S", prompt: "P", expectedOutputs: [], interactive: false };
   expect(await adapter.start({ ...harness, kind: "claude-code", model: "opus" }, params)).toBe(true);
-  expect(sent[0]).toEqual([
-    runnerId,
+  expect(sent).toEqual([
     {
       type: "session.start",
+      n: 1,
       start: {
-        sessionId: "ses_x",
+        sessionId,
         harness: "claude-code",
         cwd: { mode: "per-run", runKey: "run_1" },
         systemPrompt: "S",
@@ -1670,11 +1723,15 @@ test("the CLI adapter builds the runner's session.start from the harness and rep
       },
     },
   ]);
-  // What the adapter sends is what a protocol 2 runner parses.
-  expect(parseServerMessage(JSON.stringify(sent[0]![1]))).toEqual(sent[0]![1]);
+  // What the adapter sends is what a runner parses.
+  expect(parseServerMessage(JSON.stringify(sent[0]))).toEqual(sent[0]);
+  // Never received, it goes again under its number: on the runner's connection already, nothing is written.
+  expect(await adapter.start({ ...harness, kind: "claude-code" }, params)).toBe(true);
+  expect(sent).toHaveLength(1);
+  // Nothing is numbered or written while its runner is away.
   online = false;
-  expect(await adapter.start({ ...harness, kind: "claude-code" }, params)).toBe(false);
-  expect(sent).toHaveLength(2);
+  expect(await adapter.start({ ...harness, kind: "claude-code" }, params, undefined, async () => {})).toBe(false);
+  expect(sent).toHaveLength(1);
 });
 
 test("a start whose write wasn't recorded resumes from the CLI session its events reported, not afresh", async () => {
@@ -2176,7 +2233,8 @@ async function jobSetup(placement: "chat" | "button" = "button", instructions = 
 }
 
 test("native rules are filtered per CLI on Job starts and re-read after removal on resume", async () => {
-  const { context, harness, agent, trigger } = await jobSetup();
+  const s = await jobSetup();
+  const { context, harness, agent, trigger } = s;
   await context.db
     .update(agentsTable)
     .set({
@@ -2206,11 +2264,13 @@ test("native rules are filtered per CLI on Job starts and re-read after removal 
     interactive: false,
     resumeCliSessionId: "cli-1",
   };
-  await adapter.start(harness, params);
+  // Each a resume's start: numbered anew.
+  const resume = async () => {};
+  await adapter.start(harness, params, undefined, resume);
   expect(sent[1]).toMatchObject({ start: { rules: { allow: [], deny: ["Edit"] }, resumeCliSessionId: "cli-1" } });
-  await adapter.start({ ...harness, kind: "codex", permissionMode: "default" }, params);
+  await adapter.start({ ...harness, kind: "codex", permissionMode: "default" }, params, undefined, resume);
   expect(sent[2]).toMatchObject({ start: { rules: { allow: [], deny: ["FileChange"] } } });
-  await adapter.start(harness, { ...params, sessionId: "not-a-job" });
+  await adapter.start(harness, { ...params, sessionId: await workflowSession(s) });
   expect(sent[3]).not.toHaveProperty("start.rules");
   expect(first.start.rules).toEqual({ allow: ["Bash(npm test:*)"], deny: ["Edit"] });
 });
@@ -2274,13 +2334,15 @@ test("a resumed Job merges its run's native rules and refuses denial overflow", 
     interactive: false,
     resumeCliSessionId: "cli-1",
   };
-  await adapter.start(harness, params);
+  // A resume's start: numbered anew.
+  const resume = async () => {};
+  await adapter.start(harness, params, undefined, resume);
   expect(sent[1]).toMatchObject({ start: { rules: { allow: [subject.rule], deny: ["Edit"] } } });
   await context.db
     .update(agentsTable)
     .set({ cliRules: Array.from({ length: 200 }, (_, i) => ({ cli: "claude-code" as const, rule: `Bash(command${i})`, decision: "deny" as const })) })
     .where(eq(agentsTable.id, agent.id));
-  await expect(adapter.start(harness, params)).rejects.toThrow("Too many native denial rules");
+  await expect(adapter.start(harness, params, undefined, resume)).rejects.toThrow("Too many native denial rules");
   expect(sent).toHaveLength(2);
 });
 
@@ -2521,7 +2583,8 @@ test("a Job's snapshot keeps the agent's bundles and tables as they were", async
 });
 
 test("a Job's CLI session start carries the Job's token; a workflow run's has none, and the token is never stored with the step", async () => {
-  const { context, harness, runnerId, agent } = await setup(buttonThenStep);
+  const s = await setup(buttonThenStep);
+  const { context, harness, runnerId, agent } = s;
   const sent: ServerToRunner[] = [];
   const hub = recordingHub(sent);
   const adapter = new CliHarnessAdapter(context.db, hub, context.secrets);
@@ -2543,16 +2606,17 @@ test("a Job's CLI session start carries the Job's token; a workflow run's has no
     .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, "job")));
   expect(JSON.stringify(step)).not.toContain(token);
 
-  // The runner lost the session: the resumed start carries the token again.
-  await vi.waitFor(async () => expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]!.startDeliveredAt).toBeInstanceOf(Date));
+  // The runner took it, then lost the session: the resumed start carries the token again.
+  await tookStarts(engine, runnerId, sent);
   await engine.reconcile(runnerId, []);
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent[1]).toMatchObject({ type: "session.start", start: { jobToken: token } });
+  const starts = () => sent.filter((m) => m.type === "session.start");
+  await vi.waitFor(() => expect(starts()).toHaveLength(2));
+  expect(starts()[1]).toMatchObject({ type: "session.start", start: { jobToken: token } });
 
   // A workflow run's session has no Job, so no token.
-  const params: StartParams = { sessionId: "ses_x", runKey: "run_1", systemPrompt: "S", prompt: "P", expectedOutputs: [], interactive: false };
+  const params: StartParams = { sessionId: await workflowSession(s), runKey: "run_1", systemPrompt: "S", prompt: "P", expectedOutputs: [], interactive: false };
   await adapter.start({ ...harness, kind: "claude-code" }, params);
-  expect((sent[2] as { start: Record<string, unknown> }).start).not.toHaveProperty("jobToken");
+  expect(starts()[2]!.start).not.toHaveProperty("jobToken");
 });
 
 // Sessions get their agent's skills and runner tools.
@@ -2614,14 +2678,15 @@ test("a tool of another runner than the harness's is not sent", async () => {
 });
 
 test("a resume carries the tooling as it is then", async () => {
-  const { context, engine, workflow, runnerId, withTooling, starts } = await toolingSetup();
+  const { context, engine, workflow, runnerId, withTooling, starts, sent } = await toolingSetup();
   const runId = await engine.startRun(workflow.id);
   await vi.waitFor(() => expect(starts()).toHaveLength(1));
   const [step] = await context.db
     .select()
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, "n_note")));
-  await vi.waitFor(async () => expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]!.startDeliveredAt).toBeInstanceOf(Date));
+  await tookStarts(engine, runnerId, sent);
+  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]!.startDeliveredAt).toBeInstanceOf(Date);
   // The skill and the tool are taken back, then the runner loses the session.
   await call(router.agents.update, { ...withTooling, skillPackageIds: [], toolIds: [] }, { context });
   await engine.reconcile(runnerId, []);
@@ -2658,7 +2723,8 @@ test("a start only carries the skill packages its runner may fetch", async () =>
 });
 
 test("a Job's CLI session start names the actions that run unasked, at most 500; a workflow run's names none", async () => {
-  const { context, harness, agent } = await setup(buttonThenStep);
+  const s = await setup(buttonThenStep);
+  const { context, harness, agent } = s;
   const sent: ServerToRunner[] = [];
   const hub = recordingHub(sent);
   const adapter = new CliHarnessAdapter(context.db, hub, context.secrets);
@@ -2700,7 +2766,7 @@ test("a Job's CLI session start names the actions that run unasked, at most 500;
   expect(unasked(1)).toHaveLength(500);
   expect(() => parseServerMessage(JSON.stringify(sent[1]))).not.toThrow();
 
-  const params: StartParams = { sessionId: "ses_x", runKey: "run_1", systemPrompt: "S", prompt: "P", expectedOutputs: [], interactive: false };
+  const params: StartParams = { sessionId: await workflowSession(s), runKey: "run_1", systemPrompt: "S", prompt: "P", expectedOutputs: [], interactive: false };
   await adapter.start({ ...harness, kind: "claude-code" }, params);
   expect((sent[2] as { start: Record<string, unknown> }).start).not.toHaveProperty("unasked");
 });
@@ -2912,13 +2978,12 @@ test("run ceilings and denials are sent on Job and workflow permission updates a
   expect(updates).toHaveLength(2);
   for (const update of updates)
     expect(update.servers).toEqual([{ name: runnerServerName({ id: tool!.id, runnerId, tool: "fetch" }), unasked: ["read"], denied: ["send"] }]);
-  await vi.waitFor(async () => {
-    const steps = await context.db
-      .select()
-      .from(stepRuns)
-      .where(or(eq(stepRuns.runId, job), eq(stepRuns.runId, run)));
-    expect(steps.filter((s) => s.sessionId && s.startDeliveredAt)).toHaveLength(2);
-  });
+  await tookStarts(engine, runnerId, sent);
+  const steps = await context.db
+    .select()
+    .from(stepRuns)
+    .where(or(eq(stepRuns.runId, job), eq(stepRuns.runId, run)));
+  expect(steps.filter((s) => s.sessionId && s.startDeliveredAt)).toHaveLength(2);
   await engine.reconcile(runnerId, []);
   await vi.waitFor(() => expect(starts()).toHaveLength(4));
   for (const start of starts().slice(2)) expect(start.mcpServers).toMatchObject([{ unasked: ["read"], denied: ["send"] }]);

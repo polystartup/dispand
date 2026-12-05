@@ -1,6 +1,6 @@
 {
-  "id": "f1a517d4-912c-4f83-af99-11673626d18f",
-  "prevId": "f64457bb-3a3e-450a-8696-ffcf0f35d355",
+  "id": "3f464654-0060-4c2e-a8bd-7b11ca05cbcd",
+  "prevId": "75b81b13-145c-4ce0-93aa-5711c1c712e9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1502,6 +1502,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "steer_turn": {
+          "name": "steer_turn",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "acked_at": {
           "name": "acked_at",
           "type": "timestamp with time zone",
@@ -1817,6 +1823,12 @@
         "message": {
           "name": "message",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_by": {
+          "name": "held_by",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -3151,6 +3163,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "input": {
+          "name": "input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carried_in": {
+          "name": "carried_in",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -4312,6 +4336,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "held_by": {
+          "name": "held_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "started_at": {
           "name": "started_at",
           "type": "timestamp with time zone",
@@ -5051,6 +5081,18 @@
         "delivering": {
           "name": "delivering",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input": {
+          "name": "input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carried_in": {
+          "name": "carried_in",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -7687,6 +7729,32 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "inputs_numbered": {
+          "name": "inputs_numbered",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "inputs_received": {
+          "name": "inputs_received",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "start_input": {
+          "name": "start_input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carry_from": {
+          "name": "carry_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "outputs": {
           "name": "outputs",

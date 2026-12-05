@@ -1135,3 +1135,58 @@ test("withCleanup settles with the work's outcome only once its cleanup has fini
   await withCleanup(Promise.reject(new Error("failed")), cleanUp).catch((err: unknown) => order.push((err as Error).message));
   expect(order).toEqual(["cleaned", "value", "cleaned", "failed"]);
 });
+
+/** Sessions on the fake CLI that close the connection on a gap (`onGap`). */
+async function numbered() {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const events: [string, HarnessEvent][] = [];
+  const fake = fakeQuery();
+  const gaps = vi.fn();
+  const sessions = new Sessions(
+    { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false },
+    (sessionId, event) => events.push([sessionId, event]),
+    { claude: { query: fake.query }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311", onGap: gaps },
+  );
+  return { events, fake, gaps, sessions };
+}
+
+test("a numbered input is taken once and in order, said received first; a copy is dropped, and a gap closes the connection", async () => {
+  const { events, fake, gaps, sessions } = await numbered();
+  const chat = { ...start("ses_1", "run_a"), interactive: true, prompt: "" };
+  await sessions.receive({ type: "session.start", n: 1, start: chat });
+  expect(events[0]).toEqual(["ses_1", { type: "received", n: 1 }]);
+  await waitFor(() => expect(events).toContainEqual(["ses_1", { type: "turn-end" }]));
+  // 2 never came: 3 isn't taken, and the connection is closed so the next catch-up resends from 2.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await sessions.receive({ type: "session.send", sessionId: "ses_1", n: 3, text: "Too soon" });
+  expect(gaps).toHaveBeenCalledOnce();
+  expect(sessions.listed()).toEqual([{ id: "ses_1", received: 1 }]);
+  await sessions.receive({ type: "session.send", sessionId: "ses_1", n: 2, text: "Once" });
+  // Copies, as a server resends what it never saw receipted: nothing more.
+  await sessions.receive({ type: "session.send", sessionId: "ses_1", n: 2, text: "Once" });
+  await sessions.receive({ type: "session.start", n: 1, start: chat });
+  await waitFor(() => expect(fake.inputs).toEqual(["Once"]));
+  expect(events.filter(([, e]) => e.type === "received")).toEqual([
+    ["ses_1", { type: "received", n: 1 }],
+    ["ses_1", { type: "received", n: 2 }],
+  ]);
+  expect(fake.calls).toHaveLength(1);
+  await sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  await waitFor(() => expect(sessions.listed()).toEqual([]));
+});
+
+test("hello lists a session from the moment its start is taken; a refused start and a session not held hold nothing", async () => {
+  const { events, sessions } = await numbered();
+  const starting = sessions.receive({ type: "session.start", n: 4, start: start("ses_1", "run_a") });
+  expect(sessions.listed()).toEqual([{ id: "ses_1", received: 4 }]);
+  await starting;
+  await ended(events, "ses_1");
+  await waitFor(() => expect(sessions.listed()).toEqual([]));
+  await sessions.receive({ type: "session.start", n: 2, start: { ...start("ses_2", "run_b"), permissionMode: "bypassPermissions" } });
+  expect(events).toContainEqual(["ses_2", { type: "received", n: 2 }]);
+  expect(sessions.listed()).toEqual([]);
+  // A message of a session the runner doesn't run: not taken, and told "not running", which resumes it.
+  await sessions.receive({ type: "session.send", sessionId: "ses_3", n: 3, text: "Hello" });
+  expect(events.filter(([id]) => id === "ses_3")).toEqual([["ses_3", SESSION_NOT_RUNNING]]);
+});
