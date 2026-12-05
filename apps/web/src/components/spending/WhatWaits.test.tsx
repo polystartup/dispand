@@ -140,6 +140,18 @@ test("What waits › cancel returns focus to the opener", async () => {
   expect(fake.spending.dropItems).not.toHaveBeenCalled();
 });
 
+test("What waits › cancelled after its group went, the focus goes to the sheet's title", async () => {
+  const { client, sheet } = await open();
+  await userEvent.click(within(group(sheet, "Jobs from New mail")).getByRole("button", { name: "Stop these Jobs" }));
+  // Read again while it asks: another reader stopped these Jobs, and their group, its opener with it, is gone.
+  fake.spending.waits.mockResolvedValue(flood({ triggers: [flood().triggers[1]!] }));
+  await client.invalidateQueries();
+  await vi.waitFor(() => expect(within(sheet).queryByRole("heading", { name: "Jobs from New mail" })).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: "Keep them paused" }));
+  expect(within(sheet).getByRole("heading", { name: "What waits" })).toBe(document.activeElement);
+  expect(fake.spending.stopJobs).not.toHaveBeenCalled();
+});
+
 test("What waits › stop and drop send exactly the counted ids", async () => {
   const { client, sheet } = await open();
   await userEvent.click(within(group(sheet, "Jobs from New mail")).getByRole("button", { name: "Stop these Jobs" }));

@@ -52,7 +52,8 @@ type Navigations = { subscribe: (type: "onBeforeNavigate" | "onResolved", fn: (e
 export function WhatWaitsHost({ navigations, children }: { navigations?: Navigations; children: ReactNode }) {
   const { t } = useTranslation("spending");
   // The budgets it shows, kept while it closes.
-  const [state, setState] = useState<Opened & { open: boolean }>({ budgets: [], manages: false, open: false });
+  // `opens` counts its openings: each mounts its content afresh, even one during the last one's slide-out.
+  const [state, setState] = useState<Opened & { open: boolean; opens: number }>({ budgets: [], manages: false, open: false, opens: 0 });
   // Its opener, and what holds it (a dialog, else the page's main landmark), which takes the focus if the opener went.
   const opener = useRef<{ button: HTMLElement; holder: HTMLElement | null } | null>(null);
   // Closed by a navigation: the next page has the focus to give, not this sheet.
@@ -73,13 +74,14 @@ export function WhatWaitsHost({ navigations, children }: { navigations?: Navigat
   const open = (opened: Opened, from: HTMLElement) => {
     opener.current = { button: from, holder: from.closest<HTMLElement>('[role="dialog"], main') };
     navigated.current = false;
-    setState({ ...opened, open: true });
+    setState((s) => ({ ...opened, open: true, opens: s.opens + 1 }));
   };
   return (
     <Host.Provider value={open}>
       {children}
       <Sheet open={state.open} onOpenChange={(next) => !next && setState((s) => ({ ...s, open: false }))}>
         <SheetContent
+          key={state.opens}
           className="w-full overflow-y-auto bg-surface sm:max-w-md"
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => {
