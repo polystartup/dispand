@@ -744,3 +744,71 @@ test("checkpoint › the proposal shows the before and after, still once approve
     cleanup();
   }
 });
+
+test("ProposalItems › before and after lines", () => {
+  const item = (tool: string, input: unknown, shown?: unknown): ProposalView["items"][number] => ({
+    tool,
+    used: false,
+    refs: [],
+    input,
+    ...(shown ? { shown } : {}),
+  });
+  render(
+    <ProposalItems
+      proposal={{
+        id: "prop_spend",
+        status: "asked",
+        names: {},
+        items: [
+          item(
+            "spending_set_budget",
+            { change: { scope: "agent", agentId: "agent_mail", budget: { period: "day", cents: 2000 } }, before: { period: "day", cents: 1000 } },
+            { name: "Mail triage" },
+          ),
+          item("spending_set_budget", { change: { scope: "workspace", cents: 25_000 }, before: null }),
+          item(
+            "spending_set_budget",
+            { change: { scope: "trigger", triggerId: "trg_new", budget: null }, before: { period: "day", cents: 4000 } },
+            { name: "New invoice" },
+          ),
+          item("spending_set_job_limit", { change: { scope: "workspace", cents: 200 }, before: 500 }, { pauses: { jobs: 2 } }),
+          item("spending_set_time_zone", { change: { timeZone: "Europe/Paris" }, before: "UTC" }),
+          item(
+            "triggers_delete",
+            { id: "trg_new" },
+            { budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
+          ),
+          item(
+            "spending_set_job_limit",
+            { change: { scope: "trigger", triggerId: "trg_new", cents: null }, before: 2000 },
+            { name: "New invoice", inherits: 500, pauses: { jobs: 1 } },
+          ),
+          item(
+            "spending_set_price",
+            { change: { harnessId: "h_local", model: "llama-4", price: { free: true } }, before: null },
+            { name: "Local", at: "openai-compatible, https://llm.test/v1", endpoint: "binding" },
+          ),
+        ],
+      }}
+    />,
+  );
+  const rows = screen.getAllByRole("listitem").map((li) => li.textContent);
+  expect(rows[0]).toContain("Raise Mail triage's daily budget from $10 to $20.");
+  expect(rows[1]).toContain("Set this workspace's budget to $250 a month (now none).");
+  expect(rows[2]).toContain("Remove New invoice's budget (now $40 a day).");
+  expect(rows[3]).toContain("Lower this workspace's limit per Job from $5 to $2.");
+  expect(rows[3]).toContain("2 running Jobs you can see have already spent more: they can pause at their next model call.");
+  expect(rows[4]).toContain("Count the budgets' days and months in Europe/Paris (now UTC).");
+  expect(rows[5]).toMatch(/Its \$40 a day budget is reached: its 2 paused Jobs stay paused until .+\./);
+  expect(rows[5]).toContain("5 items waiting for it go with it.");
+  // A removed override says the limit its Jobs go from and to, and what that pauses.
+  expect(rows[6]).toContain("Remove New invoice's limit per Job: its Jobs' limit goes from $20 to $5, the one they inherit.");
+  expect(rows[6]).toContain("1 running Job you can see has already spent more: it can pause at its next model call.");
+  // A price names the endpoint it is approved for, never its binding.
+  expect(rows[7]).toContain(
+    "Set the price of llama-4 on Local (openai-compatible, https://llm.test/v1) to nothing: this endpoint doesn't charge (now the list price).",
+  );
+  expect(rows[7]).not.toContain("binding");
+  // The change's raw input is never shown as a row of its own.
+  expect(rows[0]).not.toContain("agent_mail");
+});

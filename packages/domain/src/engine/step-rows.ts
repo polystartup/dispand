@@ -145,16 +145,34 @@ export function expectRunLocked(tx: Tx, runId: string): void {
   if (!lockedRuns.get(tx)?.has(runId)) throw new Error(`run ${runId} changed without its lock (lockRun)`);
 }
 
-// A trigger, its runs and its fires, in the one order every path that waits on several of them
-// takes, through the three functions below: the triggers (`lockTriggers`), then the runs
+// An agent, its triggers, their runs and their fires, in the one order every path that waits on
+// several of them takes, after the consult lock, a table's row and a root, through the four
+// functions below: the agents (`lockAgents`), then the triggers (`lockTriggers`), then the runs
 // (`lockRuns`), then the fires (`lockFires`: poll items, then event fires), each kind sorted by id,
-// byte by byte, as JavaScript compares the ids. A path that holds a later kind never waits for an
-// earlier one, so a trigger's deletion, an agent's, a stop, an answer and a checkpoint's decline
+// byte by byte, as JavaScript compares the ids. A parent comes before its children: holding it
+// stops new children of it (their insert's foreign key waits), so its holder sees them all. A path
+// that holds a later kind never waits for an earlier one, so an agent's edit or deletion, a
+// trigger's deletion, a plugin's removal, the tick, a stop, an answer and a checkpoint's decline
 // wait for each other instead of deadlocking. `trigger-locks.test.ts` lists every other lock and
 // write on these rows, and why it keeps the order.
 
 /** Ids compared byte by byte (`collate "C"`), as `lockRuns` compares them, whatever the database's collation. */
 const byId = (id: Column) => sql`${id} collate "C"`;
+
+/**
+ * Locks the agents `where` matches, by id, before their triggers and runs: `FOR UPDATE` to delete
+ * them, `FOR NO KEY UPDATE` to rewrite a column, `FOR SHARE` to make their Jobs or write their
+ * entries, `FOR KEY SHARE` to name them from a new row. `skipLocked` for a claim that never waits.
+ */
+export function lockAgents(
+  db: Db | Tx,
+  where: SQL | undefined,
+  mode: "update" | "no key update" | "share" | "key share" = "update",
+  { skipLocked = false } = {},
+) {
+  const waits = skipLocked ? { skipLocked: true as const } : {};
+  return db.select({ id: agents.id }).from(agents).where(where).orderBy(byId(agents.id)).for(mode, waits);
+}
 
 /**
  * Locks the triggers `where` matches, by id: `FOR UPDATE` to delete or rewrite them, `FOR NO KEY

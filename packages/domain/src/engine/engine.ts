@@ -128,6 +128,7 @@ import {
   deliveredTranscript,
   expectRunLocked,
   lockRoot,
+  lockAgents,
   lockFires,
   lockRootOf,
   lockRun,
@@ -581,7 +582,7 @@ export class Engine {
   ): Promise<string> {
     const { ownerId, agentId, triggerId, cause, firing } = input;
     const runId = newId("run");
-    // An existing root first, then the trigger and the agent (`roots.ts`); a new one is no one else's yet.
+    // An existing root first, then the agent and the trigger (`roots.ts`); a new one is no one else's yet.
     const lockJobRoot = async (rootId: string) => {
       const root = await lockRoot(tx, rootId);
       if (!root) throw new EngineError("NOT_FOUND", message("engine.rootNotFound"));
@@ -590,8 +591,9 @@ export class Engine {
     };
     const given = input.rootId ? await lockJobRoot(input.rootId) : undefined;
     // Shared with other starts, exclusive with a delete: a delete sees this Job and stops it, or
-    // this start finds no agent. The trigger first, then the agent: the order the scheduler and a
-    // delete take them in (`deleteAgents`), so none of them waits on another.
+    // this start finds no agent. The agent first, then the trigger: the order a claim, a consult and
+    // a delete take them in (`lockAgents`); a claim or a consult already holds the agent.
+    const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId)).for("share");
     // A consulted Job has no trigger: its firing is the consult, and its root the asking Job's.
     const [trigger] = triggerId
       ? await tx
@@ -600,7 +602,6 @@ export class Engine {
           .where(and(eq(triggers.id, triggerId), eq(triggers.agentId, agentId)))
           .for("share")
       : [];
-    const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId)).for("share");
     // A given root (a consult's, a Stem hand-off's) is of the agent's workspace, whoever's agent it is.
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
@@ -886,8 +887,19 @@ export class Engine {
     for (const step of sessions) {
       // A Tool step's call under way is cut: it must not act after the stop.
       this.toolCalls.get(step.id)?.abort();
-      if (step.sessionId && step.runnerId && ACTIVE_STEP.includes(step.status)) this.stopSession(step.sessionId, step.runnerId);
+      if (ACTIVE_STEP.includes(step.status)) this.stopSessionsOf(step);
     }
+  }
+
+  /**
+   * Tells a step's session to end, and the one it was replacing if that one is still owed its end
+   * (a held CLI turn drains in the step's own session: that one is told once).
+   */
+  private stopSessionsOf(step: StepRow) {
+    if (!step.runnerId) return;
+    if (step.sessionId) this.stopSession(step.sessionId, step.runnerId);
+    const replaced = step.resumeAfterSession;
+    if (replaced && !replaced.ended && replaced.sessionId !== step.sessionId) this.stopSession(replaced.sessionId, step.runnerId);
   }
 
   /** Tells the harness to end a session, without waiting for it. */
@@ -1997,9 +2009,9 @@ export class Engine {
   }
 
   /**
-   * Deletes these agents of the owner in `tx`, and keeps their Jobs. Their triggers, then the
-   * agents, are locked (the order the scheduler and a Job's creation take them in), so a Job being
-   * created is seen here or then finds no agent. Each of their Jobs still going stops as a person's
+   * Deletes these agents of the owner in `tx`, and keeps their Jobs. The agents, then their
+   * triggers, are locked (the order the scheduler and a Job's creation take them in), so a Job or a
+   * trigger being created is seen here or then finds no agent. Each of their Jobs still going stops as a person's
    * stop does; every Job of theirs keeps the agent's name as it is now (`runs.agent_name`) as its
    * link is cleared, and never runs again. Their triggers and entries (skills, tools, consults)
    * go with them, and each consult in flight that loses its entry ends with the reason
@@ -2009,12 +2021,15 @@ export class Engine {
     if (agentIds.length === 0) return [];
     // First, as for any change of an agent's consults: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, workspaceId);
-    // Their triggers, and `alsoTriggers` (another agent's, deleted in the same transaction: `deleteTriggers`), in one
-    // sorted pass, then the agents, then every run of both in one sorted pass, then their fires, which the deletions
-    // cascade over (`lockTriggers`): a stop or a decline locking some of them waits instead of deadlocking.
+    // The agents, then their triggers and `alsoTriggers` (another agent's, deleted in the same transaction:
+    // `deleteTriggers`) in one sorted pass, then every run of both in one sorted pass, then their fires, which the
+    // deletions cascade over (`lockAgents`): a stop or a decline locking some of them waits instead of deadlocking.
+    // Held, the agents take no new trigger or Job meanwhile: their inserts wait for this deletion.
+    const ids = (await lockAgents(tx, and(eq(agents.workspaceId, workspaceId), inArray(agents.id, agentIds)))).map((a) => a.id);
+    if (ids.length === 0) return [];
     const also = alsoTriggers.length ? alsoTriggers : undefined;
-    const locked = await lockTriggers(tx, or(inArray(triggers.agentId, agentIds), also && inArray(triggers.id, also)));
-    // Of those it locked, the agents' own: never one made since, which it doesn't hold.
+    const locked = await lockTriggers(tx, or(inArray(triggers.agentId, ids), also && inArray(triggers.id, also)));
+    // Of those it locked, the agents' own (the others are `alsoTriggers`).
     const theirTriggers = locked.length
       ? await tx
           .select({ id: triggers.id })
@@ -2025,17 +2040,11 @@ export class Engine {
                 triggers.id,
                 locked.map((t) => t.id),
               ),
-              inArray(triggers.agentId, agentIds),
+              inArray(triggers.agentId, ids),
             ),
           )
       : [];
-    const deleted = await tx
-      .select({ id: agents.id, name: agents.name })
-      .from(agents)
-      .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, agentIds)))
-      .for("update");
-    const ids = deleted.map((a) => a.id);
-    if (ids.length === 0) return [];
+    const deleted = await tx.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, ids));
     const out: Out[] = [];
     const active = (
       await tx
@@ -2235,11 +2244,16 @@ export class Engine {
       const out: Out[] = [];
       await this.db.transaction(async (tx) => {
         await lockConsults(tx, workspaceId);
-        // The asking root (`lockRoot`) before its run: opening the consult makes a Job in it (`openConsult`).
-        const [asked] = await tx.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(eq(questions.id, id));
+        // The asking root (`lockRoot`) before its run: opening the consult makes a Job in it (`openConsult`). The
+        // consulted agent between them (`lockAgents`), as an agent's edit or deletion takes an agent before its runs.
+        const [asked] = await tx
+          .select({ id: questions.id, runId: questions.runId, kind: questions.kind, payload: questions.payload })
+          .from(questions)
+          .where(eq(questions.id, id));
         if (asked) {
           const { runId } = runBound(asked);
           await rootGoingLocked(tx, runId, null);
+          if (asked.payload.kind === "consult") await lockAgents(tx, and(eq(agents.id, asked.payload.agentId), eq(agents.workspaceId, workspaceId)), "share");
           await lockRun(tx, runId);
         }
         const [q] = await tx
@@ -2588,6 +2602,10 @@ export class Engine {
           .from(stepRuns)
           .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId)));
         if (asker) await lockRootOf(tx, asker.runId);
+        // The consulted agent before the asking run (`lockAgents`), as an agent's edit or deletion takes an agent before
+        // its runs: its Job is made below. Only one of the asking Job's workspace it may consult (`openConsult` checks again).
+        if (asking && asker && !(await consultProblem(tx, asker.runId, event.payload.agentId)))
+          await lockAgents(tx, and(eq(agents.id, event.payload.agentId), eq(agents.workspaceId, asking.workspaceId)), "share");
       }
       // The run before its step (`lockRun`). Words, which come many at a time, write only the step and its transcript.
       if (event.type !== "text") {
@@ -2649,10 +2667,33 @@ export class Engine {
   }
 
   /**
+   * What the process driving a cloud session runs for an interrupt or a stop that another process's
+   * gate refused and carried here (`PlaceGate.carry`): the session's own entry, alone. The caller
+   * did the rest (the interrupt's Audit row and its turn's withdrawal, the stop's step rows), so
+   * nothing here writes them again. Its caller enters the session's run scope first, as for
+   * `deliver`. Public Dispand never calls it: one process drives every session.
+   */
+  readonly carried = {
+    interrupt: async (sessionId: string, turnId: string): Promise<InterruptOutcome> => {
+      spanEvent("engine.carried", { "dispand.carried.kind": "interrupt", "dispand.session.id": sessionId, "dispand.turn.id": turnId });
+      try {
+        return (await this.adapter.interrupt?.(sessionId, turnId)) ?? "failed";
+      } catch {
+        return "failed";
+      }
+    },
+    stop: (sessionId: string): Promise<boolean> => {
+      spanEvent("engine.carried", { "dispand.carried.kind": "stop", "dispand.session.id": sessionId });
+      return this.adapter.stop(sessionId, CLOUD_SOURCE);
+    },
+  };
+
+  /**
    * Does for one step, from its rows, what `reconcile` does for a session that is live, for a
    * process that holds the step's place and learns it may owe the step work (written by another
-   * process, whose gate refused to send it): a step no longer active has its session told to end
-   * and its Tool call cut; a slot handed for work, or held work whose root goes on, is handed over
+   * process, whose gate refused to send it): a step that failed or was stopped has its session, and
+   * one it was replacing, told to end and its Tool call cut (one that succeeded ends its session
+   * itself); a slot handed for work, or held work whose root goes on, is handed over
    * or woken; a start never written, on a slot, is sent; a started session holding a slot gets its
    * permissions narrowed and its undelivered answers and chat messages. Each goes under the
    * engine's own guards (start claims, delivery claims), so a row is sent once however often this
@@ -2664,7 +2705,8 @@ export class Engine {
     spanEvent("engine.deliver", { "dispand.step.id": step.id, "dispand.run.id": step.runId });
     if (!OPEN_STEP.includes(step.status)) {
       this.toolCalls.get(step.id)?.abort();
-      if (step.sessionId && step.runnerId) this.stopSession(step.sessionId, step.runnerId);
+      // A step that succeeded ends its session itself: a stop now would cut its last turn, and its usage.
+      if (step.status !== "succeeded") this.stopSessionsOf(step);
       return;
     }
     // A started session's permissions first, as a reconcile narrows every live one: whatever it does next, it does under them.
@@ -5099,8 +5141,9 @@ export class Engine {
 
   /**
    * Locks the run a question is asked in (`lockRun`), before the question: the order a stop takes
-   * them in. An answer that `remembers` a CLI rule writes it on the agent, locked before the run
-   * (`agents/remember.ts`, the order an agent's delete takes them in).
+   * them in. An answer that `remembers` locks its subject's agent before the run (`lockAgents`, the
+   * order an agent's delete takes them in): a CLI rule is written on the agent (`agents/remember.ts`),
+   * a tool's on its entries (`agents/tool-ask.ts`).
    */
   private async lockAsker(tx: Tx, questionId: string, remembers = false) {
     const [asked] = await tx
@@ -5109,8 +5152,8 @@ export class Engine {
       .where(eq(questions.id, questionId));
     // A checkpoint's Approval is its root's: only `settleRoot` writes its runs, all locked at once (`lockRuns`). An item with no run has none to lock.
     if (!asked?.runId || asked.rootId) return;
-    if (remembers && asked.remember?.subject.kind === "cli")
-      await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, asked.remember.subject.agentId)).for("update");
+    if (remembers && asked.remember)
+      await lockAgents(tx, eq(agents.id, asked.remember.subject.agentId), asked.remember.subject.kind === "cli" ? "update" : "share");
     await lockRun(tx, asked.runId);
   }
 

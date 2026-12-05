@@ -92,7 +92,11 @@
   and questions, then their harness, so two paths on one run (a stop and a step's end, an
   answer and a stop) wait for each other instead of deadlocking. One that locks several runs (an
   agent deleted, consults revoked, a checkpoint declined) takes them and their askers by consult
-  depth, then id (`lockRuns`). `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
+  depth, then id (`lockRuns`). Agents come before their triggers and runs, by id (`lockAgents`):
+  an agent's deletion and a plugin's removal take their agents, then their triggers; an edit,
+  an answer that remembers and a consult's ask take the agent before the run; a table's deletion
+  takes the agents listing it before the table's delete. A held agent stops new triggers and Jobs
+  of it (their insert waits for its lock), so its holder sees them all. `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
   transaction that didn't lock the run (`expectRunLocked`). What counts a root's Jobs, pauses or
   settles it, opens a consult in it or moves a chat out of it holds the root (`lockRoot`,
   `FOR NO KEY UPDATE`, taken before any run, or it throws; `lockRootOf` follows a chat that moved
@@ -148,7 +152,7 @@
   the pause. `Scheduler` (`engine/scheduler.ts`, one per app, started after
   `engine.recover()`, stopped before the database closes, once its tick and its poll walks under
   way have ended) ticks at once, then every 15 s (`SCHEDULER_TICK_MS`), never two at once and
-  never waiting for a poll's walk (poll triggers, below). Each tick is one transaction: it claims up to 20 due enabled rows
+  never waiting for a poll's walk (poll triggers, below). Each tick claims, in one transaction, up to 20 due enabled rows
   `FOR UPDATE SKIP LOCKED`, takes the latest fire in `(last_checked_at, now]` (missed fires
   coalesce into one), and records it in `schedule_fires`, unique on `(workflow_id,
 scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of the workflow is
@@ -228,8 +232,8 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   gone never starts a session (`openSession` fails its step) and has no tooling; its Job token is
   refused (`jobOfToken`). Its views name the agent with `jobs/agent-name.ts`: `jobs.list` and
   `jobs.get` (`agentName`), `runs.*` (`deletedAgentName`), the Inbox (`agent.name`, `agent.id`
-  null), consult lines and the checkpoint's agents, all as "<name> (Deleted)". `plugins.uninstall` uses the same deletion path for selected agents; unticked agents and their Jobs stay. The scheduler's tick makes a second claim in the same
-  transaction, for due enabled schedule triggers, with the rules of workflow schedules: one
+  null), consult lines and the checkpoint's agents, all as "<name> (Deleted)". `plugins.uninstall` uses the same deletion path for selected agents; unticked agents and their Jobs stay. The scheduler's tick makes a second claim, for up to
+  20 due enabled schedule triggers, each in a transaction of its own, with the rules of workflow schedules: one
   fire per due time in `trigger_fires` (unique on `(trigger_id, scheduled_for)`),
   `skipped-overlap` when the trigger is one at a time and one of its Jobs is going, `refused`
   with the engine's message, otherwise `started` with the Job. A third claim takes the
@@ -239,7 +243,13 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   `primitive` triggers (`{ tableId, operations, fields? }`: an update fires only when one of
   `fields` changed). Each match is one `event_fires` row (unique on `(trigger_id, event_id)`)
   and the event is marked processed in the same transaction, so two schedulers never make an
-  event's Job twice. Each fire reads its trigger again under `FOR NO KEY UPDATE`, so no two
+  event's Job twice. Each trigger's deferred fires, and each event with its matches, commit in a
+  transaction of their own, which locks the event's matching triggers together, by id
+  (`lockTriggers`, `FOR NO KEY UPDATE`), after sharing their agents together, by id
+  (`lockAgents`), so a claim never waits for a trigger while it holds another, nor for an agent
+  while it holds a trigger or a fire (a claim that never waits on its trigger skips one whose
+  agent is held, as it skips a held trigger), and one that fails (rolled back, tried again on the next tick)
+  leaves the others' Jobs. Each fire reads its trigger again under that lock, so no two
   schedulers check its limits at once, and is `stopped` when its root cause was declined at a
   checkpoint, `refused` when the trigger is off or no longer
   watches the change, `skipped-same-agent` when the write was by a Job of the trigger's own
@@ -376,14 +386,14 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
 - **Checkpoints** (`engine/roots.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
-  (`lockRoot`, before the trigger's and the agent's share locks), counts the Job in `jobs`, and
+  (`lockRoot`, before the agent's and the trigger's share locks), counts the Job in `jobs`, and
   when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default 100) pauses the root and asks one Approval: a `permission` question with no session, its
   `root_id` set and `toolName` `checkpoint` (its input: what the root is, the Jobs made, the
   agents involved and since when), on the Job that reached it, or, for a chat message, in the chat.
   A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvent`); a person's
   or a workflow's write gets a root of its own when the scheduler first claims it. The scheduler
-  reads each event's root once, at its claim, locked (`lockRoot`, `SKIP LOCKED`) until the tick
-  commits (another scheduler holding it leaves the event for a later tick): a paused root's events
+  reads each event's root once, at its claim, locked (`lockRoot`, `SKIP LOCKED`) until the
+  event's claim commits (another scheduler holding it leaves the event for a later tick): a paused root's events
   and deferred fires stay unclaimed (`notPaused`), and the event that reaches the checkpoint still
   makes every Job its triggers call for. A chat's run moves to a new root (`chat`) with each
   message of the owner (`sendChat`), unless its root is paused: the message then waits under it.

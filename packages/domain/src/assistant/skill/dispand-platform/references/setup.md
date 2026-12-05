@@ -27,6 +27,11 @@ These calls run only as an item of a proposal a person approved, in the same Job
   and cleared, and you give those counts when you ask;
 - `harnesses_set_limit`; `workspace_set_checkpoint`, with `before`, the checkpoint now
   (`workspace_checkpoint`): it applies only while the checkpoint still is that;
+- what the workspace may spend, which you alone may propose, for your person to approve while
+  they manage the workspace: `spending_set_budget`, `spending_set_job_limit`,
+  `spending_set_price`, `spending_set_time_zone`, each with `change` and `before`, the setting
+  now (`spending_month`, `spending_agent`, `spending_trigger`; a wrong `before` is refused with
+  the value now). They come first in a proposal, before any other write;
 - `marketplaces_add`, `plugins_install` (below).
 
 The other writes of `configure` (`tables_create`, `tables_rename`, `tables_set_primitive`,

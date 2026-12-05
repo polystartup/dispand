@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   agents as agentsTable,
@@ -16,29 +16,44 @@ import {
 import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
-import { lockTriggers } from "../engine/step-rows.ts";
+import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
 import { forgetConflicts } from "./resolve.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { leaveDeletedTables } from "../platform/rights.ts";
+import { leaveDeletedTables, listing } from "../platform/rights.ts";
 import { acted, Id, PluginRow, findPlugin } from "./common.ts";
 
 /**
  * Locks every element row of the plugin, as their own writes lock them, before a removal works
  * out what is in use: an override, a row of its tables, or a new use of its skills or tools
  * (which share-locks them) waits for the removal instead of landing between the check and the
- * deletion. In the order the writes take them (the consult lock, triggers, agents, then their skills and tools).
+ * deletion. In the order the writes take them (the consult lock, its tables, agents, triggers, then
+ * their skills and tools). `leaving`: which of its elements (`<kind>:<id>`) leave it, all by default;
+ * `kept`: which of those it keeps as the owner's own, none by default.
  */
-export async function lockElements(tx: Tx, workspaceId: string, pluginId: string) {
+export async function lockElements(
+  tx: Tx,
+  workspaceId: string,
+  pluginId: string,
+  leaving: (key: string) => boolean = () => true,
+  kept: (key: string) => boolean = () => false,
+) {
   // The consult lock first, as an agent's edit and its deletion take it before the agent's row.
   await lockConsults(tx, workspaceId);
-  await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
-  // Triggers before their agents, as a Job's start takes them, by id (`lockTriggers`).
-  await lockTriggers(tx, eq(triggersTable.pluginId, pluginId));
-  await tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.pluginId, pluginId)).for("update");
+  const tables = await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
+  // Agents before their triggers, by id (`lockAgents`): its own, and those listing a table it deletes, whose lists
+  // `leaveDeletedTables` rewrites, in one pass; then its own again, to delete them.
+  const deleted = tables.map((t) => t.id).filter((id) => leaving(`table:${id}`) && !kept(`table:${id}`));
+  const own = eq(agentsTable.pluginId, pluginId);
+  await lockAgents(tx, or(own, deleted.length ? listing(workspaceId, deleted) : undefined), "no key update");
+  const agents = await lockAgents(tx, own);
+  // The plugin's triggers, and every trigger of its agents that leave (a person's own on them too) in the same pass,
+  // which their deletion or detaching takes again (`lockTriggers`).
+  const gone = agents.map((a) => a.id).filter((id) => leaving(`agent:${id}`));
+  await lockTriggers(tx, or(eq(triggersTable.pluginId, pluginId), gone.length ? inArray(triggersTable.agentId, gone) : undefined));
   await tx.select({ id: skillPackages.id }).from(skillPackages).where(eq(skillPackages.pluginId, pluginId)).for("update");
   await tx.select({ id: toolsTable.id }).from(toolsTable).where(eq(toolsTable.pluginId, pluginId)).for("update");
 }
@@ -139,9 +154,10 @@ export async function removeElements(
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const gone = of("table", false);
   if (gone.length) {
+    // Their agents first, as a table's own deletion takes them, before the delete's cascade reaches its files' organization row.
+    await leaveDeletedTables(tx, workspaceId, gone);
     await tx.delete(fieldsTable).where(and(inArray(fieldsTable.tableId, gone), sql`${fieldsTable.referencesTableId} is not null`));
     await tx.delete(tablesTable).where(inArray(tablesTable.id, gone));
-    await leaveDeletedTables(tx, workspaceId, gone);
   }
   const tableNames = await names(tablesTable);
   for (const id of of("table", true)) {
@@ -185,7 +201,7 @@ export const uninstall = managerProcedure
     acted("uninstall", input.id, async () => {
       const out = await context.db.transaction(async (tx) => {
         const row = await findPlugin(tx, context.access.workspaceId, input.id, true);
-        await lockElements(tx, row.workspaceId, row.id);
+        await lockElements(tx, row.workspaceId, row.id, undefined, (key) => input.choices[key] === "keep");
         const elements = await inUse(tx, context.access.workspaceId, row.id);
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
         checkChoices(elements, input.choices);

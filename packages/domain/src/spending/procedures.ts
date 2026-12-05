@@ -25,10 +25,10 @@ import {
   harnessPrices,
   setAgentBudget,
   setAgentJobLimit,
-  setJobLimit as writeJobLimit,
-  setPrice as writePrice,
+  setJobLimit as putJobLimit,
+  setPrice as putPrice,
   setStemBudget,
-  setTimeZone as writeTimeZone,
+  setTimeZone as putTimeZone,
   setTriggerBudget,
   setTriggerJobLimit,
   setWorkspaceBudget,
@@ -38,16 +38,18 @@ import {
 
 // Settings › Spending: members read what the workspace may spend; only a person who manages it
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
-// releases what a budget held once it commits (`Engine.budgetChanged`).
+// releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is a
+// person's Stem applying an item they approved (`platform/stem-spending.ts`), through the same
+// functions.
 
 /** An amount in cents: up to a million dollars. */
-const Cents = z.number().int().min(0).max(100_000_000);
+export const Cents = z.number().int().min(0).max(100_000_000);
 /** A rate in millionths of a dollar per million tokens: up to a million dollars. */
 const Rate = z.number().int().min(0).max(1_000_000_000_000);
 
 const counts = meter("spending");
 
-const now = (context: InitialContext) => (context.now ?? (() => new Date()))();
+const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new Date()))();
 
 /**
  * The person reading, and the runs they may read: another person's workflow runs and Assistant are
@@ -59,13 +61,34 @@ async function reader(context: InitialContext & Admitted) {
   return { id: await privateViewer(at), readable: readableRun(at) };
 }
 
-/** Runs `write` in a transaction, then lets go on what the budgets no longer hold. */
-async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: Setter) => Promise<Change>) {
-  const at = { workspaceId: context.access.workspaceId, by: context.actorId };
-  let setting: Change["setting"] | undefined;
-  const release = await context.db.transaction(async (tx) => {
-    const change = await write(tx, at);
-    setting = change.setting;
+/**
+ * Who changes a setting, and where: a person from their own session, or their Stem as they approved
+ * it (`at.via`). In the write's transaction, `first` runs before it (to lock what its checks read),
+ * and `check` once it is made; either throws to undo it.
+ */
+export type Writer = Pick<InitialContext, "db" | "engine" | "now"> & {
+  at: Setter;
+  first?: (tx: Tx) => Promise<void>;
+  check?: (tx: Tx, change: Change) => Promise<void>;
+};
+
+/** A person's own session. */
+const person = (context: InitialContext & Admitted): Writer => ({ ...context, at: { workspaceId: context.access.workspaceId, by: context.actorId } });
+
+/**
+ * Runs `write` in a transaction, then lets go on what the budgets no longer hold, and counts the
+ * change. The workspace's spending writes go one at a time, so each reads its "before" after the
+ * last one committed: a Stem's change checks it against what its person approved.
+ */
+async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change>): Promise<Change> {
+  let made: Change | undefined;
+  const release = await w.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:spending-settings:${w.at.workspaceId}`}))`);
+    await w.first?.(tx);
+    const change = await write(tx, w.at);
+    await w.check?.(tx, change);
+    made = change;
+    const at = w.at;
     // Set at or below what it spent: its pause is this person's decision, and opens no item.
     if (change.setting === "budget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "workspace" }, change.after);
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
@@ -73,16 +96,22 @@ async function changing(context: InitialContext & Admitted, write: (tx: Tx, at: 
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
     // Raised (or another period kind): every person's Stem's period with room now may be told reached again.
     if (change.setting === "stemBudget" && (change.after.period !== change.before.period || change.after.cents > change.before.cents))
-      await rearmStems(tx, at.workspaceId, change.after, now(context));
+      await rearmStems(tx, at.workspaceId, change.after, now(w));
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
-    return context.engine.budgetChanged(tx, at.workspaceId, removed ? "removal" : "raise");
+    return w.engine.budgetChanged(tx, w.at.workspaceId, removed ? "removal" : "raise");
   });
   // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
   await release();
   // A limit per Job changed: the Jobs past it now sit on their source's Approval, and those it let go leave it.
-  if ((setting === "jobLimit" || setting === "agentJobLimit" || setting === "triggerJobLimit") && (await reconcileJobLimits(context.db, at.workspaceId)))
-    context.engine.questionChanged(at.workspaceId);
+  if (
+    (made!.setting === "jobLimit" || made!.setting === "agentJobLimit" || made!.setting === "triggerJobLimit") &&
+    (await reconcileJobLimits(w.db, w.at.workspaceId))
+  )
+    w.engine.questionChanged(w.at.workspaceId);
+  counts.counter("dispand.spending.set", { description: "Spending settings people changed" }).add(1, { "dispand.spending.setting": made!.setting });
+  emitLog("spending", "info", "spending setting changed", { "dispand.spending.setting": made!.setting });
+  return made!;
 }
 
 /** The workspace's limits and its month, as members read them. */
@@ -116,62 +145,70 @@ const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
 
 /** A budget per day or per month, or null: none. */
-const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
+export const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
 
 /**
  * The workspace's monthly budget (null: none); Stem's budget for each person, per day or per month,
  * which is never none; or an agent's or a trigger's budget, per day or per month (null: none).
  */
+export const BudgetInput = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
+  z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
+  z.object({ scope: z.literal("agent"), agentId: z.string(), budget: OwnBudget }),
+  z.object({ scope: z.literal("trigger"), triggerId: z.string(), budget: OwnBudget }),
+]);
+
+export function changeBudget(w: Writer, input: z.infer<typeof BudgetInput>): Promise<Change> {
+  return changing(w, (tx, at) => {
+    switch (input.scope) {
+      case "workspace":
+        return setWorkspaceBudget(tx, at, input.cents);
+      case "stem":
+        return setStemBudget(tx, at, { cents: input.cents, period: input.period });
+      case "agent":
+        return setAgentBudget(tx, at, input.agentId, input.budget);
+      case "trigger":
+        return setTriggerBudget(tx, at, input.triggerId, input.budget);
+    }
+  });
+}
+
 const setBudget = managerProcedure
   .use(notJob)
-  .input(
-    z.discriminatedUnion("scope", [
-      z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
-      z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
-      z.object({ scope: z.literal("agent"), agentId: z.string(), budget: OwnBudget }),
-      z.object({ scope: z.literal("trigger"), triggerId: z.string(), budget: OwnBudget }),
-    ]),
-  )
-  .handler(({ input, context }) =>
-    changing(context, (tx, at) => {
-      switch (input.scope) {
-        case "workspace":
-          return setWorkspaceBudget(tx, at, input.cents);
-        case "stem":
-          return setStemBudget(tx, at, { cents: input.cents, period: input.period });
-        case "agent":
-          return setAgentBudget(tx, at, input.agentId, input.budget);
-        case "trigger":
-          return setTriggerBudget(tx, at, input.triggerId, input.budget);
-      }
-    }),
-  );
+  .input(BudgetInput)
+  .handler(async ({ input, context }) => {
+    await changeBudget(person(context), input);
+  });
 
 /**
  * The workspace's limit per Job, for the Jobs whose agent and trigger set none; or an agent's or a
  * trigger's own (null: inherited, the agent's else the workspace's).
  */
+export const JobLimitInput = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("workspace"), cents: Cents }),
+  z.object({ scope: z.literal("agent"), agentId: z.string(), cents: Cents.nullable() }),
+  z.object({ scope: z.literal("trigger"), triggerId: z.string(), cents: Cents.nullable() }),
+]);
+
+export function changeJobLimit(w: Writer, input: z.infer<typeof JobLimitInput>): Promise<Change> {
+  return changing(w, (tx, at) => {
+    switch (input.scope) {
+      case "workspace":
+        return putJobLimit(tx, at, input.cents);
+      case "agent":
+        return setAgentJobLimit(tx, at, input.agentId, input.cents);
+      case "trigger":
+        return setTriggerJobLimit(tx, at, input.triggerId, input.cents);
+    }
+  });
+}
+
 const setJobLimit = managerProcedure
   .use(notJob)
-  .input(
-    z.discriminatedUnion("scope", [
-      z.object({ scope: z.literal("workspace"), cents: Cents }),
-      z.object({ scope: z.literal("agent"), agentId: z.string(), cents: Cents.nullable() }),
-      z.object({ scope: z.literal("trigger"), triggerId: z.string(), cents: Cents.nullable() }),
-    ]),
-  )
-  .handler(({ input, context }) =>
-    changing(context, (tx, at) => {
-      switch (input.scope) {
-        case "workspace":
-          return writeJobLimit(tx, at, input.cents);
-        case "agent":
-          return setAgentJobLimit(tx, at, input.agentId, input.cents);
-        case "trigger":
-          return setTriggerJobLimit(tx, at, input.triggerId, input.cents);
-      }
-    }),
-  );
+  .input(JobLimitInput)
+  .handler(async ({ input, context }) => {
+    await changeJobLimit(person(context), input);
+  });
 
 /**
  * How many running Jobs have spent `cents` or more under a limit per Job's subject: the ones that
@@ -200,34 +237,42 @@ const pastJobLimit = memberProcedure
   }));
 
 /** The time zone its days and months are counted in: a named zone, never an offset. */
+export const TimeZoneInput = z.object({ timeZone: z.string().max(64) });
+
+export async function changeTimeZone(w: Writer, input: z.infer<typeof TimeZoneInput>, at: Date): Promise<Change> {
+  const zone = await budgetZone(w.db, input.timeZone, at);
+  if (!zone) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
+  return changing(w, (tx, setter) => putTimeZone(tx, setter, zone, at));
+}
+
 const setTimeZone = managerProcedure
   .use(notJob)
-  .input(z.object({ timeZone: z.string().max(64) }))
+  .input(TimeZoneInput)
   .handler(async ({ input, context }) => {
-    const at = now(context);
-    const zone = await budgetZone(context.db, input.timeZone, at);
-    if (!zone) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
-    await changing(context, (tx, setter) => writeTimeZone(tx, setter, zone, at));
+    await changeTimeZone(person(context), input, now(context));
   });
+
+/** A model's four rates, "this endpoint doesn't charge", or null: its list price. */
+export const PriceOf = z.union([z.object({ free: z.literal(true) }), z.object({ input: Rate, output: Rate, cacheRead: Rate, cacheWrite: Rate }), z.null()]);
 
 /**
  * A model's prices on a cloud harness: its four rates, "this endpoint doesn't charge" (on an
  * OpenAI-compatible harness only), or null to take the list price back. For the calls recorded from now.
  */
+export const PriceInput = z.object({ harnessId: z.string(), model: CloudFields.shape.model, price: PriceOf });
+
+export async function changePrice(w: Writer, input: z.infer<typeof PriceInput>): Promise<Change> {
+  const harness = await cloudHarness(w.db, w.at.workspaceId, input.harnessId);
+  if (!harness) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
+  if (input.price && "free" in input.price && harness.kind !== "openai-compatible") throw new ORPCError("BAD_REQUEST", message("harness.cloud.free"));
+  return changing(w, (tx, at) => putPrice(tx, at, harness.id, input.model, input.price));
+}
+
 const setPrice = managerProcedure
   .use(notJob)
-  .input(
-    z.object({
-      harnessId: z.string(),
-      model: CloudFields.shape.model,
-      price: z.union([z.object({ free: z.literal(true) }), z.object({ input: Rate, output: Rate, cacheRead: Rate, cacheWrite: Rate }), z.null()]),
-    }),
-  )
+  .input(PriceInput)
   .handler(async ({ input, context }) => {
-    const harness = await cloudHarness(context.db, context.access.workspaceId, input.harnessId);
-    if (!harness) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
-    if (input.price && "free" in input.price && harness.kind !== "openai-compatible") throw new ORPCError("BAD_REQUEST", message("harness.cloud.free"));
-    await changing(context, (tx, at) => writePrice(tx, at, harness.id, input.model, input.price));
+    await changePrice(person(context), input);
   });
 
 /** Whose budget, as "What waits" names it: the workspace's, an agent's, a trigger's, or the reader's own Stem's. */
