@@ -43,16 +43,24 @@ const CALL_FAILED = "the tool call failed";
  * `fetchFor` vets a server's URL before the supervisor sends it anything, and gives the
  * `fetch` its requests go through.
  */
-export async function connectTools(config: Record<string, McpServerConfig>, fetchFor: (url: URL) => Promise<typeof fetch>): Promise<SessionTools> {
+export async function connectTools(
+  config: Record<string, McpServerConfig>,
+  fetchFor: (url: URL) => Promise<typeof fetch>,
+  /** Its session stopped meanwhile: no further server is connected (and so none launched); its caller ends it. */
+  stopped?: () => boolean,
+): Promise<SessionTools> {
   const servers = new Map<string, { client: Client; tools: Listed[] }>();
   const close = async () => {
     await Promise.all([...servers.values()].map((s) => s.client.close().catch(() => undefined)));
   };
   try {
     for (const [name, entry] of Object.entries(config)) {
+      if (stopped?.()) break;
       const client = new Client({ name: "dispand-runner", version: "1.0.0" });
       if (entry.type !== "http" && entry.type !== undefined && entry.type !== "stdio") throw new Told(`the MCP server ${name} can't be offered to a worker`);
       const fetcher = entry.type === "http" ? await fetchFor(new URL(entry.url)) : undefined;
+      // Checked again once its address was vetted: nothing is sent to it after the stop.
+      if (stopped?.()) break;
       servers.set(name, { client, tools: [] });
       try {
         if (entry.type === "http")
