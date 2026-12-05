@@ -3192,7 +3192,7 @@ export class Engine {
       await this.giveBack(messages, token, laterMessages);
       // What doesn't fit, received by the lost session or not, is owed again: it follows the start, numbered anew.
       await this.oweAgain(
-        step.id,
+        { id: step.id, sessionId },
         laterAnswers.map((q) => q.id),
         laterMessages.map((m) => m.id),
       );
@@ -3447,7 +3447,7 @@ export class Engine {
       // What a check made longer since no longer fits: owed again, to follow the start.
       // What no longer fits is owed again, as `resumeClaimed`'s overflow is, while this start is still not received.
       await this.oweAgain(
-        step.id,
+        { id: step.id, sessionId },
         built.laterAnswers.map((q) => q.id),
         built.laterMessages.map((m) => m.id),
         n,
@@ -3467,23 +3467,24 @@ export class Engine {
    * What a resume's start doesn't carry, received by a lost session or not, is owed again (protocol 43):
    * numbered anew after that start, an answer as words (`orphaned`), and no longer Codex's admitted input,
    * which the turn's start would mark delivered. Both resume paths go through here (`resumeClaimed`,
-   * `startAgain`). The step first, as every path takes it before its rows; with `start`, only while that
-   * start is the step's and not received (a receipt meanwhile delivered what it carried).
+   * `startAgain`). The step first, as every path takes it before its rows, and only while it still runs
+   * `sessionId` (a continued chat's new session numbers its own); with `start`, only while that start is
+   * the step's and not received (a receipt meanwhile delivered what it carried).
    */
-  private async oweAgain(stepId: string, answers: string[], owed: string[], start?: number): Promise<void> {
+  private async oweAgain(step: { id: string; sessionId: string }, answers: string[], owed: string[], start?: number): Promise<void> {
     if (!answers.length && !owed.length) return;
     await this.db.transaction(async (tx) => {
-      const [step] = await tx
+      const [now] = await tx
         .select({ startInput: stepRuns.startInput, startDeliveredAt: stepRuns.startDeliveredAt, codexInputId: stepRuns.codexInputId })
         .from(stepRuns)
-        .where(eq(stepRuns.id, stepId))
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId)))
         .for("update");
-      if (!step || (start !== undefined && (step.startInput !== start || step.startDeliveredAt))) return;
+      if (!now || (start !== undefined && (now.startInput !== start || now.startDeliveredAt))) return;
       if (answers.length)
         await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, answers));
       if (owed.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, owed));
-      if (step.codexInputId && [...answers, ...owed].includes(step.codexInputId))
-        await tx.update(stepRuns).set({ codexInputId: null }).where(eq(stepRuns.id, stepId));
+      if (now.codexInputId && [...answers, ...owed].includes(now.codexInputId))
+        await tx.update(stepRuns).set({ codexInputId: null }).where(eq(stepRuns.id, step.id));
     });
   }
 
