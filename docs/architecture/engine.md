@@ -411,7 +411,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   Editing, regeneration, branching, uploads and cancellation are not exposed by this frontend
   integration: they need separate run semantics and API support. A Job's
   questions are listed in the Inbox with its agent.
-- **Checkpoints** (`engine/roots.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
+- **Checkpoints** (`engine/roots.ts`, `engine/checkpoints.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
   (`lockRoot`, before the agent's and the trigger's share locks), counts the Job in `jobs`, and
@@ -647,6 +647,14 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`harnesses_set_limit`, a grant; `harnesses_limits` reads them). Raising a limit hands the
   freed slots out at once, in the same transaction (`Engine.setLimit`); lowering it stops nothing, and new turns wait
   until fewer work.
+- **Engine's parts:** `Engine` (`engine/engine.ts`) keeps a run's progression and its event
+  pipeline, and hands whole concerns to classes of their own in `engine/`, each built in its
+  constructor and holding its concern's state. `Checkpoints` (`checkpoints.ts`) keeps the
+  checkpoint Approvals `createJob` asks until their transaction is known to have committed
+  (`announceCheckpoints`), and settles a person's answer to one (`settleRoot`, from
+  `Engine.answer`). A part calls back into the engine only through the functions its constructor
+  hands it (`publish`, `stopIn`), which look the engine's method up when called, so a test's spy
+  on it still sees the call. The engine's public methods stay on it and call the part.
 - **Why the engine is not built on a durable-execution library.** Its state is rows in the
   app's own database, advanced in transactions, and none of the libraries that do this fits
   that (checked against their docs on 2026-11-28):

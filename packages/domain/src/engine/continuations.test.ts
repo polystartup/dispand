@@ -91,7 +91,7 @@ const internals = (engine: Engine) =>
   engine as unknown as {
     publish(out: unknown[]): void;
     ask(stepId: string): void;
-    checkpointed: Map<string, number>;
+    checkpoints: { checkpointed: Map<string, number> };
   };
 
 const cloudOf = (engine: Engine) =>
@@ -115,8 +115,8 @@ const continuations: [string, (s: Awaited<ReturnType<typeof drained>>) => Promis
     "a checkpoint announced from another workspace",
     async ({ engine, question }) => {
       // With one asked in a transaction that rolled back: it is skipped, not resolved.
-      internals(engine).checkpointed.set("q_rolled_back", Date.now());
-      internals(engine).checkpointed.set(question.id, Date.now());
+      internals(engine).checkpoints.checkpointed.set("q_rolled_back", Date.now());
+      internals(engine).checkpoints.checkpointed.set(question.id, Date.now());
       await engine.announceCheckpoints();
     },
   ],
