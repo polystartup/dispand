@@ -1,3 +1,4 @@
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -140,11 +141,16 @@ type CliProps = Omit<Props, "harness"> & {
 
 function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: CliProps) {
   const { t } = useTranslation("harnesses");
-  const [name, setName] = useState(harness?.name ?? "");
-  const [runnerId, setRunnerId] = useState(harness?.runnerId ?? "");
-  const [kind, setKind] = useState<CliHarness["kind"]>(harness?.kind ?? "claude-code");
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>(harness?.permissionMode ?? "default");
-  const [model, setModel] = useState(harness?.model ?? "");
+  // Read once, as the form mounts: a later read of the harness doesn't change what is being edited.
+  const [defaultValues] = useState(() => ({
+    name: harness?.name ?? "",
+    runnerId: harness?.runnerId ?? "",
+    kind: harness?.kind ?? "claude-code",
+    permissionMode: harness?.permissionMode ?? "default",
+    model: harness?.model ?? "",
+  }));
+  const form = useForm({ defaultValues, onSubmit: ({ value }) => save(value) });
+  const { name, runnerId, kind, permissionMode, model } = useSelector(form.store, (s) => s.values);
   const runner = runners.find((r) => r.id === runnerId);
   const detected = !!reportedVersion(kind, runner);
   const existingRunnerId = harness?.kind === kind ? harness.runnerId : undefined;
@@ -156,14 +162,13 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
   const del = useMutation(orpc.harnesses.delete.mutationOptions());
   const busy = create.isPending || update.isPending || del.isPending;
 
-  async function save() {
+  async function save(value: typeof defaultValues) {
     if (!canSave) return;
-    setError(null);
-    const shared = { type: "cli" as const, name, runnerId, ...(model.trim() ? { model: model.trim() } : {}) };
+    const shared = { type: "cli" as const, name: value.name, runnerId: value.runnerId, ...(value.model.trim() ? { model: value.model.trim() } : {}) };
     const fields =
-      kind === "codex"
-        ? { ...shared, kind, permissionMode: permissionMode as Extract<CliHarness, { kind: "codex" }>["permissionMode"] }
-        : { ...shared, kind, permissionMode };
+      value.kind === "codex"
+        ? { ...shared, kind: value.kind, permissionMode: value.permissionMode as Extract<CliHarness, { kind: "codex" }>["permissionMode"] }
+        : { ...shared, kind: value.kind, permissionMode: value.permissionMode };
     try {
       const saved = harness ? await update.mutateAsync({ ...fields, id: harness.id }) : await create.mutateAsync(fields);
       onSaved(saved, !harness);
@@ -190,7 +195,7 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
         <AddRunner
           onCancel={() => setStep("form")}
           onConnected={(id) => {
-            setRunnerId(id);
+            form.setFieldValue("runnerId", id);
             setStep("form");
           }}
         />
@@ -199,22 +204,27 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            setError(null);
+            void form.handleSubmit();
           }}
         >
-          <FormField label={t("sheet.name")} htmlFor="harness-name">
-            {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-            <Input id="harness-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus />
-          </FormField>
+          <form.Field name="name">
+            {(field) => (
+              <FormField label={t("sheet.name")} htmlFor="harness-name" error={field.state.meta.errors[0]}>
+                {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
+                <Input id="harness-name" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={100} required autoFocus />
+              </FormField>
+            )}
+          </form.Field>
 
           <FormField label={t("sheet.cli")} htmlFor="harness-cli">
             <Select
               value={kind}
               onValueChange={(v) => {
                 const next = v as CliHarness["kind"];
-                setKind(next);
+                form.setFieldValue("kind", next);
                 // Codex has no "Accept file edits" or "Plan only".
-                if (!cliPermissions[next].includes(permissionMode)) setPermissionMode("default");
+                if (!cliPermissions[next].includes(permissionMode)) form.setFieldValue("permissionMode", "default");
               }}
             >
               <SelectTrigger id="harness-cli" className="w-full">
@@ -230,35 +240,21 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
             </Select>
           </FormField>
 
-          <FormField label={t("sheet.runner")} htmlFor="harness-runner" hint={cliStatus(t, kind, runner)}>
-            <Select value={runnerId} onValueChange={(v) => (v === ADD_RUNNER ? setStep("runner") : setRunnerId(v))}>
-              <SelectTrigger id="harness-runner" className="w-full">
-                <SelectValue placeholder={t("sheet.pickRunner")} />
-              </SelectTrigger>
-              <SelectContent>
-                {runners.map((r) => {
-                  const eligible = !!reportedVersion(kind, r) || r.id === existingRunnerId;
-                  return (
-                    <SelectItem key={r.id} value={r.id} disabled={!eligible}>
-                      {eligible
-                        ? t(r.status === "online" ? "sheet.runnerOption" : r.status === "outdated" ? "sheet.runnerOutdated" : "sheet.runnerOffline", {
-                            name: r.name,
-                          })
-                        : t("sheet.cliNotReported", { runner: r.name, cli: cliLabels[kind] })}
-                    </SelectItem>
-                  );
-                })}
-                <SelectItem value={ADD_RUNNER}>{t("sheet.addRunnerOption")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
+          <RunnerField
+            runners={runners}
+            kind={kind}
+            runner={runner}
+            value={runnerId}
+            existingRunnerId={existingRunnerId}
+            onChange={(v) => (v === ADD_RUNNER ? setStep("runner") : form.setFieldValue("runnerId", v))}
+          />
 
           <FormField
             label={t("sheet.permissions")}
             htmlFor="harness-permissions"
             hint={permissionMode === "bypassPermissions" ? t(BYPASS_HINT[runner?.kind ?? "unknown"]) : undefined}
           >
-            <Select value={permissionMode} onValueChange={(v) => setPermissionMode(v as PermissionMode)}>
+            <Select value={permissionMode} onValueChange={(v) => form.setFieldValue("permissionMode", v as PermissionMode)}>
               <SelectTrigger id="harness-permissions" className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -272,30 +268,19 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
             </Select>
           </FormField>
 
-          {!!models.data?.length && (
-            <FormField label={t("sheet.models")} htmlFor="harness-model-list">
-              <Select value={models.data.some((m) => m.id === model) ? model : ""} onValueChange={setModel}>
-                <SelectTrigger id="harness-model-list">
-                  <SelectValue placeholder={t("sheet.pickModel")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {models.data.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-          )}
+          {!!models.data?.length && <ModelList models={models.data} value={model} onChange={(v) => form.setFieldValue("model", v)} />}
           {models.isError && (
             <p role="status" className="text-xs text-muted">
               {t("sheet.modelsFailed")}
             </p>
           )}
-          <FormField label={t("sheet.defaultModel")} htmlFor="harness-model" hint={t("sheet.defaultModelHint")}>
-            <Input id="harness-model" value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} />
-          </FormField>
+          <form.Field name="model">
+            {(field) => (
+              <FormField label={t("sheet.defaultModel")} htmlFor="harness-model" hint={t("sheet.defaultModelHint")} error={field.state.meta.errors[0]}>
+                <Input id="harness-model" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={100} />
+              </FormField>
+            )}
+          </form.Field>
 
           {error && (
             <p role="alert" className="text-[13px] text-danger">
@@ -318,5 +303,63 @@ function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: C
         </form>
       )}
     </>
+  );
+}
+
+/** The runner a CLI harness runs on: those that report the CLI, a saved one's own, and the way to add one. */
+function RunnerField(props: {
+  runners: Runner[];
+  kind: CliHarness["kind"];
+  runner?: Runner;
+  value: string;
+  existingRunnerId?: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation("harnesses");
+  const { runners, kind, runner, value, existingRunnerId, onChange } = props;
+  return (
+    <FormField label={t("sheet.runner")} htmlFor="harness-runner" hint={cliStatus(t, kind, runner)}>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger id="harness-runner" className="w-full">
+          <SelectValue placeholder={t("sheet.pickRunner")} />
+        </SelectTrigger>
+        <SelectContent>
+          {runners.map((r) => {
+            const eligible = !!reportedVersion(kind, r) || r.id === existingRunnerId;
+            return (
+              <SelectItem key={r.id} value={r.id} disabled={!eligible}>
+                {eligible
+                  ? t(r.status === "online" ? "sheet.runnerOption" : r.status === "outdated" ? "sheet.runnerOutdated" : "sheet.runnerOffline", {
+                      name: r.name,
+                    })
+                  : t("sheet.cliNotReported", { runner: r.name, cli: cliLabels[kind] })}
+              </SelectItem>
+            );
+          })}
+          <SelectItem value={ADD_RUNNER}>{t("sheet.addRunnerOption")}</SelectItem>
+        </SelectContent>
+      </Select>
+    </FormField>
+  );
+}
+
+/** The models the runner's CLI lists, to pick the default one from. */
+function ModelList({ models, value, onChange }: { models: { id: string; label: string }[]; value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation("harnesses");
+  return (
+    <FormField label={t("sheet.models")} htmlFor="harness-model-list">
+      <Select value={models.some((m) => m.id === value) ? value : ""} onValueChange={onChange}>
+        <SelectTrigger id="harness-model-list">
+          <SelectValue placeholder={t("sheet.pickModel")} />
+        </SelectTrigger>
+        <SelectContent>
+          {models.map((m) => (
+            <SelectItem key={m.id} value={m.id}>
+              {m.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </FormField>
   );
 }
