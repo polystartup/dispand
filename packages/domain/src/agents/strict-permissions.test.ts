@@ -206,6 +206,15 @@ test("with strict permissions, enabling an action again makes the tool's Always 
   await enabled(true);
   expect((await s.nextJob()).echo).toEqual([]);
   expect(narrow).toHaveBeenCalledWith(s.context.workspaceId, s.context.db);
+  // Nothing changed, nothing to narrow; nor without strict permissions, where enabling revokes nothing.
+  narrow.mockClear();
+  await enabled(true);
+  expect(narrow.mock.calls.length).toBe(0);
+  await s.strict(false);
+  await enabled(false);
+  narrow.mockClear();
+  await enabled(true);
+  expect(narrow.mock.calls.length).toBe(0);
 });
 
 /** A pending future-run approval of `action` of `toolId` in a new Job, answered Always: whether it was remembered. */

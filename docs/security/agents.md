@@ -373,15 +373,17 @@
   before agent permissions are listed or exposed to a session. Only a member's `tools.setActionEnabled`,
   which is no tool, can change it; it is unavailable to Jobs and setup proposals. Disabled actions are
   refused by current tool calls and workflow steps; polls skip them with a reason. Disabling
-  narrows live runner sessions, including tools inherited through skills, and so does enabling:
-  its new permission revision makes Run grants written for the old one ask (strict permissions).
+  narrows live runner sessions, including tools inherited through skills, and so does enabling
+  under strict permissions: its new permission revision makes Run grants written for the old one ask.
   Re-enabling restores saved per-agent Run/Ask/Off settings; a running native session only
   narrows, so it needs a new session to regain an action.
   **The invariant: a live runner session never runs an action its member's current settings
   forbid**, from when the change's update reaches its runner (a runner away gets it at its
   reconnect's catch-up). **It may get back an action the member has just re-enabled:** a change's
   narrowing reads each session's grants after the change commits, so a disable undone before that
-  read narrows nothing, and the session keeps the action the settings give again. Otherwise the
+  read narrows nothing, and the session keeps the action the settings give again; a reconnect's
+  catch-up that runs before a denial read earlier is stored confirms what the settings give then,
+  and that denial follows it. Otherwise the
   server narrows as the runner does: each update is narrowed against what the session last had
   (`step_runs.narrowed`), so an update read before a change was undone gives nothing back. Only a
   new session resets that (a start under a new number, or a new session id) to what its start

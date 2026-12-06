@@ -96,7 +96,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   a member has just re-enabled (a disable undone before its narrowing read the session: `docs/security/agents.md`). The server narrows every
   update against what the session last had, and checks a start's grants when it is numbered, its step locked.
   [`runner-permissions.test.ts`](packages/domain/src/engine/runner-permissions.test.ts): "an action disabled, then enabled again, while the runner is away stays denied to the live session",
-  "an action disabled, then enabled again, while the session's turn is held goes out disabled, and the enable's own narrowing gives nothing back",
+  "an action disabled, then enabled again, while the session's turn is held goes out disabled",
   "an update read before a drop goes on no other connection: the next one's catch-up narrows from its own read",
   "a start built before a drop isn't written on the next connection: it goes again under its number, built anew",
   "a start retried under its number carries no more than when it is numbered",
