@@ -150,7 +150,7 @@ class ResumeMap {
 export const STOPPED = "Stopped";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
-async function removed(worker: { remove(): Promise<void> }, named: string): Promise<void> {
+async function removed(worker: Worker, named: string): Promise<void> {
   for (;;) {
     try {
       return await worker.remove();
@@ -691,6 +691,17 @@ export class Sessions {
         memoryIn = cwd;
         await writeMemoryFiles(cwd, start.memory ?? []);
       }
+      // Stopped while it prepared: it never launches, and its stop, queued behind it, says it ended once the runtime confirms
+      // its worker gone, as a live session's end does (its plugin servers' workers go with the rest). Asked before its tools
+      // connect, and again right before it launches.
+      const dropped = async () => {
+        if (!this.stoppedStarts.has(start)) return false;
+        if (worker) await removed(worker, `stopped start ${start.sessionId} of run ${start.cwd.runKey}`);
+        worker = undefined;
+        await cleanUp();
+        return true;
+      };
+      if (await dropped()) return;
       // Checked again right before launching: shutdown or stopAll may have run, or the backlog filled, meanwhile.
       if (this.shuttingDown) return cleanUp();
       if (this.stops !== stops) {
@@ -722,14 +733,8 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
-      // Stopped while it prepared: it never launches, and its stop, queued behind it, says it ended once the runtime
-      // confirms its workers gone. Otherwise nothing is awaited from here until it is live.
-      if (this.stoppedStarts.has(start)) {
-        const named = `stopped start ${start.sessionId} of run ${start.cwd.runKey}`;
-        await Promise.all([...(worker ? [worker] : []), ...pluginWorkers.splice(0)].map((w) => removed(w, named)));
-        worker = undefined;
-        return cleanUp();
-      }
+      // Nothing is awaited from here until it is live.
+      if (await dropped()) return;
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =
