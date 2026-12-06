@@ -45,7 +45,7 @@ const FRAME_MARGIN_BYTES = 32 * 1024;
 /**
  * CLI harnesses: sessions run on a runner, reached through the hub. A session's start, chat messages
  * and answers are numbered here (protocol 43): each at its first write, in the order written. The
- * engine writes them one at a time per session (`Engine.inTurn`), so the wire carries them in number
+ * engine writes them one at a time per session (`Delivery.inTurn`), so the wire carries them in number
  * order. A number stays its row's while it isn't received: a write asked for again goes under it. The
  * session's receipt (`received`, `Engine.apply`) is what marks them delivered.
  */
@@ -199,7 +199,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     });
   }
 
-  /** Writes a numbered chat message or answer (in its session's turn, `Engine.inTurn`): true once it is on the runner's connection. */
+  /** Writes a numbered chat message or answer (in its session's turn, `Delivery.inTurn`): true once it is on the runner's connection. */
   private async numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
     const runnerId = await this.runnerOf(sessionId);
     // Numbered at its first send: nothing is, while its runner is away. Every engine path names the row.
@@ -222,7 +222,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     this.hub.decide(runnerId, connection, sessionId);
   }
 
-  /** In its session's turn (`Engine.inTurn`): after the inputs written before it, before those written after. */
+  /** In its session's turn (`Delivery.inTurn`): after the inputs written before it, before those written after. */
   async start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean | null> {
     const { runKey, jobMemory, ...start } = params;
     const jobToken = await this.jobToken(params.sessionId);

@@ -48,10 +48,10 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.constructor", "const keep = (work: Promise<void>) => this.keep(work);", 1, "inherits"],
   // A step's sender runs each pass in its run's scope, read under SYSTEM (`pass`), whoever asked for it; so does
   // the pass it asks for again once what it waited for settles (`later`).
-  ["engine/engine.ts", "Engine.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
+  ["engine/delivery.ts", "Delivery.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
   [
-    "engine/engine.ts",
-    "Engine.later",
+    "engine/delivery.ts",
+    "Delivery.later",
     "this.keep(until.then(() => { if (this.waitingOn.get(step.id) === until) this.waitingOn.delete(step.id); this.ask(step.id); }));",
     1,
     "re-scoped",
@@ -68,7 +68,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   [
     "engine/engine.ts",
     "Engine.stopSession",
-    'this.keep(this.inTurn(sessionId, () => this.adapter.stop(sessionId, source)).then(() => undefined).catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })));',
+    'this.keep(this.delivery.inTurn(sessionId, () => this.adapter.stop(sessionId, source)).then(() => undefined).catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })));',
     1,
     "inherits",
   ],

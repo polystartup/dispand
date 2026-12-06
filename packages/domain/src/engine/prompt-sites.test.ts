@@ -42,8 +42,8 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
     "`resumePrompt` again, for a resume's start that never reached its runner: what it carried, each answer checked again",
   ],
   "engine/engine.ts#Engine.openSession": ["rendered", 2, "the step's prompt through `renderPrompt`, then the owner's and the agent's earlier words"],
-  "engine/engine.ts#Engine.writeAnswer": ["answers", 1, "an orphaned answer as words (`answerText`)"],
-  "engine/engine.ts#Engine.writeMessage": ["own", 2, "the person's own message"],
+  "engine/delivery.ts#Delivery.writeAnswer": ["answers", 1, "an orphaned answer as words (`answerText`)"],
+  "engine/delivery.ts#Delivery.writeMessage": ["own", 2, "the person's own message"],
   "engine/job-def.ts#jobDef": [
     "rendered",
     4,

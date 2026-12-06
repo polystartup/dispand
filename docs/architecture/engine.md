@@ -675,13 +675,20 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`answer`, `toSession`). `Consulting` (`consulting.ts`) opens an ask to another agent as a Job of
   that agent (`recordAsk`, `openConsult`, and `openWaitingConsults` once its root goes on), answers
   it from that Job's end or its inbox (`answerConsult`, `answerFromInbox`), expires it with its
-  asker's questions (`expire`), and ends it when a right is taken back (`endConsults`). A part
+  asker's questions (`expire`), and ends it when a right is taken back (`endConsults`).
+  `Delivery` (`delivery.ts`) is a step's sender: one pass at a time per step (`sender`, for
+  `ask` and `deliver`), which sends what the session is owed in its runner's order (`inputs`),
+  each row read anew and written in the session's write turn (`inTurn`). Every start, stop and
+  input of a session goes through that one turn, the engine's own included. A part
   calls back into the engine only through the functions its constructor hands it (`publish`,
   `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
-  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `complete`, `fail`,
-  `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's `hold`,
-  `settleRoot`, `toSession` or `expire`), which look the method
-  up when called, so a test's spy on it still sees the call. A part that sends work on a step's
+  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `holdNow`, `complete`,
+  `fail`, `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's
+  `hold`, `settleRoot`, `toSession`, `expire`, `personalAnswer` or `personalUse`), which look the method
+  up when called, so a test's spy on it still sees the call. The engine calls a part's holder (a
+  function that runs only where the step's place is held, such as `delivered`) through the field
+  holding that part (`this.delivery.delivered(`), where `engine/place-sites.test.ts` finds each
+  call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods
   stay on it and call the part. Code moved into a part keeps its telemetry exactly as it was (the

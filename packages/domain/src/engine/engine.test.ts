@@ -3795,10 +3795,11 @@ test("a Job whose start went to the runner's previous connection resumes on the 
 
 test("an answer's delivery decided on a row read before a resume carried it sends nothing", async () => {
   const { context, adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
-  const internals = engine as unknown as {
-    inTurn(sessionId: string, write: () => Promise<boolean>): Promise<boolean>;
-    writeAnswer(step: StepRow, q: QuestionRow): Promise<boolean>;
-  };
+  const internals = (
+    engine as unknown as {
+      delivery: { inTurn(sessionId: string, write: () => Promise<boolean>): Promise<boolean>; writeAnswer(step: StepRow, q: QuestionRow): Promise<boolean> };
+    }
+  ).delivery;
   const runId = await engine.startRun(workflow.id);
   const { sessionId } = adapter.starts[0]!.start;
   await engine.idle();

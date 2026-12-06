@@ -360,7 +360,10 @@ test("a Codex steer cut on the wire goes again as that steer while its turn runs
   ]);
 });
 
-/** Holds the engine's first call of `name` (one of its own steps) until `go`; `reached` once it is held there. */
+/** The engine's step sender (`Delivery`): its steps are its own, held or watched on it. */
+const senderOf = (engine: object) => (engine as unknown as { delivery: object }).delivery;
+
+/** Holds the first call of `name` (one of its own steps) on the engine or one of its parts until `go`; `reached` once it is held there. */
 function stallFirst(engine: object, name: string) {
   let reach!: () => void;
   const reached = new Promise<void>((resolve) => (reach = resolve));
@@ -400,7 +403,7 @@ function owedAsWords() {
 test("an answer a resume owes as words, read by a send before the loss, goes as words, never to a question the resumed session doesn't hold", async () => {
   const s = await startedJob();
   const text = owedAsWords();
-  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  const checking = stallFirst(senderOf(s.context.engine), "checkedAnswer");
   const id = await s.consulted(text, false);
   const delivering = s.context.engine.deliver(s.stepId);
   // The send has read the answer, owed and not orphaned; then the runner restarts.
@@ -420,7 +423,7 @@ test("an answer a resume owes as words, read by a send before the loss, goes as 
 
 test("an answer whose session is found lost while it is being sent never reaches the lost session, and the session resumes once", async () => {
   const s = await startedJob();
-  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  const checking = stallFirst(senderOf(s.context.engine), "checkedAnswer");
   s.runner().emit(s.sessionId, {
     type: "question",
     questionId: "q-1",
@@ -449,7 +452,7 @@ test("an answer whose session is found lost while it is being sent never reaches
 test("an answer a send read before a resume of its running session goes once, as an answer, when its receipt comes before the resume reads it", async () => {
   const s = await startedJob();
   const text = owedAsWords();
-  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  const checking = stallFirst(senderOf(s.context.engine), "checkedAnswer");
   const id = await s.consulted(text, false);
   const delivering = s.context.engine.deliver(s.stepId);
   // The send has read the answer, owed and not orphaned; then a slot is handed to resume the session, whose loss
@@ -565,12 +568,12 @@ test("a session its runner kept across a reconnect gets its permissions narrowed
 test("a start decided in its session's write turn, after a send there, is never written once its Job was stopped meanwhile", async () => {
   const s = await startedJob();
   // A send holds the session's write turn while the runner restarts: the catch-up's decision on the session waits behind it.
-  const checking = stallFirst(s.context.engine, "checkedAnswer");
+  const checking = stallFirst(senderOf(s.context.engine), "checkedAnswer");
   await s.consulted("Yes, go ahead.", false);
   const delivering = s.context.engine.deliver(s.stepId);
   await checking.reached;
-  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const inTurn = steps.inTurn!.bind(s.context.engine);
+  const steps = senderOf(s.context.engine) as Record<string, (...args: unknown[]) => unknown>;
+  const inTurn = steps.inTurn!.bind(steps);
   let queued!: () => void;
   const waiting = new Promise<void>((resolve) => (queued = resolve));
   vi.spyOn(steps, "inTurn").mockImplementation((...args: unknown[]) => {
@@ -634,8 +637,8 @@ async function queuedStart(
   const s = await startedJob();
   await s.context.db.update(stepRuns).set({ startDeliveredAt: null, startInput: null }).where(eq(stepRuns.id, s.stepId));
   const [run] = await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, s.runId));
-  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const inTurn = steps.inTurn!.bind(s.context.engine);
+  const steps = senderOf(s.context.engine) as Record<string, (...args: unknown[]) => unknown>;
+  const inTurn = steps.inTurn!.bind(steps);
   let free!: () => void;
   void inTurn(s.sessionId, () => new Promise<void>((resolve) => (free = resolve)));
   let queued!: () => void;

@@ -92,7 +92,7 @@
   a new session id, a reopened chat's, starts at 1 again). The server gives a number at an
   input's first write, once every check made at use has passed (`CliHarnessAdapter`), and writes
   a session's start and inputs one at a time, in number order (the engine's write turn per session,
-  `Engine.inTurn`). The step keeps the last number given, the
+  `Delivery.inTurn`). The step keeps the last number given, the
   highest received and its start's; each message or answer keeps its own, and what a resume's
   start carried in its prompt (`carried_in`). Every write runs the checks again and builds the
   frame anew from rows, so a right taken back, a paused root or a refused organization stops a
