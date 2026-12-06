@@ -273,7 +273,7 @@ test("every check of whether a run may work asks about its step's budget, but se
   expect(calls.filter(({ args }) => args.length < 4).map(({ file, args }) => [file, args.join(", ")])).toEqual([
     ["chats.ts", "tx, runId, null"],
     ["chats.ts", "tx, step.runId, this.refused"],
-    ["engine.ts", "tx, runId, null"],
+    ["consulting.ts", "tx, runId, null"],
     ["engine.ts", "this.db, runId, this.refused"],
   ]);
 });

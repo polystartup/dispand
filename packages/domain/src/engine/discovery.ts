@@ -119,7 +119,7 @@ export const limitHeldStep = and(
   eq(stepRuns.working, false),
   isNull(stepRuns.queuedAt),
 );
-/** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Engine.openWaitingConsults`). */
+/** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Consulting.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
 export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
