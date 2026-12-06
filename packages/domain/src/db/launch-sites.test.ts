@@ -62,9 +62,9 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/chats.ts", "Chats.chatInput", "this.keep(this.host.resume(chat));", 1, "inherits"],
   ["engine/engine.ts", "Engine.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
   ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resume(result.step, true));', 1, "inherits"],
-  ["engine/engine.ts", "Engine.dispatch", "this.keep(failed);", 1, "inherits"],
+  ["engine/session-starts.ts", "SessionStarts.dispatch", "this.keep(failed);", 1, "inherits"],
   // A runner's start, written in its session's write turn after its caller returns: of that caller's run.
-  ["engine/engine.ts", "Engine.launch", "this.keep(turn.catch(() => undefined));", 1, "inherits"],
+  ["engine/session-starts.ts", "SessionStarts.launch", "this.keep(turn.catch(() => undefined));", 1, "inherits"],
   [
     "engine/engine.ts",
     "Engine.stopSession",

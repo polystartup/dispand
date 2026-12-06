@@ -3828,7 +3828,10 @@ test.each(["resume", "launch"] as const)(
   async (entry) => {
     const { context, adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
     // Every start goes through `resume` (a lost session) or `launch` (the others): each is handed a step its caller read earlier.
-    const internals = engine as unknown as { resume(step: StepRow): Promise<void>; launch(harness: Harness, start: StartParams, step: StepRow): Promise<void> };
+    const internals = engine as unknown as {
+      resume(step: StepRow): Promise<void>;
+      starts: { launch(harness: Harness, start: StartParams, step: StepRow): Promise<void> };
+    };
     if (entry === "launch") adapter.online = false;
     await engine.startRun(workflow.id);
     await engine.idle();
@@ -3850,7 +3853,7 @@ test.each(["resume", "launch"] as const)(
     expect(adapter.starts).toHaveLength(2);
     expect((await step()).startDeliveredAt).not.toEqual(read.startDeliveredAt);
     if (entry === "resume") await internals.resume(read);
-    else await internals.launch(read.harness!, read.start!, read);
+    else await internals.starts.launch(read.harness!, read.start!, read);
     await engine.idle();
     expect(adapter.starts).toHaveLength(2);
   },

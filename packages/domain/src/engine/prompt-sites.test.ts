@@ -36,12 +36,12 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "engine/chats.ts#Chats.chatInput": ["own", 1, "the person's own message, stored to send"],
   "engine/chats.ts#Chats.steerQueued": ["own", 1, "the person's own queued message, stored to steer with"],
   "engine/engine.ts#Engine.resumeHere": ["carried", 2, "`resumePrompt`: the start's prompt, `answerText`'s answers and the owner's messages"],
-  "engine/engine.ts#Engine.startAgain": [
+  "engine/session-starts.ts#SessionStarts.startAgain": [
     "carried",
     1,
     "`resumePrompt` again, for a resume's start that never reached its runner: what it carried, each answer checked again",
   ],
-  "engine/engine.ts#Engine.openSession": ["rendered", 2, "the step's prompt through `renderPrompt`, then the owner's and the agent's earlier words"],
+  "engine/session-starts.ts#SessionStarts.openSession": ["rendered", 2, "the step's prompt via `renderPrompt`, then the owner's and the agent's earlier words"],
   "engine/delivery.ts#Delivery.writeAnswer": ["answers", 1, "an orphaned answer as words (`answerText`)"],
   "engine/delivery.ts#Delivery.writeMessage": ["own", 2, "the person's own message"],
   "engine/job-def.ts#jobDef": [
