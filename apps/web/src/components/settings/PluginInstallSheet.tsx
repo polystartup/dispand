@@ -167,7 +167,7 @@ function InstallForm({
               };
             }),
           );
-          await queryClient.invalidateQueries({ queryKey: ["native-plugins", group[0]!.runnerId] });
+          await queryClient.invalidateQueries({ queryKey: orpc.runners.plugins.key({ input: { runnerId: group[0]!.runnerId } }) });
         }),
       );
     } catch (e) {
