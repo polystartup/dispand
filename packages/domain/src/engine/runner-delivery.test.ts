@@ -463,7 +463,7 @@ test("an answer a send read before a resume of its running session goes once, as
     .set({ pendingAction: { kind: "resume" } })
     .where(eq(stepRuns.id, s.stepId));
   expect(await s.row()).toMatchObject({ working: true, carryFrom: null });
-  const resuming = stallFirst(s.context.engine, "resumeHere");
+  const resuming = stallFirst((s.context.engine as unknown as { resumes: object }).resumes, "resumeHere");
   const mark = s.machine.took.length;
   const handing = (s.context.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(s.stepId);
   await within(() => s.machine.took.length > mark, 300);

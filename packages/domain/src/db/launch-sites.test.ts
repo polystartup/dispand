@@ -60,8 +60,8 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   // A resume an event (or a message sent from one) asks for, enqueued in its session's write turn as its caller
   // returns: of that caller's run. It never rejects (`resume` logs its failure).
   ["engine/chats.ts", "Chats.chatInput", "this.keep(this.host.resume(chat));", 1, "inherits"],
-  ["engine/engine.ts", "Engine.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
-  ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resume(result.step, true));', 1, "inherits"],
+  ["engine/session-resumes.ts", "SessionResumes.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
+  ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resumes.resume(result.step, true));', 1, "inherits"],
   ["engine/session-starts.ts", "SessionStarts.dispatch", "this.keep(failed);", 1, "inherits"],
   // A runner's start, written in its session's write turn after its caller returns: of that caller's run.
   ["engine/session-starts.ts", "SessionStarts.launch", "this.keep(turn.catch(() => undefined));", 1, "inherits"],

@@ -687,16 +687,20 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `openSession`) and sends every start of it, first or sent again (`launch`, `launchHere`,
   `startAgain`), each decided in the session's write turn on its step read again there (`still`), its
   scope checked right before it goes (`refusedForScope`), and written to the harness without waiting
-  for it to arrive (`dispatch`); it holds the step sender, whose write turn every start goes through. A part
-  calls back into the engine only through the functions its constructor hands it (`publish`,
+  for it to arrive (`dispatch`); it holds the step sender, whose write turn every start goes through.
+  `SessionResumes` (`session-resumes.ts`) resumes a step's session once a session it replaces has
+  ended (`retired`) or once it was lost (`resume`), decided in the session's write turn on its step
+  read again there (`resumeHere`), with what the session missed in its start's prompt (`toCarry`)
+  and its Audit row (`auditResume`); it holds the step sender and the session starts, which send its
+  start. A part calls back into the engine only through the functions its constructor hands it (`publish`,
   `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
-  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `holdNow`, `turn`, `complete`,
-  `fail`, `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's
-  `hold`, `settleRoot`, `toSession`, `expire`, `personalAnswer`, `personalUse`, `pausePersonal` or
+  `questionChanged`, `narrowSessions`, `ask`, `stopSession`, `holdNow`, `turn`, `complete`,
+  `fail`, `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, `workerSpent`, and another part's
+  `hold`, `resume`, `settleRoot`, `toSession`, `expire`, `personalAnswer`, `personalUse`, `pausePersonal` or
   `auditPersonal`), which look the method up when called, so a test's spy on it still sees the call. The
-  engine, or a part holding another (`SessionStarts` holds `Delivery`), calls a part's holder (a
+  engine, or a part holding another (`SessionStarts` holds `Delivery`, `SessionResumes` both), calls a part's holder (a
   function that runs only where the step's place is held, such as `delivered`) through the field
-  holding that part (`this.delivery.delivered(`, `this.starts.launchHere(`), where
+  holding that part (`this.delivery.delivered(`, `this.starts.launchHere(`, `this.resumes.resumeHere(`), where
   `engine/place-sites.test.ts` finds each call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods

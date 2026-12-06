@@ -82,8 +82,8 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "holder",
     "public code never calls it; a process sharing the database calls it for a cloud session it drives, for a stop carried to it",
   ],
-  "engine.ts#Engine.resume": ["gated", "resume, before its decision in the session's write turn"],
-  "engine.ts#Engine.resumeHere": ["holder", "runs in the session's write turn, for resume, handOver and reconcile, past their gates"],
+  "session-resumes.ts#SessionResumes.resume": ["gated", "resume, before its decision in the session's write turn"],
+  "session-resumes.ts#SessionResumes.resumeHere": ["holder", "runs in the session's write turn, for resume, handOver and reconcile, past their gates"],
   "delivery.ts#Delivery.unconfirm": ["holder", "a lost session, found by its holder"],
   "delivery.ts#Delivery.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
   "delivery.ts#Delivery.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
@@ -98,7 +98,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "the adapter's send and answer number what the hub's sendInput then writes, wrapped as a start is",
   ],
   "delivery.ts#Delivery.unconfirmNow": ["holder", "a lost session, found by its holder"],
-  "engine.ts#Engine.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
+  "session-resumes.ts#SessionResumes.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
   "engine.ts#Engine.turnEnded": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
   "engine.ts#Engine.applyEvent": ["holder", "applies a session's own event, which comes from its holder"],
@@ -123,7 +123,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
 /** Where the engine asks for each kind of work (`this.admits("…"`), by `file#path`, once per ask: a move or a new ask fails until listed. */
 const ASKED: Record<string, string[]> = {
   launch: ["session-starts.ts#SessionStarts.launch"],
-  resume: ["engine.ts#Engine.resume"],
+  resume: ["session-resumes.ts#SessionResumes.resume"],
   handOver: ["engine.ts#Engine.handOver"],
   wake: ["engine.ts#Engine.wake"],
   flush: ["question-flow.ts#QuestionFlow.answer"],
@@ -139,7 +139,7 @@ const ASKED: Record<string, string[]> = {
  * A part's file, and the engine's field holding that part: a holder of the part is called from another class
  * as `this.<field>.<holder>(` (`this.delivery.delivered(`), found so in every file read.
  */
-const PARTS: Record<string, string> = { "delivery.ts": "delivery", "session-starts.ts": "starts" };
+const PARTS: Record<string, string> = { "delivery.ts": "delivery", "session-starts.ts": "starts", "session-resumes.ts": "resumes" };
 
 type Site = { file: string; at: ts.Node; what: string };
 type Call = { call: ts.CallExpression | ts.NewExpression; self: ts.Node; names: string[] };
@@ -177,7 +177,7 @@ const kinds = (kind: Kind) =>
  * `this.adapter.send(`, `this.cloud?.close?.(`, and calls only the tree shows, such as
  * `(this.adapter as A).send(`), each delivery field (`deliveredAt:` as a property, a type's member,
  * a parameter or a ternary's branch, as the old regex matched it; and a shorthand `{ deliveredAt }`),
- * each call of a holder in its file (`this.retired(`), and each call of a part's holder through its field in any file
+ * each call of a holder in its file (`this.resumeHere(`), and each call of a part's holder through its field in any file
  * (`this.delivery.delivered(`).
  */
 function sites(unclaimed: string[]): Site[] {
