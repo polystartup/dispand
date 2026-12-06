@@ -48,7 +48,11 @@
   handled events up to it, it calls the caught-up handler (`Engine.reconcile`), which resends
   what the runner lacks and decides each session (`decide`); meanwhile an input of a session the
   runner doesn't hold there waits for that session's decision (`decided`); if the handler fails
-  the connection is dropped and the next `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
+  the connection is dropped and the next `hello` retries. A connection says `hello` once: a second
+  ends it (1002), so its catch-up runs once. The hub also ends a connection a write to it waits on
+  past 30 s (a runner not reading), or that sent nothing, not even a pong, from one of the hub's
+  pings (every 30 s) to the next: a stuck runner holds up only its own sessions, and catches up
+  once it connects again. Revoking a runner (Settings › Harnesses › Runners) clears its token and
   closes its socket (4001), and the runner ends its sessions rather than keep them for a reconnect; it is refused while a harness uses the runner. A manager first moves the
   runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
   transaction locks both runner rows, refuses a target that never connected or can't run a moved
@@ -57,8 +61,8 @@
   not started yet follows its harness: a fresh start's scope is checked against the runner its
   harness names then (`openSession`), not one a former session left on the row, which may be
   revoked; a chat's next session follows it too. So does a session the source never got the start
-  of (no start written, no event of it: a runner that died), decided under its start claim
-  (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
+  of (no start written, no event of it: a runner that died), decided in the session's write turn,
+  on its step locked (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
   in the queue, and starts there once the tools below have moved (not a run that has ended). Its
   Job token is replaced, as a chat's that follows its harness is. It writes no Audit row of its own:
   the harness's `workspace.harnessMoved` row says where it went, and its start there its

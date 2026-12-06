@@ -35,7 +35,7 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "engine/engine.ts#Engine.createJob": ["own", 1, "the snapshot's system prompt: the agent's instructions (`jobSystemPrompt`)"],
   "engine/engine.ts#Engine.chatInput": ["own", 1, "the person's own message, stored to send"],
   "engine/engine.ts#Engine.steerQueued": ["own", 1, "the person's own queued message, stored to steer with"],
-  "engine/engine.ts#Engine.resumeClaimed": ["carried", 2, "`resumePrompt`: the start's prompt, `answerText`'s answers and the owner's messages"],
+  "engine/engine.ts#Engine.resumeHere": ["carried", 2, "`resumePrompt`: the start's prompt, `answerText`'s answers and the owner's messages"],
   "engine/engine.ts#Engine.startAgain": [
     "carried",
     1,

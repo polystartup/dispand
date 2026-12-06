@@ -241,6 +241,42 @@ test("a personal chat's turn end retires its worker without failing it, and the 
   ).toEqual([]);
 });
 
+test("two paths deciding one personal start at once issue one grant, the one its written start carries", async () => {
+  const { context, runnerId, adapter, engine, job, step } = await setup();
+  const handOver = (engine as unknown as { handOver(stepId: string): Promise<void> }).handOver.bind(engine);
+  // Its runner away: its start is never written, and it is handed a slot to go again.
+  adapter.online = false;
+  const runId = await job("mia");
+  const { id } = await step(runId);
+  await context.db
+    .update(stepRuns)
+    .set({ working: true, pendingAction: { kind: "start" } })
+    .where(eq(stepRuns.id, id));
+  const issued = async () =>
+    (
+      await context.db
+        .select()
+        .from(audit)
+        .where(and(eq(audit.jobId, runId), eq(audit.action, "job.grantIssued")))
+    ).length;
+  const before = await issued();
+  // Back: its reconcile writes the start, and the hand-over decides on it while that write is under way.
+  adapter.online = true;
+  let write!: () => void;
+  adapter.hold = new Promise<void>((resolve) => (write = resolve));
+  const reconciled = engine.reconcile(runnerId, []);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  const handed = handOver(id);
+  await vi.waitFor(async () => expect((await step(runId)).pendingAction).toBeNull());
+  write();
+  await reconciled;
+  await handed;
+  await engine.idle();
+  expect(adapter.starts).toHaveLength(2);
+  expect(await issued()).toBe(before + 1);
+  expect(await context.db.select({ id: personalGrants.id }).from(personalGrants)).toEqual([{ id: adapter.starts[1]!.grant!.id }]);
+});
+
 test("a message she queued during a personal turn goes to a fresh worker after it, never the retiring one", async () => {
   const { context, mia, runnerId, engine, adapter } = await setup();
   const talk = await call(
@@ -405,6 +441,7 @@ test("another person's answer doesn't continue the subscriber's action: it pause
   const starts = adapter.starts.length;
   await engine.onHarnessEvent(startOf(other)!.start.sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: ++seq });
   await vi.waitFor(async () => expect(await paused(other)).toEqual([{ reason: "actor" }]));
+  await engine.idle();
   expect(answers.map(([, id]) => id)).toEqual(["rq_1"]);
   expect(adapter.starts).toHaveLength(starts);
   expect(await step(other)).toMatchObject({ working: false, pendingAction: { kind: "resume" } });
@@ -625,6 +662,7 @@ describe("a grant that ends mid-turn", () => {
     await vi.waitFor(() => expect(adapter.starts.at(-1)!.start.prompt).toContain("And then?"));
     const after = adapter.starts.length;
     await event({ type: "session-ended" });
+    await engine.idle();
     expect(adapter.starts).toHaveLength(after);
   });
 
@@ -891,6 +929,7 @@ describe("personal-approvals", () => {
     await engine.onHarnessEvent(startOf(lost.runId)!.start.sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 999 });
     await vi.waitFor(async () => expect(await paused(lost.runId)).toEqual([{ reason: "actor" }]));
     await consent(lost.questionId);
+    await engine.idle();
     expect(adapter.starts).toHaveLength(starts);
     expect(adapter.answers).toEqual([]);
   });
@@ -906,6 +945,7 @@ describe("personal-approvals", () => {
     const starts = adapter.starts.length;
     await engine.onHarnessEvent(sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 501 });
     await vi.waitFor(async () => expect(await paused(runId)).toEqual([{ reason: "worker" }]));
+    await engine.idle();
     expect(adapter.starts).toHaveLength(starts);
   });
 

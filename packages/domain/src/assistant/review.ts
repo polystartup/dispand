@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import { agents, questions, runs, tables, tools, triggers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import type { TableScope } from "../platform/bundles.ts";
+import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
@@ -64,7 +65,7 @@ export async function reviewSignals(
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
     const [ownAgents, ownTables, ownTools, ownTriggers, stale, declined] = await Promise.all([
       db
-        .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: agents.dataTables, builtIn: agents.builtIn })
+        .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope, builtIn: agents.builtIn })
         .from(agents)
         .where(visibleAgents(workspaceId, sees))
         .orderBy(asc(agents.name), asc(agents.id)),

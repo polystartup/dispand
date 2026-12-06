@@ -118,6 +118,8 @@ test("a branch of an ended run whose session is lost closes instead of resuming,
   const [work, crashing] = [await step(runId, "n_work"), await step(runId, "n_crash")];
   await emit(crashing.sessionId!, crash);
   await emit(work.sessionId!, { type: "error", kind: "not-running", message: "gone" });
+  // Its resume is decided in the session's write turn, after the event is handled.
+  await engine.idle();
   expect(await step(runId, "n_work")).toMatchObject({ status: "failed", error: RUN_ENDED, working: false });
   expect(adapter.starts).toHaveLength(2);
   expect(await t.metrics()).toContainEqual({ name: "dispand.engine.ended_steps", attributes: {} });

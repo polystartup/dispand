@@ -71,10 +71,12 @@ export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissi
 export type InputRow = { table: "messages"; id: string } | { table: "questions"; id: string; orphaned: boolean };
 
 /**
- * Runs in the transaction that gives a start its new number `n` (protocol 43), once every input of the
- * session never received is retired: what a resume's start carries in its prompt is recorded there.
+ * A resume's start asks for a new number (protocol 43). It gets one only while the session's start is still
+ * `expect`, the one the resume decided to replace: a start numbered since (another resume) refuses it. `carried`
+ * runs in the transaction that gives the number `n`, once every input of the session never received is retired:
+ * what the start carries in its prompt is recorded there.
  */
-export type Renumber = (tx: Tx, n: number) => Promise<void>;
+export type Renumber = { expect: number | null; carried(tx: Tx, n: number): Promise<void> };
 
 /**
  * How the engine drives a harness, cloud or runner alike. Each call resolves true once the message reached
@@ -89,14 +91,15 @@ export type Renumber = (tx: Tx, n: number) => Promise<void>;
 export interface HarnessAdapter<H extends Harness = Harness> {
   /**
    * `grant`: a personal action's, for this start only (a runner harness). Once written: the connection
-   * it went on (a runner's, `RunnerHub.sendOn`; the cloud runner's own), or true when none is named;
-   * false when it wasn't written.
+   * it went on (the cloud runner's own), or true when none is named; false when it wasn't written (its
+   * runner is away); null when it is not to go at all (its step stopped, its start was received, or
+   * another resume numbered the session since).
    */
   /**
    * A runner's start goes again under its number while that number was never received, unless
    * `renumber` asks for a new one (a resume), given in the transaction it runs in.
    */
-  start(harness: H, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean>;
+  start(harness: H, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean | null>;
   /** `files`: what the person attached to this chat message, attachments of the session's Job. */
   send(sessionId: string, text: string, files?: MessageFile[], input?: InputRow): Promise<boolean>;
   /**

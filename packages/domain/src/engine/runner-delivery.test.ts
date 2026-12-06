@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { messages, questions, roots, runs, stepRuns } from "../db/schema.ts";
+import { messages, questions, roots, runners, runs, stepRuns } from "../db/schema.ts";
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { answerText, RESUME_PROMPT } from "./answers.ts";
@@ -264,7 +264,8 @@ test("a start received since its retry was decided goes no further, under no new
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
   const step = await s.row();
   const { cli } = (s.context.engine as unknown as { adapter: { cli: HarnessAdapter<CliHarness> } }).adapter;
-  expect(await cli.start(step.harness as CliHarness, step.start!)).toBe(false);
+  // Not to go at all, rather than not written: nothing asks for it again.
+  expect(await cli.start(step.harness as CliHarness, step.start!)).toBeNull();
   await s.context.engine.idle();
   expect((await s.row()).startInput).toBe(1);
   expect(s.machine.took.map((m) => [m.type, m.n])).toEqual([["session.start", 1]]);
@@ -360,46 +361,57 @@ test("an answer whose session is found lost while it is being sent never reaches
   const q = await pendingQuestion(s.context.engine, s.runId);
   const answering = s.context.engine.answer(q.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
   await checking.reached;
-  // The runner restarted: its catch-up finds the session lost, and the resume waits while the answer's send goes on.
-  const resuming = stallFirst(s.context.engine, "resumeClaimed");
+  // The runner restarted: its catch-up finds the session lost, its decision waiting in the session's write turn while
+  // the answer's send goes on there.
   const mark = s.machine.seen.length;
   await s.reconnect([], (runner) => (runner.replyNotRunning = true));
-  await resuming.reached;
   checking.go();
   await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.answer"), 1500);
-  resuming.go();
   await answering;
   await waitFor(async () => expect((await s.question(q.id)).deliveredAt).not.toBeNull());
   await s.context.engine.idle();
   const after = s.machine.seen.slice(mark);
   expect(after[0]?.type).toBe("session.start");
   expect(after.filter((m) => m.type === "session.start")).toHaveLength(1);
+  // Its resume's prompt carries it: never written to the lost session, nor on its own after.
+  expect((after[0] as Extract<Numbered, { type: "session.start" }>).start.prompt).toContain("The owner allowed Bash");
+  expect(after.filter((m) => m.type !== "session.start")).toEqual([]);
 });
 
-test("an answer a resume of a running session owes as words, read by a send before that resume, goes as words after its start, never as an answer", async () => {
+test("an answer a send read before a resume of its running session goes once, as an answer, when its receipt comes before the resume reads it", async () => {
   const s = await startedJob();
   const text = owedAsWords();
   const checking = stallFirst(s.context.engine, "checkedAnswer");
   const id = await s.consulted(text, false);
   const delivering = s.context.engine.deliver(s.stepId);
   // The send has read the answer, owed and not orphaned; then a slot is handed to resume the session, whose loss
-  // nothing recorded (no resume is owed from a start: only the answer's change refuses the stale send).
+  // nothing recorded: the resume is decided in the session's write turn, after that send.
   await checking.reached;
   await s.context.db
     .update(stepRuns)
     .set({ pendingAction: { kind: "resume" } })
     .where(eq(stepRuns.id, s.stepId));
   expect(await s.row()).toMatchObject({ working: true, carryFrom: null });
+  const resuming = stallFirst(s.context.engine, "resumeHere");
   const mark = s.machine.took.length;
-  await (s.context.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(s.stepId);
+  const handing = (s.context.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(s.stepId);
+  await within(() => s.machine.took.length > mark, 300);
+  expect(s.machine.took.slice(mark)).toEqual([]);
   checking.go();
   await delivering;
+  // The send went on as it had decided, as an answer; its receipt comes before the resume reads what it carries.
+  await resuming.reached;
   await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
+  resuming.go();
+  await handing;
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => m.type)).toEqual(["session.answer", "session.start"]));
   await s.context.engine.idle();
+  // Nothing follows the resume's start: given time to arrive, no words of it do.
+  await within(() => s.machine.seen.some((m) => m.type === "session.send" && m.text.includes(text)), 1000);
   const after = s.machine.took.slice(mark);
-  expect(after[0]?.type).toBe("session.start");
-  expect(s.machine.seen.filter((m) => m.type === "session.answer")).toEqual([]);
-  expect(after.filter((m) => m.type === "session.send" && m.text.includes(text))).toHaveLength(1);
+  expect(after.map((m) => m.type)).toEqual(["session.answer", "session.start"]);
+  expect((after[1] as Extract<Numbered, { type: "session.start" }>).start.prompt).not.toContain(text);
+  expect(s.machine.seen.filter((m) => m.type === "session.send" && m.text.includes(text))).toEqual([]);
 });
 
 /** Holds the first query matching `match` once it has run, until `release`: `held` once it is held there. */
@@ -482,25 +494,25 @@ test("a session its runner kept across a reconnect gets its permissions narrowed
   expect(after).toEqual(["session.permissions", "session.answer"]);
 });
 
-test("a start that waited for its session's write turn is never written once its Job was stopped meanwhile", async () => {
+test("a start decided in its session's write turn, after a send there, is never written once its Job was stopped meanwhile", async () => {
   const s = await startedJob();
-  // A send holds the session's write turn while the runner restarts: the resume's start waits behind it.
+  // A send holds the session's write turn while the runner restarts: the catch-up's decision on the session waits behind it.
   const checking = stallFirst(s.context.engine, "checkedAnswer");
   await s.consulted("Yes, go ahead.", false);
   const delivering = s.context.engine.deliver(s.stepId);
   await checking.reached;
   const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const dispatch = steps.dispatch!.bind(s.context.engine);
+  const inTurn = steps.inTurn!.bind(s.context.engine);
   let queued!: () => void;
-  const resumed = new Promise<void>((resolve) => (queued = resolve));
-  vi.spyOn(steps, "dispatch").mockImplementation((...args: unknown[]) => {
-    const handed = dispatch(...args);
-    queued();
-    return handed;
+  const waiting = new Promise<void>((resolve) => (queued = resolve));
+  vi.spyOn(steps, "inTurn").mockImplementation((...args: unknown[]) => {
+    const turn = inTurn(...args);
+    if (args[0] === s.sessionId) queued();
+    return turn;
   });
   const mark = s.machine.seen.length;
   await s.reconnect([]);
-  await resumed;
+  await waiting;
   await s.context.engine.stopRun(s.runId);
   checking.go();
   await delivering;
@@ -508,4 +520,178 @@ test("a start that waited for its session's write turn is never written once its
   // A start written goes over the socket: given time to arrive, none does.
   await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.start"), 1000);
   expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
+});
+
+test("a replacement's start numbered and never written goes again under its number on the next connection", async () => {
+  const s = await startedJob();
+  // The session was held and ended, and its replacement's start numbered (2), but its write was lost: the runner
+  // dropped, or the server stopped, before it went.
+  await s.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: s.sessionId, ended: true }, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null })
+    .where(eq(stepRuns.id, s.stepId));
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
+  await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null, startInput: 2 }));
+  await s.context.engine.idle();
+  expect(s.machine.took.slice(mark)).toHaveLength(1);
+});
+
+test("a replacement's start numbered and never written waits while its root is paused, then goes under its number", async () => {
+  const s = await startedJob();
+  await s.context.db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: s.sessionId, ended: true }, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null })
+    .where(eq(stepRuns.id, s.stepId));
+  const [run] = await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, s.runId));
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await s.context.engine.idle();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(s.machine.took.slice(mark)).toEqual([]);
+  await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
+  await (s.context.engine as unknown as { goOn(rootId: string): Promise<void> }).goOn(run!.rootId!);
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
+  await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null, pendingAction: null }));
+});
+
+// A start never written (its runner was away), decided by the holder's pass while its session's write turn is
+// busy: `hold` runs while the start waits for its turn. None of these starts may be written once its turn comes.
+async function queuedStart(
+  hold: (s: Awaited<ReturnType<typeof startedJob>>, rootId: string) => Promise<void>,
+  after: Record<string, unknown> = { pendingAction: { kind: "start" }, working: false },
+) {
+  const s = await startedJob();
+  await s.context.db.update(stepRuns).set({ startDeliveredAt: null, startInput: null }).where(eq(stepRuns.id, s.stepId));
+  const [run] = await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, s.runId));
+  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const inTurn = steps.inTurn!.bind(s.context.engine);
+  let free!: () => void;
+  void inTurn(s.sessionId, () => new Promise<void>((resolve) => (free = resolve)));
+  let queued!: () => void;
+  const waiting = new Promise<void>((resolve) => (queued = resolve));
+  vi.spyOn(steps, "inTurn").mockImplementationOnce((...args: unknown[]) => (queued(), inTurn(...args)));
+  const mark = s.machine.seen.length;
+  const delivering = s.context.engine.deliver(s.stepId);
+  await waiting;
+  await hold(s, run!.rootId!);
+  free();
+  await delivering;
+  await s.context.engine.idle();
+  await within(() => s.machine.seen.slice(mark).some((m) => m.type === "session.start"), 1000);
+  expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
+  expect(await s.row()).toMatchObject(after);
+}
+
+test("a start waiting for its session's write turn while its runner leaves its run's reach fails its step there, never written", async () => {
+  await queuedStart(async (s) => void (await s.context.db.update(runners).set({ revokedAt: new Date() }).where(eq(runners.id, s.runnerId))), {
+    status: "failed",
+  });
+});
+
+test("a start waiting for its session's write turn while its root pauses is held there, never written", async () => {
+  await queuedStart(async (s, rootId) => void (await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId))));
+});
+
+test("a start waiting for its session's write turn while its step is held is never written", async () => {
+  await queuedStart(async (s) => {
+    const held = s.context.engine as unknown as { holdNow(stepId: string, action: { kind: "start" }): Promise<void> };
+    await held.holdNow(s.stepId, { kind: "start" });
+  });
+});
+
+test("a runner's start a slot hand-over decides doesn't hold its caller up while its write waits, and goes once the write leaves", async () => {
+  const s = await startedJob();
+  await s.context.db
+    .update(stepRuns)
+    .set({ startDeliveredAt: null, startInput: null, pendingAction: { kind: "start" } })
+    .where(eq(stepRuns.id, s.stepId));
+  // Its runner doesn't read: a write to it waits (until the connection's write deadline).
+  const hub = s.context.hub as unknown as { write: (...args: unknown[]) => Promise<void> };
+  const write = hub.write.bind(hub);
+  let free!: () => void;
+  const freed = new Promise<void>((resolve) => (free = resolve));
+  vi.spyOn(hub, "write").mockImplementation(async (...args: unknown[]) => {
+    await freed;
+    return write(...args);
+  });
+  const mark = s.machine.seen.length;
+  const steps = s.context.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  await steps.handOver!.call(s.context.engine, s.stepId);
+  // Decided and handed to the runner's connection: numbered there, its frame not out yet.
+  await waitFor(async () => expect((await s.row()).startInput).not.toBeNull());
+  expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toEqual([]);
+  free();
+  await waitFor(() => expect(s.machine.seen.slice(mark).filter((m) => m.type === "session.start")).toHaveLength(1));
+});
+
+// A replacement's start (a held session's, which ended), and a hold recorded while it is written: once written,
+// the resume is over, the hold isn't.
+async function heldWhileReplaced(stranded: boolean) {
+  const s = await startedJob();
+  const replaced = { resumeAfterSession: { sessionId: s.sessionId, ended: true } };
+  await s.context.db
+    .update(stepRuns)
+    .set(stranded ? { ...replaced, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null } : replaced)
+    .where(eq(stepRuns.id, s.stepId));
+  const adapter = (s.context.engine as unknown as { adapter: HarnessAdapter }).adapter;
+  const start = adapter.start.bind(adapter);
+  vi.spyOn(adapter, "start").mockImplementationOnce(async (...args) => {
+    await s.context.db
+      .update(stepRuns)
+      .set({ pendingAction: { kind: "deliver" }, working: false })
+      .where(eq(stepRuns.id, s.stepId));
+    return start(...args);
+  });
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.slice(mark).map((m) => m.type)).toEqual(["session.start"]));
+  await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null }));
+  await s.context.engine.idle();
+  expect((await s.row()).pendingAction).toEqual({ kind: "deliver" });
+}
+
+test("a hold recorded while a stranded replacement's start is written stays once the start is", async () => {
+  await heldWhileReplaced(true);
+});
+
+test("a hold recorded while a resume's start replacing an ended session is written stays once the start is", async () => {
+  await heldWhileReplaced(false);
+});
+
+/** A chat Job whose first turn has ended: idle, so a chat message goes at once as its session's input 2. */
+async function idleChat() {
+  const s = await startedJob({ chat: true });
+  s.runner().emit(s.sessionId, { type: "turn-start", turnId: "t0", interruptible: true });
+  s.runner().emit(s.sessionId, { type: "turn-end", turnId: "t0" });
+  await waitFor(async () => expect((await s.row()).turnStatus).toBe("idle"));
+  return s;
+}
+
+test("a receipt past what was numbered for its session is ignored, and the session's later receipts still count", async () => {
+  const s = await idleChat();
+  // Input 99 was never numbered: only the start (1) was.
+  s.runner().emit(s.sessionId, { type: "received", n: 99 });
+  await s.context.engine.sendChat(s.runId, "Next");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
+  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2 });
+});
+
+test("a hello listing a session as taken past what was numbered for it counts what was received: an input numbered and never read goes again", async () => {
+  const s = await idleChat();
+  // Input 2 is numbered and cut on the wire before the runner reads it.
+  s.runner().cut = { type: "session.send", at: "before" };
+  await s.context.engine.sendChat(s.runId, "Next");
+  await s.runner().closed;
+  expect(await s.row()).toMatchObject({ inputsNumbered: 2, inputsReceived: 1 });
+  await s.reconnect([{ id: s.sessionId, received: 1 }], (runner) => {
+    // Its hello says it took input 99; it took 1.
+    const said = runner as unknown as { send(msg: { type: string; sessions?: unknown }): void };
+    const send = said.send.bind(runner);
+    said.send = (msg) => send(msg.type === "hello" ? { ...msg, sessions: [{ id: s.sessionId, received: 99 }] } : msg);
+  });
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
+  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2, text: "Next" });
 });

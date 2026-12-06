@@ -69,7 +69,7 @@ test("poll items and table changes wait while a budget holds their trigger, say 
   await s.db.insert(agentTools).values({ agentId: s.agent.id, toolId: "tool_x", unasked: ["list"] });
   await s.db
     .update(agents)
-    .set({ bundles: ["data"], dataTables: "all" })
+    .set({ bundles: ["data"], allTables: true })
     .where(eq(agents.id, s.agent.id));
   await s.db.insert(pollItems).values({ id: "item", ownerId: s.ownerId, triggerId: poll, itemId: "m1", content: "{}", firstSeen: PAST, status: "deferred" });
   await s.db.insert(events).values({

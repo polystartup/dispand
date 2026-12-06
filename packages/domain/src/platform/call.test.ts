@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { account, organizationMembers, agents, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
+import { account, organizationMembers, agents, agentTables, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
-import { joinCreatedTable } from "./rights.ts";
+import { joinCreatedTable, tableScope } from "./rights.ts";
 
 /** An agent with `bundles` on `tables` (t1 by default), two tables with a row each, and a Job of the agent still going. */
 async function setup(bundles: Bundle[] = ["data"], scope: (t1: string, t2: string) => TableScope = (t1) => [t1]) {
@@ -45,7 +45,7 @@ async function setup(bundles: Bundle[] = ["data"], scope: (t1: string, t2: strin
 }
 
 const savedTables = async (context: { db: Awaited<ReturnType<typeof ownerContext>>["db"] }, agentId: string) =>
-  (await context.db.select({ dataTables: agents.dataTables }).from(agents).where(eq(agents.id, agentId)))[0]!.dataTables;
+  (await context.db.select({ dataTables: tableScope }).from(agents).where(eq(agents.id, agentId)))[0]!.dataTables;
 const idOf = (result: unknown) => (result as { output: { id: string } }).output.id;
 
 const notFound = { ok: false, error: "Not found" };
@@ -343,6 +343,9 @@ test("joining a table locks the agent's row and the Job's before it reads them, 
   const at = (re: RegExp) => statements.findIndex((q) => re.test(q));
   expect(at(/from "agents".* for update/s)).toBeGreaterThanOrEqual(0);
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^update "agents"/));
+  // Its list read and its row added once the agent is held: a save it waited for is seen whole.
+  expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^select .* from "agent_tables"/s));
+  expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^insert into "agent_tables"/));
   expect(at(/from "runs".* for update/s)).toBeGreaterThanOrEqual(0);
   expect(at(/from "runs".* for update/s)).toBeLessThan(at(/^update "runs"/));
   expect(at(/^select .* from "agents"(?!.* for update)/s)).toBe(-1);
@@ -350,7 +353,7 @@ test("joining a table locks the agent's row and the Job's before it reads them, 
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/from "runs".* for update/s));
 });
 
-test("an agent at the most tables it may have can't create one more; only the tables that still exist count", async () => {
+test("an agent at the most tables it may have can't create one more; a deleted table frees its place", async () => {
   const { context, agent, tool, job, t1, t2 } = await setup(["data", "configure"], (t1) => [t1]);
   const more = Array.from({ length: MAX_AGENT_TABLES - 2 }, (_, i) => ({
     id: `tbl_${i}`,
@@ -360,17 +363,24 @@ test("an agent at the most tables it may have can't create one more; only the ta
   }));
   await context.db.insert(tables).values(more);
   const full = [t1.id, t2.id, ...more.map((t) => t.id)];
-  await context.db.update(agents).set({ dataTables: full }).where(eq(agents.id, agent.id));
+  await context.db.insert(agentTables).values(full.slice(1).map((tableId) => ({ agentId: agent.id, tableId })));
   expect(await tool("tables_create", { name: "Invoices" })).toMatchObject({ ok: false, error: expect.stringContaining(`${MAX_AGENT_TABLES} tables`) });
-  expect(await savedTables(context, agent.id)).toEqual(full);
+  expect(new Set(await savedTables(context, agent.id))).toEqual(new Set(full));
   expect(await call(router.tables.list, {}, { context })).toHaveLength(MAX_AGENT_TABLES);
   expect((await context.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, job.runId)))[0]!.snapshot!.tables).toHaveLength(1);
-  // A deleted table leaves the lists that name it.
+  // A deleted table leaves the lists that name it (the cascade), and a table made after it joins.
   await call(router.tables.delete, { id: t2.id }, { context });
   const left = full.filter((id) => id !== t2.id);
-  expect(await savedTables(context, agent.id)).toEqual(left);
-  // One deleted before deletes took it out of the lists counts for nothing, and leaves the list at the next join.
-  await context.db.update(agents).set({ dataTables: full }).where(eq(agents.id, agent.id));
+  expect(new Set(await savedTables(context, agent.id))).toEqual(new Set(left));
   const made = idOf(await tool("tables_create", { name: "Invoices" }));
-  expect(await savedTables(context, agent.id)).toEqual([...left, made]);
+  expect(new Set(await savedTables(context, agent.id))).toEqual(new Set([...left, made]));
+});
+
+test("a table's deletion locks and writes no agent: the agents' rows that list it go by cascade", { tags: ["pglite-only"] }, async () => {
+  const { context, agent, t2 } = await setup(["data"], (t1, t2) => [t1, t2]);
+  const { db, statements } = await recordingDb(context.db);
+  await call(router.tables.delete, { id: t2.id }, { context: { ...context, db } });
+  expect(statements.some((q) => q.startsWith('delete from "tables"'))).toBe(true);
+  expect(statements.filter((q) => /"agents"/.test(q))).toEqual([]);
+  expect(await savedTables(context, agent.id)).not.toContain(t2.id);
 });

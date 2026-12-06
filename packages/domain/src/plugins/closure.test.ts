@@ -315,10 +315,9 @@ test(
         const row = /^select .* from "(\w+)".* for (no key update|update)/s.exec(q);
         return row ? [`${row[1]} ${row[2]}`] : [];
       });
-      // Its agents twice: with those listing a table it deletes, to rewrite them, then its own again, to delete them.
-      expect(locked).toEqual(["tables update", "agents no key update", "agents update", "triggers update", "skill_packages update", "tools update"]);
+      // Its own agents only: the cascade takes a table it deletes out of other agents' lists (`agent_tables`).
+      expect(locked).toEqual(["tables update", "agents update", "triggers update", "skill_packages update", "tools update"]);
       expect(recording.statements.find((q) => /^select .* from "tables"/s.test(q))).toContain('collate "C"');
-      expect(recording.statements.find((q) => /^select .* from "agents".* for no key update/s.test(q))).toContain('"data_tables" ?');
       // The triggers of the agents it deletes in the same pass as its own: a person's trigger on one of them too.
       expect(recording.statements.find((q) => /^select .* from "triggers"/s.test(q))).toContain('"agent_id" in');
     } finally {

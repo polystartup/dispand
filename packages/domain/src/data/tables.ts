@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
+import { agentTables, attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { memberProcedure } from "../rpc/context.ts";
@@ -11,7 +11,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
-import { joinCreatedTable, leaveDeletedTables } from "../platform/rights.ts";
+import { joinCreatedTable } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -253,8 +253,9 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
       .where(and(eq(fieldsTable.referencesTableId, input.id), ne(fieldsTable.tableId, input.id)))
       .limit(1);
     if (referring) throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
-    // Its agents right after the table (`lockAgents`), before the delete's cascade reaches its files' organization row.
-    await leaveDeletedTables(tx, context.access.workspaceId, [input.id]);
+    // The agents' rows naming it first, as a plugin's removal takes them (its agents' deletion), before the delete's
+    // cascade reaches its files' organization row. No agent is locked.
+    await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
   });
   publish(context.dataEvents, input.id);

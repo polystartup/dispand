@@ -95,7 +95,8 @@
   depth, then id (`lockRuns`). Agents come before their triggers and runs, by id (`lockAgents`):
   an agent's deletion and a plugin's removal take their agents, then their triggers; an edit,
   an answer that remembers and a consult's ask take the agent before the run; a table's deletion
-  takes the agents listing it before the table's delete. Tables come before agents, by id
+  locks no agent: it deletes its `agent_tables` rows first, as a plugin's removal takes them
+  (with its agents), before its files' organization row. Tables come before agents, by id
   (`lockTables`): an agent's save key-shares the tables it lists after the consult lock and
   before its row, so a table's deletion waits for the save or the save no longer finds the
   table (a plugin's agent holds its plugin first, as the plugin's removal, its update and a
@@ -123,20 +124,20 @@
   (`ask`), never awaiting it. One pass runs at a time; a call made while one runs makes it run once
   more, and a caller awaiting `deliver` waits for at most the pass under way and the next. A pass
   runs in its run's scope, as its own span (`engine.deliver`). Its input section decides at use:
-  it waits (asking again later, never blocking) while a start of the session is decided or on its
-  way (a resume may carry the rows) and while its runner's catch-up hasn't decided the session; it
-  sends only to a step on a slot whose start was written, and only what each kind's gate admits
-  (refused, nothing is written, not even a hold); its root must go on (else the step is held, once).
-  Then each row, in its runner's order (numbered rows by number, then answers, then messages), is
-  read anew and written in the session's write turn (`inTurn`), where its starts are written too:
-  one write of a session at a time, in the order decided, so a start waits for a row being
-  written, or that row for the start. To a runner's session, the number decides (protocol 43): the
-  adapter numbers a row only while it is neither received nor carried by a start, no resume of the
-  session is owed (`carry_from`), and an answer is owed as its pass read it (as words or not); a
-  number already on the runner's connection is written once. A cloud session's rows have no
-  number: a cloud resume waits for the write turn before it reads what to carry (a write under
-  way lands and is marked delivered first), and what it carries is delivered once the cloud runner
-  took its start. On boot `recover()`
+  it waits (asking again later, never blocking) while its runner's catch-up hasn't decided the
+  session; it sends only to a step on a slot whose start was written, and only what each kind's
+  gate admits (refused, nothing is written, not even a hold); its root must go on (else the step is
+  held, once). Then each row, in its runner's order (numbered rows by number, then answers, then
+  messages), is read anew and written in the session's write turn (`inTurn`): one write of a
+  session at a time, in the order decided. Every start of the session is decided there too, then
+  written and recorded, so a row goes wholly before a start (a resume then reads it as written) or
+  wholly after it (it is then carried by it, or numbered after it). Once a start is written, the
+  turn asks the session's sender, so what waited for it goes. To a runner's session, the number
+  decides (protocol 43): the adapter numbers a row only while it is neither received nor carried by
+  a start, no resume of the session is owed (`carry_from`), and an answer is owed as its pass read
+  it (as words or not); a number already on the runner's connection is written once. A cloud
+  session's rows have no number: what a cloud resume carries is marked delivered in the turn that
+  wrote its start, before any row's write that comes after it. On boot `recover()`
   continues active runs; on every runner `hello`, once caught up (a session that ended meanwhile
   is closed by then), `reconcile` handles each open session on it. A runner's session (protocol
   43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
@@ -147,15 +148,20 @@
   start never received → that start goes again under its number. A cloud session keeps the
   rules below: lost after its start was written → resumed; start never written → sent once. A session of a run that has ended
   goes on only while live with its turn under way (its permissions narrowed, what it missed sent),
-  and its step closes otherwise (see Harness slots). It decides on each step once no
-  start of it is under way (it waits for one that is), under its own claim of the session's start
-  (`claimSettled`). Each start records the connection it was written on
-  (`start_connection`, from `RunnerHub.send`; the cloud runner's own for a cloud session), and the
-  hub reconciles each connection once, as it turns ready: for a cloud session, one missing from
-  that report whose start was written on that very connection came after the report and is left
-  alone; one written on an earlier connection was lost. No clock is compared. Every start is claimed in the process first
-  (`claimStart`), then reads its step again: one decided on a row read before another start of
-  it was written sends nothing. A connection's catch-up marks each session it reads decided, in
+  and its step closes otherwise (see Harness slots). It decides on each step in the session's
+  write turn, on the step read again there: after a start of it under way, whose record it then
+  sees. A cloud start records the connection it was written on (`start_connection`, the cloud
+  runner's own, one per process), and the engine reconciles its cloud sessions once, at boot: one
+  missing from the cloud runner's list whose start was written on that very connection came after
+  the list and is left alone (a reopened chat's resume still being decided then). No clock is
+  compared. Every start is decided once: by whichever path in the session's write turn, on its step
+  read again there (`launch`, `resume`), so one decided on a row read before another start of it
+  was written or numbered sends nothing, and a personal step's grant is issued only for the start
+  that goes. Across processes, a resume's new number is given only while the session's start is
+  still the one it replaces (`Renumber.expect`); a second one is refused where it would be numbered.
+  A resume clears the slot handed for it in the transaction that numbers its start (a cloud one:
+  where it records its start), so a hand-over that reads after it finds nothing to do. A
+  connection's catch-up marks each session it reads decided, in
   the hub, whatever came of it (`RunnerHub.decide`); until then (or until the catch-up ends) the
   session's answers and chat messages wait, unless the runner holds the session there, and the
   hub writes no such input to it (`undecided`). Other sessions' deliveries never wait for it. A

@@ -13,7 +13,7 @@ import { jobIdentity, ownerContext } from "../runners/test-support.ts";
 import { assertSameWorkspace } from "./same-workspace.ts";
 
 // Ids kept in jsonb or text columns have no foreign key: each is checked against the workspace of
-// the row it is written on (`agents.data_tables`, `triggers.config`, `chat_queue.skill_id`,
+// the row it is written on (`triggers.config`, `chat_queue.skill_id`,
 // `messages.files`, `chat_queue.files`, `rows.values`, `plugins.created`).
 
 async function setup() {
@@ -93,7 +93,7 @@ test("agents' skill packages: a package of another workspace listed on an agent 
   expect(await skillsAndTools(db, job.agentId)).toMatchObject({ skills: [], tools: [] });
 });
 
-test("agents.data_tables: another workspace's table is left out of an agent's list", async () => {
+test("an agent's tables: another workspace's table is left out of its list", async () => {
   const { db, workspaceId, local } = await setup();
   expect(await ownTables(db, workspaceId, [local.id, "tbl_b"])).toEqual([local.id]);
 });

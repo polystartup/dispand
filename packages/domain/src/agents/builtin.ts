@@ -129,7 +129,7 @@ export async function ensureAssistant(
           harnessId,
           systemPrompt: "",
           bundles: ASSISTANT_BUNDLES,
-          dataTables: "all",
+          allTables: true,
           selfLearning: ["workspace"],
           builtIn: "assistant",
         })

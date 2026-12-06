@@ -1,6 +1,6 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -29,6 +29,7 @@ import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
 import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
+import { tableScope } from "./rights.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
@@ -678,7 +679,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
   const current = new Map(
     (updated.length
       ? await db
-          .select()
+          .select({ ...getTableColumns(agents), dataTables: tableScope })
           .from(agents)
           .where(and(inArray(agents.id, updated), eq(agents.ownerId, ownerId)))
       : []

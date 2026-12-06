@@ -10,6 +10,7 @@ import {
   tools as toolsTable,
   triggers as triggersTable,
 } from "../db/schema.ts";
+import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SetupPick } from "./setup.ts";
@@ -172,7 +173,7 @@ test("a plugin's table deleted at uninstall leaves the lists of the agents that 
   const h = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: ctx });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: h.id, systemPrompt: "", dataTables: [matters.id, research.id] }, { context: ctx });
   await removePlugin(ctx, pluginId, { remove: [research.id] });
-  const [row] = await ctx.db.select({ dataTables: agentsTable.dataTables }).from(agentsTable).where(eq(agentsTable.id, agent.id));
+  const [row] = await ctx.db.select({ dataTables: tableScope }).from(agentsTable).where(eq(agentsTable.id, agent.id));
   expect(row!.dataTables).toEqual([matters.id]);
   remove();
 });
@@ -357,7 +358,7 @@ test("the fixture's agents are set up as the plugin's, with their tables, skill 
   expect(intake).toMatchObject({
     harnessId,
     bundles: ["data"],
-    dataTables: [clients, matters, research],
+    dataTables: [clients, matters, research].sort(),
     plugin: { id: pluginId, name: "law-firm" },
     systemPrompt: expect.stringContaining("Read each new client email"),
   });

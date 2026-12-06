@@ -8,6 +8,7 @@ import {
   agents as agentsTable,
   agentSkills,
   agentSkillToolPermissions,
+  agentTables,
   agentTools,
   harnesses,
   plugins,
@@ -18,6 +19,7 @@ import {
 import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
+import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -124,7 +126,18 @@ export async function ownTables(db: Db | Tx, workspaceId: string, scope: TableSc
   return [...new Set(scope)].filter((id) => found.some((t) => t.id === id));
 }
 
-function toAgent(row: typeof agentsTable.$inferSelect) {
+/** The agent's rows of `agent_tables` become `scope`'s (none for "all"): those it drops go, the others stay or come. */
+async function setTables(tx: Tx, agentId: string, scope: TableScope) {
+  const wanted = scope === "all" ? [] : [...new Set(scope)];
+  await tx.delete(agentTables).where(and(eq(agentTables.agentId, agentId), ...(wanted.length ? [notInArray(agentTables.tableId, wanted)] : [])));
+  if (wanted.length)
+    await tx
+      .insert(agentTables)
+      .values(wanted.map((tableId) => ({ agentId, tableId })))
+      .onConflictDoNothing();
+}
+
+function toAgent(row: AgentRow) {
   const {
     id,
     ownerId,
@@ -161,10 +174,8 @@ function toAgent(row: typeof agentsTable.$inferSelect) {
   };
 }
 
-type Row = typeof agentsTable.$inferSelect;
-
-/** The agents with the plugin each came from (`null` for the owner's own). */
-async function withPlugins(db: Db, rows: Row[]) {
+/** The agents, read with their tables (`agentsWithTables`), and the plugin each came from (`null` for the owner's own). */
+async function withPlugins(db: Db, rows: AgentRow[]) {
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length ? await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
   return rows.map((r) => ({ ...toAgent(r), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
@@ -199,10 +210,7 @@ async function visible({ db, job, actorId, access }: Reader) {
 }
 
 async function find(context: Reader, id: string) {
-  const [row] = await context.db
-    .select()
-    .from(agentsTable)
-    .where(and(eq(agentsTable.id, id), await visible(context)));
+  const [row] = await agentsWithTables(context.db).where(and(eq(agentsTable.id, id), await visible(context)));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return row;
 }
@@ -369,7 +377,7 @@ async function escalations(tx: Tx, workspaceId: string, agentId: string, entries
  * require, locked) and the agents it may consult, each with why it is inactive when a bundle
  * change put the pair on two sides of `configure` since it was made.
  */
-async function withSkillsAndTools(db: Db, row: Row) {
+async function withSkillsAndTools(db: Db, row: AgentRow) {
   const [agent] = await withPlugins(db, [row]);
   const entries = await consultsOf(db, row.id);
   const [harness] = await db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, row.harnessId));
@@ -397,7 +405,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
         model: fields.model ?? null,
         bundles: bundles ?? [],
         selfLearning: selfLearning ?? [],
-        dataTables: dataTables ?? "all",
+        allTables: (dataTables ?? "all") === "all",
         id: newId("agent"),
         workspaceId: context.access.workspaceId,
         ownerId: context.actorId,
@@ -424,6 +432,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
           : {}),
       })
       .returning();
+    await setTables(tx, row!.id, dataTables ?? "all");
     // The agents it consults, by id (`lockAgents`), before its skills and tools, as an agent's save takes them.
     if (entries?.length)
       await lockAgents(
@@ -448,7 +457,9 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     });
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
-    return row!;
+    // As saved: its row and its tables, read together.
+    const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
+    return saved!;
   });
   return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId)) };
 });
@@ -469,11 +480,13 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
     if (context.expectField) {
       const [locked] = await tx
-        .select()
+        .select({ id: agentsTable.id })
         .from(agentsTable)
         .where(and(eq(agentsTable.id, id), seen))
         .for("update");
-      const now = locked ? (await agentValues(tx, locked))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
+      // Read whole once held: no save changes its row or its tables meanwhile.
+      const [held] = locked ? await agentsWithTables(tx).where(eq(agentsTable.id, id)) : [];
+      const now = held ? (await agentValues(tx, held))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
       if (!locked || !sameValue("agent", context.expectField.field, now, context.expectField.value))
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     }
@@ -484,13 +497,14 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
         model: fields.model ?? null,
         ...(bundles ? { bundles } : {}),
         ...(selfLearning ? { selfLearning } : {}),
-        ...(dataTables ? { dataTables } : {}),
+        ...(dataTables ? { allTables: dataTables === "all" } : {}),
         overridden,
         revision: sql`${agentsTable.revision} + 1`,
       })
       .where(and(eq(agentsTable.id, id), seen))
       .returning();
     if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    if (dataTables) await setTables(tx, id, dataTables);
     await attach(tx, {
       workspaceId: row.workspaceId,
       agentId: id,
@@ -504,7 +518,10 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     // A person taken off, or escalation narrowed, ends nothing: a question already asked moves on at its next use.
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
-    return { row, ended: await context.engine.endConsults(tx, row.workspaceId, [id]) };
+    const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
+    // As saved: its row and its tables, read together.
+    const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+    return { row: saved!, ended };
   });
   context.engine.settled(ended);
   await context.engine.narrowSessions(id, context.db);
@@ -524,9 +541,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
 });
 
 const list = memberProcedure.handler(async ({ context }) => {
-  const rows = await context.db
-    .select()
-    .from(agentsTable)
+  const rows = await agentsWithTables(context.db)
     .where(await visible(context))
     .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
   return withPlugins(context.db, rows);

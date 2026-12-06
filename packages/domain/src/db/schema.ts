@@ -26,7 +26,7 @@ import type { Harness, StartParams } from "../engine/harness.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
-import type { Bundle, TableScope } from "../platform/bundles.ts";
+import type { Bundle } from "../platform/bundles.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
@@ -383,10 +383,8 @@ export const agents = pgTable(
     model: text("model"),
     // What its Jobs may do through Dispand's own tools, and on which tables (`platform/`).
     bundles: jsonb("bundles").$type<Bundle[]>().notNull().default([]),
-    dataTables: jsonb("data_tables")
-      .$type<TableScope>()
-      .notNull()
-      .default(sql`'"all"'::jsonb`),
+    // Every table of the workspace, or only those `agent_tables` lists.
+    allTables: boolean("all_tables").notNull().default(true),
     // Where its Jobs may write memory (`memory/model.ts`); empty, they learn nothing.
     selfLearning: jsonb("self_learning").$type<MemoryTarget[]>().notNull().default([]),
     // Which agents its Jobs may consult (`agents/consults.ts`): none, every same-side agent of the workspace, or those `agent_consults` lists.
@@ -954,8 +952,9 @@ export const stepRuns = pgTable(
     // When the start (or the last resume) reached the session: a runner's receipt of it (protocol 43), the
     // cloud runner's own write of it. Null: not received.
     startDeliveredAt: timestamp("start_delivered_at", { withTimezone: true }),
-    // The connection that start was written on (`RunnerHub.sendOn`, or the cloud runner's): a runner
-    // that reports on a later one without the session lost it. Null: not known, as on an earlier one.
+    // The connection a cloud session's start was written on (the cloud runner's own, one per process): a
+    // session missing from that runner's list at boot whose start went on it isn't lost. Null: not known, or a
+    // runner's session (its receipts decide).
     startConnection: text("start_connection"),
     // When the session last reported something (any event but an error): proof its start arrived.
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
@@ -2138,6 +2137,20 @@ export const agentTools = pgTable(
     strictTarget: text("strict_target"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.toolId] }), index("agent_tools_tool_idx").on(t.toolId)],
+);
+
+/** The tables an agent's Jobs may work on while its `all_tables` is false: gone with the table or the agent. */
+export const agentTables = pgTable(
+  "agent_tables",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    tableId: text("table_id")
+      .notNull()
+      .references(() => tables.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
 );
 
 /**

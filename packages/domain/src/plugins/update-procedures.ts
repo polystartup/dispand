@@ -47,6 +47,7 @@ import { validatePackage } from "../skills/package.ts";
 import { pluginNativeKey } from "../skills/native.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
+import { agentsWithTables } from "../platform/rights.ts";
 
 /** The plugin as its marketplace lists it now: the entry's current commit, read. A failed sync keeps the entries. */
 async function latest(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
@@ -510,13 +511,7 @@ export const update = managerProcedure
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
-          await lockElements(
-            tx,
-            row.workspaceId,
-            row.id,
-            (key) => shown.leaving.has(key),
-            (key) => input.choices[key] === "keep",
-          );
+          await lockElements(tx, row.workspaceId, row.id, (key) => shown.leaving.has(key));
           const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
@@ -590,7 +585,7 @@ export const update = managerProcedure
           await context.db.update(table).set({ upstream: e.plan.upstream }).where(eq(table.id, e.id));
           try {
             // An agent is written whole: as it is now, not as it was when the plan was made, with the plugin's fields over it.
-            const [agent] = kind === "agent" ? await context.db.select().from(agentsTable).where(eq(agentsTable.id, e.id)) : [];
+            const [agent] = kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
             const now = agent ? await agentValues(context.db, agent) : null;
             // A tool the update gives it starts with every action on Ask: the screen showed the tool, not what of it would run unasked.
             const gained = now && Array.isArray(e.plan.set.toolIds) ? (e.plan.set.toolIds as string[]).filter((toolId) => !now.toolIds.includes(toolId)) : [];

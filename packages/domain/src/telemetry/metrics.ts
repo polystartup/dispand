@@ -111,7 +111,7 @@ export const METRICS = {
   // write, and the receipts the engine recorded (`receipt`, `hello`).
   "dispand.runner.inputs": ["dispand.result"],
   "dispand.runner.receipt.duration": [],
-  "dispand.engine.receipts": ["dispand.receipt.source"],
+  "dispand.engine.receipts": ["dispand.receipt.source", "dispand.result"],
   // A runner's "not running" reply to an input written before its session's current start (that start not received
   // yet, or a resume of it owed): ignored, as that start decides (`Engine.apply`).
   "dispand.engine.stale_not_running": [],
