@@ -230,10 +230,11 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   prompt is `CONSULT_PROMPT`). A consult asked while its root is paused waits with no Job until the
   root goes on (or `recover()`). When that Job ends, `finishRun` answers the row in the same
   transaction (`answerConsult`); every read of answers to send checks the rights again
-  (`deliveryProblem`). A consult row that expires (its asker stopped, failed, or a resumed session
+  (`deliveryProblem`), the asking Job's snapshot on the consulted agent's side of `configure` too. A consult row that expires (its asker stopped, failed, or a resumed session
   asked again) stops its consulted run, recursively. `agents.update`
   calls `Engine.endConsults` in its transaction: the consults on either side of the agent that its
-  pair no longer allows end there, with the reason. The owner sees consults, read-only
+  pair no longer allows end there, with the reason, each decided as it is under its runs' locks;
+  an answer recorded and not delivered is replaced, and audited when the consulted Job answered (`takeBackAnswer`, as `checkedAnswer` does). The owner sees consults, read-only
   (`jobs/consults.ts`): `jobs.consults` gives a Job's page the consults it asked (the agent, the state, the
   consulted Job to open, the question and the answer or why there is none) and the one that made it;
   `runs.list` gives each Job `waitingOn` (the agent its pending consult asks) and `consultedBy`;

@@ -9,6 +9,7 @@ import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { stepGrant } from "../runners/grants.ts";
 import { inJobTrace, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { answerText } from "./answers.ts";
+import { takeBackAnswer } from "./consulting.ts";
 import { deliveryProblem, failed } from "./consults.ts";
 import type { HarnessAdapter } from "./harness.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
@@ -452,7 +453,7 @@ export class Delivery {
 
   /**
    * A consult's answer, as its asker may get it now: when a right was taken back since it was
-   * recorded, its recorded answer is replaced by the reason, for good, and never sent. Every
+   * recorded, its recorded answer is replaced by the reason, for good (`takeBackAnswer`), and never sent. Every
    * path that sends answers reads them through here: each write's (`writeAnswer`), a resume's carriage (`toCarry`, `startAgain`).
    */
   async checkedAnswer(q: QuestionRow): Promise<QuestionRow> {
@@ -479,13 +480,9 @@ export class Delivery {
     // A failure too: its reason may quote the consulted Job's error.
     const problem = await deliveryProblem(this.db, q);
     if (!problem || (q.answer.outcome === "failed" && q.answer.text === failed(problem).text)) return q;
-    const [replaced] = await this.db
-      .update(questions)
-      .set({ answer: failed(problem) })
-      .where(and(eq(questions.id, q.id), isNull(questions.deliveredAt)))
-      .returning();
+    const replaced = await this.db.transaction((tx) => takeBackAnswer(tx, q.id, problem));
     // One its session received before, which a resume carries again, keeps its record and goes as the refusal.
-    return replaced ? runBound(replaced) : { ...q, answer: failed(problem) };
+    return replaced ?? { ...q, answer: failed(problem) };
   }
 
   /**

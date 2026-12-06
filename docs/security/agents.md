@@ -168,7 +168,8 @@
   on the agent's page or by an approved proposal, which reads it out as every same-side agent. A runner sends an ask only to someone
   its session's start listed, so a session never names one the server didn't offer. At the call the engine checks that the agent is in
   the Job's snapshot and that the mode allows it now, that the pair still passes the `configure`
-  rule, that the agent isn't already higher in the same chain of consults (A asks B, B asks A),
+  rule and the asking Job's snapshot is on the consulted agent's side of it (an agent crossing
+  after its Job started doesn't move the Job), that the agent isn't already higher in the same chain of consults (A asks B, B asks A),
   and that the root isn't stopped (`engine/consults.ts`); a refusal is the answer. No Approval
   comes before a consult: picking the agent, or setting the mode, is the confirmation. The
   consulted Job is a Job of its own agent, with its own snapshot and rights, created in the

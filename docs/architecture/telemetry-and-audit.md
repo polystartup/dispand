@@ -83,7 +83,9 @@
   count of held events marked processed and of Jobs stopped: one row, the events keep their own
   record); a consult asked (`consult.asked`, by the asking Job, naming the consulted agent) and
   each way it ends (`consult.ended`, `outcome` `answered`, `refused`, `failed` or `stopped`, the
-  consulted Job named, by that Job when it answered, else the asker's); and every platform call
+  consulted Job named, by that Job when it answered, else the asker's; and again, `stopped`, when a
+  right taken back replaces a consulted Job's answer recorded and not delivered yet, a failure or
+  refusal replaced so writing no second row); and every platform call
   (`callPlatformTool`, `platform.call` with `recordAuditAfter` in a `finally`, reads, refusals and
   each item of `proposal_apply` included, so a write leaves its call's row and the row of what it
   changed): by the Job, `details.tool`, `reason` for a refusal (`unknown-tool`, `over`, `bundle`,
