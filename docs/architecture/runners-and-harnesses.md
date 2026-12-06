@@ -40,11 +40,15 @@
   message the protocol refuses (it bounds every string and refuses U+0000, which Postgres can't
   store) is dropped without an ack, and an event the handler can't store (a Postgres data
   exception) is logged, recorded as handled and acked. Nothing is queued for a runner: `send`
-  writes only to a ready runner and resolves whether it was written. A connection is ready
-  once caught up: the runner's `hello` carries `lastSeq` (the last event it resends), and when
-  the hub has handled events up to it, it calls the caught-up handler (`Engine.reconcile`),
-  which resends what didn't arrive; if that fails the connection is dropped and the next
-  `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
+  writes only to a ready runner and resolves whether it was written; a session's start, chat
+  messages and answers go numbered through `sendInput`, and are delivered once the runner
+  receipts them ([acknowledged delivery](runner.md), protocol 43). A connection is ready
+  once caught up: the runner's `hello` carries `lastSeq` (the last event it resends) and the
+  sessions it is starting or running with the input numbers they took, and when the hub has
+  handled events up to it, it calls the caught-up handler (`Engine.reconcile`), which resends
+  what the runner lacks and decides each session (`decide`); meanwhile an input of a session the
+  runner doesn't hold there waits for that session's decision (`decided`); if the handler fails
+  the connection is dropped and the next `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
   closes its socket; it is refused while a harness uses the runner. A manager first moves the
   runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
   transaction locks both runner rows, refuses a target that never connected or can't run a moved

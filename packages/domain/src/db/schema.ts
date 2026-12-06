@@ -951,7 +951,8 @@ export const stepRuns = pgTable(
     runnerId: text("runner_id"),
     // What the session was started with; resent with the CLI session id to resume it.
     start: jsonb("start").$type<StartParams>(),
-    // When the hub wrote the start (or the last resume) to the runner; null: never written.
+    // When the start (or the last resume) reached the session: a runner's receipt of it (protocol 43), the
+    // cloud runner's own write of it. Null: not received.
     startDeliveredAt: timestamp("start_delivered_at", { withTimezone: true }),
     // The connection that start was written on (`RunnerHub.sendOn`, or the cloud runner's): a runner
     // that reports on a later one without the session lost it. Null: not known, as on an earlier one.
@@ -965,6 +966,15 @@ export const stepRuns = pgTable(
     resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean }>(),
     // Highest runner seq handled for this session: replays (at-least-once delivery) are dropped.
     eventSeq: bigint("event_seq", { mode: "number" }).notNull().default(0),
+    // A runner session's input numbers (protocol 43, `cli-harness.ts`), which a new session id starts
+    // again: the last one given out, the highest its runner receipted, and its current start's (null:
+    // none numbered yet). Every number below the start's that was never received is retired.
+    inputsNumbered: integer("inputs_numbered").notNull().default(0),
+    inputsReceived: integer("inputs_received").notNull().default(0),
+    startInput: integer("start_input"),
+    // A lost runner session's start (`Engine.unconfirm`): its resume carries again what that start carried
+    // and every input numbered after it, received or not. Null once the resume's start is numbered.
+    carryFrom: integer("carry_from"),
     outputs: jsonb("outputs").$type<Record<string, string>>(),
     error: text("error"),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -1048,13 +1058,16 @@ export const messages = pgTable(
     /** Authorized display snapshot, or an artifact's reference; legacy and unsuccessful tool messages have none. */
     result: jsonb("result").$type<ToolMessageResult>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    // User messages: when the hub wrote them to the runner (null: resent on recovery).
+    // User messages: when they reached the session (a runner's receipt, protocol 43; the cloud runner's
+    // write). Null: resent on recovery.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     // User messages: when the hub first wrote them to a session, kept when a lost session's delivery is
     // forgotten (`unconfirm`): a fresh session is told only those written before the agent's last answer.
     writtenAt: timestamp("written_at", { withTimezone: true }),
-    // The delivery under way that claimed it (`Engine.claimInputs`): its engine's id, then its own.
-    delivering: text("delivering"),
+    // A runner session's input number for it (protocol 43, `cli-harness.ts`), given at its first write and
+    // kept while it isn't received; and the start whose prompt carried it (a resume's). Both of its step's session.
+    input: integer("input"),
+    carriedIn: integer("carried_in"),
   },
   (t) => [index("messages_step_idx").on(t.stepRunId, t.position), index("messages_run_idx").on(t.runId, t.position), oneOf(t.role, MESSAGE_ROLES)],
 );
@@ -1143,6 +1156,8 @@ export const chatQueue = pgTable(
     files: jsonb("files").$type<MessageFile[]>(),
     /** Why a failed item wasn't sent, stored (`stored`). */
     error: text("error"),
+    /** A steer's turn (`Engine.steerQueued`): a runner's input sent again goes as that steer (protocol 43). */
+    steerTurn: text("steer_turn"),
     ackedAt: timestamp("acked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1309,10 +1324,12 @@ export const questions = pgTable(
     proposalId: text("proposal_id"),
     // When a server-side call used this approval up (`platform/approvals.ts`): one approval, one call.
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
-    // When the answer reached the session (null while answered: resent when the runner is back).
+    // When the answer reached the session (a runner's receipt, protocol 43; the cloud runner's write).
+    // Null while answered: resent when the runner is back.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
-    // The delivery under way that claimed it (`Engine.claimInputs`): its engine's id, then its own.
-    delivering: text("delivering"),
+    // As a message's (`messages.input`, `carried_in`), in its session.
+    input: integer("input"),
+    carriedIn: integer("carried_in"),
     // Asked by a session the runner lost and resumed since: its answer goes as a chat message.
     orphaned: boolean("orphaned").notNull().default(false),
     // A checkpoint's Approval: the root cause it pauses. No session waits on it.

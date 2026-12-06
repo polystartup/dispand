@@ -133,8 +133,18 @@ export type UsageLogin = z.infer<typeof UsageLogin>;
 export const HoldReason = z.enum(["budget", "jobLimit"]);
 export type HoldReason = z.infer<typeof HoldReason>;
 
+/**
+ * A session's input number (protocol 43): the server numbers a session's start, chat messages and
+ * answers 1, 2, 3… in the order it writes them, across its restarts, and the runner takes each once,
+ * in that order (`inputs.ts`).
+ */
+export const InputNumber = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
+
 /** What a harness session reports while it runs. */
 export const HarnessEvent = z.discriminatedUnion("type", [
+  // The session took every input numbered up to `n` into its own ordered queue (protocol 43): what makes
+  // a start, a chat message or an answer delivered. It goes before the events those inputs cause.
+  z.object({ type: z.literal("received"), n: InputNumber }),
   z.object({ type: z.literal("cli-session"), cliSessionId: id() }),
   // `newMessage`: the first delta of an assistant message of its own (after a message the CLI took mid-turn, its reply is one).
   z.object({ type: z.literal("text"), delta: text(), newMessage: z.literal(true).optional() }),

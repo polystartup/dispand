@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Connection } from "@dispand/runner/src/connection.ts";
-import type { HarnessEvent, ServerToRunner } from "@dispand/runner-protocol";
+import { type HarnessEvent, ReceivedInputs, type ServerToRunner } from "@dispand/runner-protocol";
 
 /** How the fake CLI writes: `rate` text deltas a second of `chars` characters, `turnChars` in all per answer. */
 export type Pace = { rate: number; chars: number; turnChars: number };
@@ -31,6 +31,8 @@ const FILLER = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do ei
 export class SimRunner {
   private readonly connection: Connection;
   private readonly live = new Set<string>();
+  /** What each session took of its numbered inputs, as a runner keeps it (protocol 43). */
+  private readonly inputs = new ReceivedInputs();
   private turns = 0;
 
   private readonly pace: Pace;
@@ -43,7 +45,7 @@ export class SimRunner {
       server,
       token,
       seqPath: join(mkdtempSync(join(tmpdir(), "dispand-bench-")), "seq.json"),
-      hello: () => ({ type: "hello", runnerVersion: "0.0.0-bench", clis: { claude: "2.1.0" }, tools: [POLL_TOOL], liveSessions: [...this.live] }),
+      hello: () => ({ type: "hello", runnerVersion: "0.0.0-bench", clis: { claude: "2.1.0" }, tools: [POLL_TOOL], sessions: this.inputs.listed() }),
       onMessage: (msg) => this.receive(msg),
     });
     this.connection.start();
@@ -59,6 +61,13 @@ export class SimRunner {
   }
 
   private receive(msg: Exclude<ServerToRunner, { type: "ack" }>) {
+    // A numbered input is taken once and receipted, as a runner does; a copy is dropped.
+    if ("n" in msg) {
+      const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+      const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");
+      if (taken === "duplicate" || taken === "gap") return;
+      if (taken === "take") this.connection.emit(sessionId, { type: "received", n: msg.n });
+    }
     switch (msg.type) {
       case "models.request":
         return this.connection.reply({ type: "models.replied", requestId: msg.requestId, models: [{ id: "sonnet", label: "Sonnet" }] });
@@ -86,7 +95,7 @@ export class SimRunner {
       case "session.send":
         return void this.answer(msg.sessionId, false);
       case "session.stop":
-        this.live.delete(msg.sessionId);
+        if (this.live.delete(msg.sessionId)) this.inputs.end(msg.sessionId);
         return;
       default:
         // Commands, plugins, permissions and subscriptions: nothing the load needs.
@@ -119,7 +128,7 @@ export class SimRunner {
     if (job) {
       emit({ type: "result", text: "Done." });
       // A Job's session ends with its result: no stop comes.
-      this.live.delete(sessionId);
+      if (this.live.delete(sessionId)) this.inputs.end(sessionId);
       this.hooks.count("jobs");
     } else {
       emit({ type: "turn-end", turnId });

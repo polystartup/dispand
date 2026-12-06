@@ -32,6 +32,7 @@ test("a grant's deadline is short and relative", () => {
   const start = (ttlMs: number) =>
     ServerToRunner.safeParse({
       type: "session.start",
+      n: 1,
       start: {
         sessionId: "ses_1",
         harness: "codex",

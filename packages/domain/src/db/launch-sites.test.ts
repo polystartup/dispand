@@ -42,21 +42,22 @@ type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
 const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.keep", "class _ { private keep(work: Promise<void>): void {} }", 1, "no database work"],
   ["engine/engine.ts", "Engine.dispatch", "this.keep(sent);", 1, "inherits"],
-  // A session's delivery runs in its caller's scope, which its turn carries; one that waited for a
-  // reconcile sets its run's scope itself (`inSession`).
+  // A step's sender runs each pass in its run's scope, read under SYSTEM (`pass`), whoever asked for it; so does
+  // the pass it asks for again once what it waited for settles (`later`).
+  ["engine/engine.ts", "Engine.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
   [
     "engine/engine.ts",
-    "Engine.inSession",
-    "this.keep(turn.finally(() => { if (this.lanes.get(sessionId) === turn) this.lanes.delete(sessionId); }));",
+    "Engine.later",
+    "this.keep(until.then(() => { if (this.waitingOn.get(step.id) === until) this.waitingOn.delete(step.id); this.ask(step.id); }));",
     1,
-    "inherits",
+    "re-scoped",
   ],
   ["engine/engine.ts", "Engine.startTool", "this.keep(call);", 1, "inherits"],
   ["engine/engine.ts", "Engine.dispatch", "this.keep(failed);", 1, "inherits"],
   [
     "engine/engine.ts",
     "Engine.stopSession",
-    'this.keep(this.adapter.stop(sessionId, source).then(() => undefined).catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })));',
+    'this.keep(this.inTurn(sessionId, () => this.adapter.stop(sessionId, source)).then(() => undefined).catch((err: unknown) => logError("session stop failed", err, { ref: sessionId })));',
     1,
     "inherits",
   ],

@@ -84,6 +84,60 @@
   or the resumed session's. A `session.stop` then ends the session with `session-ended` alone, no
   `error`, as nothing failed, and its transcript can be resumed. 42 is the first protocol whose runners
   report usage: the hub turns older ones away.
+- **Acknowledged delivery (protocol 43):** a session's start, chat messages and answers are
+  numbered, and delivered only once the runner says it took them. Their loss would strand a
+  session (an answered Approval its CLI waits for) and their repeat would harm it, so each goes
+  with `n`, the session's input number: 1 for its first start, then one more for each input in
+  the order the server writes them, across its restarts (a resume's start takes the next number;
+  a new session id, a reopened chat's, starts at 1 again). The server gives a number at an
+  input's first write, once every check made at use has passed (`CliHarnessAdapter`), and writes
+  a session's start and inputs one at a time, in number order (the engine's write turn per session,
+  `Engine.inTurn`). The step keeps the last number given, the
+  highest received and its start's; each message or answer keeps its own, and what a resume's
+  start carried in its prompt (`carried_in`). Every write runs the checks again and builds the
+  frame anew from rows, so a right taken back, a paused root or a refused organization stops a
+  resend as it stops a first send; nothing stores a frame.
+  - **The runner** (`ReceivedInputs`, shared with the server's tests) keeps, in memory, the highest
+    number each session starting or live took. A copy at or below it is dropped; the next number
+    is taken into the session's queue and receipted with a `received` event, which goes through the
+    event stream (seq, backlog, acks) before anything the input causes; a number past the next is a
+    gap, which the server never makes: the runner closes the connection (4003), and the next
+    catch-up resends from the first number it lacks. A start of a session it doesn't hold is taken
+    whatever its number (a start retires the numbers before it that were never received); another
+    input of such a session gets the "not running" reply, which makes the server resume it.
+    `hello` lists every session starting or running, each with the highest number it took.
+    `SessionStart` is strict: a start with a field the runner doesn't know is refused.
+  - **The hub** writes a numbered input only through `sendInput`, which knows per connection what
+    the runner holds (its `hello`, then each input written): one already there isn't written again,
+    and none goes past the next number the runner lacks there. While a connection's catch-up runs,
+    an input other than a start, of a session the runner doesn't hold there and the catch-up hasn't
+    decided yet (`decide`), isn't written (`undecided`): the session may be lost, and its resume
+    decides what follows. Once decided, or once the catch-up is over, such an input is written as
+    is, and its "not running" reply resumes the session (a lost idle chat comes back so). A receipt's
+    time from its write is measured (`dispand.runner.receipt.duration`).
+  - **The server's side:** a message's or an answer's `delivered_at`, and a step's
+    `start_delivered_at`, are written when the runner's receipt (or the number its `hello` lists)
+    covers their number, and not before: a write into a connection that dies is never taken for a
+    delivery. When a connection catches up, each session the runner lists gets the inputs it lacks,
+    in number order; a session it no longer lists, whose start it had taken, has gone with a
+    restart and is resumed; one whose start it never took gets that same start again, under the
+    same number (a resume's prompt is built again from the rows it carried; a fresh start gets a
+    fresh folder, since the runner may have made the first one). A resume gives its start a new
+    number, and in the same transaction drops the numbers of every input the gone session never
+    took. Its prompt carries what the gone session's start carried and every input numbered after
+    that start, taken or not (for Codex, only its admitted input), as the CLI may have lost them;
+    whatever doesn't fit goes after the start, under new numbers. A row carried in a start goes
+    only with that start, never on its own. A row is numbered only while no resume of its session
+    is owed (`carry_from`) and, for an answer, while it is owed as its sender read it (as words or
+    not): a send that read it before a resume decided otherwise writes nothing. A "not running"
+    reply counts only once the session's current start was received and no resume is owed: before,
+    it answers an input written ahead of that start, which decides alone
+    (`dispand.engine.stale_not_running`).
+  - **Cloud sessions** are not numbered: the cloud runner's accepted call is their receipt, as
+    before. 43 is the first protocol with numbers: the hub turns older runners away, and every
+    session live when its runner updates is resumed once, from its CLI session (migration 0157
+    counts a start delivered before it as its session's first number, received, and what was
+    delivered since as carried by it).
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

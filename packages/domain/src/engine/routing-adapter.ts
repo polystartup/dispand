@@ -9,8 +9,10 @@ import {
   type CloudHarness,
   type Harness,
   type HarnessAdapter,
+  type InputRow,
   type InterruptOutcome,
   isCloud,
+  type Renumber,
   type StartParams,
 } from "./harness.ts";
 
@@ -22,25 +24,40 @@ export class RoutingAdapter implements HarnessAdapter {
     private readonly cloud: HarnessAdapter<CloudHarness>,
   ) {}
 
-  start(harness: Harness, start: StartParams, grant?: Grant): Promise<string | boolean> {
-    return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant);
+  // Called at once, not after a read: the engine calls it in its session's write turn (`Engine.inTurn`).
+  start(harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean> {
+    return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant, renumber);
   }
 
   async narrowPermissions(sessionId: string, db: Db = this.db): Promise<boolean> {
     return (await this.adapterOf(sessionId)).narrowPermissions?.(sessionId, db) ?? true;
   }
 
-  async send(sessionId: string, text: string, files?: MessageFile[]): Promise<boolean> {
-    return (await this.adapterOf(sessionId)).send(sessionId, text, files);
+  async send(sessionId: string, text: string, files?: MessageFile[], input?: InputRow): Promise<boolean> {
+    return (await this.adapterOf(sessionId)).send(sessionId, text, files, input);
   }
 
   async steer(sessionId: string, turnId: string, requestId: string, text: string, files?: MessageFile[]): Promise<boolean> {
     const adapter = await this.adapterOf(sessionId);
-    return adapter.steer ? adapter.steer(sessionId, turnId, requestId, text, files) : adapter.send(sessionId, text, files);
+    return adapter.steer
+      ? adapter.steer(sessionId, turnId, requestId, text, files)
+      : adapter.send(sessionId, text, files, { table: "messages", id: requestId });
   }
 
-  async answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer): Promise<boolean> {
-    return (await this.adapterOf(sessionId)).answer(sessionId, questionId, answer, by);
+  async answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow): Promise<boolean> {
+    return (await this.adapterOf(sessionId)).answer(sessionId, questionId, answer, by, input);
+  }
+
+  async onItsWay(sessionId: string, n: number): Promise<boolean> {
+    return (await this.adapterOf(sessionId)).onItsWay?.(sessionId, n) ?? false;
+  }
+
+  undecided(source: string, sessionId: string): Promise<void> | null {
+    return source === CLOUD_SOURCE ? null : (this.cli.undecided?.(source, sessionId) ?? null);
+  }
+
+  decide(source: string, connection: string, sessionId: string): void {
+    if (source !== CLOUD_SOURCE) this.cli.decide?.(source, connection, sessionId);
   }
 
   stop(sessionId: string, source: string): Promise<boolean> {
@@ -56,7 +73,7 @@ export class RoutingAdapter implements HarnessAdapter {
     return (await this.adapterOf(sessionId)).interrupt?.(sessionId, turnId) ?? "failed";
   }
 
-  private async adapterOf(sessionId: string): Promise<Pick<HarnessAdapter, "send" | "steer" | "answer" | "narrowPermissions" | "interrupt">> {
+  private async adapterOf(sessionId: string): Promise<Pick<HarnessAdapter, "send" | "steer" | "answer" | "narrowPermissions" | "interrupt" | "onItsWay">> {
     const [row] = await this.db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
     return row?.runnerId === CLOUD_SOURCE ? this.cloud : this.cli;
   }

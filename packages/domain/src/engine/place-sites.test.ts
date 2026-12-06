@@ -18,11 +18,23 @@ const SOURCES = FILES.map((file) => ({ file, source: parse(file, readFileSync(jo
 const DOT = [".", "?."];
 const CALLEE = ["adapter", "cloud", "toolSteps"];
 // What says whether a start, an answer or a chat message reached its session.
-const DELIVERY = ["deliveredAt", "delivering", "startDeliveredAt", "startConnection", "resumeAfterSession", "codexInputId"];
+const DELIVERY = [
+  "deliveredAt",
+  "startDeliveredAt",
+  "startConnection",
+  "resumeAfterSession",
+  "codexInputId",
+  // A runner session's input numbers (protocol 43).
+  "inputsNumbered",
+  "inputsReceived",
+  "startInput",
+  "carriedIn",
+  "carryFrom",
+];
 
 /**
  * - gated: asks the gate (`this.gate`) before each such call or write and each call of a holder, or makes
- *   them in the arguments of a gated function (the callback `sendClaimed` runs once its gate admits).
+ *   them in the arguments of a gated function.
  * - holder: runs only where the place is held; each of its callers in the engine is listed too.
  * - forwarded: what it sends goes through an entry a process sharing the database wraps to reach the
  *   holder (the adapter's method, or this entry itself).
@@ -50,7 +62,18 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
   "engine.ts#Engine.reconcile": ["gated", "reconcile, for each step it lists"],
-  "engine.ts#Engine.deliver": ["holder", "public code never calls it; a process sharing the database calls it for steps whose place it holds"],
+  "engine.ts#Engine.deliver": [
+    "holder",
+    "public code never calls it; a process sharing the database calls it for steps whose place it holds: only its own calls run its head (holderWork)",
+  ],
+  "engine.ts#Engine.holderWork": ["holder", "deliver's head, run only for deliver's own calls; its input section after it asks the gate per kind (inputs)"],
+  "engine.ts#Engine.inputs": ["gated", "answer or message, per kind owed, before its hold and its rows' writes"],
+  "engine.ts#Engine.later": [
+    "local",
+    "what the session's inputs wait for on this process's own connection of its runner (its catch-up), asked through the adapter",
+  ],
+  "engine.ts#Engine.writeAnswer": ["holder", "runs in inputs, in the session's write turn, past its gate"],
+  "engine.ts#Engine.writeMessage": ["holder", "runs in inputs, in the session's write turn, past its gate"],
   "engine.ts#Engine.carried.interrupt": [
     "holder",
     "public code never calls it; a process sharing the database calls it for a cloud session it drives, for an interrupt carried to it",
@@ -62,6 +85,18 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.resume": ["gated", "resume, before it claims the start"],
   "engine.ts#Engine.resumeClaimed": ["holder", "runs under a start claim its gated caller took"],
   "engine.ts#Engine.unconfirm": ["holder", "a lost session, found by its holder"],
+  "engine.ts#Engine.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
+  "engine.ts#Engine.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
+  "engine.ts#Engine.startAgain": ["holder", "runs in launch, under the start claim its gated caller took"],
+  "engine.ts#Engine.oweAgain": ["holder", "runs in resumeClaimed and startAgain, under the start claim their gated callers took"],
+  "cli-harness.ts#CliHarnessAdapter.numberStart": [
+    "forwarded",
+    "the adapter's start numbers what the hub's sendInput then writes, which a process sharing the database wraps to reach the runner's holder",
+  ],
+  "cli-harness.ts#CliHarnessAdapter.numberInput": [
+    "forwarded",
+    "the adapter's send and answer number what the hub's sendInput then writes, wrapped as a start is",
+  ],
   "engine.ts#Engine.unconfirmNow": ["holder", "a lost session, found by its holder"],
   "engine.ts#Engine.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
@@ -73,18 +108,14 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.startTool": ["gated", "tool, before the step's claim"],
   "engine.ts#Engine.launch": ["gated", "launch, before claimStart and the grant"],
   "engine.ts#Engine.dispatch": ["holder", "launch's, after its gate"],
-  "engine.ts#Engine.deliverAnswer": ["gated", "answer, in sendClaimed, which runs its write"],
-  "engine.ts#Engine.deliverMessage": ["gated", "message, in sendClaimed, which runs its write"],
-  "engine.ts#Engine.sendClaimed": ["gated", "answer or message, before its hold or its claim"],
-  "engine.ts#Engine.claimInputs": ["holder", "claims for a delivery or a resume, both past the gate"],
-  "engine.ts#Engine.delivered": ["holder", "ends a claim taken past the gate"],
-  "engine.ts#Engine.giveBack": ["holder", "ends a claim taken past the gate"],
+  "engine.ts#Engine.delivered": ["holder", "marks what a delivery or a resume past the gate wrote to a cloud session"],
   "engine.ts#Engine.admitCodexInput": ["holder", "a delivery's write, past the gate"],
   "step-lifecycle.ts#NO_TURN": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#NEW_SESSION": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#replacement": ["row", "a new session's rows: its start goes through resume (gated)"],
   "step-lifecycle.ts#freshSession": ["row", "a fresh session's rows: its start goes through openSession's launch (gated)"],
   "step-lifecycle.ts#retell": ["row", "which messages a fresh session is told and sent: they go after its launch (gated)"],
+  "step-lifecycle.ts#forgetInputs": ["row", "a new session id's: its messages keep no number of the former one, and go through the delivery claim (gated)"],
 };
 
 /** Where the engine asks for each kind of work (`this.admits("…"`), by function, once per ask: a move or a new ask fails until listed. */
@@ -94,8 +125,9 @@ const ASKED: Record<string, string[]> = {
   handOver: ["Engine.handOver"],
   wake: ["Engine.wake"],
   flush: ["Engine.answer"],
-  answer: ["Engine.redeliverAnswer", "Engine.sendClaimed"],
-  message: ["Engine.sendClaimed"],
+  // Once per kind per pass, before the rows.
+  answer: ["Engine.inputs"],
+  message: ["Engine.inputs"],
   reconcile: ["Engine.followMoved", "Engine.reconcile"],
   tool: ["Engine.startTool"],
   failTool: ["Engine.failInterruptedTools"],

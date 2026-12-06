@@ -22,13 +22,25 @@ import { checkGrant, onGrantEnd, personalSwitch } from "./grants.ts";
 import { refuseUpgrade, RUNNER_WS_PATH, upgradePath } from "./upgrade.ts";
 
 type EventHandler = (runnerId: string, sessionId: string, event: HarnessEvent, seq: number) => Promise<void>;
+/** A session the runner's `hello` listed (starting or live), with the highest input number it took (protocol 43). */
+export type HeldSession = { id: string; received: number };
 /**
  * Called once per connection, when the hub has handled every event the runner sent before its
- * `hello` (up to `hello.lastSeq`): `liveSessions` is what the runner still runs. The runner is
- * ready (sends go out) from then on, on `connection` (`send`), and everything written to it
- * comes after that report. A failure ends the connection, so the next `hello` retries.
+ * `hello` (up to `hello.lastSeq`): `sessions` is what the runner is starting or running, each with
+ * what it took. The runner is ready (sends go out) from then on, on `connection` (`send`), and
+ * everything written to it comes after that report. A failure ends the connection, so the next
+ * `hello` retries.
  */
-type CaughtUpHandler = (runnerId: string, liveSessions: string[], connection: string) => Promise<void>;
+type CaughtUpHandler = (runnerId: string, sessions: HeldSession[], connection: string) => Promise<void>;
+
+/** A session's numbered input (protocol 43): its start, a chat message or an answer. */
+export type NumberedInput = Extract<ServerToRunner, { n: number }>;
+/**
+ * What became of a numbered input (`sendInput`): written now; already on the connection (`carried`:
+ * written on it, or taken before its `hello`); refused as a gap; not written while the connection's
+ * catch-up hasn't decided its session (`undecided`, see `decided`); or not written (`offline`).
+ */
+export type InputWrite = "written" | "carried" | "gap" | "undecided" | "offline";
 
 // Bounds on what one runner can make the server hold, over all its connections: a larger frame
 // closes its connection (1009), and so does sending faster than its events are handled, past these
@@ -94,9 +106,22 @@ type Connection = {
   /** Set once caught up after the runner's `hello`: messages flow only after it. */
   ready: boolean;
   /** From `hello` until caught up: the seq to reach and the sessions the runner reported. */
-  catchUp?: { lastSeq: number; liveSessions: string[] };
+  catchUp?: { lastSeq: number; sessions: HeldSession[] };
+  /**
+   * By session, the highest input number the runner has on this connection: what its `hello` listed,
+   * then each numbered input written on it (`sendInput`). It dies with the connection.
+   */
+  inputs: Map<string, number>;
+  /** When each numbered input not receipted yet was written on it, by `<session>:<n>`: its receipt's latency. */
+  written: Map<string, number>;
   /** Ended (see `retire`): whatever else arrives is dropped. */
   retired: boolean;
+  /** Set once its catch-up handler has returned or thrown, or it ended: no session waits for its catch-up any more. */
+  caughtUp: boolean;
+  /** The sessions its catch-up has decided (`decide`). */
+  decided: Set<string>;
+  /** By session, what waits for its catch-up to decide it (`decided`), settled then. */
+  waiters: Map<string, { done: Promise<void>; settle(): void }>;
 };
 
 type Pending = { conn: Connection; raw: string; bytes: number };
@@ -175,10 +200,10 @@ export class RunnerHub {
   }
 
   /**
-   * Writes to the runner's ready connection: once written, the id of that connection (what a start
-   * records, see `onCaughtUp`); false if it has none or the write fails.
+   * Writes to the runner's ready connection: once written, the id of that connection; false if it
+   * has none or the write fails. A numbered input goes through `sendInput` instead.
    */
-  async send(runnerId: string, msg: ServerToRunner): Promise<string | false> {
+  async send(runnerId: string, msg: Exclude<ServerToRunner, { n: number }>): Promise<string | false> {
     const conn = this.connections.get(runnerId);
     if (!conn?.ready) return false;
     try {
@@ -187,6 +212,91 @@ export class RunnerHub {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * The one way a session's numbered input (its start, a chat message, an answer) reaches a runner
+   * (protocol 43): written on its ready connection unless the runner has it there already
+   * (`carried`), and never past the next number the runner lacks there (`gap`), so the runner,
+   * which takes them in order, never sees a gap. A start goes past any number (it retires those
+   * before it). While the connection's catch-up hasn't decided a session, its inputs wait (`undecided`):
+   * the runner may have lost it, or its permissions may not be narrowed again yet. Then an input of a
+   * session the runner doesn't hold is written as is: its "not running" reply makes the server resume
+   * the session. Counted by outcome.
+   */
+  async sendInput(runnerId: string, msg: NumberedInput): Promise<InputWrite> {
+    const result = await this.writeInput(runnerId, msg);
+    counts.counter("dispand.runner.inputs").add(1, { "dispand.result": result });
+    return result;
+  }
+
+  private async writeInput(runnerId: string, msg: NumberedInput): Promise<InputWrite> {
+    const conn = this.connections.get(runnerId);
+    if (!conn?.ready) return "offline";
+    const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+    const held = conn.inputs.get(sessionId);
+    if (held !== undefined && msg.n <= held) return "carried";
+    if (msg.type !== "session.start" && held !== undefined && msg.n !== held + 1) return "gap";
+    // During its catch-up, a session's inputs wait for it to decide the session, the runner's own included (its
+    // permissions are narrowed again first); a session whose start was written on the connection is decided (below).
+    if (msg.type !== "session.start" && !conn.caughtUp && !conn.decided.has(sessionId)) return "undecided";
+    // One entry per session this server started or resumed on the runner during the connection, which goes with it.
+    if (msg.type === "session.start" || held !== undefined) conn.inputs.set(sessionId, msg.n);
+    try {
+      await this.write(conn.ws, msg);
+    } catch {
+      // Not on the connection: the next send writes it.
+      if (conn.inputs.get(sessionId) === msg.n) {
+        if (held === undefined) conn.inputs.delete(sessionId);
+        else conn.inputs.set(sessionId, held);
+      }
+      return "offline";
+    }
+    // Bounded: inputs a session the runner doesn't hold never gets receipted.
+    if (conn.written.size >= 10_000) conn.written.clear();
+    conn.written.set(`${sessionId}:${msg.n}`, performance.now());
+    if (msg.type === "session.start" && !conn.caughtUp) this.decide(conn.runnerId, conn.id, sessionId);
+    return "written";
+  }
+
+  /**
+   * What a session's inputs wait for on the runner's ready connection: its catch-up deciding the session
+   * (`decide`: it may be lost, or its permissions not narrowed again yet), or that catch-up ending, or the
+   * connection's. Null when nothing is to wait for: no ready connection, its catch-up over, or the session
+   * decided (or started on the connection).
+   */
+  decided(runnerId: string, sessionId: string): Promise<void> | null {
+    const conn = this.connections.get(runnerId);
+    if (!conn?.ready || conn.caughtUp || conn.decided.has(sessionId)) return null;
+    let waiter = conn.waiters.get(sessionId);
+    if (!waiter) {
+      let settle!: () => void;
+      waiter = { done: new Promise<void>((resolve) => (settle = resolve)), settle: () => settle() };
+      conn.waiters.set(sessionId, waiter);
+    }
+    return waiter.done;
+  }
+
+  /** The catch-up of connection `connection` decided the session: its inputs may go there (`decided`). */
+  decide(runnerId: string, connection: string, sessionId: string): void {
+    const conn = this.connections.get(runnerId);
+    if (conn?.id !== connection) return;
+    conn.decided.add(sessionId);
+    conn.waiters.get(sessionId)?.settle();
+    conn.waiters.delete(sessionId);
+  }
+
+  /** The connection's catch-up is over (or the connection is): nothing waits for it any more. */
+  private caughtUp(conn: Connection) {
+    conn.caughtUp = true;
+    for (const waiter of conn.waiters.values()) waiter.settle();
+    conn.waiters.clear();
+  }
+
+  /** Whether input `n` of the session is on the runner's ready connection: written there, or taken before its `hello`. */
+  inputOnItsWay(runnerId: string, sessionId: string, n: number): boolean {
+    const conn = this.connections.get(runnerId);
+    return !!conn?.ready && (conn.inputs.get(sessionId) ?? 0) >= n;
   }
 
   /**
@@ -405,7 +515,19 @@ export class RunnerHub {
 
   /** `handoff`: the runner's hand-offs when it was admitted (`admission`); one since refuses it. */
   private attach(ws: WebSocket, runner: { id: string; lastSeq: number; scope: Scope }, handoff?: number) {
-    const conn: Connection = { id: newId("conn"), ws, runnerId: runner.id, scope: runner.scope, ready: false, retired: false };
+    const conn: Connection = {
+      id: newId("conn"),
+      ws,
+      runnerId: runner.id,
+      scope: runner.scope,
+      ready: false,
+      retired: false,
+      inputs: new Map(),
+      written: new Map(),
+      caughtUp: false,
+      decided: new Set(),
+      waiters: new Map(),
+    };
     this.connectionOf.set(ws, conn);
     // A malformed frame (unmasked, bad opcode…) makes `ws` emit `error` (without a listener it would
     // crash the process) and close the socket itself.
@@ -479,6 +601,7 @@ export class RunnerHub {
   private retire(conn: Connection, code?: number, reason?: string) {
     if (!conn.retired) {
       conn.retired = true;
+      this.caughtUp(conn);
       counts.counter("dispand.runner.disconnects").add(1);
       if (this.connections.get(conn.runnerId) === conn) {
         this.connections.delete(conn.runnerId);
@@ -581,7 +704,11 @@ export class RunnerHub {
       .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: PROTOCOL_VERSION, lastSeenAt: new Date() })
       .where(eq(runners.id, conn.runnerId));
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
-    conn.catchUp = { lastSeq: msg.lastSeq, liveSessions: msg.liveSessions };
+    conn.catchUp = { lastSeq: msg.lastSeq, sessions: msg.sessions };
+    // What this hello lists, and nothing a former hello of the connection did: its catch-up decides anew.
+    conn.inputs = new Map(msg.sessions.map((held) => [held.id, held.received]));
+    conn.caughtUp = false;
+    conn.decided = new Set();
   }
 
   /**
@@ -607,17 +734,34 @@ export class RunnerHub {
     w.resolve(msg);
   }
 
-  /** Once the events sent before `hello` are handled: ready, then the caught-up handler. */
+  /**
+   * Once the events sent before `hello` are handled: ready, then the caught-up handler. Meanwhile a session's
+   * inputs wait for the handler to decide that session (`decided`), unless the runner holds it.
+   */
   private async catchUp(conn: Connection, state: RunnerState) {
     if (!conn.catchUp || state.lastSeq < conn.catchUp.lastSeq) return;
-    const { liveSessions } = conn.catchUp;
+    const { sessions } = conn.catchUp;
     conn.catchUp = undefined;
-    // Ready first: what the handler resends goes out now (the engine holds other deliveries until it is done).
+    // Ready first: what the handler resends goes out now.
     conn.ready = true;
-    await this.caughtUpHandler(conn.runnerId, liveSessions, conn.id);
+    try {
+      await this.caughtUpHandler(conn.runnerId, sessions, conn.id);
+    } finally {
+      this.caughtUp(conn);
+    }
   }
 
   private async event(conn: Connection, state: RunnerState, msg: Extract<RunnerToServer, { type: "event" }>) {
+    if (msg.event.type === "received") {
+      const key = `${msg.sessionId}:${msg.event.n}`;
+      const at = conn.written.get(key);
+      if (at !== undefined) {
+        conn.written.delete(key);
+        counts
+          .histogram("dispand.runner.receipt.duration", { unit: "ms", description: "From a session's numbered input written to its runner's receipt" })
+          .record(performance.now() - at);
+      }
+    }
     if (msg.seq > state.lastSeq) {
       // The engine keeps what it needs (and drops replays itself): events aren't stored here.
       try {

@@ -17,14 +17,13 @@ import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
 import { defOf, expectRunLocked, noHold, release } from "./step-rows.ts";
 import { continuationNode, type Out, runView, type StepRow, stepView } from "./views.ts";
+import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
 // chat continued after it ended, its end. Each transition holds its own guard; continuing a chat
 // also writes its Audit row, span and stream events. Slots and what waits for one are `slots.ts`'s.
 
-type StepStatus = StepRow["status"];
-export const ACTIVE_STEP: StepStatus[] = ["running", "waiting"];
-export const OPEN_STEP: StepStatus[] = ["pending", "running", "waiting"];
+export { ACTIVE_STEP, OPEN_STEP };
 
 /** No turn under way, none to interrupt, no input a turn start would confirm. */
 const NO_TURN = { turnId: null, interruptible: false, interruptAfterPosition: null, codexInputId: null };
@@ -38,10 +37,23 @@ const NEW_SESSION = {
   lastActivityAt: null,
   idleSince: null,
   eventSeq: 0,
+  // A new session id numbers its inputs from 1 again (protocol 43).
+  inputsNumbered: 0,
+  inputsReceived: 0,
+  startInput: null,
+  carryFrom: null,
   working: false,
   queuedAt: null,
   queueClass: null,
 };
+
+/** The step's chat messages keep no input number of a session it no longer has (protocol 43): numbers belong to a session id. */
+async function forgetInputs(tx: Tx, stepId: string) {
+  await tx
+    .update(messages)
+    .set({ input: null, carriedIn: null })
+    .where(and(eq(messages.stepRunId, stepId), or(isNotNull(messages.input), isNotNull(messages.carriedIn))));
+}
 
 /** Session `sessionId` takes over from `former`, resuming its transcript once that one has ended. */
 const replacement = (former: string, start: StartParams, sessionId: string) => ({
@@ -54,6 +66,7 @@ const replacement = (former: string, start: StartParams, sessionId: string) => (
 
 /** A live chat gets a new session (its run's skills or tools changed), which resumes its transcript. */
 export async function replaceSession(tx: Tx, step: StepRow & { sessionId: string; start: StartParams }): Promise<StepRow> {
+  await forgetInputs(tx, step.id);
   const [row] = await tx
     .update(stepRuns)
     .set(replacement(step.sessionId, step.start, newId("ses")))
@@ -182,6 +195,7 @@ export async function followHarness(
   if (token) await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
   await release(tx, step, out, refused);
   await retell(tx, step.id);
+  await forgetInputs(tx, step.id);
   const [row] = await tx.update(stepRuns).set(freshSession(runnerId)).where(eq(stepRuns.id, step.id)).returning();
   out.push({ type: "step", step: stepView(row!) });
   spanEvent("engine.follow", { "dispand.job.id": step.runId, "dispand.step.id": step.id, "dispand.runner.id": runnerId });
@@ -207,6 +221,7 @@ export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out:
     await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
   }
   const { working, queuedAt, queueClass, pendingAction } = step;
+  await forgetInputs(tx, step.id);
   const [row] = await tx
     .update(stepRuns)
     .set({ ...freshSession(runnerId), working, queuedAt, queueClass, pendingAction })
@@ -326,6 +341,7 @@ export async function reopen(
         }
       : freshSession(moved ?? (harness ? (isCloud(harness) ? CLOUD_SOURCE : harness.runnerId) : null));
   if (!next.sessionId) await retell(tx, step.id);
+  await forgetInputs(tx, step.id);
   const [chat] = await tx
     .update(stepRuns)
     .set({ ...NEW_SESSION, ...next, placement, error: null, outputs: null, finishedAt: null })

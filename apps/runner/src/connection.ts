@@ -419,6 +419,11 @@ export class Connection {
     this.delay = this.backoff.initialMs;
   }
 
+  /** Ends the current connection with `code` (a protocol fault on Dispand's side): the next one catches up from what `hello` says. */
+  reconnect(code: number, reason: string): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.close(code, reason);
+  }
+
   close(): void {
     clearTimeout(this.holdTimer);
     this.sealAll();

@@ -1,4 +1,4 @@
-import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
+import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, ReceivedInputs, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 import { expect, type Page } from "@playwright/test";
 import { WebSocket } from "ws";
 
@@ -15,7 +15,9 @@ type Hello = Extract<RunnerToServer, { type: "hello" }>;
  *     runner.emit(start.sessionId, { type: "question", questionId: "q1", payload: { kind: "choice", questions: [...] } });
  *     const { answer } = await runner.waitFor("session.answer");
  *
- * Events get seq 1, 2, ... and are not resent: a test that reconnects uses a new instance.
+ * Events get seq 1, 2, ... and are not resent: a test that reconnects uses a new instance. A
+ * session's numbered inputs (its start, messages, answers) are taken as a runner takes them
+ * (`ReceivedInputs`): each receipted once, a copy dropped.
  */
 export class FakeRunner {
   /** Everything received so far, in order, acks excluded. */
@@ -24,6 +26,7 @@ export class FakeRunner {
   private cursor = 0;
   private waiters: (() => void)[] = [];
   private readonly ws: WebSocket;
+  private readonly inputs = new ReceivedInputs();
 
   private constructor(
     readonly runnerId: string,
@@ -48,6 +51,12 @@ export class FakeRunner {
         });
         return;
       }
+      if ("n" in msg) {
+        const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+        const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");
+        if (taken === "duplicate" || taken === "gap") return;
+        if (taken === "take") this.emit(sessionId, { type: "received", n: msg.n });
+      }
       this.received.push(msg);
       for (const wake of this.waiters.splice(0)) wake();
     });
@@ -63,7 +72,7 @@ export class FakeRunner {
     });
     if (!res.ok) throw new Error(`pairing failed: HTTP ${res.status}`);
     const { runnerId, token } = (await res.json()) as { runnerId: string; token: string };
-    const runner = new FakeRunner(runnerId, token, server, { type: "hello", runnerVersion: "0.0.0-test", clis, tools, liveSessions: [], lastSeq: 0 });
+    const runner = new FakeRunner(runnerId, token, server, { type: "hello", runnerVersion: "0.0.0-test", clis, tools, sessions: [], lastSeq: 0 });
     await new Promise<void>((resolve, reject) => {
       runner.ws.once("open", () => resolve());
       runner.ws.once("error", reject);

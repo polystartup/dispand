@@ -4,7 +4,7 @@
 import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
 import type { Db } from "../db/client.ts";
 import type { MessageFile } from "../db/schema.ts";
-import type { AgentAnswerer, Harness, HarnessAdapter, InterruptOutcome, StartParams } from "./harness.ts";
+import type { AgentAnswerer, Harness, HarnessAdapter, InputRow, InterruptOutcome, Renumber, StartParams } from "./harness.ts";
 
 type Members = Required<HarnessAdapter>;
 /** The members the engine calls only on a harness that has them. */
@@ -15,11 +15,14 @@ type Optional = { [K in keyof HarnessAdapter]-?: undefined extends HarnessAdapte
  * would still take a parameter added at the end, unread: each must be exactly as written here.
  */
 type Written = {
-  start: (harness: Harness, start: StartParams, grant?: Grant) => Promise<string | boolean>;
-  send: (sessionId: string, text: string, files?: MessageFile[]) => Promise<boolean>;
+  start: (harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber) => Promise<string | boolean>;
+  send: (sessionId: string, text: string, files?: MessageFile[], input?: InputRow) => Promise<boolean>;
   steer: (sessionId: string, turnId: string, requestId: string, text: string, files?: MessageFile[]) => Promise<boolean>;
   narrowPermissions: (sessionId: string, db?: Db) => Promise<boolean>;
-  answer: (sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer) => Promise<boolean>;
+  answer: (sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow) => Promise<boolean>;
+  onItsWay: (sessionId: string, n: number) => Promise<boolean>;
+  undecided: (source: string, sessionId: string) => Promise<void> | null;
+  decide: (source: string, connection: string, sessionId: string) => void;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
@@ -38,6 +41,9 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   interrupt: true,
   stop: true,
   holdSession: true,
+  onItsWay: true,
+  undecided: true,
+  decide: true,
 };
 
 /**
@@ -104,6 +110,9 @@ export class FakeAdapter implements HarnessAdapter {
   declare interrupt?: Members["interrupt"];
   declare narrowPermissions?: Members["narrowPermissions"];
   declare holdSession?: Members["holdSession"];
+  declare onItsWay?: Members["onItsWay"];
+  declare undecided?: Members["undecided"];
+  declare decide?: Members["decide"];
 
   /** `has`: the optional members this fake has, none by default. */
   constructor(has: Optional[] = []) {
@@ -122,6 +131,11 @@ export class FakeAdapter implements HarnessAdapter {
         this.holds.push([sessionId, reason]);
         return this.online;
       },
+      // This fake numbers nothing (a cloud session's adapter doesn't either): what it takes is delivered.
+      onItsWay: async () => false,
+      // Its runner's catch-up decides every session at once: nothing waits for it.
+      undecided: () => null,
+      decide: () => {},
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }

@@ -90,8 +90,7 @@ async function drained(tenancy: Tenancy) {
 const internals = (engine: Engine) =>
   engine as unknown as {
     publish(out: unknown[]): void;
-    holdingDeliveries<T>(work: () => Promise<T>): Promise<T>;
-    deliverAnswer(q: unknown): void;
+    ask(stepId: string): void;
     checkpointed: Map<string, number>;
   };
 
@@ -103,11 +102,14 @@ const continuations: [string, (s: Awaited<ReturnType<typeof drained>>) => Promis
   ["a slot handed over by another run's step", async ({ engine, runId, stepId }) => internals(engine).publish([{ type: "slot", runId, stepId }])],
   ["a consulted Job continued from another run", async ({ engine, runId }) => internals(engine).publish([{ type: "job", runId }])],
   [
-    "an answer deferred by another runner's reconcile",
-    async ({ engine, question }) =>
-      internals(engine).holdingDeliveries(async () =>
-        internals(engine).deliverAnswer({ ...question, status: "answered", answer: { kind: "choice", answers: { "Which?": "A" } } }),
-      ),
+    "an answer another runner's reconcile asks its sender for",
+    async ({ base, engine, question, stepId }) => {
+      await base.db
+        .update(questions)
+        .set({ status: "answered", answer: { kind: "choice", answers: { "Which?": "A" } }, answeredAt: new Date() })
+        .where(eq(questions.id, question.id));
+      internals(engine).ask(stepId);
+    },
   ],
   [
     "a checkpoint announced from another workspace",
