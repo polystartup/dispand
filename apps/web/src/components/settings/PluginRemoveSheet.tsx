@@ -73,6 +73,7 @@ function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; on
   async function submit() {
     setBusy(true);
     setError(null);
+    let removed = false;
     try {
       for (const target of native.filter((n) => n.enabled && !kept.has(n.harness.id) && !removedNative.has(n.harness.id))) {
         const request = { harnessIds: [target.harness.id], resource: { kind: "plugin" as const, id }, action: "remove" as const };
@@ -82,13 +83,15 @@ function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; on
         if (result.error || result.blocked || result.results?.some((r) => r.status === "failed"))
           throw new ORPCError("CONFLICT", { message: result.error ?? t(result.blocked ? "remove.blocked" : "remove.nativeFailed") });
         setRemovedNative((prev) => new Set([...prev, target.harness.id]));
-        // Not awaited: the uninstall goes on while the runners' inventories are read again.
-        void client.invalidateQueries({ queryKey: orpc.runners.plugins.key() });
+        removed = true;
       }
+      // Its success reads the runners' inventories again (`lib/query-client.ts`).
       await uninstall.mutateAsync({ id, reviewed: preview.reviewed, choices: plan.choices });
       onClose();
     } catch (e) {
       setError(refusal(e, t("remove.failed")));
+      // Some native removals went out: read the inventories again once, after the loop, as a runner takes one plugin request at a time.
+      if (removed) void client.invalidateQueries({ queryKey: orpc.runners.plugins.key() });
     } finally {
       setBusy(false);
     }
