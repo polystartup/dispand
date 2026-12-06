@@ -634,9 +634,6 @@ export class Sessions {
       const aliases = nativeSkillAliases(packages, start.harness, native);
       // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
       const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
-      // A resume's carried messages' files, in place before the CLI reads the prompt naming them; a failed copy is said there, as a send's is.
-      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills) : undefined;
-      start.prompt = failed ? `${resolve(start.prompt)}\n\n${failed}` : resolve(start.prompt);
       // Written before the worker exists: it mounts this folder read-only, at the same path, and nothing else of the state dir.
       const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
       // Its worker mounts the run folder and the conversation's CLI home, next to the runs.
@@ -655,6 +652,9 @@ export class Sessions {
         });
         this.grants.set(relay.grantId, { relay, sessionId: start.sessionId, runKey: start.cwd.runKey, retire: () => void (retired = true) });
       }
+      // A resume's files, before the CLI reads the prompt naming them (a failed copy is said there); after the relay, which renews a grant meanwhile.
+      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills) : undefined;
+      start.prompt = failed ? `${resolve(start.prompt)}\n\n${failed}` : resolve(start.prompt);
       // Its native plugins (the image only: the bare install keeps Skillshare), each checked against the digest its start named.
       const stored =
         sandbox && skills && !start.restricted && start.nativePlugins?.length

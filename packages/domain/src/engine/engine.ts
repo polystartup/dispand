@@ -3285,13 +3285,13 @@ export class Engine {
       // worker's errors by it).
       const carriedAnswers = built.answers.map((q) => q.id);
       const carriedMessages = built.messages.map((m) => m.id);
-      // A personal worker records the oldest input owed as it starts: its turn's end checks it was taken (`workerSpent`).
+      // A personal worker records the owed input its start carries as it starts: its turn's end checks it was taken
+      // (`workerSpent`). One that follows the start was never this worker's, unless the start carries nothing: then
+      // the oldest owed follows it, and is the one it was started for.
+      const owedIn = built.messages.find((m) => !m.deliveredAt)?.id ?? (built.messages.length ? null : (unsent.find((m) => !m.deliveredAt)?.id ?? null));
       const startedFor = async (db: Db | Tx, where: SQL | undefined) => {
         if (step.placement?.kind !== "personal") return;
-        await db
-          .update(stepRuns)
-          .set({ workerStartedFor: unsent.find((m) => !m.deliveredAt)?.id ?? null })
-          .where(where);
+        await db.update(stepRuns).set({ workerStartedFor: owedIn }).where(where);
       };
       const renumber: Renumber = {
         expect: step.startInput,
@@ -4499,8 +4499,8 @@ export class Engine {
   }
 
   /**
-   * A personal chat whose last worker's turn has ended (idle, its grant gone) leaving owed the oldest input it was
-   * started for (`worker_started_for`): no other worker starts for that input, or each would run the same turn
+   * A personal chat whose last worker's turn has ended (idle, its grant gone) leaving the input it was started for
+   * (`worker_started_for`) the oldest owed: no other worker starts for that input, or each would run the same turn
    * again on her subscription. Her next message lifts it (`chatInput`). A worker lost or stopped before its turn
    * ended (its turn `unknown`: `unconfirm`, a `GRANT_ENDED` pause), or still holding its grant, is never held.
    */

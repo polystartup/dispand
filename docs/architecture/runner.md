@@ -141,7 +141,8 @@
 - **A start's files (protocol 44):** a runner session's resume carries the chat messages it owes in
   its start's prompt, a message with files included: its words name each file's path, as a send's
   do, and the start's `files` (`SessionStart.files`, at most 20, each an attachment path) name the
-  attachments. The runner copies them into the run folder before the CLI starts, with the checks
+  attachments. The runner copies them into the run folder before the CLI starts (a personal start's
+  once its grant's relay is up, which renews the grant during a slow fetch), with the checks
   and the failure line of `session.send` (`copyAttachments`: a file it can't copy is said at the
   end of the prompt, and the CLI still starts). A file the folder already holds, a resumed run's,
   is kept. A start sent again under its number carries the same files, rebuilt from the rows it

@@ -414,7 +414,7 @@ test.each([
   ["codex", "more text than a start holds"],
   ["claude-code", "more text than a start holds"],
 ] as const)(
-  "%s: a personal chat's message its next worker's start can't carry (%s) reaches a fresh worker, and no worker starts once nothing is owed",
+  "%s: a personal chat's message with %s reaches a fresh worker, its start carrying what it holds, and no worker starts once nothing is owed",
   async (kind, what) => {
     const { context, mia, engine, adapter, runId, chat, event } = await personalChat(kind);
     const turn = async (turnId: string) => {
@@ -589,17 +589,65 @@ test("a worker whose turn left owed the input it was started for is followed by 
   expect(adapter.starts.at(-1)!.start.sessionId).toBe((await chat()).sessionId);
 });
 
-test("a worker lost mid-turn resumes on a fresh one, though the input it was started for is still owed", async () => {
-  const { context, mia, engine, adapter, runId, chat, runnerId } = await eagerChat("codex");
+test("a message she steers into a worker's turn is new input: once that turn ends, a worker starts again for what it left owed", async () => {
+  const { context, mia, engine, adapter, runId, chat, end } = await eagerChat("codex");
   const { id } = await chat();
   await context.db.insert(messages).values({ id: newId("msg"), ownerId: mia.ownerId, runId, stepRunId: id, role: "user", text: "a".repeat(TEXT) });
   await engine.deliver(id);
   await engine.idle();
-  // Its turn under way, its runner comes back without it.
+  expect((await chat()).workerStartedFor).not.toBeNull();
+  // Queued during that worker's turn, then sent into it.
+  const { queuedId } = await engine.sendChat(runId, "Also this");
+  await engine.steerQueued(runId, queuedId!);
+  expect((await chat()).workerStartedFor).toBeNull();
   const starts = adapter.starts.length;
-  await engine.reconcile(runnerId, []);
-  await engine.idle();
+  await end();
   expect(adapter.starts).toHaveLength(starts + 1);
+});
+
+test.each(["its runner comes back without it", "its grant ends"] as const)(
+  "a worker lost mid-turn (%s) resumes on a fresh one, though the input it was started for is still owed",
+  async (how) => {
+    const { context, mia, engine, adapter, runId, chat, runnerId, on } = await eagerChat("codex");
+    const { id, sessionId } = await chat();
+    await context.db.insert(messages).values({ id: newId("msg"), ownerId: mia.ownerId, runId, stepRunId: id, role: "user", text: "a".repeat(TEXT) });
+    await engine.deliver(id);
+    await engine.idle();
+    // Its turn under way. Its grant ending stops it (`GRANT_ENDED`), its grant gone: its turn `unknown` is what resumes it.
+    const starts = adapter.starts.length;
+    if (how === "its runner comes back without it") await engine.reconcile(runnerId, []);
+    else {
+      await on(sessionId!, { type: "error", message: GRANT_ENDED });
+      await on(sessionId!, { type: "session-ended" });
+    }
+    await engine.idle();
+    expect(adapter.starts).toHaveLength(starts + 1);
+  },
+);
+
+test("a worker whose start is written, its turn not begun, isn't held while it holds its grant: the input it was started for still follows it", async () => {
+  const { context, mia, engine, adapter, runId, chat, runnerId, event } = await personalChat("claude-code");
+  await event({ type: "turn-start", turnId: "t1", interruptible: true });
+  await event({ type: "turn-end", turnId: "t1" });
+  await engine.idle();
+  const { id, sessionId } = await chat();
+  const text = "a".repeat(TEXT);
+  await context.db.insert(messages).values({ id: newId("msg"), ownerId: mia.ownerId, runId, stepRunId: id, role: "user", text });
+  // Her message starts a fresh worker, whose start can't hold the first: both follow that start, which its runner
+  // doesn't take at first.
+  const send = adapter.send;
+  adapter.send = async () => false;
+  await call(router.runs.sendChat, { runId, text: "And this" }, { context: { ...mia, engine } });
+  await engine.idle();
+  expect(await chat()).toMatchObject({ turnStatus: "idle", working: true });
+  adapter.send = send;
+  // The chat's last event again, as a runner replays one it saw no ack for: what is owed goes to that worker.
+  await engine.onHarnessEvent(sessionId!, { type: "turn-end", turnId: "t1" }, { runnerId, seq: (await chat()).eventSeq });
+  await engine.idle();
+  expect(adapter.sent).toEqual([
+    [sessionId, text],
+    [sessionId, "And this"],
+  ]);
 });
 
 test("an answer her worker took in a finished turn stays settled, even when its worker is lost unannounced: the next message isn't paused", async () => {

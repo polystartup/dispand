@@ -13,11 +13,12 @@ import {
   type RunnerToServer,
   type ServerToRunner,
   SESSION_NOT_RUNNING,
+  type SubscriptionStatus,
 } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
-import { agentConsults, agents, questions, stepRuns } from "../db/schema.ts";
+import { agentConsults, agents, questions, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { pair } from "./pairing.ts";
 import { launchedStep, ownerContext, pendingQuestion } from "./test-support.ts";
@@ -28,8 +29,11 @@ export type Numbered = Extract<ServerToRunner, { n: number }>;
 /** What crosses a socket and the database takes longer on PostgreSQL than the default wait. */
 export const waitFor = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 15_000 });
 
-/** What every runner connection of one test shares: its event seqs (which keep growing), every numbered frame it got, and what each session took. */
-type Machine = { seq: number; seen: Numbered[]; took: Numbered[]; frames: ServerToRunner["type"][] };
+/**
+ * What every runner connection of one test shares: its event seqs (which keep growing), every numbered frame it got, what
+ * each session took, and the subscriptions it reports signed in.
+ */
+type Machine = { seq: number; seen: Numbered[]; took: Numbered[]; frames: ServerToRunner["type"][]; subscriptions?: SubscriptionStatus[] };
 
 /** One connection of the scripted runner. */
 export class ScriptedRunner {
@@ -63,7 +67,7 @@ export class ScriptedRunner {
       this.send({
         type: "hello",
         runnerVersion: "0.0.0-test",
-        clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true } },
+        clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true }, ...(machine.subscriptions ? { subscriptions: machine.subscriptions } : {}) },
         tools: [],
         sessions: this.inputs.listed(),
         lastSeq: 0,
@@ -120,8 +124,13 @@ export class ScriptedRunner {
 /**
  * A Job on a harness of a paired runner (Claude Code, or a Codex chat), its session started and taken;
  * the runner script connected. Its agent may consult another (`expert`), listed when the Job starts.
+ * `personal`: the owner enrolled her subscription of that CLI on the runner, which has no workspace key, and the Job runs on it.
  */
-export async function startedJob({ kind = "claude-code", chat = false }: { kind?: "claude-code" | "codex"; chat?: boolean } = {}) {
+export async function startedJob({
+  kind = "claude-code",
+  chat = false,
+  personal = false,
+}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean } = {}) {
   const context = await ownerContext();
   const server = createServer((_req, res) => res.end("ok"));
   server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => context.hub));
@@ -130,10 +139,21 @@ export async function startedJob({ kind = "claude-code", chat = false }: { kind?
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/runner/ws`;
   const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
   const { runnerId, token } = await pair(context.db, pairingCode);
-  const machine: Machine = { seq: 0, seen: [], took: [], frames: [] };
+  const identity = `sha256:${"a".repeat(64)}`;
+  const machine: Machine = {
+    seq: 0,
+    seen: [],
+    took: [],
+    frames: [],
+    ...(personal ? { subscriptions: [{ harness: kind, identity, signInNeeded: false }] } : {}),
+  };
   let runner = new ScriptedRunner(url, token, machine, []);
   await waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
   const harness = await call(router.harnesses.create, { name: "CLI", runnerId, kind, permissionMode: "default" }, { context });
+  if (personal)
+    await context.db
+      .insert(subscriptionEnrollments)
+      .values({ id: "enr_1", workspaceId: context.workspaceId, runnerId, userId: context.ownerId, harness: kind, identity });
   const agent = await call(router.agents.create, { name: "Agent", harnessId: harness.id, systemPrompt: "" }, { context });
   const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "" }, { context });
   await context.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, agent.id));
