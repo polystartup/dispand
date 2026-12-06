@@ -220,9 +220,10 @@ test("a steer still owed when an interrupted turn ends waits for a slot like any
   expect(await step(runId)).toMatchObject({ working: true });
 });
 
-test.each([true, false])(
-  "a slot handed for a steer the runner took after its turn ended goes back once that steer's turn has run (ran first: %s), and is kept for it until then",
-  async (ranFirst) => {
+test.each(["its turn ran", "received after it went idle", "received as it went idle"] as const)(
+  "a slot handed for a steer the runner took after its turn ended goes back once that steer's turn has run, and is kept for it until then (%s)",
+  async (when) => {
+    const ranFirst = when === "its turn ran";
     const s = await setup(chat, 1);
     const { context, workflow, adapter, engine, emit, step } = s;
     const runId = await engine.startRun(workflow.id);
@@ -247,8 +248,9 @@ test.each([true, false])(
     // The freed slot went to the Job queued first; the chat queued for its steer, still owed.
     expect(await step(other)).toMatchObject({ working: true });
     expect(await step(runId)).toMatchObject({ working: false, queuedAt: expect.any(Date) });
-    // Its receipt: the runner took it after the turn ended, and runs it as a turn of its own.
-    await context.db.update(messages).set({ deliveredAt: new Date() }).where(eq(messages.id, queuedId!));
+    // Its receipt: the runner took it after the turn ended (or in the very instant it went idle), and runs it as a turn of its own.
+    const deliveredAt = when === "received as it went idle" ? (await step(runId)).idleSince! : new Date();
+    await context.db.update(messages).set({ deliveredAt }).where(eq(messages.id, queuedId!));
     const turn = async () => {
       await emit(sessionId, { type: "turn-start", turnId: "second", interruptible: true });
       await emit(sessionId, { type: "text", delta: "Done." });
@@ -268,6 +270,40 @@ test.each([true, false])(
       expect(await step(runId)).toMatchObject({ working: false });
     }
     expect(adapter.steers).toHaveLength(1);
+  },
+);
+
+test.each(["a hint", "a reconnect", "its turn's end replayed"] as const)(
+  "an idle chat owing a steer and held by nothing, found on %s while its root may not go on, is held for it, and sends it once the root goes on",
+  async (how) => {
+    const s = await setup(chat);
+    const { context, runnerId, adapter, gate, engine, emit, step } = s;
+    const { runId, sessionId } = await refusedSteer(s, true);
+    const [run] = await context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId));
+    const root = (state: "paused" | "going") => context.db.update(roots).set({ state }).where(eq(roots.id, run!.rootId!));
+    // Its turn ends with its root going: the slot goes back, and the wake after it is lost here (a crash, a moved place).
+    await emit(sessionId, { type: "text", delta: "Still on it." });
+    gate.refuses.add("wake");
+    await emit(sessionId, { type: "turn-end", turnId: "first" });
+    await engine.idle();
+    gate.refuses.clear();
+    expect(await step(runId)).toMatchObject({ working: false, pendingAction: null });
+    // Its root may not go on now (a checkpoint here, a spent budget alike): the recovery holds it for that delivery.
+    await root("paused");
+    const { id } = await step(runId);
+    const recover = async () => {
+      if (how === "a hint") await engine.deliver(id);
+      else if (how === "a reconnect") await engine.reconcile(runnerId, [sessionId]);
+      // The turn's end was its third event.
+      else await engine.onHarnessEvent(sessionId, { type: "turn-end", turnId: "first" }, { runnerId, seq: 3 });
+      await engine.idle();
+    };
+    await recover();
+    expect(await step(runId)).toMatchObject({ working: false, queuedAt: null, pendingAction: { kind: "deliver" } });
+    expect(adapter.steers).toEqual([]);
+    await root("going");
+    await recover();
+    expect(adapter.steers.map(([, , , text]) => text)).toEqual(["Now"]);
   },
 );
 

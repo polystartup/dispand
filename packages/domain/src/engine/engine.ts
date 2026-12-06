@@ -919,7 +919,8 @@ export class Engine {
       const [now] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
       if (!now?.working || now.pendingAction?.kind !== "deliver" || now.turnStatus !== "idle" || !now.idleSince || !now.sessionId) return false;
       if ((await undeliveredMessages(tx, stepId)).length || (await this.undeliveredAnswers(now.sessionId, tx)).length) return false;
-      const after = gt(messages.deliveredAt, now.idleSince);
+      // Received as it went idle counts as after: only a receipt strictly before shows that turn answered it.
+      const after = gte(messages.deliveredAt, now.idleSince);
       const [message] = await tx
         .select({ id: messages.id })
         .from(messages)
@@ -928,7 +929,7 @@ export class Engine {
       const [answer] = await tx
         .select({ id: questions.id })
         .from(questions)
-        .where(and(eq(questions.sessionId, now.sessionId), gt(questions.deliveredAt, now.idleSince)))
+        .where(and(eq(questions.sessionId, now.sessionId), gte(questions.deliveredAt, now.idleSince)))
         .limit(1);
       if (message || answer) return false;
       await release(tx, now, out, this.refused);
@@ -1600,15 +1601,7 @@ export class Engine {
       .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, runnerId)));
     if (row?.status === "succeeded") await this.advance(row.runId);
     // A turn's end applied before a stop or a crash kept its wake from running: an idle chat takes a slot again for what it owes.
-    // A chat holding no slot takes one only while its root goes on (`goOn` wakes it then); one holding a slot is handed over (`wake`).
-    else if (
-      row?.start?.interactive &&
-      row.startDeliveredAt &&
-      row.turnStatus === "idle" &&
-      !row.codexInputId &&
-      (row.working || (await rootGoing(this.db, row.runId, this.refused, row.id)))
-    )
-      await this.wake(row);
+    else if (row?.start?.interactive && row.startDeliveredAt && row.turnStatus === "idle" && !row.codexInputId) await this.wakeIdle(row);
     // A CLI report or turn start whose limits weren't asked after its commit (`enforceCli`) has them asked now.
     if (row && (event.type === "usage" || event.type === "turn-start") && cliStep(row) && row.placement?.kind !== "personal")
       await this.enforceCli(row.id, sessionId, runnerId);
@@ -1747,8 +1740,7 @@ export class Engine {
     // An idle chat may hold no slot with input owed (a Codex or personal one between inputs, another whose turn's end
     // gave its slot back with no wake after it): it takes a slot again (`wake` checks what is owed, and may it).
     if (!holdsSlot(step)) {
-      if (step.start?.interactive && step.startDeliveredAt && step.turnStatus === "idle" && (await rootGoing(this.db, step.runId, this.refused, step.id)))
-        await this.wake(step);
+      if (step.start?.interactive && step.startDeliveredAt && step.turnStatus === "idle") await this.wakeIdle(step);
       return false;
     }
     // A start never written: a runner's numbered one counts as written once it has its number (its catch-up sends it again).
@@ -2066,8 +2058,11 @@ export class Engine {
             if (lost) await this.unconfirmNow(step);
             if (!step.startDeliveredAt || lost) {
               await this.holdNow(step.id, { kind: lost ? "resume" : "start" });
-            } else if (holdsSlot(step) && !step.pendingAction) {
-              // Once: held again, a turn still running would give its slot back (`hold`).
+            } else if (
+              !step.pendingAction &&
+              (holdsSlot(step) || (step.start?.interactive && step.turnStatus === "idle" && (await undeliveredMessages(this.db, step.id)).length))
+            ) {
+              // Once: held again, a turn still running would give its slot back (`hold`); an idle chat owing input is held for it.
               await this.holdNow(step.id, { kind: "deliver" });
             }
             return;
@@ -3838,6 +3833,16 @@ export class Engine {
   }
 
   /** `hold` in a transaction of its own, then its events. */
+  /**
+   * An idle chat a recovery path finds (a hint, a replay), which may owe input: it takes a slot again while its root
+   * goes on, or hands over the one it holds (`wake` decides what is owed); otherwise it is held for that delivery,
+   * taking no slot, as at its turn's end (`wakeForOwed`): `goOn`, `redrain` and `releaseBudgets` wake it.
+   */
+  private async wakeIdle(step: StepRow) {
+    if (step.working || (await rootGoing(this.db, step.runId, this.refused, step.id))) return this.wake(step);
+    if (!step.pendingAction && (await undeliveredMessages(this.db, step.id)).length) await this.holdNow(step.id, { kind: "deliver" });
+  }
+
   private async holdNow(stepId: string, action: PendingAction) {
     const out: Out[] = [];
     await this.db.transaction((tx) => this.budgets.hold(tx, stepId, action, out));
