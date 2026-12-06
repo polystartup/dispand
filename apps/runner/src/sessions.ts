@@ -150,7 +150,7 @@ class ResumeMap {
 export const STOPPED = "Stopped";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
-async function removed(worker: Worker, named: string): Promise<void> {
+async function removed(worker: { remove(): Promise<void> }, named: string): Promise<void> {
   for (;;) {
     try {
       return await worker.remove();
@@ -439,9 +439,10 @@ export class Sessions {
     } else if (msg.type === "session.send") {
       // Its files are in place before the text that names them reaches the CLI (this session's messages wait meanwhile).
       const cwd = this.folders.get(msg.sessionId);
-      const failed = msg.files?.length && cwd ? await copyAttachments(cwd, msg.files, this.options.skills) : undefined;
+      const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+      const failed = msg.files?.length && cwd ? await copyAttachments(cwd, msg.files, this.options.skills, gone) : undefined;
       // Stopped while its files were fetched: the message goes nowhere.
-      if (this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId)) return;
+      if (gone()) return;
       const text = failed ? `${msg.text}\n\n${failed}` : msg.text;
       if (!msg.steer) return session.send(text);
       const { turnId, requestId } = msg.steer;
@@ -660,7 +661,7 @@ export class Sessions {
         this.grants.set(relay.grantId, { relay, sessionId: start.sessionId, runKey: start.cwd.runKey, retire: () => void (retired = true) });
       }
       // A resume's files, before the CLI reads the prompt naming them (a failed copy is said there); after the relay, which renews a grant meanwhile.
-      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills) : undefined;
+      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills, () => this.stoppedStarts.has(start)) : undefined;
       start.prompt = failed ? `${resolve(start.prompt)}\n\n${failed}` : resolve(start.prompt);
       // Its native plugins (the image only: the bare install keeps Skillshare), each checked against the digest its start named.
       const stored =
@@ -721,8 +722,14 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
-      // Stopped while it prepared: it never launches. Nothing is awaited from here until it is live.
-      if (this.stoppedStarts.has(start)) return cleanUp();
+      // Stopped while it prepared: it never launches, and its stop, queued behind it, says it ended once the runtime
+      // confirms its workers gone. Otherwise nothing is awaited from here until it is live.
+      if (this.stoppedStarts.has(start)) {
+        const named = `stopped start ${start.sessionId} of run ${start.cwd.runKey}`;
+        await Promise.all([...(worker ? [worker] : []), ...pluginWorkers.splice(0)].map((w) => removed(w, named)));
+        worker = undefined;
+        return cleanUp();
+      }
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =

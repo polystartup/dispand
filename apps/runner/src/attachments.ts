@@ -124,13 +124,19 @@ export async function writeAnchored(writes: { dir: string; name: string; base64:
  * Fetches and writes a message's files: undefined once they are all in place, else the line the
  * runner adds to the message so the agent knows (in English, with the reason only).
  */
-export async function copyAttachments(runDir: string, files: SessionFile[], from: { server: string; token: string } | undefined): Promise<string | undefined> {
+export async function copyAttachments(
+  runDir: string,
+  files: SessionFile[],
+  from: { server: string; token: string } | undefined,
+  stopped: () => boolean = () => false,
+): Promise<string | undefined> {
   const note = (which: string, reason: string) => `(The runner couldn't copy ${which} into your working folder: ${reason}. Tell the person.)`;
   if (!from) return note("the attached files", "this runner has no way to fetch files from Dispand");
   if (files.some((f) => !SessionFile.safeParse(f).success)) return note("the attached files", "a file has a path a session may not get");
-  // One file at a time: at most one file's bytes in memory. Each is tried: one that fails keeps no other from the folder.
+  // One file at a time: at most one file's bytes in memory. Each is tried, until its session is stopped: one that fails keeps no other from the folder.
   const failed: string[] = [];
   for (const file of files) {
+    if (stopped()) break;
     try {
       await writeAttachments(runDir, [{ file, bytes: await fetchAttachment(from.server, from.token, file.attachmentId) }]);
     } catch (err) {

@@ -128,6 +128,36 @@ test("a personal start whose files are fetched past its grant's first deadline s
   expect(asked).toHaveBeenCalled();
 });
 
+test("a personal start stopped while it fetches its files never launches, fetches no other, and is said ended once its worker is gone", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const fetched = vi.fn(async () => {
+    await held;
+    return new Response("PNGDATA");
+  });
+  vi.stubGlobal("fetch", fetched);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { sessions, events, launched, removed } = await setup();
+  let gone!: () => void;
+  removed.mockImplementation(() => new Promise<undefined>((r) => (gone = () => r(undefined))));
+  const files = ["att_1", "att_2"].map((id) => ({ attachmentId: id, path: attachmentPath(id, "a.png") }));
+  const begun = start(GRANT);
+  const started = sessions.handle({ type: "session.start", start: { ...begun, prompt: "Look", files } });
+  await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+  const stopped = sessions.handle({ type: "session.stop", sessionId: begun.sessionId });
+  release();
+  // Its worker was set up: the session isn't said ended until the runtime confirms it gone.
+  await vi.waitFor(() => expect(removed).toHaveBeenCalled());
+  expect(events.map(([, e]) => e.type)).not.toContain("session-ended");
+  gone();
+  await started;
+  await stopped;
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(launched).not.toHaveBeenCalled();
+  expect(events.map(([, e]) => e.type)).toContain("session-ended");
+  expect(errors(events)).toEqual([]);
+});
+
 test("a grant that ends before its relay is reserved never launches", async () => {
   const { sessions, events, launched } = await setup();
   const started = sessions.handle({ type: "session.start", start: start(GRANT) });
