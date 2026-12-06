@@ -85,6 +85,8 @@ export function withoutTaken(servers: Granted, before: Granted | null, now: Gran
     if (!is) return [];
     const taken = was.unasked.filter((a) => !is.unasked.includes(a));
     const denied = [...new Set([...(server.denied ?? []), ...(is.denied ?? []).filter((a) => !(was.denied ?? []).includes(a))])];
+    // As `narrowServers`: past the limit, the server goes, denied whole.
+    if (denied.length > MAX_DENIED) return [];
     return [{ name: server.name, unasked: server.unasked.filter((a) => !taken.includes(a)), ...(denied.length ? { denied } : {}) }];
   });
 }
@@ -209,7 +211,12 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         .for("update");
       if (!step) return null;
       // Received since its sender read it (a retry of it): nothing goes again.
-      if (!renumber && step.start !== null) return step.received ? null : { n: step.start, fresh: false };
+      if (!renumber && step.start !== null && step.received) return null;
+      // A retry under its number: what was stored since its build read it applies to it too (stored once written).
+      if (!renumber && step.start !== null) {
+        granted(step.narrowed);
+        return { n: step.start, fresh: false };
+      }
       if (renumber && step.start !== renumber.expect) return null;
       const n = step.numbered + 1;
       const numbered = <T extends typeof messages | typeof questions>(table: T) =>

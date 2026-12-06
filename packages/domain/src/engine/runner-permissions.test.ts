@@ -39,6 +39,7 @@ test("an update narrows against what the session had: unasked where both let it,
   // More denials together than an update may name (500): the server goes, denied whole, rather than an update the runner refuses.
   const many = (from: number) => Array.from({ length: 300 }, (_, i) => `action_${from + i}`);
   expect(narrowServers([{ name: "mail", unasked: [], denied: many(0) }], [{ name: "mail", unasked: [], denied: many(300) }])).toEqual([]);
+  expect(withoutTaken([{ name: "mail", unasked: [], denied: many(0) }], [{ name: "mail", unasked: [] }], [{ name: "mail", unasked: [], denied: many(300) }])).toEqual([]);
 });
 
 /** Lets only `run` run unasked on the Job's agent, straight in its row: no update goes for it. */
@@ -180,6 +181,39 @@ test("a start built before a drop isn't written on the next connection: it goes 
   expect(starts[0]!.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: ["read"] })]);
   // What the runner's session has is that build's.
   expect(await stored(s, step!.sessionId!)).toEqual([{ name: s.server, unasked: ["read"] }]);
+});
+
+test("a narrowing stored while a retried start was built applies to it before it goes, under its number", async () => {
+  const s = await startedJob({ tool: { run: ["read", "send"] } });
+  const write = s.context.hub.sendInput.bind(s.context.hub);
+  const reached = gate();
+  const release = gate();
+  // A second Job's start: built, numbered, then held before its write, which the drop refuses.
+  vi.spyOn(s.context.hub, "sendInput").mockImplementationOnce(async (...args) => (reached.open(), await release.opened, write(...args)));
+  const { runId } = await call(router.jobs.start, { triggerId: s.triggerId }, { context: s.context });
+  await reached.opened;
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  await runOnly(s, ["read"]);
+  const cli = (s.context.engine as unknown as { adapter: { cli: Record<string, (...args: unknown[]) => Promise<unknown>> } }).adapter.cli;
+  const numberStart = cli.numberStart!.bind(cli);
+  // Once its retry is built: another process revokes read and stores its narrowing.
+  vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => {
+    await runOnly(s, []);
+    await s.context.db
+      .update(stepRuns)
+      .set({ narrowed: [{ name: s.server, unasked: [] }] })
+      .where(eq(stepRuns.id, step!.id));
+    return numberStart(...args);
+  });
+  const mark = s.machine.seen.length;
+  await s.reconnect([{ id: s.sessionId, received: 1 }]);
+  release.open();
+  await waitFor(async () => expect((await s.context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]!.startDeliveredAt).not.toBeNull());
+  await s.context.engine.idle();
+  const starts = s.machine.seen.slice(mark).filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
+  expect(starts).toEqual([expect.objectContaining({ n: 1, start: expect.objectContaining({ sessionId: step!.sessionId }) })]);
+  expect(starts[0]!.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: [] })]);
+  expect(await stored(s, step!.sessionId!)).toEqual([{ name: s.server, unasked: [] }]);
 });
 
 test("a session lost and resumed under a new number has what its start carries again: an action re-enabled before stays unasked", async () => {
