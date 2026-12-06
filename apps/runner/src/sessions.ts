@@ -645,7 +645,8 @@ export class Sessions {
      * a live session's end is: its stop, queued behind it, then says the session ended; a `stopAll` says why.
      */
     const halt = async () => {
-      if (this.shuttingDown) return cleanUp();
+      // Its own stop waits for its worker confirmed gone, even while the runner shuts down.
+      if (this.shuttingDown && !this.stoppedStarts.has(start)) return cleanUp();
       await cleanUp(true);
       if (!this.stoppedStarts.has(start)) emit({ type: "error", message: this.stopMessage });
     };
@@ -859,7 +860,7 @@ export class Sessions {
     } catch (err) {
       // Stopped meanwhile (a tool server failing as it was cut, say): ended as a stopped start is.
       if (stopped()) return await halt();
-      void worker?.remove().catch(() => undefined);
+      // Its worker goes with the rest, once (`cleanUp`).
       void cleanUp();
       // The server learns why the session didn't start, in words that hold nothing of this machine.
       emit(failure("start", err, start.sessionId));
