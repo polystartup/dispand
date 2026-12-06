@@ -53,7 +53,7 @@
   past 30 s (a runner not reading), or that sent nothing, not even a pong, from one of the hub's
   pings (every 30 s) to the next: a stuck runner holds up only its own sessions, and catches up
   once it connects again. Revoking a runner (Settings › Harnesses › Runners) clears its token and
-  closes its socket; it is refused while a harness uses the runner. A manager first moves the
+  closes its socket (4001), and the runner ends its sessions rather than keep them for a reconnect; it is refused while a harness uses the runner. A manager first moves the
   runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
   transaction locks both runner rows, refuses a target that never connected or can't run a moved
   harness (its CLI, and what `cliProblem` asks of a start) and a source that holds a personal

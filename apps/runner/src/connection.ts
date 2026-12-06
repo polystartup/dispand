@@ -53,8 +53,12 @@ export type ConnectionOptions = {
    * kept). Until it drains below half, only `error` events are kept and `backlogFull` is true.
    */
   onBacklogFull?: () => void;
-  /** Called each time the connection to Dispand is lost: nothing that needs its word goes on meanwhile. */
-  onDisconnect?: () => void;
+  /**
+   * Called each time the connection to Dispand is lost: nothing that needs its word goes on meanwhile.
+   * `revoked`: Dispand closed it as revoked (4001), or refused it at the upgrade (401): this runner's token
+   * no longer admits it, so nothing it runs is kept for a reconnect.
+   */
+  onDisconnect?: (revoked: boolean) => void;
   /** The container supervisor (`DISPAND_WORKER_IMAGE`): refused as outdated, it is told to run another image, not `install.sh --update`. */
   container?: boolean;
 };
@@ -200,6 +204,8 @@ export class Connection {
     let pings: NodeJS.Timeout | undefined;
     /** Refused at the upgrade with 503 (`RunnerAdmission`, a server closing): another process may take it. */
     let refused = false;
+    /** Refused at the upgrade with 401: its token was revoked, or never paired. */
+    let unauthorized = false;
     ws.on("upgrade", (res) => (socket = res.socket));
     const opened = async () => {
       pings = setInterval(() => {
@@ -239,13 +245,14 @@ export class Connection {
       : ": Dispand needs a newer runner, update it with install.sh --update (the command is in Settings)";
     ws.on("error", (err) => {
       if (err.message.endsWith(" 503")) refused = true;
+      if (err.message.endsWith(" 401")) unauthorized = true;
       console.error(`dispand-runner: connection error: ${err.message}${err.message.endsWith(" 426") ? outdated : ""}`);
     });
     ws.on("close", (code, reason) => {
       clearInterval(pings);
       if (this.ws !== ws) return;
       this.ready = false;
-      this.options.onDisconnect?.();
+      this.options.onDisconnect?.(code === 4001 || unauthorized);
       this.sent = 0;
       this.sentBytes = 0;
       if (this.closed) return;
