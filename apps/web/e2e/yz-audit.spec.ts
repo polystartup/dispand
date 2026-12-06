@@ -11,7 +11,7 @@ import { rpc } from "./fixtures.ts";
 // Job, which reads and writes the firm's data (the row it makes fires the upkeep Job, on a paired
 // runner), writes to its memory and drafts a reply the owner approves. Audit names each of these,
 // with no content, and the intake Job's rows carry the one trace that holds its whole work.
-// Before zz-questions and zzz-telemetry, which reads these rows back against the sentinels below.
+// Before zzz-telemetry, which reads these rows back against the sentinels below.
 const COLLECTOR = "http://127.0.0.1:3199";
 const WAIT_MS = 20_000;
 const expect = baseExpect.configure({ timeout: WAIT_MS });

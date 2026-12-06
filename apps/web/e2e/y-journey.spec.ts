@@ -130,6 +130,9 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   await page.emulateMedia({ colorScheme: "dark" });
   await chat.screenshot({ path: test.info().outputPath("chat-controls-dark.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "light" });
+  // Other specs may have left questions waiting (and they end while this runs): only this question is followed.
+  const pending = async () => (await rpc<{ id: string }[]>(page, "questions/list", { status: "pending" })).map((q) => q.id);
+  const before = await pending();
   runner.emit(start.sessionId, {
     type: "question",
     questionId: "aq_1",
@@ -147,7 +150,9 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   });
   await expect(chat.getByRole("radio", { name: /Makers/ })).toBeVisible();
   // Also counted in the Inbox.
-  await expect(page.getByTestId("pending-badge").first()).toHaveText("1");
+  await expect(page.getByTestId("pending-badge").first()).toBeVisible();
+  const asked = (await pending()).filter((id) => !before.includes(id));
+  expect(asked).toHaveLength(1);
   await page.screenshot({ path: test.info().outputPath("home-chat-light.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: test.info().outputPath("home-chat-dark.png"), animations: "disabled" });
@@ -161,7 +166,7 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   const answered = await runner.waitFor("session.answer", WAIT_MS);
   expect(answered).toMatchObject({ sessionId: start.sessionId, questionId: "aq_1", answer: { kind: "choice", answers: { "Who is it for?": "Makers" } } });
   await expect(chat.getByRole("radio", { name: /Makers/ })).toHaveCount(0);
-  await expect(page.getByTestId("pending-badge")).toHaveCount(0);
+  await expect.poll(pending).not.toContain(asked[0]);
 
   // submit_outputs: the owner confirms the values, then the next step runs.
   runner.emit(start.sessionId, { type: "tool", name: "submit_outputs", status: "started" });

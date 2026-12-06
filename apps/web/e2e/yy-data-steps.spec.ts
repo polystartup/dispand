@@ -7,7 +7,6 @@ const WAIT_MS = 20_000;
 const expect = baseExpect.configure({ timeout: WAIT_MS });
 test.describe.configure({ timeout: 180_000 });
 
-// Runs after y-journey (agents and workflows exist by then) and before zz-questions.
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
