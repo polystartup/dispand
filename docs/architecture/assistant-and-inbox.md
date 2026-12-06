@@ -9,13 +9,15 @@
   field gives its table). Every other procedure is listed there as not a tool, and a test walks
   the router and fails on a procedure that is in neither list, so adding one never hands it to
   agents unnoticed. An agent has `bundles` and `dataTables` (all tables, or a list), copied into
-  its Jobs' snapshot. `callPlatformTool` (`platform/call.ts`) is the one path a call takes: the
+  its Jobs' snapshot. `dataTables` is stored as `agents.all_tables`, or as the agent's rows of
+  `agent_tables`, whose keys cascade with the table or the agent: a list comes back by table id. `callPlatformTool` (`platform/call.ts`) is the one path a call takes: the
   Job must still be going, the tool's bundle and every table touched must be in the Job's
   snapshot and still on the agent (rights shrink with the agent at once and never grow after the
   Job was created, but for a table the Job creates: we decided it joins the agent's `dataTables`
   and the Job's snapshot tables, where each is a list, in `tables.create`'s own transaction
-  (`joinCreatedTable` in `platform/rights.ts`, both rows locked `FOR UPDATE`, the plugin's agent
-  marked overridden on `dataTables`; refused when the agent already has its 100 tables)), an id that names nothing is answered like a table out of scope ("Not
+  (`joinCreatedTable` in `platform/rights.ts`: the agent, then the run, locked `FOR UPDATE`, then
+  the agent's row of `agent_tables` added, the plugin's agent marked overridden on `dataTables`;
+  refused when the agent already has its 100 tables)), an id that names nothing is answered like a table out of scope ("Not
   found"), and the procedure then runs in process as the Job's owner (`InitialContext.job`,
   which only that function sets; the gates read it instead of a session). Refusals and
   procedure errors come back as words, any other failure as "The tool failed". Cloud sessions

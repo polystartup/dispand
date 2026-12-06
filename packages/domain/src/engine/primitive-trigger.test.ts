@@ -2,8 +2,9 @@ import { call } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, eventFires, events, harnesses, runs, workspaces } from "../db/schema.ts";
-import { forced } from "../db/test-support.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
+import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -347,7 +348,7 @@ test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of the agent 
 });
 
 // On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
-test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of a table its agents list: both take the agents by id first", async () => {
+test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of a table its agents list: the deletion takes no agent", async () => {
   const s = await setup();
   const notes = await call(router.tables.create, { name: "Notes" }, { context: s.context });
   const agent = (name: string) =>
@@ -368,20 +369,32 @@ test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of a table it
   await s.update(ada.id, { [s.city.id]: "Paris" });
   const t = await captureTelemetry();
   onTestFinished(() => stopTelemetry());
-  // The order that deadlocked: the tick, sharing the first agent for its Job, waits for the harness its session
-  // names; the deletion locks the second agent, then waits for the first; once the harness is let go, the tick
-  // would wait for the second.
-  const results = await forced(
-    s.context.db,
-    (tx) => tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.id, s.clerk.harnessId)).for("update"),
-    () => s.scheduler.claim(),
-    () => call(router.tables.delete, { id: notes.id }, { context: s.context }),
-  );
-  expect(results).toEqual([null, null]);
+  // The order that deadlocked while the deletion took the agents listing the table: the tick, sharing the first
+  // agent for its Job, waits for the harness its session names. The deletion ends meanwhile: their rows of
+  // `agent_tables` go by cascade.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let held!: () => void;
+  const locked = new Promise<void>((resolve) => (held = resolve));
+  const holder = s.context.db.transaction(async (tx) => {
+    await tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.id, s.clerk.harnessId)).for("update");
+    held();
+    await gate;
+  });
+  await locked;
+  const claim = settled(s.scheduler.claim());
+  try {
+    await vi.waitFor(async () => expect(await waitingSessions(s.context.db)).toBe(1), { timeout: 10_000 });
+    expect(await settled(call(router.tables.delete, { id: notes.id }, { context: s.context }))).toBeNull();
+  } finally {
+    release();
+    await holder;
+  }
+  expect(await claim).toBeNull();
   expect(t.logs().filter((r) => r.attributes["db.response.status_code"] === "40P01")).toEqual([]);
   for (const trigger of watching) expect(await s.jobsOf(trigger.id)).toHaveLength(1);
   const lists = await s.context.db
-    .select({ dataTables: agents.dataTables })
+    .select({ dataTables: tableScope })
     .from(agents)
     .where(inArray(agents.id, [first!.id, second!.id]));
   expect(lists.map((a) => a.dataTables)).toEqual([[s.clients.id], [s.clients.id]]);

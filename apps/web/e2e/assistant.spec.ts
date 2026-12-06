@@ -450,7 +450,8 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   ]);
   const agents = await rpc<{ id: string; name: string; harnessId: string; dataTables: unknown }[]>(page, "agents/list");
   const designer = agents.find((a) => a.name === "Designer")!;
-  expect(designer).toMatchObject({ harnessId: cli.id, dataTables: [products.id, owned.features] });
+  // By table id.
+  expect(designer).toMatchObject({ harnessId: cli.id, dataTables: [products.id, owned.features].sort() });
   expect(agents.find((a) => a.name === "Website reviewer")).toMatchObject({ harnessId: ids.cloud });
   const made = await triggers(page);
   expect(made.find((t) => t.name === "New feature")).toMatchObject({ agentId: designer.id, config: { kind: "primitive", tableId: owned.features } });

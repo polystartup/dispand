@@ -95,7 +95,8 @@
   depth, then id (`lockRuns`). Agents come before their triggers and runs, by id (`lockAgents`):
   an agent's deletion and a plugin's removal take their agents, then their triggers; an edit,
   an answer that remembers and a consult's ask take the agent before the run; a table's deletion
-  takes the agents listing it before the table's delete. Tables come before agents, by id
+  locks no agent: it deletes its `agent_tables` rows first, as a plugin's removal takes them
+  (with its agents), before its files' organization row. Tables come before agents, by id
   (`lockTables`): an agent's save key-shares the tables it lists after the consult lock and
   before its row, so a table's deletion waits for the save or the save no longer finds the
   table (a plugin's agent holds its plugin first, as the plugin's removal, its update and a

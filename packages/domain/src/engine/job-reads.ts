@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
 import { agents, runs } from "../db/schema.ts";
 import { jobMemoryPrompt } from "../memory/read.ts";
+import { tableScope } from "../platform/rights.ts";
 import { stored } from "../messages/index.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { JOB } from "../triggers/model.ts";
@@ -45,7 +46,7 @@ export async function lostScope(db: Db, runId: string, runnerId: string | null):
       agentId: runs.agentId,
       trigger: runs.trigger,
       bundles: agents.bundles,
-      dataTables: agents.dataTables,
+      dataTables: tableScope,
     })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))

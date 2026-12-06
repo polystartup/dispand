@@ -1,8 +1,7 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, tables as tablesTable } from "../db/schema.ts";
-import { lockAgents } from "../engine/step-rows.ts";
+import { agents, agentTables, runs } from "../db/schema.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import { message } from "../messages/index.ts";
 import { overriddenAfter } from "../plugins/overrides.ts";
@@ -10,6 +9,27 @@ import { emitLog } from "../telemetry/index.ts";
 import { MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 
 // What a Job, or an agent, may use now: the one place the platform's authorization reads it.
+
+// An agent's tables are "all" (`all_tables`), else its rows of `agent_tables`. Read in a select of
+// `agents`, never in a statement that locks: a path that locks reads them in the next one, which
+// sees a save it waited for whole.
+/** The agent's tables: "all", or their ids. */
+export const tableScope = sql<TableScope>`(case when "agents"."all_tables" then '"all"'::jsonb else coalesce((select jsonb_agg(l."table_id" order by l."table_id" collate "C") from "agent_tables" l where l."agent_id" = "agents"."id"), '[]'::jsonb) end)`;
+
+/** An agent's row with its tables. */
+export type AgentRow = typeof agents.$inferSelect & { dataTables: TableScope };
+
+/**
+ * Agents' rows with their tables, read in one statement (`.where(…)` to add): never a row from one read and its tables
+ * from another, which a save between them would pair as no one saved them (its bundles with another list).
+ */
+export const agentsWithTables = (db: Db | Tx) => db.select({ ...getTableColumns(agents), dataTables: tableScope }).from(agents);
+
+/** The agent's tables, in a statement of their own (none for an agent that is gone). */
+export async function scopeOf(db: Db | Tx, agentId: string): Promise<TableScope> {
+  const [row] = await db.select({ scope: tableScope }).from(agents).where(eq(agents.id, agentId));
+  return row?.scope ?? [];
+}
 
 /** The Job a call is made for. */
 /** `traceId` and `spanId`: the Job's stored span, when the identity was read from its run (`jobOfToken`). */
@@ -39,7 +59,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       status: runs.status,
       snapshot: runs.snapshot,
       bundles: agents.bundles,
-      dataTables: agents.dataTables,
+      dataTables: tableScope,
       selfLearning: agents.selfLearning,
       builtIn: agents.builtIn,
     })
@@ -62,8 +82,9 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
  * A table the Job just created, in `tx`, joins its agent's tables and the Job's own, where each is
  * a list ("all" has it already): we decided a limited agent keeps what it makes. Only this table,
  * nothing else. Both rows are locked first (the agent, then the run: the order an agent's
- * delete takes them in, `deleteAgents`), so two Jobs creating tables at once each add theirs.
- * On a plugin's agent, the tables become the owner's override.
+ * delete takes them in, `deleteAgents`), and the agent's list is read after, so two Jobs creating
+ * tables at once each add theirs. A table whose deletion hasn't committed yet still counts toward
+ * `MAX_AGENT_TABLES`. On a plugin's agent, the tables become the owner's override.
  */
 export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string): Promise<void> {
   const [agent] = await tx
@@ -77,19 +98,14 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
     .where(and(eq(runs.id, job.runId), eq(runs.workspaceId, job.workspaceId)))
     .for("update");
   let joined = false;
-  if (agent && agent.dataTables !== "all") {
-    // Only the tables that still exist count, and stay: one deleted before deletes took it out of the lists may linger.
-    const existing = await tx
-      .select({ id: tablesTable.id })
-      .from(tablesTable)
-      .where(and(eq(tablesTable.workspaceId, job.workspaceId), inArray(tablesTable.id, agent.dataTables)));
-    const listed = agent.dataTables.filter((id) => existing.some((t) => t.id === id));
+  if (agent && !agent.allTables) {
+    const listed = await tx.select({ id: agentTables.tableId }).from(agentTables).where(eq(agentTables.agentId, agent.id));
     // Past the most an agent's form takes, the owner could no longer save the agent.
     if (listed.length >= MAX_AGENT_TABLES) throw new ORPCError("BAD_REQUEST", message("agent.tablesFull", { max: MAX_AGENT_TABLES }));
-    const dataTables = [...listed, tableId];
+    await tx.insert(agentTables).values({ agentId: agent.id, tableId });
     await tx
       .update(agents)
-      .set({ dataTables, overridden: overriddenAfter("agent", agent, { dataTables }) })
+      .set({ overridden: overriddenAfter("agent", agent, { dataTables: [...listed.map((t) => t.id), tableId] }) })
       .where(eq(agents.id, agent.id));
     joined = true;
   }
@@ -103,22 +119,4 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
   }
   if (joined)
     emitLog("platform", "info", "table joined the job's tables", { "dispand.job.id": job.runId, "dispand.agent.id": job.agentId, "dispand.table.id": tableId });
-}
-
-/** The workspace's agents whose list names one of `tableIds` ("all" names none). */
-export const listing = (workspaceId: string, tableIds: string[]) =>
-  and(eq(agents.workspaceId, workspaceId), sql`jsonb_typeof(${agents.dataTables}) = 'array'`, or(...tableIds.map((id) => sql`${agents.dataTables} ? ${id}`)));
-
-/**
- * Deleted tables leave every list of the workspace's agents ("all" names none), so a gone table never counts toward
- * `MAX_AGENT_TABLES`. Those agents are locked by id first (`lockAgents`), as every path taking several does.
- */
-export async function leaveDeletedTables(tx: Tx, workspaceId: string, tableIds: string[]): Promise<void> {
-  if (tableIds.length) await lockAgents(tx, listing(workspaceId, tableIds), "no key update");
-  // No agent lists them anew meanwhile: its save key-shares its tables first (`ownTables`), and the caller holds them.
-  for (const id of tableIds)
-    await tx
-      .update(agents)
-      .set({ dataTables: sql`${agents.dataTables} - ${id}::text` })
-      .where(listing(workspaceId, [id]));
 }

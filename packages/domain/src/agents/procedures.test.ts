@@ -596,11 +596,11 @@ test.skipIf(!onPostgres)(
       const agent = await call(router.agents.create, fields, { context });
       const save = () => call(router.agents.update, { ...fields, id: agent.id }, { context });
       const remove = () => call(router.tables.delete, { id: table.id }, { context });
-      // Held, the agent's row makes the save wait at its write (holding the table) and the delete at the agents listing
-      // the table (holding it): whichever comes second waits on the other's table lock.
+      // Held, the table's row makes both wait at their lock of it: whichever comes first takes it next, and the
+      // second waits for that one to end. The delete takes no agent.
       const results = await forced(
         context.db,
-        (tx) => tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.id, agent.id)).for("update"),
+        (tx) => tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.id, table.id)).for("update"),
         saveFirst ? save : remove,
         saveFirst ? remove : save,
       );

@@ -120,10 +120,12 @@ const LISTED: Record<string, string[]> = {
   "agents/escalations.ts": ["insert agentEscalations"],
   // One agent each, its path's first wait among these rows: an edit's expected field, after the consult
   // lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
-  // consults by id (`lockAgents`) before its skills and tools. Then rows of the agent it holds or made.
+  // consults by id (`lockAgents`) before its skills and tools. A save key-shares its tables after the consult
+  // lock, before its agent. Then rows of the agent it holds or made.
   "agents/procedures.ts": [
     "insert agentNativePlugins",
     "insert agentSkills",
+    "insert agentTables",
     "insert agentTools",
     "lock agents update",
     "lock agents update",
@@ -226,9 +228,8 @@ const LISTED: Record<string, string[]> = {
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // A memory of an agent, after its scope's own lock only.
   "memory/store.ts": ["insert memories"],
-  // One agent, then its run, when a Job makes a table (`joinCreatedTable`); the agents listing deleted tables by
-  // id (`leaveDeletedTables`), right after the tables; then their rows.
-  "platform/rights.ts": ["lock agents update", "lock runs update", "lockAgents", "update agents", "update agents", "update runs"],
+  // One agent, then its run, when a Job makes a table (`joinCreatedTable`); then their rows.
+  "platform/rights.ts": ["insert agentTables", "lock agents update", "lock runs update", "update agents", "update runs"],
   // Another table: a harness's row, shared while a price is applied (`endpointOf`).
   "platform/stem-spending.ts": ["lock ? share"],
   // Another table: a plugin's row.
@@ -237,11 +238,11 @@ const LISTED: Record<string, string[]> = {
   "plugins/procedures.ts": ["insert agentSkills", "insert agentTools"],
   // Another table: a skill package (`fileNow`); a plugin update's Approval, a question naming no agent.
   "plugins/resolve.ts": ["insert questions", "lock ? update"],
-  // A removal's agents through `lockAgents` (`lockElements`: its own and those listing a table it deletes,
-  // then its own again, to delete them), then its triggers through `lockTriggers` (the plugin's and every trigger
+  // A removal's agents through `lockAgents` (`lockElements`: its own; a table it deletes takes no other agent, whose
+  // `agent_tables` rows go by cascade), then its triggers through `lockTriggers` (the plugin's and every trigger
   // of its agents that leave, in one pass); the agents and triggers it keeps or deletes (an agent's deletion, then
   // `deleteTriggers`, re-take them), then the plugin's own row.
-  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
+  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
   // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
   // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each in a
   // transaction of its own.

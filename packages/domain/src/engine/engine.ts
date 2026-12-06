@@ -80,6 +80,7 @@ import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal, settleProposal, withdrawProposal } from "../platform/proposals.ts";
+import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { consultOutputs, jobDef, jobSystemPrompt } from "./job-def.ts";
@@ -636,7 +637,8 @@ export class Engine {
       skills,
       tools: tools.map(({ toolId, name }) => ({ toolId, name })),
       bundles: stem ? [] : agent.bundles,
-      tables: stem ? [] : agent.dataTables,
+      // Read after the agent's lock: a save it waited for is seen whole.
+      tables: stem ? [] : await scopeOf(tx, agentId),
       selfLearning: stem ? [] : agent.selfLearning,
       consults: stem ? [] : (await consultRights(tx, agentId)).map((a) => ({ agentId: a.id })),
       escalations: stem ? [] : (await escalationRights(tx, agentId)).map((p) => ({ userId: p.id })),

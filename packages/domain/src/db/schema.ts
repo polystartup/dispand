@@ -26,7 +26,7 @@ import type { Harness, StartParams } from "../engine/harness.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
-import type { Bundle, TableScope } from "../platform/bundles.ts";
+import type { Bundle } from "../platform/bundles.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
@@ -383,10 +383,8 @@ export const agents = pgTable(
     model: text("model"),
     // What its Jobs may do through Dispand's own tools, and on which tables (`platform/`).
     bundles: jsonb("bundles").$type<Bundle[]>().notNull().default([]),
-    dataTables: jsonb("data_tables")
-      .$type<TableScope>()
-      .notNull()
-      .default(sql`'"all"'::jsonb`),
+    // Every table of the workspace, or only those `agent_tables` lists.
+    allTables: boolean("all_tables").notNull().default(true),
     // Where its Jobs may write memory (`memory/model.ts`); empty, they learn nothing.
     selfLearning: jsonb("self_learning").$type<MemoryTarget[]>().notNull().default([]),
     // Which agents its Jobs may consult (`agents/consults.ts`): none, every same-side agent of the workspace, or those `agent_consults` lists.
@@ -2138,6 +2136,20 @@ export const agentTools = pgTable(
     strictTarget: text("strict_target"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.toolId] }), index("agent_tools_tool_idx").on(t.toolId)],
+);
+
+/** The tables an agent's Jobs may work on while its `all_tables` is false: gone with the table or the agent. */
+export const agentTables = pgTable(
+  "agent_tables",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    tableId: text("table_id")
+      .notNull()
+      .references(() => tables.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
 );
 
 /**

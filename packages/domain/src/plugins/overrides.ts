@@ -33,7 +33,7 @@ export const ELEMENT_FIELDS = {
       "preferAgents",
     ],
     local: ["harnessId", "model", "cliRules"],
-    system: ["id", "workspaceId", "ownerId", "pluginId", "pluginComponent", "upstream", "overridden", "builtIn", "revision", "createdAt"],
+    system: ["id", "workspaceId", "ownerId", "pluginId", "pluginComponent", "upstream", "overridden", "builtIn", "revision", "createdAt", "allTables"],
   },
   tool: {
     overridable: ["name", "url", "transport"],
