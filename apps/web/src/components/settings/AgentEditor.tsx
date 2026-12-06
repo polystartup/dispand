@@ -162,8 +162,6 @@ export function AgentEditor({
   }
 
   async function save({ rights, escalations, model, ...value }: typeof defaultValues) {
-    setError(null);
-    setSaved(false);
     try {
       const fields = {
         ...value,
@@ -192,6 +190,9 @@ export function AgentEditor({
         className="space-y-5 rounded-2xl bg-surface p-6 shadow-card"
         onSubmit={(e) => {
           e.preventDefault();
+          // Every attempt clears the last one's outcome, a save the checks stop too.
+          setError(null);
+          setSaved(false);
           void form.handleSubmit();
         }}
       >
@@ -316,7 +317,12 @@ export function AgentEditor({
                         type="button"
                         aria-label={t("editor.removeTool", { name: tool.name })}
                         className="-my-2 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
-                        onClick={() => form.setFieldValue("toolIds", toolIds.filter((id) => id !== tool.toolId))}
+                        onClick={() =>
+                          form.setFieldValue(
+                            "toolIds",
+                            toolIds.filter((id) => id !== tool.toolId),
+                          )
+                        }
                       >
                         <X className="size-3.5" />
                       </button>

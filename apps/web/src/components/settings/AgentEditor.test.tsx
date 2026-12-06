@@ -167,11 +167,16 @@ test("a keyed validation error shows its translated sentence on the form", async
 test("a name Dispand can't store blocks the save, says why on its field, and clears as it is put right", async () => {
   fake.agents.update.mockResolvedValue(agent);
   const user = mount({ ...agent, builtIn: undefined } as unknown as Agent);
-  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Agent saved.")).toBeTruthy();
+  fake.agents.update.mockClear();
+  const name = screen.getByLabelText<HTMLInputElement>("Name");
   await user.clear(name);
   await user.paste("Note\u0000taker");
   await user.click(screen.getByRole("button", { name: "Save" }));
   const message = await screen.findByRole("alert");
+  // The last save's banner goes: this edit isn't saved.
+  expect(screen.queryByText("Agent saved.")).toBeNull();
   expect(message.textContent).toBe("“Name” contains a character Dispand can't store (NUL or a lone surrogate).");
   expect(name.getAttribute("aria-invalid")).toBe("true");
   expect(name.getAttribute("aria-describedby")?.split(" ")).toContain(message.id);
