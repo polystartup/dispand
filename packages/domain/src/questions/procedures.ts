@@ -14,6 +14,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
+import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
 import { lockedZone } from "../spending/periods.ts";
@@ -209,8 +210,18 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
           .orderBy(desc(sql`coalesce(${questionsTable.answeredAt}, ${questionsTable.createdAt})`), desc(questionsTable.id))
           .limit(MAX_DONE)
       : [];
+  // Check at use for the caller's history too: a closed escalation is listed only while they may still be asked at its
+  // hop, read now in one transaction (an addressee who lost their hop since, or before it closed, doesn't list it).
+  const closed = input.agentId ? [] : done.filter((r) => r.q.route !== null);
+  const held = new Set<string>();
+  if (closed.length)
+    await context.db.transaction(async (tx) => {
+      for (const r of closed) if (isRunBound(r.q) && (await qualifies(tx, r.q))) held.add(r.q.id);
+    });
   // Joined on their runs: a run's questions only.
-  const rows = [...open, ...done].flatMap((r) => (isRunBound(r.q) ? [{ ...r, q: r.q }] : []));
+  const rows = [...open, ...done.filter((r) => r.q.route === null || held.has(r.q.id) || !!input.agentId)].flatMap((r) =>
+    isRunBound(r.q) ? [{ ...r, q: r.q }] : [],
+  );
   const versions = new Map<string, Map<string, string>>();
   const names = (def: WorkflowDef | undefined) => new Map((def ? nodesOf(def) : []).map((n) => [n.id, n.name]));
   const stepName = async (r: (typeof rows)[number]) => {
