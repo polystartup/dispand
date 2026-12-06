@@ -701,7 +701,7 @@ export class Sessions {
         await writeMemoryFiles(cwd, start.memory ?? []);
       }
       // Checked again right before launching: a stop (`dropStopped`, also before its tools connect), shutdown or stopAll may have come, or the backlog filled, meanwhile.
-      if (this.stoppedStarts.has(start)) return this.dropStopped(start, worker, cleanUp);
+      if (this.stoppedStarts.has(start)) return await this.dropStopped(start, worker, cleanUp);
       if (this.shuttingDown) return cleanUp();
       if (this.stops !== stops || (this.options.accepting && !this.options.accepting())) {
         void cleanUp();
@@ -728,7 +728,7 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
-      if (this.stoppedStarts.has(start)) return this.dropStopped(start, worker, cleanUp); // Nothing is awaited from here until it is live.
+      if (this.stoppedStarts.has(start)) return await this.dropStopped(start, worker, cleanUp); // Nothing is awaited from here until it is live.
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =

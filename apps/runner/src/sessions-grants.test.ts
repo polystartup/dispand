@@ -138,8 +138,10 @@ test("a personal start stopped while it fetches its files never launches, fetche
   vi.stubGlobal("fetch", fetched);
   onTestFinished(() => void vi.unstubAllGlobals());
   const { sessions, events, launched, removed } = await setup();
+  // Every removal of its worker is confirmed at once, when the runtime says so.
   let gone!: () => void;
-  removed.mockImplementation(() => new Promise<undefined>((r) => (gone = () => r(undefined))));
+  const confirmed = new Promise<undefined>((r) => (gone = () => r(undefined)));
+  removed.mockImplementation(() => confirmed);
   const files = ["att_1", "att_2"].map((id) => ({ attachmentId: id, path: attachmentPath(id, "a.png") }));
   const begun = start(GRANT);
   const started = sessions.handle({ type: "session.start", start: { ...begun, prompt: "Look", files } });
@@ -149,13 +151,15 @@ test("a personal start stopped while it fetches its files never launches, fetche
   // Its worker was set up: the session isn't said ended until the runtime confirms it gone.
   await vi.waitFor(() => expect(removed).toHaveBeenCalled());
   expect(events.map(([, e]) => e.type)).not.toContain("session-ended");
+  // Until then it still holds its run, as any start does: another session of that run isn't attached to a second worker.
+  await sessions.handle({ type: "session.start", start: { ...start({ ...GRANT, id: "grant-2" }), sessionId: "ses_2" } });
+  expect(errors(events)).toEqual(["this run's previous session is still running on this runner: try again once it has ended"]);
   gone();
   await started;
   await stopped;
   expect(fetched).toHaveBeenCalledTimes(1);
   expect(launched).not.toHaveBeenCalled();
   expect(events.map(([, e]) => e.type)).toContain("session-ended");
-  expect(errors(events)).toEqual([]);
 });
 
 test("a grant that ends before its relay is reserved never launches", async () => {
