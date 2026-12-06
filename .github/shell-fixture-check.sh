@@ -19,7 +19,7 @@ docker network create "$net" >/dev/null
 docker run -d --name "$net-pg" --network "$net" --network-alias postgres \
   -e POSTGRES_USER=dispand -e POSTGRES_PASSWORD=shell -e POSTGRES_DB=dispand \
   -e POSTGRES_INITDB_ARGS="--locale-provider=builtin --locale=C.UTF-8" \
-  postgres:18@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81 >/dev/null
+  postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 >/dev/null
 for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -U dispand -d dispand && break; sleep 1; done
 # Throwaway values, valid for this run only.
 docker run -d --name "$net-app" --network "$net" -p 127.0.0.1::3000 \
