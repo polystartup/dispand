@@ -1,8 +1,14 @@
 import { ORPCError } from "@orpc/client";
+import type { RouterClient } from "@orpc/server";
+import type { Router } from "@dispand/domain";
 import { type DefaultError, MutationCache, type MutationKey, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
 
+type Client = RouterClient<Router>;
+/** An oRPC namespace (`"skills"`) or one of its procedures (`"skills.list"`): only those name a query's key, so the compiler refuses any other. */
+type OrpcPath = { [N in keyof Client & string]: N | `${N}.${keyof Client[N] & string}` }[keyof Client & string];
+
 /** What a plugin is made of, and what its setup and updates make: one list for every write that can change them. */
-export const PLUGIN_WORK = ["plugins", "skills", "tools", "agents", "tables", "triggers"];
+export const PLUGIN_WORK: OrpcPath[] = ["plugins", "skills", "tools", "agents", "tables", "triggers"];
 
 /**
  * The queries (`orpc.<namespace>.key()`, or one procedure's: `"skills.list"`) a mutation makes
@@ -11,7 +17,7 @@ export const PLUGIN_WORK = ["plugins", "skills", "tools", "agents", "tables", "t
  * when it changes more than that. A mutation that fails reads nothing here unless `staleOnFailure`
  * names it: another screen that needs a read after a refusal asks for it (a setup that stopped half way).
  */
-const makesStale: Record<string, string[]> = {
+const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "plugins.install": PLUGIN_WORK,
   "plugins.setUp": PLUGIN_WORK,
   "plugins.update": PLUGIN_WORK,
@@ -78,8 +84,9 @@ const makesStale: Record<string, string[]> = {
   // It makes an agent, its chat, the platform skill and the trigger of its weekly review.
   "agents.ensureAssistant": ["agents", "assistantCommands", "skills", "triggers"],
   // An uninstall also changes the Jobs and the native installs of what it removed.
-  "plugins.uninstall": [...PLUGIN_WORK, "jobs", "native-plugins"],
-  "runners.workspacePlugin": ["native-plugins"],
+  "plugins.uninstall": [...PLUGIN_WORK, "jobs", "runners.plugins"],
+  // Every runner's plugin inventory (`runners.plugins`), read again whatever the runner.
+  "runners.workspacePlugin": ["runners.plugins"],
   // Read again by `Dashboard` once the last queued layout is saved: a read between two saves would move a widget back.
   "widgets.saveLayout": [],
   // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).
@@ -91,7 +98,7 @@ const makesStale: Record<string, string[]> = {
  * What to read again after a failure too: the mutation may have applied in part, or have found its list already out of
  * date. Only that list: a failed read of the namespace's access checks would replace the page, and the error with it.
  */
-const staleOnFailure: Record<string, string[]> = {
+const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "runs.stop": ["runs.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],
   // A write of a set that went out in part, or that found a budget already changed.
@@ -111,7 +118,7 @@ const staleOnFailure: Record<string, string[]> = {
 export function staleQueries(key: MutationKey | undefined): string[] {
   const path = key?.[0];
   if (!Array.isArray(path) || path.length < 2) return [];
-  return makesStale[path.join(".")] ?? [String(path[0])];
+  return makesStale[path.join(".") as OrpcPath] ?? [String(path[0])];
 }
 
 /** A failed query is asked again up to three times, TanStack's default, unless the server refused it: a 4xx answers the same again. */
@@ -136,7 +143,7 @@ export function createQueryClient(config: QueryClientConfig = {}): QueryClient {
       // Not awaited: what went wrong shows at once, however long the read takes.
       onError: (_error, _variables, _context, mutation) => {
         const [path] = mutation.options.mutationKey ?? [];
-        if (Array.isArray(path)) void invalidatePaths(client, staleOnFailure[path.join(".")] ?? []);
+        if (Array.isArray(path)) void invalidatePaths(client, staleOnFailure[path.join(".") as OrpcPath] ?? []);
       },
     }),
   });

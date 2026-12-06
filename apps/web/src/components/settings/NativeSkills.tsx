@@ -8,14 +8,10 @@ import { refusal } from "../../lib/refusal.ts";
 
 type CliHarness = Extract<Harness, { type: "cli" }>;
 type Resource = Parameters<typeof api.runners.workspacePlugin>[0]["resource"];
-const inventoryKey = (runnerId: string) => ["native-plugins", runnerId];
-const inventoryOptions = (runnerId: string, enabled: boolean) => ({
-  queryKey: inventoryKey(runnerId),
-  queryFn: () => api.runners.plugins({ runnerId, operation: { action: "list" } }),
-  enabled,
-  retry: false,
-  staleTime: 5000,
-});
+/** A runner's plugin inventory, under oRPC's key, so the writes' table in `lib/query-client.ts` reads it again. */
+const inventoryKey = (runnerId: string) => orpc.runners.plugins.key({ input: { runnerId } });
+const inventoryOptions = (runnerId: string, enabled: boolean) =>
+  orpc.runners.plugins.queryOptions({ input: { runnerId, operation: { action: "list" } }, enabled, retry: false, staleTime: 5000 });
 
 /** One target per runner/harness kind: named harnesses can share the same native account. */
 export function useNativeTargets(harnesses: Harness[], runners: Runner[], action: "add" | "remove" = "add") {
@@ -109,7 +105,7 @@ export function NativePluginAction({
   const apply = useMutation({
     mutationFn: (revision: string) => api.runners.workspacePlugin({ harnessIds: [harnessId], resource, action, dryRun: false, revision, sourceKey }),
     onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["native-plugins"] });
+      await queryClient.invalidateQueries({ queryKey: orpc.runners.plugins.key() });
     },
     retry: false,
   });
