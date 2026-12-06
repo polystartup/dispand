@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
 import { useState } from "react";
+import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,20 @@ const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["FORBIDDE
 
 /** The text fields as `agents.create` and `agents.update` check them; a blank name or no harness keeps the save disabled instead. */
 const Texts = z.object({ name: StorableText(100), description: StorableText(2000), systemPrompt: StorableText(100_000) });
+type Texts = z.input<typeof Texts>;
+
+/** The text fields `Texts` refuses, each with the server's own message for its rule, naming the field by its label. */
+function textErrors(value: Texts, labels: Record<keyof Texts, string>, i18n: i18n) {
+  return fieldErrors(Texts.safeParse(value).error, (field, issue) => {
+    const label = labels[field as keyof Texts];
+    return messageText(
+      i18n,
+      issue.code === "too_big"
+        ? { key: "validation.too_big.string", values: { field: label, count: Number(issue.maximum) } }
+        : { key: "validation.unstorable", values: { field: label } },
+    );
+  });
+}
 
 /** The form's values: the agent's, or a new agent's on `defaultHarnessId`. */
 function initialValues(agent: Agent | undefined, defaultHarnessId: string | undefined) {
@@ -102,8 +117,6 @@ export function AgentEditor({
   const toolAsk = useQuery({ ...orpc.agents.toolAsk.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
   const asks = new Map((toolAsk.data ?? []).map((t) => [t.toolId, t.actions]));
   const setPermission = useMutation(orpc.agents.setToolPermission.mutationOptions());
-  const cliRules = useQuery({ ...orpc.agents.cliRules.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
-  const removeCliRule = useMutation(orpc.agents.removeCliRule.mutationOptions());
   // Read once, as the editor mounts: a read of the agent again doesn't change what is being edited (the page remounts it when it must).
   const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
   const [saved, setSaved] = useState(false);
@@ -113,20 +126,7 @@ export function AgentEditor({
     defaultValues,
     // Checked on the first save, then as the fields change, so an error goes as its field is put right.
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: ({ value }) => ({
-        fields: fieldErrors(Texts.safeParse(value).error, (field, issue) => {
-          const label = labels[field as keyof typeof labels];
-          // The server's own messages for these rules.
-          return messageText(
-            i18n,
-            issue.code === "too_big"
-              ? { key: "validation.too_big.string", values: { field: label, count: Number(issue.maximum) } }
-              : { key: "validation.unstorable", values: { field: label } },
-          );
-        }),
-      }),
-    },
+    validators: { onDynamic: ({ value }) => ({ fields: textErrors(value, labels, i18n) }) },
     onSubmit: ({ value }) => save(value),
   });
   const values = useStore(form.store, (s) => s.values);
@@ -370,23 +370,7 @@ export function AgentEditor({
         {agent && (
           <>
             <NativePlugins agentId={agent.id} />
-            {cliRules.data && (
-              <CliRules
-                rules={cliRules.data}
-                busy={removeCliRule.isPending}
-                onRemove={(rule) => removeCliRule.mutate({ id: agent.id, cli: rule.cli, rule: rule.rule })}
-              />
-            )}
-            {cliRules.error && (
-              <p role="alert" className="text-[13px] text-danger">
-                {t("editor.cliRulesFailed")}
-              </p>
-            )}
-            {removeCliRule.error && (
-              <p role="alert" className="text-[13px] text-danger">
-                {t("editor.cliRuleRemoveFailed")}
-              </p>
-            )}
+            <AgentCliRules agentId={agent.id} />
           </>
         )}
         <JobRights
@@ -465,6 +449,34 @@ export function AgentEditor({
           </Button>
         </div>
       </form>
+    </>
+  );
+}
+
+/** The CLI permissions the agent's sessions remembered: each removed on its own, apart from the form. */
+function AgentCliRules({ agentId }: { agentId: string }) {
+  const { t } = useTranslation("agents");
+  const cliRules = useQuery(orpc.agents.cliRules.queryOptions({ input: { id: agentId } }));
+  const removeCliRule = useMutation(orpc.agents.removeCliRule.mutationOptions());
+  return (
+    <>
+      {cliRules.data && (
+        <CliRules
+          rules={cliRules.data}
+          busy={removeCliRule.isPending}
+          onRemove={(rule) => removeCliRule.mutate({ id: agentId, cli: rule.cli, rule: rule.rule })}
+        />
+      )}
+      {cliRules.error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("editor.cliRulesFailed")}
+        </p>
+      )}
+      {removeCliRule.error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("editor.cliRuleRemoveFailed")}
+        </p>
+      )}
     </>
   );
 }
