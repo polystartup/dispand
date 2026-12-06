@@ -560,6 +560,9 @@ async function decideTable(context: Context, actor: AuditActor, c: Conflict, dec
   // One transaction with the table locked as every field operation locks it: the plan, the claim, the changes and the definition commit together or not at all.
   const events: DataEvent[] = [];
   const waiting = await context.db.transaction(async (tx) => {
+    // The plugin before its table, as its removal, its update and a save of its agents take them: a field the decision
+    // adds is listed in the plugin's row (`recordCreated`).
+    await tx.select({ id: pluginsTable.id }).from(pluginsTable).where(eq(pluginsTable.id, c.pluginId)).for("update");
     // shortcut: held before `applyTable`'s field operations key-share the tables they name, which may come before it by
     // id: an edit of such a table naming this one at the same time crosses it, and PostgreSQL rolls one back. Key-share
     // the plan's named tables up front, by id, if that shows up.
