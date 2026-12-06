@@ -224,7 +224,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   an ask to a person is a `choice` question whose `to` names them, which the server never stores
   (outside a chat it is routed by `firstHop` in `engine/routing.ts`, which writes the question's
   `addressee_id` and its hop in `route`):
-  an ask to an agent is a `questions` row of kind `consult` (protocol 11) that `Engine.openConsult` checks
+  an ask to an agent is a `questions` row of kind `consult` (protocol 11) that `Consulting.openConsult` checks
   (`consultProblem`) and answers at once when refused, or turns into a Job of the consulted agent
   with no trigger (`RunTrigger` `consult`, `cause` the asking Job, the asking Job's root; its
   prompt is `CONSULT_PROMPT`). A consult asked while its root is paused waits with no Job until the
@@ -672,11 +672,15 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   long enough (`settleIdleChats`). `QuestionFlow` (`question-flow.ts`) checks an escalation at use
   and moves it on past an addressee who may no longer answer it (`checkEscalation`,
   `sweepEscalations`, `moveOn`), and records a person's answer once and sends it to its session
-  (`answer`, `toSession`). A part calls back into the engine only through the functions its
-  constructor hands it (`publish`, `settled`, `stopIn`, `wake`, `advance`, `goOn`,
+  (`answer`, `toSession`). `Consulting` (`consulting.ts`) opens an ask to another agent as a Job of
+  that agent (`recordAsk`, `openConsult`, and `openWaitingConsults` once its root goes on), answers
+  it from that Job's end or its inbox (`answerConsult`, `answerFromInbox`), expires it with its
+  asker's questions (`expire`), and ends it when a right is taken back (`endConsults`). A part
+  calls back into the engine only through the functions its constructor hands it (`publish`,
+  `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
   `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `complete`, `fail`,
-  `failNow`, `finishRun`, `endSessions`, `expire`, `syncWaiting`, `runTx`, and another part's
-  `hold` or `settleRoot`), which look the method
+  `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's `hold`,
+  `settleRoot`, `toSession` or `expire`), which look the method
   up when called, so a test's spy on it still sees the call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods

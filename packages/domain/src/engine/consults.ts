@@ -11,8 +11,8 @@ import { ROOT_STOPPED } from "./roots.ts";
 
 // Consults: a Job asks an agent its agent may consult one question, and waits for
 // the answer of a Job of that agent. The wait is a `questions` row of kind `consult`; the engine
-// makes the consulted Job when the row is asked (`Engine.openConsult`) and answers the row when
-// that Job ends (`Engine.answerConsult`). Here: who may consult whom at each of those moments,
+// makes the consulted Job when the row is asked (`Consulting.openConsult`) and answers the row when
+// that Job ends (`Consulting.answerConsult`). Here: who may consult whom at each of those moments,
 // and what the asker is told.
 
 import type { QuestionRow } from "./views.ts";
