@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { FakeRunner } from "./fake-runner.ts";
 import { openApp } from "./session.ts";
-import { rpc } from "./fixtures.ts";
+import { expectBadgeMatchesCount, pendingIds, rpc } from "./fixtures.ts";
 
 // Asserts only the questions it asks itself (other specs may leave some waiting in the Inbox).
 let runner: FakeRunner | undefined;
@@ -31,6 +31,7 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
     },
   });
 
+  const before = await pendingIds(page);
   const payloads: Extract<HarnessEvent, { type: "question" }>["payload"][] = [
     {
       kind: "choice",
@@ -57,6 +58,11 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
     runner.emit(start.sessionId, { type: "question", questionId: `rq_${i}`, payload });
   }
 
+  // The questions the three runs ask: what the badge counts besides what other specs left waiting.
+  await expect.poll(async () => (await pendingIds(page)).filter((id) => !before.includes(id))).toHaveLength(3);
+  const ownIds = (await pendingIds(page)).filter((id) => !before.includes(id));
+  const ownWaiting = async () => (await pendingIds(page)).filter((id) => ownIds.includes(id)).length;
+
   await page.goto("/notifications");
   // The earlier address leads to the Inbox.
   await expect(page).toHaveURL(/\/inbox$/);
@@ -64,6 +70,7 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
   const own = (text: string) => waiting.getByRole("article").filter({ hasText: text });
   await page.setViewportSize({ width: 1100, height: 1500 });
   for (const text of ["Which tone", "git status", "A weekly newsletter"]) await expect(own(text)).toHaveCount(1);
+  await expectBadgeMatchesCount(page);
   await page.screenshot({ path: test.info().outputPath("inbox-questions-light.png"), fullPage: true });
 
   // Answer the choice question: the answer reaches its session and its card leaves the list.
@@ -77,6 +84,8 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
     answer: { kind: "choice", answers: { "Which tone should the post have?": "Casual" } },
   });
   await expect(own("Which tone")).toHaveCount(0);
+  await expect.poll(ownWaiting).toBe(2);
+  await expectBadgeMatchesCount(page);
 
   const confirm = own("A weekly newsletter");
   await confirm.getByLabel("Feedback").fill("Name the day");
@@ -86,6 +95,8 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
   expect((await runner.waitFor("session.answer")).answer).toEqual({ kind: "permission", decision: "deny" });
   await expect(own("git status")).toHaveCount(0);
   await expect(own("A weekly newsletter")).toHaveCount(0);
+  await expect.poll(ownWaiting).toBe(0);
+  await expectBadgeMatchesCount(page);
   // What was answered stays, under Done, with the answer.
   const done = page.getByRole("region", { name: "Done" });
   await expect(
