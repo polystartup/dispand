@@ -166,7 +166,7 @@ test("a keyed validation error shows its translated sentence on the form", async
 
 test("a name Dispand can't store blocks the save, says why on its field, and clears as it is put right", async () => {
   fake.agents.update.mockResolvedValue(agent);
-  const user = mount({ ...agent, builtIn: undefined } as unknown as Agent);
+  const user = mount({ ...agent, builtIn: undefined });
   const name = await screen.findByLabelText<HTMLInputElement>("Name");
   await user.clear(name);
   await user.paste("Note\u0000taker");
@@ -186,7 +186,7 @@ test("a name Dispand can't store blocks the save, says why on its field, and cle
 
 test("a save the checks stop takes the last save's banner away: the edit isn't saved", async () => {
   fake.agents.update.mockResolvedValue(agent);
-  const user = mount({ ...agent, builtIn: undefined } as unknown as Agent);
+  const user = mount({ ...agent, builtIn: undefined });
   await user.click(await screen.findByRole("button", { name: "Save" }));
   expect(await screen.findByText("Agent saved.")).toBeTruthy();
   await user.click(screen.getByLabelText("System prompt"));

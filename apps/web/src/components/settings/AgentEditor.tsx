@@ -1,7 +1,7 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { effectiveTools } from "@dispand/domain/agents/tools";
 import { StorableText } from "@dispand/domain/workflows/model";
-import { revalidateLogic, useForm, useStore } from "@tanstack/react-form";
+import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
@@ -129,7 +129,7 @@ export function AgentEditor({
     validators: { onDynamic: ({ value }) => ({ fields: textErrors(value, labels, i18n) }) },
     onSubmit: ({ value }) => save(value),
   });
-  const values = useStore(form.store, (s) => s.values);
+  const values = useSelector(form.store, (s) => s.values);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
   const chosen = (packages.data ?? []).filter((p) => skillPackageIds.includes(p.packageId));
   const agentTools = effectiveTools(
