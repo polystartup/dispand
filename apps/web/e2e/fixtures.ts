@@ -39,3 +39,22 @@ export async function writer(page: Page) {
 export async function stem(page: Page, harnessId?: string) {
   await rpc(page, "agents/ensureAssistant", { harnessId: harnessId ?? (await writer(page)).harnessId });
 }
+
+/** The ids of the questions waiting in the Inbox: what the bell counts (`questions/count`) besides failures. */
+export async function pendingIds(page: Page) {
+  return (await rpc<{ id: string }[]>(page, "questions/list", { status: "pending" })).map((q) => q.id);
+}
+
+/**
+ * The Inbox badge shows what `questions/count` says (no badge is 0), both read in the same poll: exact
+ * whatever other specs left waiting, which end while a spec runs, so a count read earlier would drift.
+ */
+export async function expectBadgeMatchesCount(page: Page) {
+  await expect
+    .poll(async () => {
+      const { count } = await rpc<{ count: number }>(page, "questions/count");
+      const badge = await page.evaluate(() => document.querySelector('[data-testid="pending-badge"]')?.textContent ?? "0");
+      return badge === (count > 99 ? "99+" : String(count)) ? "agree" : `badge ${badge}, count ${count}`;
+    })
+    .toBe("agree");
+}
