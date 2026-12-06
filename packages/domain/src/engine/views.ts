@@ -145,7 +145,7 @@ export function queuedView(q: QueuedRow) {
 }
 /**
  * `step`: its step's row, when the reader has it. `recovery`: its answer is recorded but its personal
- * action paused before taking it (`Engine.personalAnswer`), so it waits for that action's recovery.
+ * action paused before taking it (`PersonalGrants.personalAnswer`), so it waits for that action's recovery.
  * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
  * `ended` once its step ended before they consented, so nothing continues with it.
  */
@@ -207,7 +207,7 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
  * What a transaction leaves to do once it commits: its runs' events, the steps it handed a slot
  * to (`slots.ts`), the Jobs it made (a consult's: they start), the sessions of the steps it
  * stopped (told to end), the budgets that newly held a step of `runId` (told reached, in a
- * transaction of their own: `Engine.hold`), and the person whose attention changed with no question
+ * transaction of their own: `BudgetHolds.hold`), and the person whose attention changed with no question
  * changing (a failed run of theirs reopened: their bell and Inbox count it no more).
  */
 export type Out =

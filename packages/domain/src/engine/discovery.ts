@@ -97,7 +97,7 @@ export const queuedWithRoom = and(
   sql`(select count(*) from ${stepRuns} w where w.harness_id = ${harnesses.id} and w.working) < ${harnesses.maxWorking}`,
 );
 /**
- * Held (`Engine.hold`) while its run might not work, started or not, or kept its slot to deliver
+ * Held (`BudgetHolds.hold`) while its run might not work, started or not, or kept its slot to deliver
  * or resume (a hold during a turn): its root going now or none (a workflow run; `roots`
  * left-joined). Not paused by a person (`pausePersonal`), nor a replaced session waiting for its
  * former one to end.
@@ -111,7 +111,7 @@ export const heldWork = and(
   sql`coalesce(${stepRuns.resumeAfterSession}->>'ended', 'true') <> 'false'`,
   or(and(eq(stepRuns.working, false), isNull(stepRuns.queuedAt)), handedStep),
 );
-/** Held at a limit (`Engine.hold`): an open step of a run still going, marked by a budget or its limit per Job, holding no slot and out of the queue (`Engine.releaseBudgets`). */
+/** Held at a limit (`BudgetHolds.hold`): an open step of a run still going, marked by a budget or its limit per Job, holding no slot and out of the queue (`Engine.releaseBudgets`). */
 export const limitHeldStep = and(
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),

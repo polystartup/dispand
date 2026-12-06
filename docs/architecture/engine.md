@@ -411,7 +411,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   Editing, regeneration, branching, uploads and cancellation are not exposed by this frontend
   integration: they need separate run semantics and API support. A Job's
   questions are listed in the Inbox with its agent.
-- **Checkpoints** (`engine/roots.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
+- **Checkpoints** (`engine/roots.ts`, `engine/checkpoints.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
   (`lockRoot`, before the agent's and the trigger's share locks), counts the Job in `jobs`, and
@@ -647,6 +647,26 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`harnesses_set_limit`, a grant; `harnesses_limits` reads them). Raising a limit hands the
   freed slots out at once, in the same transaction (`Engine.setLimit`); lowering it stops nothing, and new turns wait
   until fewer work.
+- **Engine's parts:** `Engine` (`engine/engine.ts`) keeps a run's progression and its event
+  pipeline, and hands whole concerns to classes of their own, each built in its constructor and
+  holding its concern's state. A part's file sits directly in `engine/`, never in a folder of its
+  own: the engine's source guards (`engine/place-sites.test.ts`, `db/launch-sites.test.ts`,
+  `spending/holds.test.ts`) read that folder's files, not its subfolders. `Checkpoints` (`checkpoints.ts`) keeps the checkpoint Approvals
+  `createJob` asks until their transaction is known to have committed (`announceCheckpoints`), and
+  settles a person's answer to one (`settleRoot`, from `Engine.answer`). `BudgetHolds`
+  (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room (`hold`),
+  reserves a cloud session's model call at its gate or holds its step (`reserveCall`), and lets
+  what they held go on once none holds it (`releaseBudgets`, at once after a budget's change:
+  `budgetChanged`). `PersonalGrants` (`personal-grants.ts`) pauses a personal action that can't
+  spend its subscription now (`pausePersonal`), checks it again before it takes an input or an
+  answer (`personalUse`, `personalAnswer`), keeps another person's answer waiting for its
+  subscriber's consent (`consent`), and writes its Audit rows (`auditPersonal`). A part calls back
+  into the engine only through the functions its constructor hands it (`publish`, `stopIn`,
+  `wake`, `advance`, `questionChanged`, `ask`, and another part's `hold`), which look the method up
+  when called, so a test's spy on it still sees the call. The engine's public methods
+  stay on it and call the part. Code moved into a part keeps its telemetry exactly as it was (the
+  `engine` tracer and meter, the same span events, metrics and logs), and a part records nothing
+  of its own: splitting the engine changes nothing it records.
 - **Why the engine is not built on a durable-execution library.** Its state is rows in the
   app's own database, advanced in transactions, and none of the libraries that do this fits
   that (checked against their docs on 2026-11-28):

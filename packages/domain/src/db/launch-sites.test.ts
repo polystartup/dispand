@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
@@ -17,7 +17,11 @@ import { called, listed, match, named, optional, owner, parse, site, stringSites
 // the tree (a call, or a function it declares, in its function), and its statement is compared with
 // its entry's by shape.
 
-const MODULES = ["engine/engine.ts", "engine/scheduler.ts", "runners/hub.ts", "cloud/runner.ts", "push/sender.ts"];
+// Every engine module, so a part split out of the engine is read as it was: all but tests and their support.
+const ENGINE = readdirSync(join(import.meta.dirname, "..", "engine"))
+  .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.startsWith("test-support"))
+  .map((f) => `engine/${f}`);
+const MODULES = [...ENGINE, "runners/hub.ts", "cloud/runner.ts", "push/sender.ts"];
 
 /** A name as the former regex's `\b` read it: an identifier (or `#private`) ending so, after a non-word character (`$keep`, `#keep`). */
 const ending = (re: RegExp) => (token: ts.Node) => (ts.isIdentifier(token) || ts.isPrivateIdentifier(token)) && re.test(token.text);
@@ -105,6 +109,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.publish", "this.keep(woken);", 1, "re-scoped"],
   // `run` is `detached`: each tick then sets SYSTEM and splits its passes by workspace.
   ["engine/scheduler.ts", "Scheduler.start", "this.timer = setInterval(run, SCHEDULER_TICK_MS);", 1, "detached"],
+  ["engine/cli-harness.ts", "CliHarnessAdapter.interrupt", 'const timer = setTimeout(() => finish("failed"), 10_000);', 1, "no database work"],
   ["runners/hub.ts", "RunnerHub.handleUpgrade", 'socket.on("error", () => socket.destroy());', 1, "no database work"],
   [
     "runners/hub.ts",
