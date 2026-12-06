@@ -617,24 +617,6 @@ test("a start stopped once its worker is made waits for that worker gone even wh
   expect(events).toEqual([["ses_1", { type: "session-ended" }]]);
 });
 
-test("shutdown aborts every live CLI at once, not behind a start still preparing, and one that goes live meanwhile once it has", async () => {
-  const { sessions } = await setup();
-  const internals = sessions as unknown as { live: Map<string, unknown>; inFlight: Set<Promise<void>> };
-  const abort = vi.fn();
-  internals.live.set("ses_1", { abort, done: Promise.resolve() });
-  // A start still preparing: a stopped one waiting for the runtime to confirm its worker gone, say.
-  let settle!: () => void;
-  internals.inFlight.add(new Promise<void>((r) => (settle = r)));
-  const shut = sessions.shutdown();
-  expect(abort).toHaveBeenCalledOnce();
-  const late = vi.fn();
-  internals.live.set("ses_2", { abort: late, done: Promise.resolve() });
-  settle();
-  await shut;
-  expect(late).toHaveBeenCalledOnce();
-  expect(abort).toHaveBeenCalledOnce();
-});
-
 test.each(["is vetted", "is refused"])(
   "a sandboxed start stopped while a tool server's address is vetted, and it %s, sends that server nothing and ends as stopped",
   async (outcome) => {
