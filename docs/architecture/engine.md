@@ -99,7 +99,8 @@
   (`lockTables`): an agent's save key-shares the tables it lists after the consult lock and
   before its row, so a table's deletion waits for the save or the save no longer finds the
   table (a plugin's agent holds its plugin first, as the plugin's removal, its update and a
-  Stem decision on its table do: a plugin's row comes before its tables). A field naming
+  Stem decision on its table do: a plugin's row comes before its tables, and its own writes take
+  it for no key update, so a new row naming the plugin never waits on them). A field naming
   another table, or a primitive table's parent, locks its own table and key-shares the other,
   in id order. A held agent stops new triggers and Jobs
   of it (their insert waits for its lock), so its holder sees them all. `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
