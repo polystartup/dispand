@@ -15,7 +15,7 @@ test("a resumed native slash invocation stays at the start and later messages re
   expect(resumePrompt(null, [], unsent, [])).toMatchObject({ prompt: "/office:tidy these rows", messages: [unsent[0]], laterMessages: [unsent[1]] });
 });
 
-test("a message with files is never folded into a resumed session's prompt: it and those after it follow as messages", () => {
+test("a cloud session's resume never folds a message with files into its prompt: it and those after it follow as messages", () => {
   const unsent = [
     { id: "m1", text: "Hi" },
     { id: "m2", text: "/office:read this", files: [{ id: "att_1", name: "a.pdf" }] },
@@ -23,6 +23,33 @@ test("a message with files is never folded into a resumed session's prompt: it a
   ] as Parameters<typeof resumePrompt>[2];
   expect(resumePrompt("", [], unsent, [])).toMatchObject({ prompt: "The owner wrote: Hi", messages: [unsent[0]], laterMessages: [unsent[1], unsent[2]] });
   expect(resumePrompt(null, [], unsent.slice(1), [])).toMatchObject({ messages: [], laterMessages: unsent.slice(1) });
+});
+
+test("a runner's resume carries a message with files in its start: its words name their paths, its files go in the start", () => {
+  const unsent = [
+    { id: "m1", text: "Look", files: [{ id: "att_1", name: "a.png" }] },
+    { id: "m2", text: "Thanks" },
+  ] as Parameters<typeof resumePrompt>[2];
+  const built = resumePrompt("", [], unsent, [], true);
+  expect(built.prompt).toBe(
+    "The owner wrote: Look\n\nFiles attached to this message, copied into your working folder (paths relative to it):\n" +
+      "- .dispand/attachments/att_1/file.png (attached as “a.png”)\n\nThe owner wrote: Thanks",
+  );
+  expect(built).toMatchObject({ files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.png" }], messages: unsent, laterMessages: [] });
+  // Past the files one start holds, that message and every one after it follow, in order.
+  const many = (id: string, n: number) => ({ id, text: id, files: Array.from({ length: n }, (_, i) => ({ id: `${id}_${i}`, name: "f.txt" })) });
+  const crowded = [many("m1", 10), many("m2", 15), { id: "m3", text: "Short" }] as Parameters<typeof resumePrompt>[2];
+  const held = resumePrompt("", [], crowded, [], true);
+  expect(held.files).toHaveLength(10);
+  expect(held).toMatchObject({ messages: [crowded[0]], laterMessages: [crowded[1], crowded[2]] });
+  // A native command first stays the bare command, its file lines after it, as a send writes it.
+  const command = [{ id: "m1", text: "/office:read this", files: [{ id: "att_1", name: "a.pdf" }] }] as Parameters<typeof resumePrompt>[2];
+  expect(resumePrompt(null, [], command, [], true)).toMatchObject({
+    prompt:
+      "/office:read this\n\nFiles attached to this message, copied into your working folder (paths relative to it):\n- .dispand/attachments/att_1/file.pdf (attached as “a.pdf”)",
+    files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.pdf" }],
+    messages: command,
+  });
 });
 
 test("a fresh chat session's context keeps the newest turns that fit and skips tool rows", () => {

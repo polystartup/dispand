@@ -1,7 +1,15 @@
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "./tooling.ts";
 import { call } from "@orpc/server";
-import { type HarnessEvent, parseServerMessage, type ServerToRunner, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, TEXT } from "@dispand/runner-protocol";
+import {
+  attachmentPath,
+  type HarnessEvent,
+  parseServerMessage,
+  type ServerToRunner,
+  SESSION_ALREADY_RUNNING,
+  SESSION_NOT_RUNNING,
+  TEXT,
+} from "@dispand/runner-protocol";
 import { and, eq, or } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
@@ -3283,7 +3291,11 @@ test("a transcript that cannot resume falls back to a fresh session in the same 
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   const resume = adapter.starts[1]!.start;
   expect(resume.resumeCliSessionId).toBe("history");
-  await vi.waitFor(() => expect(adapter.sent.map(([id]) => id)).toContain(resume.sessionId));
+  // Its start carries the message with its file (protocol 44): nothing follows it.
+  expect(resume.prompt).toContain("The owner wrote: Continue");
+  expect(resume.files).toEqual([{ attachmentId: "att_go", path: attachmentPath("att_go", "notes.txt") }]);
+  await engine.idle();
+  expect(adapter.sent.map(([id]) => id)).not.toContain(resume.sessionId);
   await emit(resume.sessionId, { type: "error", kind: "cannot-resume", message: "Transcript no longer available" });
   await engine.sendChat(runId, "Still here", undefined, [], true);
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(3));

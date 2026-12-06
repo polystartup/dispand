@@ -5,8 +5,9 @@ import { ATTACHMENTS_DIR, MAX_FILE_BYTES, RUNNER_ATTACHMENTS_PATH, SessionFile }
 import { PLANS_ROOT } from "./workdir.ts";
 
 /**
- * A chat message's files, copied into the session's run folder before its text reaches the CLI:
- * each at `.dispand/attachments/<id>/file<.ext>`, a path Dispand made and both sides check
+ * A chat message's files (`session.send`), or those of the messages a resume's prompt carries
+ * (`session.start`, protocol 44), copied into the session's run folder before the text naming
+ * them reaches the CLI: each at `.dispand/attachments/<id>/file<.ext>`, a path Dispand made and both sides check
  * (`isAttachmentPath`), so never one a CLI reads as configuration or instructions. Kept with the
  * run folder: a later turn, or a resume, may read them again.
  */

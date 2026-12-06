@@ -1057,6 +1057,8 @@ export class Engine {
         .values({ id: id ?? newId("msg"), ownerId: sender, runId, stepRunId: chat.id, role: "user", text, ...(files.length ? { files } : {}) })
         .returning();
       out.push({ type: "message", message: messageView(row!) });
+      // Her new input: a personal chat starts a worker again, whatever its last one left owed (`workerSpent`).
+      if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
       if (chat.resumeAfterSession) return { row: row!, working: false, chat };
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
@@ -1212,6 +1214,7 @@ export class Engine {
         })
         .returning();
       out.push({ type: "message", message: messageView(row!) });
+      if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
       spanEvent("engine.queue", { "dispand.queue.action": "steer", "dispand.step.id": chat.id });
       return chat;
     });
@@ -2263,6 +2266,8 @@ export class Engine {
       : (step.pendingAction ?? (step.status === "running" && (await undelivered()) ? { kind: "deliver" } : null));
     // An answer waits until no question of the step is pending; a resume carries what the session missed.
     if (!action || (action.kind === "deliver" && step.status !== "running")) return;
+    // A personal chat whose last worker left owed the input it was started for takes no slot for another (`workerSpent`).
+    if (action.kind === "deliver" && (await this.workerSpent(step))) return;
     // Held at a limit that still holds it: it stays held, whoever woke it.
     const limited = action.paused === "budget" || action.paused === "jobLimit";
     if (limited && (await budgetHolds(this.db, step.id))) return;
@@ -3201,6 +3206,11 @@ export class Engine {
       await this.db.transaction((tx) => this.hold(tx, step.id, { kind: "resume" }, out));
       return this.publish(out);
     }
+    // A personal worker's turn left owed the input it was started for: no other starts for it, and a slot handed for one goes back.
+    if (await this.workerSpent(step)) {
+      await this.db.transaction((tx) => release(tx, step, out, this.refused));
+      return this.publish(out);
+    }
     // A resume is a turn: it takes a slot first, or queues and resumes once handed one.
     if (step.harnessId) {
       const harnessId = step.harnessId;
@@ -3251,6 +3261,8 @@ export class Engine {
         answered,
         step.harness?.kind === "codex" ? unsent.slice(0, 1) : unsent,
         waiting,
+        // A cloud session's start takes the prompt's words only: its files follow, as messages.
+        !isCloud(step.harness!),
       );
       ({ laterAnswers, laterMessages } = built);
       if (step.harness?.kind === "codex") {
@@ -3273,6 +3285,14 @@ export class Engine {
       // worker's errors by it).
       const carriedAnswers = built.answers.map((q) => q.id);
       const carriedMessages = built.messages.map((m) => m.id);
+      // A personal worker records the oldest input owed as it starts: its turn's end checks it was taken (`workerSpent`).
+      const startedFor = async (db: Db | Tx, where: SQL | undefined) => {
+        if (step.placement?.kind !== "personal") return;
+        await db
+          .update(stepRuns)
+          .set({ workerStartedFor: unsent.find((m) => !m.deliveredAt)?.id ?? null })
+          .where(where);
+      };
       const renumber: Renumber = {
         expect: step.startInput,
         carried: async (tx, n) => {
@@ -3282,10 +3302,12 @@ export class Engine {
             .update(stepRuns)
             .set({ pendingAction: null })
             .where(and(eq(stepRuns.id, step.id), resumeOwned()));
+          await startedFor(tx, eq(stepRuns.id, step.id));
         },
       };
+      const files = built.files.length ? { files: built.files } : {};
       let start: StartParams;
-      if (step.cliSessionId) start = { ...step.start!, prompt: built.prompt, resumeCliSessionId: step.cliSessionId };
+      if (step.cliSessionId) start = { ...step.start!, prompt: built.prompt, resumeCliSessionId: step.cliSessionId, ...files };
       else {
         // Nothing to resume (the CLI never reported its session): start afresh, in a new folder,
         // since the runner may have created the first one before it stopped.
@@ -3294,7 +3316,7 @@ export class Engine {
           .update(stepRuns)
           .set({ start: { ...step.start!, runKey } })
           .where(eq(stepRuns.id, step.id));
-        start = { ...step.start!, runKey, prompt: built.prompt };
+        start = { ...step.start!, runKey, prompt: built.prompt, ...files };
       }
       // Its run may have been stopped since the step was read: a stopped run never starts again.
       // Read right before the launch, so a stop is either seen here or sent after this start.
@@ -3306,6 +3328,9 @@ export class Engine {
         // A cloud session took what its prompt carries; a runner's start carries it until its receipt.
         await this.delivered(questions, carriedAnswers, sessionId);
         await this.delivered(messages, carriedMessages, sessionId);
+        // A session its adapter doesn't number (`carried` never runs): recorded once written. Never over a numbered
+        // one's, which a message sent since the frame left may have cleared.
+        await startedFor(this.db, and(eq(stepRuns.id, step.id), isNull(stepRuns.startInput)));
         if (!step.resumeAfterSession) return;
         await this.db
           .update(stepRuns)
@@ -3482,7 +3507,8 @@ export class Engine {
           .from(questions)
           .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "pending"), eq(questions.orphaned, true)))
       ).filter(isRunBound);
-      const built = resumePrompt(step.cliSessionId ? null : start.prompt, await Promise.all(answers.map((q) => this.checkedAnswer(q))), carried, waiting);
+      // Only a runner's numbered start comes here: it carries the same files again.
+      const built = resumePrompt(step.cliSessionId ? null : start.prompt, await Promise.all(answers.map((q) => this.checkedAnswer(q))), carried, waiting, true);
       // What a check made longer since no longer fits: owed again, to follow the start.
       // What no longer fits is owed again, as `resumeHere`'s overflow is, while this start is still not received.
       await this.oweAgain(
@@ -3491,7 +3517,12 @@ export class Engine {
         built.laterMessages.map((m) => m.id),
         n,
       );
-      start = { ...start, prompt: built.prompt, ...(step.cliSessionId ? { resumeCliSessionId: step.cliSessionId } : {}) };
+      start = {
+        ...start,
+        prompt: built.prompt,
+        ...(built.files.length ? { files: built.files } : {}),
+        ...(step.cliSessionId ? { resumeCliSessionId: step.cliSessionId } : {}),
+      };
     }
     if (start.resumeCliSessionId) return start;
     const runKey = `${step.runId}-${step.id}-${Date.now().toString(36)}`;
@@ -4465,6 +4496,26 @@ export class Engine {
       .where(and(eq(stepRuns.id, listed.id), eq(stepRuns.sessionId, listed.sessionId!), inArray(stepRuns.status, ACTIVE_STEP)));
     const same = now?.startInput === listed.startInput && now.startDeliveredAt?.getTime() === listed.startDeliveredAt?.getTime();
     return same ? now : undefined;
+  }
+
+  /**
+   * A personal chat whose last worker's turn has ended (idle, its grant gone) leaving owed the oldest input it was
+   * started for (`worker_started_for`): no other worker starts for that input, or each would run the same turn
+   * again on her subscription. Her next message lifts it (`chatInput`). A worker lost or stopped before its turn
+   * ended (its turn `unknown`: `unconfirm`, a `GRANT_ENDED` pause), or still holding its grant, is never held.
+   */
+  private async workerSpent(step: StepRow): Promise<boolean> {
+    const spent =
+      step.placement?.kind === "personal" &&
+      step.workerStartedFor !== null &&
+      step.turnStatus === "idle" &&
+      !(await stepGrant(this.db, step.id)) &&
+      (await undeliveredMessages(this.db, step.id))[0]?.id === step.workerStartedFor;
+    if (spent) {
+      counts.counter("dispand.personal.workers_held").add(1);
+      emitLog("engine", "info", "personal worker held back", { "dispand.step.id": step.id });
+    }
+    return spent;
   }
 
   /**

@@ -190,6 +190,68 @@ test("a CLI chat message's files are in the run folder before its text, which na
   await sessions.shutdown();
 });
 
+test("a resume's start has its files in the run folder before the CLI's first prompt, which names them; a failed copy is said there", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const server = await dispand({ att_1: Buffer.from("PNGDATA") });
+  const seen = new Map<string, { text: string; files: string[]; bytes: string | null }>();
+  const fake = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    const cwd = options!.cwd!;
+    async function* script(): AsyncGenerator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      for await (const input of prompt) {
+        // What the CLI finds in its folder when its first prompt arrives.
+        const files = (await tree(cwd)).filter((p) => p.includes("attachments/"));
+        const bytes = await readFile(join(cwd, attachmentPath("att_1", "a.png")), "utf8").catch(() => null);
+        if (!seen.has(cwd)) seen.set(cwd, { text: String(input.message.content), files, bytes });
+        yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1" } as SDKMessage;
+      }
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) });
+  }) as unknown as typeof query;
+  const sessions = new Sessions({ server, roots: [join(base, "root")], allowBypass: false }, () => undefined, {
+    claude: { query: fake },
+    resumeMap: join(base, "state", "sessions.json"),
+    claudeVersion: "2.1.311",
+    skills: { server, token: "rt_1", stateDir: join(base, "state") },
+  });
+  const start = (sessionId: string, runKey: string, attachmentId: string) => {
+    const path = attachmentPath(attachmentId, "a.png");
+    return sessions.handle({
+      type: "session.start",
+      start: {
+        sessionId,
+        harness: "claude-code",
+        cwd: { mode: "per-run", runKey },
+        systemPrompt: "",
+        prompt: `The owner wrote: look\n\n- ${path}`,
+        expectedOutputs: [],
+        interactive: true,
+        permissionMode: "default",
+        skills: [],
+        mcpServers: [],
+        files: [{ attachmentId, path }],
+      },
+    });
+  };
+  await start("ses_1", "run_a", "att_1");
+  await vi.waitFor(() => expect(seen.size).toBe(1), { timeout: 20_000 });
+  const [copied] = [...seen.values()];
+  expect(copied!.text).toBe(`The owner wrote: look\n\n- ${attachmentPath("att_1", "a.png")}`);
+  expect(copied!.files).toEqual([".dispand/attachments/att_1", ".dispand/attachments/att_1/file.png"]);
+  expect(copied!.bytes).toBe("PNGDATA");
+  // A file Dispand refuses: the CLI still starts, told so in its prompt.
+  await start("ses_2", "run_b", "att_2");
+  await vi.waitFor(() => expect(seen.size).toBe(2), { timeout: 20_000 });
+  const refused = [...seen.values()][1]!;
+  expect(refused.text).toMatch(
+    /\n\n\(The runner couldn't copy the attached files into your working folder: Dispand refused a file \(404\)\. Tell the person\.\)$/,
+  );
+  expect(refused.files).toEqual([]);
+  sessions.stopAll("done");
+  await sessions.shutdown();
+});
+
 test("a stop isn't held up by a message whose files are still being fetched, and that message then goes nowhere", async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);

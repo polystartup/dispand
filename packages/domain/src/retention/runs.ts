@@ -83,6 +83,7 @@ export const RUN_ROWS = [
       "interruptible",
       "interruptAfterPosition",
       "codexInputId",
+      "workerStartedFor",
       "queuedAt",
       "queueClass",
       "pendingAction",

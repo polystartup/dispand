@@ -634,7 +634,9 @@ export class Sessions {
       const aliases = nativeSkillAliases(packages, start.harness, native);
       // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
       const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
-      start.prompt = resolve(start.prompt);
+      // A resume's carried messages' files, in place before the CLI reads the prompt naming them; a failed copy is said there, as a send's is.
+      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills) : undefined;
+      start.prompt = failed ? `${resolve(start.prompt)}\n\n${failed}` : resolve(start.prompt);
       // Written before the worker exists: it mounts this folder read-only, at the same path, and nothing else of the state dir.
       const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
       // Its worker mounts the run folder and the conversation's CLI home, next to the runs.

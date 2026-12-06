@@ -1,8 +1,36 @@
-import { type Answer, asData, consultAnswer, consultFailure, type QuestionPayload, REQUEST_APPROVAL, TEXT } from "@dispand/runner-protocol";
+import {
+  type Answer,
+  asData,
+  attachmentPath,
+  consultAnswer,
+  consultFailure,
+  isAttachmentPath,
+  MAX_RESULT_FILES,
+  type QuestionPayload,
+  REQUEST_APPROVAL,
+  type SessionFile,
+  TEXT,
+} from "@dispand/runner-protocol";
+import type { MessageFile } from "../db/schema.ts";
+import { oneLine } from "../text.ts";
 import type { MessageRow, QuestionRow } from "./views.ts";
 
 /** Sent as the first message of a session resumed after its runner lost it. */
 export const RESUME_PROMPT = "Dispand reconnected after an interruption. Continue where you left off.";
+
+/**
+ * A chat message to a CLI session with its files: each at a path Dispand makes in the run folder
+ * (`attachmentPath`), which the text names, the original name only as words beside it. A path
+ * that isn't `isAttachmentPath` (one a CLI reads as configuration) is refused here, before any
+ * runner is told: the runner refuses it again.
+ */
+export function chatFiles(text: string, files: MessageFile[]): { text: string; files?: SessionFile[] } {
+  if (files.length === 0) return { text };
+  const sent = files.map((f) => ({ attachmentId: f.id, path: attachmentPath(f.id, f.name) }));
+  if (sent.some((f) => !isAttachmentPath(f.path))) throw new Error("an attachment's path isn't one a session may get");
+  const lines = sent.map((f, i) => `- ${f.path} (attached as “${oneLine(files[i]!.name)}”)`);
+  return { text: `${text}\n\nFiles attached to this message, copied into your working folder (paths relative to it):\n${lines.join("\n")}`, files: sent };
+}
 
 /** Who gave an agent's answer (`inbox`), as the asking Job is told it. */
 const answeredByAgent = (name: string) => `Answered by the agent ${name}`;
@@ -94,16 +122,21 @@ export function earlierConversation(rows: Pick<MessageRow, "role" | "text">[], r
 /**
  * The first message of a resumed session: what it missed while it was gone, as much as fits the
  * protocol's prompt limit (oldest first). What doesn't fit is returned, to follow as messages.
+ * `withFiles` (a runner's start, protocol 44): a message's files go in the start, as a send carries
+ * them, and its words name their paths; otherwise a message with files follows, with those after it.
  */
 export function resumePrompt(
   original: string | null,
   answered: QuestionRow[],
   unsent: MessageRow[],
   waiting: QuestionRow[],
-): { prompt: string; answers: QuestionRow[]; messages: MessageRow[]; laterAnswers: QuestionRow[]; laterMessages: MessageRow[] } {
-  // A native command must be the first text the harness sees, not quoted transcript prose.
-  if (original === null && !answered.length && !waiting.length && unsent[0]?.text.startsWith("/") && !unsent[0].files?.length) {
-    return { prompt: unsent[0].text, answers: [], messages: [unsent[0]], laterAnswers: [], laterMessages: unsent.slice(1) };
+  withFiles = false,
+): { prompt: string; files: SessionFile[]; answers: QuestionRow[]; messages: MessageRow[]; laterAnswers: QuestionRow[]; laterMessages: MessageRow[] } {
+  // A native command must be the first text the harness sees, not quoted transcript prose: its file lines follow it, as a send's do.
+  const first = unsent[0];
+  if (original === null && !answered.length && !waiting.length && first?.text.startsWith("/") && (withFiles || !first.files?.length)) {
+    const sent = chatFiles(first.text, first.files ?? []);
+    return { prompt: sent.text, files: sent.files ?? [], answers: [], messages: [first], laterAnswers: [], laterMessages: unsent.slice(1) };
   }
   // An empty original (a chat whose trigger has no instructions) adds nothing.
   const parts = original === "" ? [] : [original ?? RESUME_PROMPT];
@@ -122,11 +155,20 @@ export function resumePrompt(
     return false;
   };
   const answers = answered.filter((q) => fits(answerText(q)));
-  // A message with files goes as itself, which carries them (the prompt can't): it and the rest follow.
-  const messages = unsent.filter((m) => (m.files?.length ? ((full = true), false) : fits(`The owner wrote: ${m.text}`)));
+  const files: SessionFile[] = [];
+  const messages = unsent.filter((m) => {
+    if (!m.files?.length) return fits(`The owner wrote: ${m.text}`);
+    // Without `withFiles`, or past the files a start holds, a message with files goes as itself, which carries them: it and the rest follow.
+    if (!withFiles || full || files.length + m.files.length > MAX_RESULT_FILES) return ((full = true), false);
+    const sent = chatFiles(m.text, m.files);
+    if (!fits(`The owner wrote: ${sent.text}`)) return false;
+    files.push(...sent.files!);
+    return true;
+  });
   if (waitingLine && length + 2 + waitingLine.length <= TEXT) parts.push(waitingLine);
   return {
     prompt: parts.join("\n\n"),
+    files,
     answers,
     messages,
     laterAnswers: answered.slice(answers.length),
