@@ -3959,107 +3959,10 @@ export class Engine {
         out.push({ type: "message", message: messageView(row!) });
         return null;
       }
-      case "question": {
-        // Its run has ended: nobody is asked, and no slot would take the answer to it (`closeEnded`).
-        const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
-        if (run && !ACTIVE_RUN.includes(run.status)) {
-          await this.fail(tx, step, RUN_ENDED, out);
-          out.push({ type: "end", steps: [step] });
-          return null;
-        }
-        // A call of one of the Job's exposed tools is asked under a short name, a runner tool's
-        // under its session server's: say which tool and action it is.
-        const offer = await offerForQuestion(tx, {
-          sessionId: step.sessionId!,
-          questionId: event.questionId,
-          payload: event.payload,
-          harness: step.harness?.kind,
-        });
-        // A question to a person outside a chat is an escalation: it goes where its hops say
-        // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
-        // person talking is asked, whatever the mode and whatever `to` names.
-        const routed = event.payload.kind === "choice" && !step.start?.interactive ? await firstHop(tx, step.runId, event.payload.to) : undefined;
-        const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId));
-        const [made] = await tx
-          .insert(questions)
-          .values({
-            id: newId("q"),
-            ownerId: addressee,
-            addresseeId: event.payload.kind === "consult" ? null : addressee,
-            route: routed?.route ?? null,
-            // A routed question's first hop has 72 h (`sweepEscalations`).
-            answerBy: routed ? answerBy(routed.route.hop) : null,
-            // A personal action's: the worker that asks it, by its grant (`personalAnswer`).
-            grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
-            runId: step.runId,
-            stepRunId: step.id,
-            sessionId: step.sessionId!,
-            runnerQuestionId: event.questionId,
-            placement: step.start?.interactive ? "chat" : "notifications",
-            kind: event.payload.kind === "permission" ? "approval" : event.payload.kind === "consult" ? "consult" : "question",
-            about: offer?.about ?? null,
-            remember: offer?.remember ?? null,
-            payload:
-              event.payload.kind === "permission" && (offer || event.payload.toolName.startsWith("mcp__"))
-                ? { ...event.payload, canAlwaysAllow: false }
-                : withoutTo(event.payload),
-            status: "pending",
-          })
-          .onConflictDoNothing()
-          .returning();
-        const row = made && runBound(made);
-        if (row) {
-          counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": row.kind });
-          // A consult asks nothing of a person: it is no interaction, and no Inbox item; nor is a refused escalation.
-          if (row.kind !== "consult" && routed !== null) await recordInteraction(tx, row, "created");
-          // A request for approval that names a proposal of this run: the question is for that proposal.
-          if (event.payload.kind === "permission" && event.payload.toolName === REQUEST_APPROVAL) {
-            row.proposalId = await attachProposal(tx, step.runId, row.id, event.payload.input);
-            if (row.proposalId) await tx.update(questions).set({ proposalId: row.proposalId }).where(eq(questions.id, row.id));
-          }
-          out.push({ type: "question", question: questionView(row) });
-          // The resumed session asks for itself now: questions of the session it replaced expire.
-          await this.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true))!, out);
-          await this.recordAsk(tx, row, routed, out);
-        }
-        await this.syncWaiting(tx, step.id, step.runId, out);
-        return null;
-      }
-      case "turn-end": {
-        if (event.held) return this.heldTurnEnded(tx, step, out);
-        if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
-        await this.turn(tx, step, "idle", out);
-        // A personal turn is one action: its grant ends with it, and the next message starts again with its own.
-        if (step.placement?.kind === "personal") await endStepGrants(tx, step.id, "turn-end");
-        if (step.start?.interactive && !step.idleSince) await tx.update(stepRuns).set({ idleSince: new Date() }).where(eq(stepRuns.id, step.id));
-        // The messages sent before it are acknowledged: the next queued one may go.
-        await tx
-          .update(chatQueue)
-          .set({ ackedAt: new Date() })
-          .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
-        // A Codex chat gives its slot back between inputs. So does a personal worker after its one turn, as its grant
-        // ends: what is owed waits for the next worker (`personalTakes`), which `wake` starts.
-        if (step.start?.interactive && (step.harness?.kind === "codex" || step.placement?.kind === "personal")) {
-          if (step.turnId && step.interruptAfterPosition !== null) await this.withdrawTurn(tx, step, step.turnId, out);
-          else await release(tx, step, out, this.refused);
-          await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
-          return "wake";
-        }
-        // The durable boundary also covers a crash after the harness stopped but before its acknowledgment.
-        // A chat that holds no slot (its turn waited on a question) may still owe it a steer: `wake` takes one to send it.
-        if (step.turnId && step.interruptAfterPosition !== null) {
-          await this.withdrawTurn(tx, step, step.turnId, out);
-          return !step.working && (await undeliveredMessages(tx, step.id)).length ? "wake" : null;
-        }
-        // A chat between turns waits for the owner's next message: it holds no slot meanwhile. A
-        // message sent before this was applied (the last of the transcript) started its next turn
-        // on the slot it holds: that turn's end gives it back.
-        if (!step.start?.interactive || !step.working) return step.start?.interactive ? "wake" : null;
-        const [last] = await tx.select({ role: messages.role }).from(messages).where(eq(messages.stepRunId, step.id)).orderBy(desc(messages.position)).limit(1);
-        // A message held by a paused root (`hold`) started no turn: the slot goes back too.
-        if (last?.role !== "user" || !(await rootGoing(tx, step.runId, this.refused, step.id))) await release(tx, step, out, this.refused);
-        return null;
-      }
+      case "question":
+        return this.asked(tx, step, event, out);
+      case "turn-end":
+        return this.turnEnded(tx, step, event, out);
       case "outputs-accepted":
         // Outside a chat, without expected outputs, the `result` that follows completes the step with
         // the agent's last message: a runner's `submit_outputs` called with nothing to hand back changes nothing.
@@ -4106,6 +4009,111 @@ export class Engine {
         await this.fail(tx, step, own ? event.message : plainText(event.message), out);
         return null;
     }
+  }
+
+  /** A question its session asks: opened for whoever its routing says, unless its run has ended. */
+  private async asked(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "question" }>, out: Out[]): Promise<null> {
+    // Its run has ended: nobody is asked, and no slot would take the answer to it (`closeEnded`).
+    const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
+    if (run && !ACTIVE_RUN.includes(run.status)) {
+      await this.fail(tx, step, RUN_ENDED, out);
+      out.push({ type: "end", steps: [step] });
+      return null;
+    }
+    // A call of one of the Job's exposed tools is asked under a short name, a runner tool's
+    // under its session server's: say which tool and action it is.
+    const offer = await offerForQuestion(tx, {
+      sessionId: step.sessionId!,
+      questionId: event.questionId,
+      payload: event.payload,
+      harness: step.harness?.kind,
+    });
+    // A question to a person outside a chat is an escalation: it goes where its hops say
+    // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
+    // person talking is asked, whatever the mode and whatever `to` names.
+    const routed = event.payload.kind === "choice" && !step.start?.interactive ? await firstHop(tx, step.runId, event.payload.to) : undefined;
+    const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId));
+    const [made] = await tx
+      .insert(questions)
+      .values({
+        id: newId("q"),
+        ownerId: addressee,
+        addresseeId: event.payload.kind === "consult" ? null : addressee,
+        route: routed?.route ?? null,
+        // A routed question's first hop has 72 h (`sweepEscalations`).
+        answerBy: routed ? answerBy(routed.route.hop) : null,
+        // A personal action's: the worker that asks it, by its grant (`personalAnswer`).
+        grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
+        runId: step.runId,
+        stepRunId: step.id,
+        sessionId: step.sessionId!,
+        runnerQuestionId: event.questionId,
+        placement: step.start?.interactive ? "chat" : "notifications",
+        kind: event.payload.kind === "permission" ? "approval" : event.payload.kind === "consult" ? "consult" : "question",
+        about: offer?.about ?? null,
+        remember: offer?.remember ?? null,
+        payload:
+          event.payload.kind === "permission" && (offer || event.payload.toolName.startsWith("mcp__"))
+            ? { ...event.payload, canAlwaysAllow: false }
+            : withoutTo(event.payload),
+        status: "pending",
+      })
+      .onConflictDoNothing()
+      .returning();
+    const row = made && runBound(made);
+    if (row) {
+      counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": row.kind });
+      // A consult asks nothing of a person: it is no interaction, and no Inbox item; nor is a refused escalation.
+      if (row.kind !== "consult" && routed !== null) await recordInteraction(tx, row, "created");
+      // A request for approval that names a proposal of this run: the question is for that proposal.
+      if (event.payload.kind === "permission" && event.payload.toolName === REQUEST_APPROVAL) {
+        row.proposalId = await attachProposal(tx, step.runId, row.id, event.payload.input);
+        if (row.proposalId) await tx.update(questions).set({ proposalId: row.proposalId }).where(eq(questions.id, row.id));
+      }
+      out.push({ type: "question", question: questionView(row) });
+      // The resumed session asks for itself now: questions of the session it replaced expire.
+      await this.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true))!, out);
+      await this.recordAsk(tx, row, routed, out);
+    }
+    await this.syncWaiting(tx, step.id, step.runId, out);
+    return null;
+  }
+
+  /** The end of a session's turn, for `apply`: "stop" when its session is held (`heldTurnEnded`); "wake" when a chat gave its slot back, or holds none and may still owe input. */
+  private async turnEnded(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "turn-end" }>, out: Out[]): Promise<"stop" | "wake" | null> {
+    if (event.held) return this.heldTurnEnded(tx, step, out);
+    if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
+    await this.turn(tx, step, "idle", out);
+    // A personal turn is one action: its grant ends with it, and the next message starts again with its own.
+    if (step.placement?.kind === "personal") await endStepGrants(tx, step.id, "turn-end");
+    if (step.start?.interactive && !step.idleSince) await tx.update(stepRuns).set({ idleSince: new Date() }).where(eq(stepRuns.id, step.id));
+    // The messages sent before it are acknowledged: the next queued one may go.
+    await tx
+      .update(chatQueue)
+      .set({ ackedAt: new Date() })
+      .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
+    // A Codex chat gives its slot back between inputs. So does a personal worker after its one turn, as its grant
+    // ends: what is owed waits for the next worker (`personalTakes`), which `wake` starts.
+    if (step.start?.interactive && (step.harness?.kind === "codex" || step.placement?.kind === "personal")) {
+      if (step.turnId && step.interruptAfterPosition !== null) await this.withdrawTurn(tx, step, step.turnId, out);
+      else await release(tx, step, out, this.refused);
+      await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
+      return "wake";
+    }
+    // The durable boundary also covers a crash after the harness stopped but before its acknowledgment.
+    // A chat that holds no slot (its turn waited on a question) may still owe it a steer: `wake` takes one to send it.
+    if (step.turnId && step.interruptAfterPosition !== null) {
+      await this.withdrawTurn(tx, step, step.turnId, out);
+      return !step.working && (await undeliveredMessages(tx, step.id)).length ? "wake" : null;
+    }
+    // A chat between turns waits for the owner's next message: it holds no slot meanwhile. A
+    // message sent before this was applied (the last of the transcript) started its next turn
+    // on the slot it holds: that turn's end gives it back.
+    if (!step.start?.interactive || !step.working) return step.start?.interactive ? "wake" : null;
+    const [last] = await tx.select({ role: messages.role }).from(messages).where(eq(messages.stepRunId, step.id)).orderBy(desc(messages.position)).limit(1);
+    // A message held by a paused root (`hold`) started no turn: the slot goes back too.
+    if (last?.role !== "user" || !(await rootGoing(tx, step.runId, this.refused, step.id))) await release(tx, step, out, this.refused);
+    return null;
   }
 
   /** Applies `nextActions` (starts, completes, skips, fails, loop iterations, finish) until nothing changes. */
