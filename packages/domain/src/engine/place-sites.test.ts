@@ -106,7 +106,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.onHarnessEvent": ["holder", "called by the hub for the runner connected here, and by onCloudEvent"],
   "engine.ts#Engine.onCloudEvent": ["holder", "called by this process's cloud runner for the session it drives"],
   "engine.ts#Engine.dropSteers": ["holder", "a lost or ended session's steers, found by its holder"],
-  "engine.ts#Engine.startTool": ["gated", "tool, before the step's claim"],
+  "tool-calls.ts#ToolCalls.startTool": ["gated", "tool, before the step's claim"],
   "engine.ts#Engine.launch": ["gated", "launch, before its decision in the session's write turn and the grant"],
   "engine.ts#Engine.launchHere": ["holder", "runs in the session's write turn, for launch, reconcile and resumeHere, past their gates"],
   "engine.ts#Engine.dispatch": ["holder", "launchHere's, in the session's write turn, past its gated caller's gate"],
@@ -131,8 +131,8 @@ const ASKED: Record<string, string[]> = {
   answer: ["engine.ts#Engine.inputs"],
   message: ["engine.ts#Engine.inputs"],
   reconcile: ["engine.ts#Engine.followMoved", "engine.ts#Engine.reconcile"],
-  tool: ["engine.ts#Engine.startTool"],
-  failTool: ["engine.ts#Engine.failInterruptedTools"],
+  tool: ["tool-calls.ts#ToolCalls.startTool"],
+  failTool: ["tool-calls.ts#ToolCalls.failInterruptedTools"],
 };
 
 type Site = { file: string; at: ts.Node; what: string };
