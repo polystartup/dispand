@@ -8,10 +8,19 @@ import { refusal } from "../../lib/refusal.ts";
 
 type CliHarness = Extract<Harness, { type: "cli" }>;
 type Resource = Parameters<typeof api.runners.workspacePlugin>[0]["resource"];
-/** A runner's plugin inventory, under oRPC's key, so the writes' table in `lib/query-client.ts` reads it again. */
+/**
+ * A runner's plugin inventory, under oRPC's key so the writes' table in `lib/query-client.ts` reads it again. Its own
+ * fetch ignores the abort signal: a runner reads its plugins one at a time, so a sheet closed mid-read lets the read
+ * finish, and the next sheet reuses it rather than being refused as busy.
+ */
 const inventoryKey = (runnerId: string) => orpc.runners.plugins.key({ input: { runnerId } });
-const inventoryOptions = (runnerId: string, enabled: boolean) =>
-  orpc.runners.plugins.queryOptions({ input: { runnerId, operation: { action: "list" } }, enabled, retry: false, staleTime: 5000 });
+const inventoryOptions = (runnerId: string, enabled: boolean) => ({
+  queryKey: orpc.runners.plugins.queryKey({ input: { runnerId, operation: { action: "list" as const } } }),
+  queryFn: () => api.runners.plugins({ runnerId, operation: { action: "list" } }),
+  enabled,
+  retry: false,
+  staleTime: 5000,
+});
 
 /** One target per runner/harness kind: named harnesses can share the same native account. */
 export function useNativeTargets(harnesses: Harness[], runners: Runner[], action: "add" | "remove" = "add") {

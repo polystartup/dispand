@@ -85,8 +85,9 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "agents.ensureAssistant": ["agents", "assistantCommands", "skills", "triggers"],
   // An uninstall also changes the Jobs and the native installs of what it removed.
   "plugins.uninstall": [...PLUGIN_WORK, "jobs", "runners.plugins"],
-  // Every runner's plugin inventory (`runners.plugins`), read again whatever the runner.
-  "runners.workspacePlugin": ["runners.plugins"],
+  // Read again by the screens that write it (`PluginRemoveSheet`, `NativeSkills`), without holding the write on every
+  // runner's plugin inventory: a slow runner answers in minutes.
+  "runners.workspacePlugin": [],
   // Read again by `Dashboard` once the last queued layout is saved: a read between two saves would move a widget back.
   "widgets.saveLayout": [],
   // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).

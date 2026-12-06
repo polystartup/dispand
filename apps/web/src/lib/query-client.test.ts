@@ -59,10 +59,7 @@ test("a mutation that changes more than its namespace reads those again too", as
   expect(fake.agents.list).toHaveBeenCalledTimes(1);
 });
 
-test.each([
-  ["runners", "workspacePlugin"],
-  ["plugins", "uninstall"],
-])("a native plugin's %s.%s reads every runner's plugin inventory again", async (namespace, procedure) => {
+test.each([["plugins", "uninstall"]])("a plugin's %s.%s reads every runner's plugin inventory again", async (namespace, procedure) => {
   vi.clearAllMocks();
   const { watch, run } = setup();
   watch(orpc.runners!.plugins!.queryOptions({ input: { runnerId: "r1", operation: { action: "list" } } }));
@@ -194,7 +191,7 @@ test.each([
     ["plugins", "uninstall"],
     [...PLUGIN_WORK, "jobs", "runners.plugins"],
   ],
-  [["runners", "workspacePlugin"], ["runners.plugins"]],
+  [["runners", "workspacePlugin"], []],
 ])("a successful %j reads again %j", (path, expected) => {
   expect(staleQueries([path, { type: "mutation" }])).toEqual(expected);
 });

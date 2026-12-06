@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/client";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,7 @@ export function PluginRemoveSheet({ id, name, onClose }: { id: string; name: str
 
 function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; onClose: () => void }) {
   const { t } = useTranslation("plugins");
+  const client = useQueryClient();
   const nativeWrite = useMutation(orpc.runners.workspacePlugin.mutationOptions());
   const uninstall = useMutation(orpc.plugins.uninstall.mutationOptions());
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
@@ -81,6 +82,8 @@ function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; on
         if (result.error || result.blocked || result.results?.some((r) => r.status === "failed"))
           throw new ORPCError("CONFLICT", { message: result.error ?? t(result.blocked ? "remove.blocked" : "remove.nativeFailed") });
         setRemovedNative((prev) => new Set([...prev, target.harness.id]));
+        // Not awaited: the uninstall goes on while the runners' inventories are read again.
+        void client.invalidateQueries({ queryKey: orpc.runners.plugins.key() });
       }
       await uninstall.mutateAsync({ id, reviewed: preview.reviewed, choices: plan.choices });
       onClose();
