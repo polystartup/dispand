@@ -330,6 +330,7 @@ test("CloudHarnessForm › a price refused once the harness and its budget are w
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
   expect(fake.harnesses.create).toHaveBeenCalledTimes(1);
   expect(fake.harnesses.update).toHaveBeenCalledWith(expect.objectContaining({ id: "harness_8" }), expect.anything());
+  expect(fake.spending.setPrice).toHaveBeenCalledTimes(2);
   expect(fake.spending.setPrice).toHaveBeenLastCalledWith({ harnessId: "harness_8", model: "qwen", price: { free: true } });
   expect(screen.queryByRole("alert")).toBeNull();
 });
