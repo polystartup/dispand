@@ -106,7 +106,7 @@ async function setup(def: (agentId: string) => WorkflowDef, maxWorking = 5) {
   return { context, runnerId, workflow, adapter, gate, toolSteps, engine, emit, step };
 }
 
-test("a refused launch claims nothing and issues no grant", async () => {
+test("a refused launch decides nothing and issues no grant", async () => {
   const { context, runnerId, workflow, adapter, gate, engine, step } = await setup(button);
   gate.refuses.add("launch");
   const runId = await engine.startRun(workflow.id);
@@ -117,7 +117,7 @@ test("a refused launch claims nothing and issues no grant", async () => {
   expect(adapter.starts).toEqual([]);
   expect(await context.db.select().from(personalGrants).where(eq(personalGrants.stepRunId, owed.id))).toEqual([]);
   expect(gate.asked).toContainEqual(["launch", { stepId: owed.id, sessionId: owed.sessionId }]);
-  // Nothing was left claimed: the place's holder sends it once (a reconcile waits for any start under way).
+  // Nothing was decided: the place's holder sends it once (a reconcile decides in the session's write turn, after any start under way).
   gate.refuses.clear();
   await engine.reconcile(runnerId, []);
   await engine.idle();

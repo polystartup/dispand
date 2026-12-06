@@ -168,7 +168,8 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
 A runner is trusted with what its sessions are given (prompts, files, skills, memory, Job tokens)
 and with the work done on its machine: a hostile one misuses all of that, and its manager revokes
 it. The limits on its frames contain its mistakes, not a hostile one, which can for instance fill
-its sessions' transcripts without end. What its CLI's calls used is taken as it reports it, for its
+its sessions' transcripts without end. One that stops reading or answering holds up only its own
+sessions: the server ends its connection once a write waits past 30 s or a ping goes unanswered. What its CLI's calls used is taken as it reports it, for its
 sessions' steps, ended or not: a hostile one can spend its workspace's budgets, which holds that
 workspace's Jobs until a manager raises them or revokes it.
 

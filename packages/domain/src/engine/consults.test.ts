@@ -365,6 +365,8 @@ test("a session lost while it waits on a consult gets the answer as words in its
   const expertSession = await s.sessionOf(await s.consulted(q.id));
   await s.emit(asker.sessionId, SESSION_NOT_RUNNING);
   await vi.waitFor(async () => expect((await s.question(q.id)).orphaned).toBe(true));
+  // Its resume is written by then: no other start follows the answer.
+  await s.engine().idle();
   const resumes = s.adapter.starts.length;
   await s.emit(expertSession, { type: "result", text: "Plan C." });
   // Orphaned: it goes as a message, and says who answered.
