@@ -2637,7 +2637,7 @@ export class Engine {
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, runnerId)));
     if (row?.status === "succeeded") await this.advance(row.runId);
-    else if (row?.harness?.kind === "codex" && row.turnStatus === "idle" && !row.codexInputId) await this.wake(row);
+    else if ((row?.harness?.kind === "codex" || row?.placement?.kind === "personal") && row.turnStatus === "idle" && !row.codexInputId) await this.wake(row);
     // A CLI report or turn start whose limits weren't asked after its commit (`enforceCli`) has them asked now.
     if (row && (event.type === "usage" || event.type === "turn-start") && cliStep(row) && row.placement?.kind !== "personal")
       await this.enforceCli(row.id, sessionId, runnerId);
@@ -4037,7 +4037,9 @@ export class Engine {
           .update(chatQueue)
           .set({ ackedAt: new Date() })
           .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
-        if (step.start?.interactive && step.harness?.kind === "codex") {
+        // A Codex chat gives its slot back between inputs. So does a personal worker after its one turn, as its grant
+        // ends: what is owed waits for the next worker (`personalTakes`), which `wake` starts.
+        if (step.start?.interactive && (step.harness?.kind === "codex" || step.placement?.kind === "personal")) {
           if (step.turnId && step.interruptAfterPosition !== null) await this.withdrawTurn(tx, step, step.turnId, out);
           else await release(tx, step, out, this.refused);
           await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
@@ -4903,7 +4905,8 @@ export class Engine {
     const files = row.files ?? [];
     // Its checks first: held by them, it isn't written, and an unnumbered one lets the next go (`held`).
     const admitted =
-      (step.placement?.kind !== "personal" || (await this.personalUse(step.id))) &&
+      (step.placement?.kind !== "personal" ||
+        ((await this.personalUse(step.id)) && (!!steer || step.harness?.kind === "codex" || (await this.personalTakes(step.id))))) &&
       (!!steer || step.harness?.kind !== "codex" || (await this.admitCodexInput(sessionId, row.id)));
     const written =
       admitted &&
@@ -4983,11 +4986,22 @@ export class Engine {
   }
 
   /** Only one native input is admitted per turn, including the gap before turn-start arrives. */
+  /**
+   * Whether a personal worker may still take a chat message: its grant holds, so its one turn hasn't ended. Past it,
+   * the message waits for the next worker, whose start carries it. Read as it is now: a Codex chat's is decided under
+   * the row lock its turn's end takes (`admitCodexInput`).
+   */
+  private async personalTakes(stepId: string): Promise<boolean> {
+    return !!(await stepGrant(this.db, stepId));
+  }
+
   private async admitCodexInput(sessionId: string, inputId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
       if (step?.harness?.kind !== "codex" || !step.start?.interactive) return true;
       if (!step.working || !ACTIVE_STEP.includes(step.status) || !(await rootGoing(tx, step.runId, this.refused, step.id))) return false;
+      // A personal worker's turn ended with its grant (under this row's lock): what is owed waits for the next worker.
+      if (step.placement?.kind === "personal" && !(await stepGrant(tx, step.id))) return false;
       // The admitted input passes as itself, a resend of it too (written, not received yet): nothing goes before it.
       if (step.codexInputId) return step.codexInputId === inputId;
       const [answer] = await tx

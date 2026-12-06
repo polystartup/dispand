@@ -3,8 +3,10 @@ import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   agents,
+  attachments,
   audit,
   harnesses,
+  messages,
   personalGrants,
   questions,
   runners,
@@ -23,6 +25,8 @@ import { endEnrollments } from "../runners/subscriptions.ts";
 import { removeAssignments } from "../workspace/people.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { newId } from "../ids.ts";
+import type { MessageRow, StepRow } from "./views.ts";
 import { JOB_STEP } from "./job-def.ts";
 
 // Personal placement (`runners/grants.ts`): Mia enrolled her Codex subscription on the runner,
@@ -334,6 +338,137 @@ test("a message sent as her chat starts, that its first turn didn't take, goes t
   expect(adapter.starts.at(-1)!.grant).toBeDefined();
   expect(adapter.sent.length).toBe(sent);
 });
+
+test.each(["codex", "claude-code"] as const)(
+  "a message owed to her %s chat isn't written to the worker whose one turn ended: the next worker's start carries it",
+  async (kind) => {
+    const { context, mia, runnerId, engine, adapter, harness } = await setup();
+    if (kind === "claude-code") {
+      await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, harness.id));
+      await context.db.update(subscriptionEnrollments).set({ harness: kind });
+    }
+    const talk = await call(
+      router.triggers.create,
+      {
+        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
+        name: "Talk",
+        instructions: "Help.",
+        config: { kind: "manual", placement: "chat" },
+      },
+      { context },
+    );
+    const sent = adapter.sent.length;
+    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
+    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
+    const sessionId = (await chat()).sessionId!;
+    let seq = 0;
+    const on = (event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+    await on({ type: "turn-start", turnId: "t1", interruptible: true });
+    // Owed while that turn runs, and asked for by no pass but the stale one below.
+    await context.db
+      .insert(messages)
+      .values({ id: newId("msg"), ownerId: mia.ownerId, runId, stepRunId: (await chat()).id, role: "user", text: "Sent at once" });
+    const starts = adapter.starts.length;
+    // A pass already in the session's write turn when that turn ends (the start's own follow-up, late under real
+    // concurrency): it writes once the turn's end gave the slot back and `wake` took one for the owed message.
+    const internals = engine as unknown as {
+      inTurn(sessionId: string, write: () => Promise<unknown>): Promise<unknown>;
+      writeMessage(step: StepRow, message: MessageRow): Promise<boolean>;
+    };
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const stale = internals.inTurn(sessionId, async () => {
+      await released;
+      const step = await chat();
+      const [message] = await context.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user")));
+      return internals.writeMessage(step, message!);
+    });
+    // Not awaited yet: its fresh worker's resume waits in the write turn behind the stale pass.
+    const ended = on({ type: "turn-end", turnId: "t1" });
+    await vi.waitFor(async () => expect(await chat()).toMatchObject({ working: true, turnStatus: "idle" }));
+    release();
+    await stale;
+    await ended;
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    expect(adapter.starts.at(-1)!.start.prompt).toContain("Sent at once");
+    expect(adapter.starts.at(-1)!.grant).toBeDefined();
+    expect(adapter.sent.length).toBe(sent);
+  },
+);
+
+test.each([
+  ["codex", "an attachment"],
+  ["claude-code", "an attachment"],
+  ["codex", "more text than a start holds"],
+  ["claude-code", "more text than a start holds"],
+] as const)(
+  "%s: a personal chat's message its next worker's start can't carry (%s) reaches a fresh worker, and no worker starts once nothing is owed",
+  async (kind, what) => {
+    const { context, mia, runnerId, engine, adapter, harness } = await setup();
+    if (kind === "claude-code") {
+      await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, harness.id));
+      await context.db.update(subscriptionEnrollments).set({ harness: kind });
+    }
+    const talk = await call(
+      router.triggers.create,
+      {
+        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
+        name: "Talk",
+        instructions: "Help.",
+        config: { kind: "manual", placement: "chat" },
+      },
+      { context },
+    );
+    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
+    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
+    let seq = 0;
+    const turn = async (turnId: string) => {
+      const sessionId = (await chat()).sessionId!;
+      await engine.onHarnessEvent(sessionId, { type: "turn-start", turnId, interruptible: true }, { runnerId, seq: ++seq });
+      await engine.onHarnessEvent(sessionId, { type: "turn-end", turnId }, { runnerId, seq: ++seq });
+      await engine.idle();
+    };
+    // Its first worker's turn ended with its grant: the chat is idle.
+    await turn("t1");
+    const step = await chat();
+    if (what === "an attachment") {
+      await context.db
+        .insert(attachments)
+        .values({ id: "att_1", workspaceId: context.workspaceId, ownerId: mia.ownerId, name: "a.png", mime: "image/png", size: 10, image: true });
+      await call(router.runs.sendChat, { runId, text: "Look at this", attachmentIds: ["att_1"] }, { context: { ...mia, engine } });
+    } else {
+      // Two long messages owed together, then a short one: the start holds the first only.
+      for (const text of ["a".repeat(100_000), "b".repeat(100_000)])
+        await context.db.insert(messages).values({ id: newId("msg"), ownerId: mia.ownerId, runId, stepRunId: step.id, role: "user", text });
+      await call(router.runs.sendChat, { runId, text: "Look at this" }, { context: { ...mia, engine } });
+    }
+    await engine.idle();
+    const owed = async () =>
+      (
+        await context.db
+          .select({ deliveredAt: messages.deliveredAt })
+          .from(messages)
+          .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user")))
+      ).filter((m) => !m.deliveredAt);
+    // Each fresh worker, on a grant of its own, takes something owed (what its start couldn't carry follows it before
+    // its turn; a Codex worker takes one input): everything is delivered within as many workers as messages.
+    for (let i = 0; i < 3 && (await owed()).length; i++) await turn(`w${i}`);
+    expect(await owed()).toEqual([]);
+    expect(adapter.starts.slice(1).every((s) => s.grant)).toBe(true);
+    expect(adapter.starts.length - 1).toBeLessThanOrEqual(what === "an attachment" ? 1 : 3);
+    // Nothing owed: no turn's end starts another worker.
+    const starts = adapter.starts.length;
+    const sent = adapter.sent.length;
+    for (const t of ["x1", "x2"]) await turn(t);
+    expect(adapter.starts).toHaveLength(starts);
+    expect(adapter.sent).toHaveLength(sent);
+  },
+);
 
 test("an answer her worker took in a finished turn stays settled, even when its worker is lost unannounced: the next message isn't paused", async () => {
   const { context, mia, runnerId, engine, adapter } = await setup();
