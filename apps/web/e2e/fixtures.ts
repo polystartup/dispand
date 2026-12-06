@@ -46,15 +46,19 @@ export async function pendingIds(page: Page) {
 }
 
 /**
- * The Inbox badge shows what `questions/count` says (no badge is 0), both read in the same poll: exact
- * whatever other specs left waiting, which end while a spec runs, so a count read earlier would drift.
+ * The Inbox badge shows what `questions/count` says (no visible badge is 0), both read in the same poll:
+ * exact whatever other specs left waiting, which end while a spec runs, so a count read earlier would drift.
  */
-export async function expectBadgeMatchesCount(page: Page) {
+export async function expectBadgeMatchesCount(page: Page, timeout?: number) {
+  const badge = page.getByTestId("pending-badge").first();
   await expect
-    .poll(async () => {
-      const { count } = await rpc<{ count: number }>(page, "questions/count");
-      const badge = await page.evaluate(() => document.querySelector('[data-testid="pending-badge"]')?.textContent ?? "0");
-      return badge === (count > 99 ? "99+" : String(count)) ? "agree" : `badge ${badge}, count ${count}`;
-    })
+    .poll(
+      async () => {
+        const { count } = await rpc<{ count: number }>(page, "questions/count");
+        const shown = (await badge.isVisible()) ? await badge.innerText() : "0";
+        return shown === (count > 99 ? "99+" : String(count)) ? "agree" : `badge ${shown}, count ${count}`;
+      },
+      { timeout },
+    )
     .toBe("agree");
 }

@@ -152,7 +152,7 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   // Also counted in the Inbox.
   const asked = (await pending()).filter((id) => !before.includes(id));
   expect(asked).toHaveLength(1);
-  await expectBadgeMatchesCount(page);
+  await expectBadgeMatchesCount(page, WAIT_MS);
   await page.screenshot({ path: test.info().outputPath("home-chat-light.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: test.info().outputPath("home-chat-dark.png"), animations: "disabled" });
@@ -167,7 +167,7 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   expect(answered).toMatchObject({ sessionId: start.sessionId, questionId: "aq_1", answer: { kind: "choice", answers: { "Who is it for?": "Makers" } } });
   await expect(chat.getByRole("radio", { name: /Makers/ })).toHaveCount(0);
   await expect.poll(pending).not.toContain(asked[0]);
-  await expectBadgeMatchesCount(page);
+  await expectBadgeMatchesCount(page, WAIT_MS);
 
   // submit_outputs: the owner confirms the values, then the next step runs.
   runner.emit(start.sessionId, { type: "tool", name: "submit_outputs", status: "started" });
