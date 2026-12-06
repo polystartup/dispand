@@ -3,7 +3,7 @@ import type { Answer } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { JOB_STEP } from "./job-def.ts";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, eventFires, events, harnesses, questions, roots, runs, stepRuns, workspaceSettings } from "../db/schema.ts";
+import { audit, eventFires, events, harnesses, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
@@ -206,6 +206,19 @@ test("a checkpoint answered after retention emptied its run keeps the decision, 
   expect(answered).toMatchObject({ status: "answered", answer: { kind: "permission", decision: "deny" } });
   expect(answered!.answer).not.toHaveProperty("message");
   expect((await s.rootOf(made[0]!)).state).toBe("stopped");
+});
+
+test("a checkpoint's Approval re-addressed since its addressee read it refuses their answer: its root stays paused", async () => {
+  const s = await setup(4);
+  await s.personWrites();
+  const made = await relay(s, 10);
+  const [asked] = await s.approvals();
+  // Moved to Bo after the owner read it: the owner's answer, recorded now, is refused and changes nothing.
+  await s.context.db.insert(user).values({ id: "user_bo", name: "Bo", email: "bo@example.com" });
+  await s.context.db.update(questions).set({ ownerId: "user_bo", addresseeId: "user_bo" }).where(eq(questions.id, asked!.id));
+  await expect(s.engine.answer(asked!.id, approve, by(s))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.pendingApproval()).toMatchObject([{ id: asked!.id, addresseeId: "user_bo", answeredBy: null }]);
+  expect((await s.rootOf(made[0]!)).state).toBe("paused");
 });
 
 test("a checkpoint's Approval is announced once, even by two announcements running at once", async () => {

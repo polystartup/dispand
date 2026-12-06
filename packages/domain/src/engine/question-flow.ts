@@ -233,16 +233,16 @@ export class QuestionFlow {
     const settled = await this.db.transaction(async (tx) => {
       // Its run before the question: the order a stop takes them in (`lockRun`).
       await this.lockAsker(tx, questionId, answer.kind === "permission" && !!answer.remember);
-      // Check at use, in the transaction that records the answer: a person answers an escalation
-      // only while it is theirs and they may still be asked; otherwise it moves on, and the answer is refused.
+      // Check at use, in the transaction that records the answer: a person answers a question only
+      // while it is theirs, and an escalation only while they may also still be asked (otherwise it
+      // moves on); any other answer is refused.
       if (by?.type === "user") {
         const [locked] = await tx
           .select()
           .from(questions)
           .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
           .for("update");
-        if (locked?.route && (await this.checkLocked(tx, runBound(locked), { type: "user", userId: by.userId }, out)) !== by.userId)
-          return { refused: true as const };
+        if (locked && (await this.checkLocked(tx, runBound(locked), { type: "user", userId: by.userId }, out)) !== by.userId) return { refused: true as const };
       }
       const recorded = await this.recordAnswer(tx, questionId, answer, by);
       if (!recorded) return undefined;

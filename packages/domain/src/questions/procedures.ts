@@ -387,7 +387,7 @@ const answer = memberProcedure.input(z.object({ questionId: z.string(), answer: 
     // The engine's errors on this path all carry their message's key (`data`).
     if (err instanceof EngineError && err.code === "INVALID") throw new ORPCError("BAD_REQUEST", passOn(err));
     if (err instanceof EngineError && err.code === "NOT_PENDING") throw new ORPCError("CONFLICT", passOn(err));
-    // An escalation that is no longer the caller's (checked at use by the engine, as it records the answer).
+    // A question that is no longer the caller's: re-addressed, or an escalation moved on (checked at use by the engine, as it records the answer).
     if (err instanceof EngineError && err.code === "NOT_FOUND") throw new ORPCError("NOT_FOUND", passOn(err));
     throw err;
   });

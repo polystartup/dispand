@@ -20,7 +20,9 @@ import {
 import { subscriptionKeysAad } from "../push/keys.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
+import { forced } from "../db/test-support.ts";
 import { launchedStep, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { NOBODY_TEXT, REFUSED_TEXT } from "./routing.ts";
 
 // Check at use (`engine/routing.ts`): every place that uses an escalation (a question routed to a
@@ -45,7 +47,7 @@ const NOT_USES: Record<string, string> = {
   "db/schema.ts": "the column itself",
   "engine/engine.ts": "writes a question's first addressee as it is asked (`asked`): never answers or notifies one",
   "engine/question-flow.ts":
-    "the check itself; answering (`QuestionFlow.answer` checks in the transaction that records the answer); and the deadline sweep (`sweepEscalations`), which also re-addresses a question whose addressee was deleted, and moves a lapsed hop on through the same `moveOn`",
+    "the check itself; answering (`QuestionFlow.answer` checks every question a person answers, escalation or not, in the transaction that records the answer); and the deadline sweep (`sweepEscalations`), which also re-addresses a question whose addressee was deleted, and moves a lapsed hop on through the same `moveOn`",
   "engine/routing.ts": "the rule the check applies",
   "engine/discovery.ts": "finds the workspaces with a question to move on (a lapsed hop, or an addressee deleted): moves nothing itself",
   "engine/interactions.ts": "the Audit row of a question as it is recorded",
@@ -92,7 +94,7 @@ async function setup() {
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   const step = await launchedStep(context.db, runId);
   let n = 0;
-  const escalation = async (to: string, route: Route) => {
+  const escalation = async (to: string, route: Route | null) => {
     // PGlite's clock ticks in milliseconds: an item asked in a subscription's millisecond would tie with it.
     await new Promise((resolve) => setTimeout(resolve, 3));
     const id = `q_esc_${++n}`;
@@ -277,6 +279,34 @@ describe("escalation uses", () => {
       s.context.engine.answer(id, { kind: "choice", answers: { "Which region?": "EU" } }, { type: "user", userId: s.context.ownerId }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await s.row(id)).toMatchObject({ status: "pending", addresseeId: "user_bob" });
+  });
+
+  test("answering checks any question's addressee in the answer's own transaction: one re-addressed since refuses whom it left", async () => {
+    const s = await setup();
+    // Bob's, with no route (an Approval, a question in a chat); archived, the sweep re-addresses it to the run's person (`readdress`).
+    const id = await s.escalation("user_bob", null);
+    await s.context.db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "user_bob"));
+    await s.context.engine.sweepEscalations(new Date());
+    expect(await s.row(id)).toMatchObject({ status: "pending", addresseeId: s.context.ownerId });
+    // Bob's answer, read while it was his (`questions.answer`), reaches the engine only now: refused, and nothing changes.
+    await expect(
+      s.context.engine.answer(id, { kind: "choice", answers: { "Which region?": "EU" } }, { type: "user", userId: "user_bob" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await s.row(id)).toMatchObject({ status: "pending", addresseeId: s.context.ownerId, answeredBy: null });
+  });
+
+  test.skipIf(!onPostgres)("answering waits for a re-address under way, then checks the addressee it committed", async () => {
+    const s = await setup();
+    const id = await s.escalation("user_bob", null);
+    // The re-address holds the question's row; Bob's answer, started meanwhile, waits for it and then finds it gone.
+    const results = await forced(
+      s.context.db,
+      (tx) => tx.update(questions).set({ addresseeId: s.context.ownerId }).where(eq(questions.id, id)),
+      () => s.context.engine.answer(id, { kind: "choice", answers: { "Which region?": "EU" } }, { type: "user", userId: "user_bob" }),
+      () => s.context.db.transaction((tx) => tx.select().from(questions).where(eq(questions.id, id)).for("update")),
+    );
+    expect(results).toMatchObject([{ code: "NOT_FOUND" }, null]);
+    expect(await s.row(id)).toMatchObject({ status: "pending", addresseeId: s.context.ownerId, answeredBy: null });
   });
 
   test("notifying and each retry: a removed addressee's escalation moves to the next hop, whose person the next flush reaches", async () => {
