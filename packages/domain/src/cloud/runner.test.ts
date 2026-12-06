@@ -1543,6 +1543,29 @@ test("a chat with no instructions makes no model call until the owner writes: th
   expect(model.inputs[0]!.items).toEqual([{ role: "user", text: "Hi" }]);
 });
 
+test("a message the owner writes while a chat with no instructions starts is its first turn, once that start is written", async () => {
+  const model = fakeModel(say("Hello there."));
+  const noInstructions = (agentId: string): WorkflowDef => {
+    const def = chat(agentId);
+    return { ...def, trigger: { ...def.trigger, field: { ...def.trigger.field, prompt: "" } } as WorkflowDef["trigger"] };
+  };
+  const { context, engine, workflow } = await setup(noInstructions, { client: model.client });
+  // Written while the start is under way, right before the turn's end that start emits and its write waits for.
+  const applied = engine.onCloudEvent.bind(engine);
+  let written = false;
+  engine.onCloudEvent = async (sessionId, event, seq) => {
+    if (event.type === "turn-end" && !written) {
+      written = true;
+      const [step] = await engine.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
+      await context.db.insert(messages).values({ id: "msg_hi", ownerId: context.ownerId, runId: step!.runId, stepRunId: step!.id, role: "user", text: "Hi" });
+    }
+    return applied(sessionId, event, seq);
+  };
+  const runId = await engine.startRun(workflow.id);
+  await whenRun(engine, runId, async () => model.inputs.length >= 1 || undefined);
+  expect(model.inputs[0]!.items).toEqual([{ role: "user", text: "Hi" }]);
+});
+
 test("a cloud session holds its harness's slot only while it works: not between chat turns, nor while it asks", async () => {
   const model = fakeModel(
     say("What shall we build?"),
