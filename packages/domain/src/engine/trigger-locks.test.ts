@@ -134,7 +134,7 @@ const LISTED: Record<string, string[]> = {
     "update agents",
     "update agents",
   ],
-  // A question and its one run (`write`), after `Engine.answer`'s `lockAsker`, which took the agent of a
+  // A question and its one run (`write`), after `QuestionFlow.answer`'s `lockAsker`, which took the agent of a
   // CLI rule first; a checkpoint's question, which it then refuses, first. Then that agent's and that run's rows.
   "agents/remember.ts": ["lock agents update", "lock agents update", "lock runs update", "update agents", "update runs", "update runs"],
   // A tool permission: its agent first (`lockAgents`), then its entries.
@@ -149,8 +149,8 @@ const LISTED: Record<string, string[]> = {
   // write of those fires after their lock.
   "engine/checkpoints.ts": ["lockFires", "lockRuns", "update eventFires"],
   // The helpers' calls: an agent's deletion (the agents, their triggers and any other deleted with them, their runs,
-  // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), an answer that
-  // remembers (its agent before its run), stops and consults. The rest: a Job's start
+  // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), stops and
+  // consults. The rest: a Job's start
   // takes its agent, then reads its trigger once (`createJob`), the writes after these locks, one run's own row after
   // its `lockRun`, its run's insert under its agent's share (a workflow's names none), and messages and questions (an
   // asked one names no agent yet).
@@ -161,7 +161,6 @@ const LISTED: Record<string, string[]> = {
     "insert runs",
     "lock agents share",
     "lock triggers share",
-    "lockAgents",
     "lockAgents",
     "lockAgents",
     "lockAgents",
@@ -180,6 +179,8 @@ const LISTED: Record<string, string[]> = {
   "engine/personal-grants.ts": ["update runs"],
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
+  // An answer that remembers (`lockAsker`): its agent before its run.
+  "engine/question-flow.ts": ["lockAgents"],
   // A checkpoint's Approval: a question naming no agent.
   "engine/roots.ts": ["insert questions"],
   // The tick: each trigger's claim, and each event's, in a transaction of its own. Its agents first, shared

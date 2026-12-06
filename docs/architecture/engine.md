@@ -653,7 +653,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   own: the engine's source guards (`engine/place-sites.test.ts`, `db/launch-sites.test.ts`,
   `spending/holds.test.ts`) read that folder's files, not its subfolders. `Checkpoints` (`checkpoints.ts`) keeps the checkpoint Approvals
   `createJob` asks until their transaction is known to have committed (`announceCheckpoints`), and
-  settles a person's answer to one (`settleRoot`, from `Engine.answer`). `BudgetHolds`
+  settles a person's answer to one (`settleRoot`, from `QuestionFlow.answer`). `BudgetHolds`
   (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room (`hold`),
   reserves a cloud session's model call at its gate or holds its step (`reserveCall`), and lets
   what they held go on once none holds it (`releaseBudgets`, at once after a budget's change:
@@ -669,10 +669,14 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   back, and takes the slot a chat's next turn needs (`takeChatSlot`, and `claimCloudTurn` for a
   cloud session's); it also interrupts a chat's turn through the engine's harness adapter
   (`interruptChat`), withdraws the turn interrupted (`withdrawTurn`), and completes a chat quiet
-  long enough (`settleIdleChats`). A part calls back into the engine only through the functions
-  its constructor hands it (`publish`, `stopIn`, `wake`, `advance`, `questionChanged`, `ask`,
-  `resume`, `stopSession`, `complete`, `fail`, `failNow`, `finishRun`, `endSessions`, `expire`,
-  `syncWaiting`, `runTx`, and another part's `hold`), which look the method
+  long enough (`settleIdleChats`). `QuestionFlow` (`question-flow.ts`) checks an escalation at use
+  and moves it on past an addressee who may no longer answer it (`checkEscalation`,
+  `sweepEscalations`, `moveOn`), and records a person's answer once and sends it to its session
+  (`answer`, `toSession`). A part calls back into the engine only through the functions its
+  constructor hands it (`publish`, `settled`, `stopIn`, `wake`, `advance`, `goOn`,
+  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `complete`, `fail`,
+  `failNow`, `finishRun`, `endSessions`, `expire`, `syncWaiting`, `runTx`, and another part's
+  `hold` or `settleRoot`), which look the method
   up when called, so a test's spy on it still sees the call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods

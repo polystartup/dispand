@@ -39,8 +39,9 @@ const USES: Record<string, string[]> = {
 /** Files that read a question's addressee and are no use of one, with why. */
 const NOT_USES: Record<string, string> = {
   "db/schema.ts": "the column itself",
-  "engine/engine.ts":
-    "the check itself; answering (`Engine.answer` checks in the transaction that records the answer); and the deadline sweep (`sweepEscalations`), which also re-addresses a question whose addressee was deleted, and moves a lapsed hop on through the same `moveOn`",
+  "engine/engine.ts": "writes a question's first addressee as it is asked (`asked`): never answers or notifies one",
+  "engine/question-flow.ts":
+    "the check itself; answering (`QuestionFlow.answer` checks in the transaction that records the answer); and the deadline sweep (`sweepEscalations`), which also re-addresses a question whose addressee was deleted, and moves a lapsed hop on through the same `moveOn`",
   "engine/routing.ts": "the rule the check applies",
   "engine/discovery.ts": "finds the workspaces with a question to move on (a lapsed hop, or an addressee deleted): moves nothing itself",
   "engine/interactions.ts": "the Audit row of a question as it is recorded",
