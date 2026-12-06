@@ -450,6 +450,54 @@ test("while a connection's catch-up runs, a session it hasn't decided gets no in
   hang = false;
 });
 
+test("a numbered input built for one connection goes on no other: refused as moved, nothing held for it there, and counted", async () => {
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
+  const { context, runnerId, token, url } = await pairedRunner();
+  const send = (n: number): NumberedInput => ({ type: "session.send", sessionId: "ses_1", n, text: `m${n}` });
+  const first = fakeRunner(url, token);
+  await first.opened;
+  first.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_1")).toBeNull());
+  const on = context.hub.readyConnection(runnerId)!;
+  expect(on).toMatch(/^conn_/);
+  expect(await context.hub.sendInput(runnerId, send(1), on)).toBe("written");
+  expect(await first.next()).toEqual(send(1));
+  const second = fakeRunner(url, token);
+  await second.opened;
+  await first.closed;
+  expect(context.hub.readyConnection(runnerId)).toBeNull();
+  second.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_1")).toBeNull());
+  expect(context.hub.readyConnection(runnerId)).not.toBe(on);
+  // Read for the first connection: the second never gets it, and holds nothing of it.
+  expect(await context.hub.sendInput(runnerId, send(2), on)).toBe("moved");
+  expect(context.hub.inputOnItsWay(runnerId, "ses_1", 2)).toBe(false);
+  // Built again for the second, it goes there, first.
+  const again = send(1);
+  expect(await context.hub.sendInput(runnerId, again, context.hub.readyConnection(runnerId)!)).toBe("written");
+  expect(await second.next()).toEqual(again);
+  expect(await t.metrics()).toContainEqual({ name: "dispand.runner.inputs", attributes: { "dispand.result": "moved" } });
+});
+
+test("a connection holds the sessions its hello listed and those started on it, and a frame pinned to another goes nowhere", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, sessions: [{ id: "ses_listed", received: 1 }] });
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  expect(context.hub.holds(runnerId, "ses_listed")).toBe(true);
+  expect(context.hub.holds(runnerId, "ses_other")).toBe(false);
+  // A permissions update pinned to a connection that isn't the ready one is not written.
+  const permissions = { type: "session.permissions" as const, sessionId: "ses_listed", servers: [] };
+  expect(await context.hub.send(runnerId, permissions, "conn_gone")).toBe(false);
+  expect(await context.hub.send(runnerId, permissions, context.hub.readyConnection(runnerId)!)).toMatch(/^conn_/);
+  runner.ws.terminate();
+  await vi.waitFor(() => expect(context.hub.holds(runnerId, "ses_listed")).toBe(false));
+});
+
 test("a numbered input whose write fails isn't held on the connection: the next send writes it", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const runner = fakeRunner(url, token);

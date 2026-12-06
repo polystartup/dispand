@@ -45,14 +45,18 @@ type Kind = "gated" | "holder" | "forwarded" | "local" | "row";
 
 /** `file#path` (`owner`'s path: a class's member, a top-level function or constant): its kind, and why. */
 const CLASSIFIED: Record<string, [Kind, string]> = {
-  "engine.ts#Engine.narrowSessions": [
-    "forwarded",
-    "narrowing goes out through the hub's send (the CLI adapter), which a process sharing the database wraps to reach the runner's holder, or through the cloud runner's entries",
+  "engine.ts#Engine.narrow": [
+    "gated",
+    "narrow, before the session's turn; refused, it only stores the session's permissions (a row), which the holder's next delivery sends (holderWork)",
+  ],
+  "engine.ts#Engine.narrowAgents": [
+    "local",
+    "asks which of this process's runner connections is ready (connectionFor) before a session's grants are read, sending nothing: the narrowing goes through narrow (gated)",
   ],
   "chats.ts#Chats.interruptChat": ["forwarded", "an interrupt's waiter lives with the holder: the entry runs there"],
   "engine.ts#Engine.stopSession": [
     "forwarded",
-    "a stop goes out through the hub's send (the CLI adapter), wrapped as narrowing is, or through the cloud runner's entries",
+    "a stop goes out through the hub's send (the CLI adapter), which a process sharing the database wraps to reach the runner's holder, or through the cloud runner's entries",
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
@@ -91,7 +95,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "delivery.ts#Delivery.oweAgain": ["holder", "runs in resumeHere and startAgain, in the session's write turn, past their gated callers' gates"],
   "cli-harness.ts#CliHarnessAdapter.numberStart": [
     "forwarded",
-    "the adapter's start numbers what the hub's sendInput then writes, which a process sharing the database wraps to reach the runner's holder",
+    "the adapter's start numbers what the hub's sendInput then writes, which a process sharing the database wraps to reach the runner's holder, with readyConnection (the connection it is built for)",
   ],
   "cli-harness.ts#CliHarnessAdapter.numberInput": [
     "forwarded",
@@ -127,6 +131,7 @@ const ASKED: Record<string, string[]> = {
   handOver: ["engine.ts#Engine.handOver"],
   wake: ["engine.ts#Engine.wake"],
   flush: ["question-flow.ts#QuestionFlow.answer"],
+  narrow: ["engine.ts#Engine.narrow"],
   // Once per kind per pass, before the rows.
   answer: ["delivery.ts#Delivery.inputs"],
   message: ["delivery.ts#Delivery.inputs"],

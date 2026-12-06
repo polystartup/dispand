@@ -92,6 +92,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`prompt-sites.test.ts`](packages/domain/src/engine/prompt-sites.test.ts): "every place a model session is given text is classified".
 - **A Job's token is the only way into the Job endpoint (`/mcp/job`), and it dies with the Job.**
   [`token.test.ts`](packages/domain/src/platform/token.test.ts): "a token names its Job while the Job goes on, and nothing after".
+- **A live runner session's tool grants only narrow: the server narrows every update against what the session last had.**
+  [`runner-permissions.test.ts`](packages/domain/src/engine/runner-permissions.test.ts): "an action disabled, then enabled again, while the runner is away stays denied to the live session",
+  "an action disabled, then enabled again, while the session's turn is held goes out disabled",
+  "an update read before a drop goes after the next connection's catch-up, and gives back nothing that catch-up took",
+  "a start built before a drop isn't written on the next connection: it goes again under its number, built anew",
+  "an action the owner allowed and remembered stays unasked in the session that asked, across a reconnect",
+  "a narrowing stored while a new session's start was built follows that start from a fresh read, and takes nothing the start regained".
 - **A poll is never a way around action approvals or an agent's tools.**
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**

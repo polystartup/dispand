@@ -18,7 +18,8 @@ import {
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
-import { agentConsults, agents, questions, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { agentConsults, agents, questions, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
+import { runnerServerName } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { pair } from "./pairing.ts";
 import { launchedStep, ownerContext, pendingQuestion } from "./test-support.ts";
@@ -29,11 +30,20 @@ export type Numbered = Extract<ServerToRunner, { n: number }>;
 /** What crosses a socket and the database takes longer on PostgreSQL than the default wait. */
 export const waitFor = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 15_000 });
 
+type Permissions = Extract<ServerToRunner, { type: "session.permissions" }>;
+
 /**
  * What every runner connection of one test shares: its event seqs (which keep growing), every numbered frame it got, what
- * each session took, and the subscriptions it reports signed in.
+ * each session took, every permissions update, and the subscriptions it reports signed in.
  */
-type Machine = { seq: number; seen: Numbered[]; took: Numbered[]; frames: ServerToRunner["type"][]; subscriptions?: SubscriptionStatus[] };
+type Machine = {
+  seq: number;
+  seen: Numbered[];
+  took: Numbered[];
+  frames: ServerToRunner["type"][];
+  permissions: Permissions[];
+  subscriptions?: SubscriptionStatus[];
+};
 
 /** One connection of the scripted runner. */
 export class ScriptedRunner {
@@ -77,6 +87,7 @@ export class ScriptedRunner {
       // ws hands a message, text or binary, as one Buffer.
       const msg = parseServerMessage((data as Buffer).toString());
       this.machine.frames.push(msg.type);
+      if (msg.type === "session.permissions") this.machine.permissions.push(msg);
       if (!("n" in msg)) return;
       this.machine.seen.push(msg);
       if (this.cut?.type === msg.type && this.cut.at === "before") return this.terminate();
@@ -125,12 +136,15 @@ export class ScriptedRunner {
  * A Job on a harness of a paired runner (Claude Code, or a Codex chat), its session started and taken;
  * the runner script connected. Its agent may consult another (`expert`), listed when the Job starts.
  * `personal`: the owner enrolled her subscription of that CLI on the runner, which has no workspace key, and the Job runs on it.
+ * With `tool`, its agent has a runner tool (`tool_mail`, served as `server`): the actions `run` lets run unasked, and
+ * those `ask` asks about.
  */
 export async function startedJob({
   kind = "claude-code",
   chat = false,
   personal = false,
-}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean } = {}) {
+  tool,
+}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean; tool?: { run: string[]; ask?: string[] } } = {}) {
   const context = await ownerContext();
   const server = createServer((_req, res) => res.end("ok"));
   server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => context.hub));
@@ -145,6 +159,7 @@ export async function startedJob({
     seen: [],
     took: [],
     frames: [],
+    permissions: [],
     ...(personal ? { subscriptions: [{ harness: kind, identity, signInNeeded: false }] } : {}),
   };
   let runner = new ScriptedRunner(url, token, machine, []);
@@ -154,7 +169,28 @@ export async function startedJob({
     await context.db
       .insert(subscriptionEnrollments)
       .values({ id: "enr_1", workspaceId: context.workspaceId, runnerId, userId: context.ownerId, harness: kind, identity });
-  const agent = await call(router.agents.create, { name: "Agent", harnessId: harness.id, systemPrompt: "" }, { context });
+  if (tool) {
+    const actions = [...tool.run, ...(tool.ask ?? [])].map((name) => ({ name, description: "", inputSchema: {} }));
+    // Listed already: the runner's catch-up asks it for nothing.
+    await context.db.insert(tools).values({
+      id: "tool_mail",
+      ownerId: context.ownerId,
+      workspaceId: context.workspaceId,
+      name: "Mail",
+      kind: "runner",
+      runnerId,
+      runnerTool: "mail",
+      actions,
+      refreshedAt: new Date(),
+    });
+  }
+  const agent = await call(
+    router.agents.create,
+    { name: "Agent", harnessId: harness.id, systemPrompt: "", ...(tool ? { toolIds: ["tool_mail"] } : {}) },
+    { context },
+  );
+  for (const action of tool?.run ?? [])
+    await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_mail", action, permission: "run" }, { context });
   const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "" }, { context });
   await context.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, agent.id));
   await context.db.insert(agentConsults).values({ agentId: agent.id, consultedId: expert.id });
@@ -223,5 +259,22 @@ export async function startedJob({
   };
   /** The consult right is taken back. */
   const revoke = () => context.db.delete(agentConsults).where(eq(agentConsults.agentId, agent.id));
-  return { context, machine, runId, runnerId, sessionId, stepId: step.id, row, reconnect, allow, question, consulted, revoke, runner: () => runner };
+  return {
+    context,
+    machine,
+    runId,
+    runnerId,
+    agentId: agent.id,
+    triggerId: trigger.id,
+    server: runnerServerName({ id: "tool_mail", runnerId, tool: "mail" }),
+    sessionId,
+    stepId: step.id,
+    row,
+    reconnect,
+    allow,
+    question,
+    consulted,
+    revoke,
+    runner: () => runner,
+  };
 }

@@ -89,6 +89,7 @@ export const RUN_ROWS = [
       "pendingAction",
       "placement",
       "nativePlugins",
+      "narrowed",
       "inputTokens",
       "outputTokens",
       "cacheReadTokens",

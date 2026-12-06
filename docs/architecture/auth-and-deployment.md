@@ -131,10 +131,13 @@
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):
   a start or a resume (`launch`, `resume`), a slot's hand-over or wake, an answer or a chat
-  message (`flush`, `answer`, `message`), each step of a runner's `reconcile`, a Tool step's call
-  (`tool`, before its claim) and recovery's failing of a Tool step left running (`failTool`). A
-  refusal writes nothing, not even a hold: what the work would have sent stays owed in its rows,
-  for the place's holder to send. Refusals are counted by `dispand.engine.gate_refusals` (by
+  message (`flush`, `answer`, `message`), a narrowing of its session's permissions (`narrow`),
+  each step of a runner's `reconcile`, a Tool step's call (`tool`, before its claim) and
+  recovery's failing of a Tool step left running (`failTool`). A refusal writes nothing, not even
+  a hold: what the work would have sent stays owed in its rows, for the place's holder to send. A
+  refused narrowing alone writes: it stores the session's permissions (`step_runs.narrowed`), and
+  the holder sends them at its next `Engine.deliver` of the step; until then the live session
+  keeps what it had. Refusals are counted by `dispand.engine.gate_refusals` (by
   work). Without a gate (the default) nothing is asked and no path awaits anything more.
   `engine/place-sites.test.ts` lists every call to the adapter, the cloud runner and Tool steps,
   and every write of a session's delivery state, and fails on one that isn't classified as gated,

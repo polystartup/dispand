@@ -375,7 +375,12 @@
   refused by current tool calls and workflow steps; polls skip them with a reason. Disabling
   narrows live runner sessions, including tools inherited through skills. Re-enabling restores
   saved per-agent Run/Ask/Off settings; a running native session only narrows, so it needs a new
-  session to regain an action. New discovery actions remain enabled and Ask for existing agents.
+  session to regain an action. The server narrows the same way: each update is narrowed against
+  what the session last had (`step_runs.narrowed`), so an update read before a change was undone,
+  or a reconnect's after a disable and a re-enable it both missed, gives nothing back. Only a new
+  session resets that (a start under a new number, or a new session id) to what its start
+  carries; anything stored while that start was built is narrowed again, from a fresh read, right
+  after it. A remembered allow joins it for the session that asked. New discovery actions remain enabled and Ask for existing agents.
   Disabled names survive temporary discovery omissions. Catalog entries may supply initial
   disabled names. Availability changes invalidate previously frozen setup grants through the
   tool's permission revision, so an old approval cannot override the new availability.
@@ -460,8 +465,9 @@
   temporarily omits them, even when another permission changes. Unrelated agent updates preserve both
   lists, and an explicit unasked list that would restore an Off action is refused. Enabling an
   action selects Ask; changing it to Run is a separate grant. Runner denials are sent to live
-  Job and workflow sessions, including after reconnect; re-enabling applies in a new CLI
-  session because a running one only narrows its permissions.
+  Job and workflow sessions (a step of an ended run whose turn goes on included), including after
+  reconnect; re-enabling applies in a new CLI session because a running one only narrows its
+  permissions, and so does what the server stored for it.
 - **The runner is told which of the Job's tools run unasked, and that only spares prompts.**
   A Job's session start may carry `unasked`: names of the tools endpoint's tools (at most 500,
   each at most 48 characters of `a-z0-9_-` with no `__`). The runner makes the CLI's tool names

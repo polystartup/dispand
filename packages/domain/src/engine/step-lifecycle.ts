@@ -44,6 +44,8 @@ const NEW_SESSION = {
   carryFrom: null,
   // A new session's workers start for what it owes, never against what a former one's left owed.
   workerStartedFor: null,
+  // So do its permissions: its start sets them again.
+  narrowed: null,
   working: false,
   queuedAt: null,
   queueClass: null,

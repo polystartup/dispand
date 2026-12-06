@@ -15,6 +15,7 @@ import {
   type Renumber,
   type StartParams,
 } from "./harness.ts";
+import type { Tooling } from "./tooling.ts";
 
 /** Hands each session to its harness's adapter: cloud sessions to the in-process runner, CLI ones to the hub. */
 export class RoutingAdapter implements HarnessAdapter {
@@ -29,8 +30,12 @@ export class RoutingAdapter implements HarnessAdapter {
     return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant, renumber);
   }
 
-  async narrowPermissions(sessionId: string, db: Db = this.db): Promise<boolean> {
-    return (await this.adapterOf(sessionId)).narrowPermissions?.(sessionId, db) ?? true;
+  async narrowPermissions(sessionId: string, db: Db = this.db, read?: Tooling, send?: boolean, on?: string | null): Promise<boolean> {
+    return (await this.adapterOf(sessionId)).narrowPermissions?.(sessionId, db, read, send, on) ?? true;
+  }
+
+  async connectionFor(sessionId: string): Promise<string | null> {
+    return (await this.adapterOf(sessionId)).connectionFor?.(sessionId) ?? null;
   }
 
   async send(sessionId: string, text: string, files?: MessageFile[], input?: InputRow): Promise<boolean> {
@@ -73,7 +78,9 @@ export class RoutingAdapter implements HarnessAdapter {
     return (await this.adapterOf(sessionId)).interrupt?.(sessionId, turnId) ?? "failed";
   }
 
-  private async adapterOf(sessionId: string): Promise<Pick<HarnessAdapter, "send" | "steer" | "answer" | "narrowPermissions" | "interrupt" | "onItsWay">> {
+  private async adapterOf(
+    sessionId: string,
+  ): Promise<Pick<HarnessAdapter, "send" | "steer" | "answer" | "narrowPermissions" | "connectionFor" | "interrupt" | "onItsWay">> {
     const [row] = await this.db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
     return row?.runnerId === CLOUD_SOURCE ? this.cloud : this.cli;
   }

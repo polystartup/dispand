@@ -1,6 +1,6 @@
 {
-  "id": "523660ce-78c9-423f-aecf-96a13b21fe74",
-  "prevId": "046918fd-e6d7-40eb-9b59-4c1b8df61503",
+  "id": "2cbff075-a914-4c18-96ea-5452bee134d7",
+  "prevId": "bd30e478-120c-4de4-bbfb-421797d3a7e4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7958,6 +7958,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "worker_started_for": {
+          "name": "worker_started_for",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "queued_at": {
           "name": "queued_at",
           "type": "timestamp with time zone",
@@ -7984,6 +7990,12 @@
         },
         "native_plugins": {
           "name": "native_plugins",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "narrowed": {
+          "name": "narrowed",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

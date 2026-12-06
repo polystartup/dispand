@@ -7,10 +7,11 @@ const counts = meter("engine");
 /**
  * What the engine is about to do on a step's place: start or resume its session (`launch`,
  * `resume`), do what a slot was handed for (`handOver`), take a slot for held work (`wake`), send
- * its answers and chat messages (`flush`, `answer`, `message`), decide on it as its runner reports
- * (`reconcile`), call its Tool step's tool (`tool`), or fail a Tool step left running (`failTool`).
+ * its answers and chat messages (`flush`, `answer`, `message`), narrow its session's permissions
+ * (`narrow`), decide on it as its runner reports (`reconcile`), call its Tool step's tool (`tool`),
+ * or fail a Tool step left running (`failTool`).
  */
-export type PlaceWork = "launch" | "resume" | "handOver" | "wake" | "flush" | "answer" | "message" | "reconcile" | "tool" | "failTool";
+export type PlaceWork = "launch" | "resume" | "handOver" | "wake" | "flush" | "answer" | "message" | "narrow" | "reconcile" | "tool" | "failTool";
 
 /**
  * What a process is about to do on a cloud session (`CloudRunner`): one of its entries, or its
@@ -25,7 +26,8 @@ export type Place = { stepId: string; sessionId: string | null };
  * Asked before the engine works on a step's place: the runner connection its session is on, its
  * cloud session, its Tool step's call. A process that embeds Dispand beside others sharing its
  * database admits the work where it holds the place and refuses it elsewhere. A refusal writes
- * nothing: what the work would have sent stays owed in its rows, for the place's holder to send.
+ * nothing: what the work would have sent stays owed in its rows, for the place's holder to send
+ * (a refused narrowing stores the session's permissions, which the holder sends at its next delivery).
  * Without a gate the engine asks nothing, so every place is its own and each path runs as it
  * would with no gate at all.
  */

@@ -7,6 +7,7 @@ import {
   type HoldReason,
   type ServerToRunner,
   type SessionStart,
+  type SessionToolPermissions,
 } from "@dispand/runner-protocol";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DataEvents } from "../data/events.ts";
@@ -15,13 +16,14 @@ import type { Db } from "../db/client.ts";
 import { agents, messages, plugins, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { usedOnRunner } from "../skills/runner-access.ts";
-import { MAX_SESSION_SKILLS, runnerServers, sessionTooling } from "./tooling.ts";
+import { MAX_SESSION_SKILLS, runnerServers, sessionTooling, type Tooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
 import { ACTIVE_STEP } from "./step-status.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
 import { logError } from "../log.ts";
+import { meter } from "../telemetry/index.ts";
 import type { NumberedInput, RunnerHub } from "../runners/hub.ts";
 import { Engine } from "./engine.ts";
 import { attributed, chatFiles } from "./answers.ts";
@@ -37,6 +39,37 @@ import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
 import type { Gate } from "../spending/reservations.ts";
+
+/** A runner session's tool permissions, by outcome (`narrowPermissions`). */
+const narrowings = meter("engine").counter("dispand.sessions.narrowed", { description: "Runner sessions' permissions narrowed, by outcome" });
+
+type Granted = SessionToolPermissions[];
+
+/** The tool permissions a start's servers give its runner session, as an update names them. */
+const granted = (servers: SessionStart["mcpServers"]): Granted =>
+  servers.flatMap((ref) =>
+    ref.type !== "http" ? [{ name: ref.name, unasked: ref.unasked ?? [], ...(ref.denied?.length ? { denied: ref.denied } : {}) }] : [],
+  );
+
+/**
+ * `current` narrowed against what the runner session last had (`stored`), as the runner narrows: unasked where both
+ * let the action run, denied where either denies it, and only a server both have. A session never regains what an
+ * update took from it, even when the update never reached it. Nothing stored: `current`.
+ */
+export function narrowServers(current: Granted, stored: Granted | null): Granted {
+  if (!stored) return current;
+  return current.flatMap((server) => {
+    const had = stored.find((s) => s.name === server.name);
+    if (!had) return [];
+    const denied = [...new Set([...(server.denied ?? []), ...(had.denied ?? [])])];
+    // More denials than an update may name: the server goes, denied whole, rather than the runner refusing the update.
+    if (denied.length > MAX_DENIED) return [];
+    return [{ name: server.name, unasked: server.unasked.filter((a) => had.unasked.includes(a)), ...(denied.length ? { denied } : {}) }];
+  });
+}
+
+/** The most denied actions a permissions update names for one server (`SessionToolPermissions`). */
+const MAX_DENIED = 500;
 
 /** The frame a start message fits in, and what is left spare in it. */
 const MAX_FRAME_BYTES = 1024 * 1024;
@@ -79,8 +112,9 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     runnerId: string,
     db: Db = this.db,
     kind?: string,
+    read?: Tooling,
   ): Promise<Pick<SessionStart, "skills" | "mcpServers" | "nativePlugins"> & { unasked: string[] }> {
-    const tooling = await sessionTooling(db, sessionId);
+    const tooling = read ?? (await sessionTooling(db, sessionId));
     kind ??= (await db.select({ harness: stepRuns.harness }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]?.harness?.kind;
     // Only the packages this runner is served (`usedOnRunner`): one it would be refused, as when
     // the agent moved to a harness elsewhere since the Job was created, would fail the start.
@@ -123,19 +157,30 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
    * that was never received (none goes again under its number: a resume carries it, or it is owed
    * again), then `renumber` records what the start carries. Null when the step has no such session,
    * when a start that isn't renumbered was received, or when the session's start is no longer the one
-   * `renumber` expects (another resume numbered it since: a resume is numbered once).
+   * `renumber` expects (another resume numbered it since: a resume is numbered once). A new number is a new runner
+   * session: its permissions (`narrowed`) become `granted`'s, given what was stored. `fresh`: given a new number.
    */
-  private numberStart(sessionId: string, renumber?: Renumber): Promise<number | null> {
+  private numberStart(
+    sessionId: string,
+    renumber: Renumber | undefined,
+    granted: (stored: Granted | null) => Granted,
+  ): Promise<{ n: number; fresh: boolean } | null> {
     return this.db.transaction(async (tx) => {
       const [step] = await tx
-        .select({ id: stepRuns.id, numbered: stepRuns.inputsNumbered, start: stepRuns.startInput, received: stepRuns.startDeliveredAt })
+        .select({
+          id: stepRuns.id,
+          numbered: stepRuns.inputsNumbered,
+          start: stepRuns.startInput,
+          received: stepRuns.startDeliveredAt,
+          narrowed: stepRuns.narrowed,
+        })
         .from(stepRuns)
         // Only while its step runs: a start decided before a stop never goes after it.
         .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
         .for("update");
       if (!step) return null;
       // Received since its sender read it (a retry of it): nothing goes again.
-      if (!renumber && step.start !== null) return step.received ? null : step.start;
+      if (!renumber && step.start !== null) return step.received ? null : { n: step.start, fresh: false };
       if (renumber && step.start !== renumber.expect) return null;
       const n = step.numbered + 1;
       const numbered = <T extends typeof messages | typeof questions>(table: T) =>
@@ -148,9 +193,12 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         .update(questions)
         .set({ input: null, carriedIn: null })
         .where(and(eq(questions.sessionId, sessionId), numbered(questions)));
-      await tx.update(stepRuns).set({ inputsNumbered: n, startInput: n, startDeliveredAt: null, carryFrom: null }).where(eq(stepRuns.id, step.id));
+      await tx
+        .update(stepRuns)
+        .set({ inputsNumbered: n, startInput: n, startDeliveredAt: null, carryFrom: null, narrowed: granted(step.narrowed) })
+        .where(eq(stepRuns.id, step.id));
       await renumber?.carried(tx, n);
-      return n;
+      return { n, fresh: true };
     });
   }
 
@@ -224,7 +272,16 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
 
   /** In its session's turn (`Delivery.inTurn`): after the inputs written before it, before those written after. */
   async start(harness: CliHarness, params: StartParams, grant?: Grant, renumber?: Renumber): Promise<boolean | null> {
+    // Built for the runner's ready connection, before anything it carries is read: it goes on no later one (a
+    // drop meanwhile leaves it to that one's catch-up, which builds it again under its number).
+    const on = this.hub.readyConnection(harness.runnerId);
+    if (on === null) return false;
     const { runKey, jobMemory, ...start } = params;
+    // The session's permissions as stored before its grants are read (`carried`, below).
+    const [{ narrowed: before } = { narrowed: null }] = await this.db
+      .select({ narrowed: stepRuns.narrowed })
+      .from(stepRuns)
+      .where(eq(stepRuns.sessionId, params.sessionId));
     const jobToken = await this.jobToken(params.sessionId);
     const [stored] = jobToken
       ? await this.db
@@ -270,10 +327,19 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     }
     // Numbered once built, right before it goes (none while its runner is away): a start that failed before has no number.
     if (!this.hub.isOnline(harness.runnerId)) return false;
-    const n = await this.numberStart(params.sessionId, renumber);
-    if (n === null) return null;
-    msg.n = n;
-    const written = await this.hub.sendInput(harness.runnerId, msg);
+    // The runner session this start makes has what it carries. Anything stored since the start read them (`before`: a
+    // remembered allow, another process's narrowing) was computed against the session's earlier permissions, so a
+    // narrowing from a fresh read follows the start.
+    const servers = granted(tooling.mcpServers);
+    let raced = false;
+    const carried = (now: Granted | null) => ((raced ||= JSON.stringify(now) !== JSON.stringify(before)), servers);
+    const numbered = await this.numberStart(params.sessionId, renumber, carried);
+    if (numbered === null) return null;
+    msg.n = numbered.n;
+    const written = await this.hub.sendInput(harness.runnerId, msg, on);
+    // Under the number it had, the runner's session is this build once written now; one it carries is the earlier build's.
+    if (written === "written" && !numbered.fresh) await this.store(params.sessionId, carried);
+    if (written === "written" && raced) await this.narrowPermissions(params.sessionId);
     const sent = written === "written" || written === "carried";
     // Only a start the runner got: a failed one leaves the last delivered list.
     if (sent)
@@ -285,15 +351,51 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     return sent;
   }
 
-  async narrowPermissions(sessionId: string, db: Db = this.db): Promise<boolean> {
-    const runnerId = await this.runnerOf(sessionId);
-    const { mcpServers } = await this.tooling(sessionId, runnerId, db);
-    return this.deliver(runnerId, {
-      type: "session.permissions",
-      sessionId,
-      servers: mcpServers.flatMap((ref) =>
-        ref.type !== "http" ? [{ name: ref.name, unasked: ref.unasked ?? [], ...(ref.denied?.length ? { denied: ref.denied } : {}) }] : [],
-      ),
+  /**
+   * Narrows a live session's tool permissions: its grants (`read`, else read now) narrowed against what its runner
+   * session last had (`narrowServers`), stored whether or not they go, then sent unless `send` is false. Never
+   * wider than what was stored: a stale read, or a change undone while the runner was away, gives nothing back.
+   */
+  async narrowPermissions(sessionId: string, db: Db = this.db, read?: Tooling, send = true, given?: string | null): Promise<boolean> {
+    // Gone since it was listed (another session in its step's place, its Job deleted, its runner revoked): nothing to narrow.
+    const runnerId = await this.placed(sessionId);
+    // Read for the connection ready when its grants were read (`given`, asked before a `read` made earlier), it goes on no
+    // other: the next one's catch-up narrows from its own read, and the runner takes the first update there as current.
+    const on = given !== undefined ? given : runnerId === null ? null : this.hub.readyConnection(runnerId);
+    const current = runnerId === null ? null : granted((await this.tooling(sessionId, runnerId, db, undefined, read)).mcpServers);
+    let before: Granted | null = null;
+    const servers = current && (await this.store(sessionId, (stored) => ((before = stored), narrowServers(current, stored))));
+    const result = !servers
+      ? "gone"
+      : !send
+        ? "stored"
+        : on !== null && (await this.hub.send(runnerId!, { type: "session.permissions", sessionId, servers }, on))
+          ? "sent"
+          : "offline";
+    narrowings.add(1, { "dispand.result": result });
+    // Read for a connection that dropped (or while none was ready), it narrowed what is stored past what the new one's
+    // catch-up may have confirmed: a fresh read goes there, never wider than what is stored, so the denial it stored isn't
+    // left unsent. Only to a session that connection holds: one it doesn't hold has no grants there to correct, and an
+    // update would make its runner answer "not running", resuming it unasked.
+    const ready = runnerId === null ? null : this.hub.readyConnection(runnerId);
+    const moved = given !== undefined && ready !== null && ready !== given && this.hub.holds(runnerId!, sessionId);
+    if (result === "offline" && moved && JSON.stringify(before) !== JSON.stringify(servers)) return this.narrowPermissions(sessionId, db);
+    return result === "sent";
+  }
+
+  async connectionFor(sessionId: string): Promise<string | null> {
+    const runnerId = await this.placed(sessionId);
+    return runnerId === null ? null : this.hub.readyConnection(runnerId);
+  }
+
+  /** Stores the session's permissions as `next` makes them from what is stored, its step locked: what is stored then, or null when it has none. */
+  private store(sessionId: string, next: (stored: Granted | null) => Granted): Promise<Granted | null> {
+    return this.db.transaction(async (tx) => {
+      const [step] = await tx.select({ id: stepRuns.id, narrowed: stepRuns.narrowed }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
+      if (!step) return null;
+      const narrowed = next(step.narrowed);
+      await tx.update(stepRuns).set({ narrowed }).where(eq(stepRuns.id, step.id));
+      return narrowed;
     });
   }
 
@@ -355,13 +457,19 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
   }
 
   private async runnerOf(sessionId: string): Promise<string> {
+    const runnerId = await this.placed(sessionId);
+    if (!runnerId) throw new Error("unknown session");
+    return runnerId;
+  }
+
+  /** The runner the session's step is on, null when no step has the session on a runner it may use. */
+  private async placed(sessionId: string): Promise<string | null> {
     const [row] = await this.db
       .select({ runnerId: stepRuns.runnerId })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .where(and(eq(stepRuns.sessionId, sessionId), runnerForRun(this.db, stepRuns.runnerId)));
-    if (!row?.runnerId) throw new Error("unknown session");
-    return row.runnerId;
+    return row?.runnerId ?? null;
   }
 }
 

@@ -3,7 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, GRANT_ENDED, type HarnessEvent, type QuestionPayload } from "@dispand/runner-protocol";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -55,7 +55,7 @@ import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } fro
 import type { HeldSession } from "../runners/hub.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
-import { sessionTooling } from "./tooling.ts";
+import { sessionTooling, type Tooling } from "./tooling.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal } from "../platform/proposals.ts";
@@ -378,23 +378,52 @@ export class Engine {
 
   /** Revoke grants in every live session of this agent, including workflow steps. */
   async narrowSessions(agentId: string, db: Db = this.db, runId?: string): Promise<void> {
-    const sessions = await db
-      .select({ sessionId: stepRuns.sessionId })
-      .from(stepRuns)
-      .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(
-        and(inArray(runs.status, ACTIVE_RUN), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), runId ? eq(runs.id, runId) : undefined),
-      );
-    for (const { sessionId } of sessions) {
-      if ((await sessionTooling(db, sessionId!)).agentId === agentId) await this.adapter.narrowPermissions?.(sessionId!, db);
-    }
-    spanEvent("session.permissions.narrowed", { "agent.id": agentId });
+    await this.narrowAgents([agentId], db, runId);
   }
 
   /** Workspace changes revoke grants for explicit and conversation-only tool holders alike. */
   async narrowWorkspaceSessions(workspaceId: string, db: Db = this.db): Promise<void> {
     const held = await db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
-    for (const agent of held) await this.narrowSessions(agent.id, db);
+    await this.narrowAgents(
+      held.map((a) => a.id),
+      db,
+    );
+  }
+
+  /**
+   * Narrows every live runner session of these agents (of run `runId` only, if given), a step of an ended run whose
+   * turn goes on included (`closeEnded`). Each session's grants are read first, as the change left them, before any
+   * turn is waited for: a change undone while one waits never reaches what goes. A cloud session reads its tools at
+   * each call: it has nothing to narrow.
+   */
+  private async narrowAgents(agentIds: string[], db: Db, runId?: string): Promise<void> {
+    const steps = await db
+      .select({ id: stepRuns.id, sessionId: stepRuns.sessionId })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(
+        and(inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), ne(stepRuns.runnerId, CLOUD_SOURCE), runId ? eq(runs.id, runId) : undefined),
+      );
+    const read: [{ id: string; sessionId: string }, Tooling, string | null][] = [];
+    for (const step of steps) {
+      // The connection first: one that drops before the grants are read takes no update of them (`narrowPermissions`).
+      const on = (await this.adapter.connectionFor?.(step.sessionId!)) ?? null;
+      const tooling = await sessionTooling(db, step.sessionId!);
+      if (tooling.agentId && agentIds.includes(tooling.agentId)) read.push([{ id: step.id, sessionId: step.sessionId! }, tooling, on]);
+    }
+    // One session's failure leaves the others narrowed all the same.
+    for (const [step, tooling, on] of read)
+      await this.narrow(step, tooling, db, on).catch((err: unknown) => logError("session narrowing failed", err, { ref: step.sessionId }));
+    for (const agentId of agentIds) spanEvent("session.permissions.narrowed", { "agent.id": agentId });
+  }
+
+  /**
+   * Narrows one session to `read`, its grants read before: written in its write turn, after a start under way, which
+   * it then narrows. Where the gate refuses, it is only stored, and its place's holder sends it (`holderWork`).
+   */
+  private async narrow(step: { id: string; sessionId: string }, read: Tooling, db: Db, on: string | null): Promise<void> {
+    if (this.gate && !(await this.admits("narrow", step))) return void (await this.adapter.narrowPermissions?.(step.sessionId, db, read, false, on));
+    await this.delivery.inTurn(step.sessionId, async () => this.adapter.narrowPermissions?.(step.sessionId, db, read, true, on));
   }
 
   /** The sessions on `runnerId` whose start it never got, their harness moved since: opened again there; returns their runs (`SessionResumes.followMoved`). */
@@ -1230,8 +1259,11 @@ export class Engine {
       if (step.status !== "succeeded") this.stopSessionsOf(step);
       return false;
     }
-    // A started session's permissions first, as a reconcile narrows every live one: whatever it does next, it does under them.
-    if (step.sessionId && step.startDeliveredAt && ACTIVE_STEP.includes(step.status)) await this.adapter.narrowPermissions?.(step.sessionId);
+    // A started session's permissions first, as a reconcile narrows every live one: whatever it does next, it does under
+    // them. From its start's number on (the start may be on its way), and in its turn, after a start under way.
+    const sessionId = step.sessionId;
+    if (sessionId && step.runnerId !== CLOUD_SOURCE && (step.startInput !== null || step.startDeliveredAt) && ACTIVE_STEP.includes(step.status))
+      await this.delivery.inTurn(sessionId, async () => this.adapter.narrowPermissions?.(sessionId));
     // A session replacing another: the old one is told to end, or, once it has, the new one starts.
     if (step.resumeAfterSession) {
       await this.resumes.resume(step);

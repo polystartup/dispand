@@ -124,6 +124,24 @@ test("a refused launch decides nothing and issues no grant", async () => {
   expect(adapter.starts.map((s) => s.start.sessionId)).toEqual([owed.sessionId]);
 });
 
+test("a refused narrowing only stores its session's permissions, which the holder's next delivery sends", async () => {
+  const { context, workflow, adapter, gate, engine, step } = await setup(button);
+  const narrowed: [string, boolean | undefined][] = [];
+  adapter.narrowPermissions = async (sessionId, _db, _read, send) => (narrowed.push([sessionId, send]), send !== false);
+  const runId = await engine.startRun(workflow.id);
+  await engine.idle();
+  const live = await step(runId);
+  gate.refuses.add("narrow");
+  await engine.narrowWorkspaceSessions(context.workspaceId);
+  expect(gate.asked).toContainEqual(["narrow", { stepId: live.id, sessionId: live.sessionId }]);
+  expect(narrowed).toEqual([[live.sessionId, false]]);
+  await engine.deliver(live.id);
+  expect(narrowed).toEqual([
+    [live.sessionId, false],
+    [live.sessionId, undefined],
+  ]);
+});
+
 test("a refused hand-over leaves pending_action set", async () => {
   const { workflow, adapter, gate, engine, step } = await setup(button, 1);
   const first = await engine.startRun(workflow.id);
