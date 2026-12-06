@@ -321,6 +321,28 @@ describe("escalation uses", () => {
     expect(await s.row(later)).toMatchObject({ status: "answered" });
   });
 
+  test("a closed escalation stays with no addressee who may no longer be asked: they don't list it among their answered items", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    const id = await s.escalation(s.context.ownerId, { hop: 2, reason: "noFit", tried: [s.context.ownerId] });
+    await s.setAgent({ escalateMode: "disabled" });
+    expect((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => q.id)).not.toContain(id);
+    expect(await s.row(id)).toMatchObject({ status: "answered", addresseeId: null });
+  });
+
+  test("a closed escalation stays with an addressee who may still be asked: their last hop lapsed, and they list it", async () => {
+    const s = await setup();
+    // Hop 3 is the organization's owner, who still is; asked already, so no hop is left once it lapses.
+    const id = await s.escalation(s.context.ownerId, { hop: 3, reason: "orgOwner", tried: [s.context.ownerId] });
+    await s.context.db
+      .update(questions)
+      .set({ answerBy: new Date(Date.now() - 1000) })
+      .where(eq(questions.id, id));
+    await s.context.engine.sweepEscalations(new Date());
+    expect(await s.row(id)).toMatchObject({ status: "answered", addresseeId: s.context.ownerId });
+    expect((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => q.id)).toContain(id);
+  });
+
   test("a hop with nobody left settles the question answered by nobody's text", async () => {
     const s = await setup();
     // Hop 3, and the owner removed from being it: no hop is left.
