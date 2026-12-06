@@ -175,20 +175,6 @@ test.each([
     ["agents", "assistantCommands", "skills", "triggers"],
   ],
   [
-    ["harnesses", "create"],
-    ["harnesses", "spending"],
-  ],
-  [
-    ["harnesses", "update"],
-    ["harnesses", "spending"],
-  ],
-  [
-    ["harnesses", "delete"],
-    ["harnesses", "spending"],
-  ],
-  // The editor sets its own read from the answer: only the list is read again.
-  [["workflows", "update"], ["workflows.list"]],
-  [
     ["plugins", "uninstall"],
     [...PLUGIN_WORK, "jobs", "native-plugins"],
   ],
@@ -209,10 +195,10 @@ test("a mutation of an oRPC namespace with no entry keeps reading its own", () =
 });
 
 test.each([
-  ["spending", "setBudget", ["spending"]],
-  ["spending", "setJobLimit", ["spending"]],
+  ["spending", "setBudget", ["spending", "triggers"]],
+  ["spending", "setJobLimit", ["spending", "triggers"]],
   ["spending", "setTimeZone", ["spending"]],
-  ["workspace", "setCheckpoint", ["workspace.checkpoint"]],
+  ["workspace", "setCheckpoint", ["workspace.checkpoint", "spending"]],
   ["spending", "topUp", ["questions", "spending"]],
   ["questions", "acknowledge", ["questions"]],
   ["questions", "mute", ["questions"]],

@@ -385,7 +385,7 @@ test("model search groups provider choices, saves the chosen harness and support
       .getAttribute("aria-pressed"),
   ).toBe("true");
   await user.click(screen.getByRole("button", { name: "Save settings" }));
-  await waitFor(() => expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "h1", model: "fast" })));
+  await waitFor(() => expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "h1", model: "fast" }), expect.anything()));
   await user.click(screen.getByRole("button", { name: /Stem settings/ }));
   await screen.findByRole("dialog");
   await user.keyboard("{Escape}");

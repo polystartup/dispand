@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useChatSelection } from "../../lib/chat-sessions.tsx";
 import { useTranslation } from "react-i18next";
-import { orpc } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { ChatPanel } from "./ChatPanel.tsx";
 import { WidgetHeader } from "./WidgetHeader.tsx";
@@ -24,8 +24,10 @@ export function TriggerWidget({ widget, editing }: Props) {
   const runId = buttonRun ?? (chosen === undefined ? (jobs.data?.[0]?.id ?? null) : chosen);
   // A Job keeps the placement it started with: a chat stays a chat after the trigger became a button.
   const jobDef = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: !!runId, staleTime: Infinity });
+  const start = () => api.jobs.start({ triggerId: widget.triggerId, timezone: localTimezone() });
+  // The chat sends its first message once its Job exists, so only the button waits for the lists to be read again.
   const startJob = useMutation(orpc.jobs.start.mutationOptions());
-  const start = () => startJob.mutateAsync({ triggerId: widget.triggerId, timezone: localTimezone() });
+  const startFromButton = () => startJob.mutateAsync({ triggerId: widget.triggerId, timezone: localTimezone() });
   const config = trigger.data?.config;
   const placement = runId ? (jobDef.data ? (jobDef.data.trigger.field.type === "chat" ? "chat" : "button") : jobDef.error ? undefined : null) : undefined;
   const shown = placement === undefined ? (config?.kind === "manual" ? config.placement : null) : placement;
@@ -62,7 +64,7 @@ export function TriggerWidget({ widget, editing }: Props) {
           onNewConversation={trigger.data.enabled ? () => setChosen(null) : undefined}
         />
       ) : (
-        <StartButton label={trigger.data.name} runId={runId} start={start} onRunStarted={setButtonRun} disabled={!trigger.data.enabled} />
+        <StartButton label={trigger.data.name} runId={runId} start={startFromButton} onRunStarted={setButtonRun} disabled={!trigger.data.enabled} />
       )}
     </section>
   );

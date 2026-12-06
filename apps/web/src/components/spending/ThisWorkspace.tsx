@@ -4,7 +4,7 @@ import { type ComponentProps, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { orpc } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { FormField } from "../settings/parts.tsx";
 import { Choice } from "./Choice.tsx";
@@ -174,21 +174,20 @@ function LimitsForm({
   // Lowered to what was spent this month or below: said before it is saved, as its work pauses at once (reached is spent ≥ limit).
   const lowered = newBudget !== null && newBudget * 10_000 <= spending.month.spentMicros && newBudget < (spending.budget?.cents ?? Infinity);
 
-  const writeBudget = useMutation(orpc.spending.setBudget.mutationOptions());
-  const writeJobLimit = useMutation(orpc.spending.setJobLimit.mutationOptions());
-  const writeZone = useMutation(orpc.spending.setTimeZone.mutationOptions());
-  const writeCheckpoint = useMutation(orpc.workspace.setCheckpoint.mutationOptions());
   const save = useMutation({
+    // Keyed as its widest write, which reads the spending and the checkpoint again once all of them have settled: a read between
+    // two would remount the form (its saved values are its key) and drop the outcome of the others.
+    mutationKey: orpc.workspace.setCheckpoint.mutationKey(),
     // Sent together, in one tick: each call names the workspace the tab is in as it is saved
     // (`lib/api.ts` reads it per call), never one the tab switched to while an earlier call ran.
     // Each settles before the form reads them again, a refused one too.
     mutationFn: async () => {
       const results = await Promise.allSettled([
-        changed.budget && writeBudget.mutateAsync({ scope: "workspace", cents: newBudget }),
-        changed.jobLimit && writeJobLimit.mutateAsync({ scope: "workspace", cents: cents.jobLimit! }),
-        changed.stem && writeBudget.mutateAsync({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
-        changed.zone && writeZone.mutateAsync({ timeZone: zone.trim() }),
-        changed.checkpoint && writeCheckpoint.mutateAsync({ checkpoint: n }),
+        changed.budget && api.spending.setBudget({ scope: "workspace", cents: newBudget }),
+        changed.jobLimit && api.spending.setJobLimit({ scope: "workspace", cents: cents.jobLimit! }),
+        changed.stem && api.spending.setBudget({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
+        changed.zone && api.spending.setTimeZone({ timeZone: zone.trim() }),
+        changed.checkpoint && api.workspace.setCheckpoint({ checkpoint: n }),
       ]);
       const refused = results.find((r) => r.status === "rejected");
       if (refused) throw refused.reason;

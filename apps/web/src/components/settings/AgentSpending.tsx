@@ -206,20 +206,21 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
   const [limit, setLimit] = useState(text(jobLimit?.cents ?? jobLimit?.agentCents ?? jobLimit?.workspaceCents ?? 500));
   const cents = { budget: parseCents(budget), limit: parseCents(limit) };
   const valid = (period === "none" || cents.budget !== null) && (!own || (cents.limit !== null && cents.limit > 0));
-  const setBudgetNow = useMutation(orpc.spending.setBudget.mutationOptions());
-  const setJobLimitNow = useMutation(orpc.spending.setJobLimit.mutationOptions());
   const save = useMutation({
+    // Keyed as its last write, which reads its limits and the trigger list's "Waiting for a budget" again once both are done: a read
+    // between them would remount the form (its saved budget is its key) and hide the second one's refusal.
+    mutationKey: orpc.spending.setJobLimit.mutationKey(),
     // Only what was changed, one after the other: each write lets held work go on with what it changed.
     mutationFn: async () => {
       const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
       const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
       if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore))
-        await setBudgetNow.mutateAsync(
+        await api.spending.setBudget(
           subject.scope === "agent" ? { scope: "agent", agentId: id, budget: budgetNow } : { scope: "trigger", triggerId: id, budget: budgetNow },
         );
       const limitNow = own ? cents.limit! : null;
       if (jobLimit && limitNow !== jobLimit.cents)
-        await setJobLimitNow.mutateAsync(
+        await api.spending.setJobLimit(
           subject.scope === "agent" ? { scope: "agent", agentId: id, cents: limitNow } : { scope: "trigger", triggerId: id, cents: limitNow },
         );
     },

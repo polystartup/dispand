@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -82,16 +82,15 @@ export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: s
   const setPrice = (choice: PriceChoice) => setTyped({ target, choice });
   const price = chosen ?? choiceOf(saved, i18n.language);
   const priced = kind === "openai-compatible" && manages ? priceInput(price) : null;
-  const setBudgetNow = useMutation(orpc.spending.setBudget.mutationOptions());
-  const setPriceNow = useMutation(orpc.spending.setPrice.mutationOptions());
+  const queryClient = useQueryClient();
   // Made by this form before a later step of its save failed: saved again, it is updated, never made twice.
   const [madeId, setMadeId] = useState<string>();
   const [writing, setWriting] = useState(false);
-  const writeBudget = () => (askBudget && budgetCents !== null ? setBudgetNow.mutateAsync({ scope: "workspace", cents: budgetCents }) : undefined);
+  const writeBudget = () => (askBudget && budgetCents !== null ? api.spending.setBudget({ scope: "workspace", cents: budgetCents }) : undefined);
   // The model's price once its harness is saved, only as the manager chose it here: a save never replays a price it read.
   const writePrice = (savedId: string, savedModel: string) =>
     kind === "openai-compatible" && manages && chosen && priced !== undefined
-      ? setPriceNow.mutateAsync({ harnessId: savedId, model: savedModel, price: priced })
+      ? api.spending.setPrice({ harnessId: savedId, model: savedModel, price: priced })
       : undefined;
   return {
     manages,
@@ -121,6 +120,7 @@ export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: s
         if (!id) setMadeId(result.id);
         if (budgetWrite.status === "rejected") throw budgetWrite.reason;
         await writePrice(id ?? result.id, savedModel);
+        void queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
         return result;
       } finally {
         setWriting(false);
