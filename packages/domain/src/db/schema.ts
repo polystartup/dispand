@@ -971,7 +971,7 @@ export const stepRuns = pgTable(
     inputsNumbered: integer("inputs_numbered").notNull().default(0),
     inputsReceived: integer("inputs_received").notNull().default(0),
     startInput: integer("start_input"),
-    // A lost runner session's start (`Engine.unconfirm`): its resume carries again what that start carried
+    // A lost runner session's start (`Delivery.unconfirm`): its resume carries again what that start carried
     // and every input numbered after it, received or not. Null once the resume's start is numbered.
     carryFrom: integer("carry_from"),
     outputs: jsonb("outputs").$type<Record<string, string>>(),

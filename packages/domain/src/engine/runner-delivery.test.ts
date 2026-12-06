@@ -552,7 +552,7 @@ test("a session its runner kept across a reconnect gets its permissions narrowed
   });
   const q = await pendingQuestion(s.context.engine, s.runId);
   // The catch-up waits before it reaches the session (its permissions not narrowed again yet), and the owner answers meanwhile.
-  const narrowing = stallFirst(s.context.engine, "receivedAtHello");
+  const narrowing = stallFirst(senderOf(s.context.engine), "receivedAtHello");
   const mark = s.machine.frames.length;
   await s.reconnect([{ id: s.sessionId, received: 1 }]);
   await narrowing.reached;

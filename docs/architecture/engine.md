@@ -679,10 +679,14 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `Delivery` (`delivery.ts`) is a step's sender: one pass at a time per step (`sender`, for
   `ask` and `deliver`), which sends what the session is owed in its runner's order (`inputs`),
   each row read anew and written in the session's write turn (`inTurn`). Every start, stop and
-  input of a session goes through that one turn, the engine's own included. A part
+  input of a session goes through that one turn, the engine's own included. It also records what
+  reached a session (a runner's receipt, `receipt`, or its `hello`, `receivedAtHello`) and owes
+  again what may not have: a lost session's inputs (`unconfirm`, `unconfirmNow`, `dropSteers`),
+  what a resume's start doesn't carry (`oweAgain`) and what a held session gives back
+  (`heldInputsBack`). A part
   calls back into the engine only through the functions its constructor hands it (`publish`,
   `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
-  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `holdNow`, `complete`,
+  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `holdNow`, `turn`, `complete`,
   `fail`, `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's
   `hold`, `settleRoot`, `toSession`, `expire`, `personalAnswer` or `personalUse`), which look the method
   up when called, so a test's spy on it still sees the call. The engine calls a part's holder (a

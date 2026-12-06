@@ -91,7 +91,7 @@ test("every write of an answer, a chat message or a steer to a session is its se
 });
 
 // Named so their entries below fit on one line. `Delivery.delivered` marks only an unnumbered (cloud) session's rows at
-// the write; `Engine.heldInputsBack` owes again what a held session may not have read.
+// the write; `Delivery.heldInputsBack` owes again what a held session may not have read.
 const DELIVERED_ANSWER =
   "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));";
 const DELIVERED_MESSAGE =
@@ -102,6 +102,18 @@ const HELD_CODEX_MESSAGE =
   "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));";
 const HELD_CODEX_ANSWER =
   "await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));";
+const LOST_MESSAGES =
+  'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), gte(messages.deliveredAt, since), step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined));';
+const LOST_ANSWERS =
+  'await tx.update(questions).set({ deliveredAt: null, orphaned: true }).where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));';
+const DROPPED_STEERS =
+  'if (dropped.length && step.harness?.kind === "codex") await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, dropped.map((d) => d.id)));';
+const RECEIVED_MESSAGES =
+  "await tx.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at.toISOString()}::timestamptz)` }).where(and(eq(messages.stepRunId, step.id), upTo(messages)));";
+const RECEIVED_ANSWERS = "await tx.update(questions).set({ deliveredAt: at }).where(and(eq(questions.sessionId, step.sessionId!), upTo(questions)));";
+const OWED_ANSWERS =
+  "if (answers.length) await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, answers));";
+const OWED_MESSAGES = "if (owed.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, owed));";
 
 /** [file, the function it is in (`owner`'s path), its statement, how many such statements, why it writes `delivered_at`]. */
 const WRITES: [string, string, string, number, string][] = [
@@ -110,61 +122,19 @@ const WRITES: [string, string, string, number, string][] = [
   [SENDER, "Delivery.delivered", DELIVERED_ANSWER, 1, "a cloud session's answer"],
   [SENDER, "Delivery.delivered", DELIVERED_MESSAGE, 1, "a cloud session's chat message, keeping its first write"],
   // A session found lost: what was written to it since its start proves nothing, and goes again.
-  [
-    ENGINE,
-    "Engine.unconfirm",
-    'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), gte(messages.deliveredAt, since), step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined));',
-    1,
-    "chat messages",
-  ],
-  [
-    ENGINE,
-    "Engine.unconfirm",
-    'await tx.update(questions).set({ deliveredAt: null, orphaned: true }).where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));',
-    1,
-    "answers, as words",
-  ],
-  [
-    ENGINE,
-    "Engine.dropSteers",
-    'if (dropped.length && step.harness?.kind === "codex") await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, dropped.map((d) => d.id)));',
-    1,
-    "a steer Codex may not have taken goes again",
-  ],
+  [SENDER, "Delivery.unconfirm", LOST_MESSAGES, 1, "chat messages"],
+  [SENDER, "Delivery.unconfirm", LOST_ANSWERS, 1, "answers, as words"],
+  [SENDER, "Delivery.dropSteers", DROPPED_STEERS, 1, "a steer Codex may not have taken goes again"],
   // A session held at a limit, at its held turn-end and at its end: what it may not have read goes again in its resume's prompt, its claim gone.
-  [ENGINE, "Engine.heldInputsBack", HELD_MESSAGES, 1, "the chat's messages its cut turn didn't answer"],
-  [ENGINE, "Engine.heldInputsBack", HELD_CODEX_MESSAGE, 1, "Codex's input, a message"],
-  [ENGINE, "Engine.heldInputsBack", HELD_CODEX_ANSWER, 1, "Codex's input, an answer"],
+  [SENDER, "Delivery.heldInputsBack", HELD_MESSAGES, 1, "the chat's messages its cut turn didn't answer"],
+  [SENDER, "Delivery.heldInputsBack", HELD_CODEX_MESSAGE, 1, "Codex's input, a message"],
+  [SENDER, "Delivery.heldInputsBack", HELD_CODEX_ANSWER, 1, "Codex's input, an answer"],
   // A runner's receipt (protocol 43), or what its hello lists: what it took is delivered, a numbered start's carriage too.
-  [
-    ENGINE,
-    "Engine.receipt",
-    "await tx.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at.toISOString()}::timestamptz)` }).where(and(eq(messages.stepRunId, step.id), upTo(messages)));",
-    1,
-    "chat messages numbered or carried up to the receipt's number",
-  ],
-  [
-    ENGINE,
-    "Engine.receipt",
-    "await tx.update(questions).set({ deliveredAt: at }).where(and(eq(questions.sessionId, step.sessionId!), upTo(questions)));",
-    1,
-    "answers numbered or carried up to the receipt's number",
-  ],
+  [SENDER, "Delivery.receipt", RECEIVED_MESSAGES, 1, "chat messages numbered or carried up to the receipt's number"],
+  [SENDER, "Delivery.receipt", RECEIVED_ANSWERS, 1, "answers numbered or carried up to the receipt's number"],
   // A resume's start, first built or built again: what it doesn't carry, received by the lost session or not, follows it as owed.
-  [
-    ENGINE,
-    "Engine.oweAgain",
-    "if (answers.length) await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, answers));",
-    1,
-    "answers, as words",
-  ],
-  [
-    ENGINE,
-    "Engine.oweAgain",
-    "if (owed.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, owed));",
-    1,
-    "chat messages",
-  ],
+  [SENDER, "Delivery.oweAgain", OWED_ANSWERS, 1, "answers, as words"],
+  [SENDER, "Delivery.oweAgain", OWED_MESSAGES, 1, "chat messages"],
   // Provider activity proves the admitted Codex input (claimed when it was sent) arrived.
   [
     ENGINE,

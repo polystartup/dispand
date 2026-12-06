@@ -3,7 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, TEXT } from "@dispand/runner-protocol";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -371,6 +371,8 @@ export class Engine {
         holdNow: (stepId, action) => this.holdNow(stepId, action),
         personalAnswer: (q) => this.personal.personalAnswer(q),
         personalUse: (stepId) => this.personal.personalUse(stepId),
+        publish: (out) => this.publish(out),
+        turn: (tx, step, status, out) => this.turn(tx, step, status, out),
       },
     );
   }
@@ -782,7 +784,7 @@ export class Engine {
         .returning();
       // A held CLI session waits for itself (`holdCli`): whatever ended it, what it may not have read goes in its
       // resume, given back with its end (a replay finds both or neither).
-      for (const step of ended) if (step.sessionId === sessionId) await this.heldInputsBack(tx, step);
+      for (const step of ended) if (step.sessionId === sessionId) await this.delivery.heldInputsBack(tx, step);
       return ended;
     });
     // Kept, as an event's resume is (`applyEvent`): a session's end comes as its event.
@@ -1544,7 +1546,7 @@ export class Engine {
         }
         const sessionId = listed.sessionId!;
         const took = received.get(sessionId);
-        if (took !== undefined) await this.receivedAtHello(listed, took);
+        if (took !== undefined) await this.delivery.receivedAtHello(listed, took);
         const live = liveSessions.includes(sessionId);
         if (!ACTIVE_RUN.includes(run)) decided.add(sessionId);
         // Decided in the session's write turn, on the step as it is there: after a start of it under way, whose
@@ -1632,7 +1634,7 @@ export class Engine {
           // the organization to be allowed (`redrain`), a lost session's resume included.
           if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
             const lost = !!step.startDeliveredAt && !live;
-            if (lost) await this.unconfirmNow(step);
+            if (lost) await this.delivery.unconfirmNow(step);
             if (!step.startDeliveredAt || lost) {
               await this.holdNow(step.id, { kind: lost ? "resume" : "start" });
             } else if (
@@ -1654,7 +1656,7 @@ export class Engine {
             this.ask(step.id);
           } else if (!live) {
             // Lost, and resumed in the turn it was found lost in: no other start of it goes between the two.
-            await this.unconfirmNow(step);
+            await this.delivery.unconfirmNow(step);
             return this.resumeHere(step, true);
           }
           // Live: what it missed goes now, if it holds a slot; otherwise once it is handed one.
@@ -1816,7 +1818,7 @@ export class Engine {
           .where(eq(stepRuns.id, step.id));
       }
       // What doesn't fit, received by the lost session or not, is owed again: it follows the start, numbered anew.
-      await this.oweAgain(
+      await this.delivery.oweAgain(
         { id: step.id, sessionId },
         laterAnswers.map((q) => q.id),
         laterMessages.map((m) => m.id),
@@ -1918,75 +1920,6 @@ export class Engine {
   }
 
   /**
-   * The session is gone. A write to the socket isn't a delivery to the session, and no event
-   * proves which writes it read (one received after a write may have been sent before it): every
-   * answer and chat message written since its start (or last resume) was written is marked
-   * undelivered (answers orphaned, so they go as words), and the resume carries them again, even
-   * those it saw: a duplicate beats a loss. Every path that resumes a lost session goes through
-   * here first.
-   */
-  private async unconfirmNow(step: StepRow) {
-    const out: Out[] = [];
-    await this.db.transaction((tx) => this.unconfirm(tx, step, out));
-    this.publish(out);
-  }
-
-  /**
-   * Steers whose session is gone, so no `steer-result` will settle them: ordinary messages now, in
-   * flight until a turn ends after them. Codex may not have taken one: it is sent again.
-   */
-  private async dropSteers(tx: Tx, step: StepRow) {
-    const dropped = await tx
-      .update(chatQueue)
-      .set({ state: "dispatched", updatedAt: new Date() })
-      .where(and(eq(chatQueue.stepRunId, step.id), eq(chatQueue.state, "steering")))
-      .returning({ id: chatQueue.id });
-    if (dropped.length && step.harness?.kind === "codex")
-      await tx
-        .update(messages)
-        .set({ deliveredAt: null, input: null, carriedIn: null })
-        .where(
-          inArray(
-            messages.id,
-            dropped.map((d) => d.id),
-          ),
-        );
-  }
-
-  private async unconfirm(tx: Tx, step: StepRow, out: Out[]) {
-    await this.turn(tx, step, "unknown", out);
-    await this.dropSteers(tx, step);
-    // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
-    // again what its start carried and every input numbered after it (`toCarry`).
-    if (step.startInput !== null) {
-      await tx
-        .update(stepRuns)
-        .set({ carryFrom: step.startInput })
-        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.startInput, step.startInput)));
-      return;
-    }
-    // The new session of a reopened chat has not received any old transcript messages.
-    if (step.resumeAfterSession && !step.startDeliveredAt) return;
-    const since = step.startDeliveredAt ?? new Date(0);
-    // Codex admits one input at a time: completed turns must not be replayed on reconnect.
-    await tx
-      .update(messages)
-      .set({ deliveredAt: null })
-      .where(
-        and(
-          eq(messages.stepRunId, step.id),
-          eq(messages.role, "user"),
-          gte(messages.deliveredAt, since),
-          step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined,
-        ),
-      );
-    await tx
-      .update(questions)
-      .set({ deliveredAt: null, orphaned: true })
-      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));
-  }
-
-  /**
    * The answers or chat messages a resume carries, in their order: those owed (never received); for a
    * runner session lost after its start was numbered (`carryFrom`, protocol 43), also what that start
    * carried and every one numbered after it, taken or not: the gone CLI may have lost any of them
@@ -2060,7 +1993,7 @@ export class Engine {
       );
       // What a check made longer since no longer fits: owed again, to follow the start.
       // What no longer fits is owed again, as `resumeHere`'s overflow is, while this start is still not received.
-      await this.oweAgain(
+      await this.delivery.oweAgain(
         { id: step.id, sessionId },
         built.laterAnswers.map((q) => q.id),
         built.laterMessages.map((m) => m.id),
@@ -2080,72 +2013,6 @@ export class Engine {
       .set({ start: { ...step.start!, runKey } })
       .where(eq(stepRuns.id, step.id));
     return { ...start, runKey };
-  }
-
-  /**
-   * What a resume's start doesn't carry, received by a lost session or not, is owed again (protocol 43):
-   * numbered anew after that start, an answer as words (`orphaned`), and no longer Codex's admitted input,
-   * which the turn's start would mark delivered. Both resume paths go through here (`resumeHere`,
-   * `startAgain`). The step first, as every path takes it before its rows, and only while it still runs
-   * `sessionId` (a continued chat's new session numbers its own); with `start`, only while that start is
-   * the step's and not received (a receipt meanwhile delivered what it carried).
-   */
-  private async oweAgain(step: { id: string; sessionId: string }, answers: string[], owed: string[], start?: number): Promise<void> {
-    if (!answers.length && !owed.length) return;
-    await this.db.transaction(async (tx) => {
-      const [now] = await tx
-        .select({ startInput: stepRuns.startInput, startDeliveredAt: stepRuns.startDeliveredAt, codexInputId: stepRuns.codexInputId })
-        .from(stepRuns)
-        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId)))
-        .for("update");
-      if (!now || (start !== undefined && (now.startInput !== start || now.startDeliveredAt))) return;
-      if (answers.length)
-        await tx.update(questions).set({ deliveredAt: null, input: null, carriedIn: null, orphaned: true }).where(inArray(questions.id, answers));
-      if (owed.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, owed));
-      if (now.codexInputId && [...answers, ...owed].includes(now.codexInputId))
-        await tx.update(stepRuns).set({ codexInputId: null }).where(eq(stepRuns.id, step.id));
-    });
-  }
-
-  /**
-   * A runner's receipt of the session's inputs up to `n` (protocol 43), in an event's transaction or
-   * from its `hello` (`source`): its start is delivered once `n` reaches its number, and so is what
-   * that start carries; so is every input numbered up to `n`.
-   */
-  private async receipt(tx: Tx, step: StepRow, n: number, source: "receipt" | "hello") {
-    // Past what was numbered for the session, no runner took it: kept, it would make every later receipt look old.
-    const ahead = n > step.inputsNumbered;
-    counts.counter("dispand.engine.receipts").add(1, { "dispand.receipt.source": source, ...(ahead ? { "dispand.result": "ahead" } : {}) });
-    if (ahead) return;
-    const start = step.startInput !== null && n >= step.startInput && !step.startDeliveredAt;
-    if (n <= step.inputsReceived && !start) return;
-    const at = new Date();
-    await tx
-      .update(stepRuns)
-      .set({ inputsReceived: sql`greatest(${stepRuns.inputsReceived}, ${n})`, ...(start ? { startDeliveredAt: at } : {}) })
-      .where(eq(stepRuns.id, step.id));
-    const upTo = (table: typeof messages | typeof questions) => and(isNull(table.deliveredAt), or(lte(table.input, n), lte(table.carriedIn, n)));
-    await tx
-      .update(messages)
-      .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at.toISOString()}::timestamptz)` })
-      .where(and(eq(messages.stepRunId, step.id), upTo(messages)));
-    await tx
-      .update(questions)
-      .set({ deliveredAt: at })
-      .where(and(eq(questions.sessionId, step.sessionId!), upTo(questions)));
-    spanEvent("engine.receipt", { "dispand.step.id": step.id, "dispand.session.id": step.sessionId!, "dispand.receipt.source": source });
-  }
-
-  /** What the runner listed in its `hello` as taken (`received`) is recorded as its receipts would be. */
-  private async receivedAtHello(step: StepRow, n: number) {
-    await this.db.transaction(async (tx) => {
-      const [now] = await tx
-        .select()
-        .from(stepRuns)
-        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!)))
-        .for("update");
-      if (now) await this.receipt(tx, now, n, "hello");
-    });
   }
 
   /** Execution reports own activity; receiving work or holding a slot does not prove a turn started. */
@@ -2309,54 +2176,13 @@ export class Engine {
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
     await this.turn(tx, step, "idle", out);
-    await this.heldInputsBack(tx, step);
+    await this.delivery.heldInputsBack(tx, step);
     if (!step.resumeAfterSession)
       await tx
         .update(stepRuns)
         .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
         .where(eq(stepRuns.id, step.id));
     return "stop";
-  }
-
-  /**
-   * What a held CLI session (`holdCli`) may not have read, given back at its held turn-end and again at
-   * its end, which may come without one (its CLI exited, a release or a reconnect stopped it): a chat's
-   * message, a steer the hold cut on its way, a Codex input. Each goes again in the resume's prompt; one
-   * it ran is in its transcript too, which the agent then sees twice. Given back once: its queue rows are
-   * acknowledged, so a second call, or a later hold of the resumed turn, finds nothing.
-   */
-  private async heldInputsBack(tx: Tx, step: StepRow) {
-    // A steer's result, if one still comes, then matches nothing.
-    const sent = await tx
-      .update(chatQueue)
-      .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(chatQueue.stepRunId, step.id), or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))))
-      .returning({ id: chatQueue.id });
-    // Owed again: a write still settling marks nothing delivered (a runner's waits for its receipt, and this numbers it anew).
-    if (sent.length)
-      await tx
-        .update(messages)
-        .set({ deliveredAt: null, input: null, carriedIn: null })
-        .where(
-          and(
-            eq(messages.stepRunId, step.id),
-            inArray(
-              messages.id,
-              sent.map((m) => m.id),
-            ),
-          ),
-        );
-    if (step.harness?.kind === "codex" && step.codexInputId) {
-      await tx
-        .update(messages)
-        .set({ deliveredAt: null, input: null, carriedIn: null })
-        .where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));
-      await tx
-        .update(questions)
-        .set({ deliveredAt: null, input: null, carriedIn: null })
-        .where(and(eq(questions.id, step.codexInputId), eq(questions.stepRunId, step.id)));
-    }
-    await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
   }
 
   /** Tells a CLI session its step is held at a limit (`holdCli`), without waiting for it. */
@@ -2430,7 +2256,7 @@ export class Engine {
         // next input starts a fresh worker (`chatInput`).
         if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
         await this.turn(tx, step, "unknown", out);
-        await this.dropSteers(tx, step);
+        await this.delivery.dropSteers(tx, step);
         return null;
       case "turn-start":
         // Provider activity proves the admitted input arrived, even if its socket write is still settling.
@@ -2477,7 +2303,7 @@ export class Engine {
         await tx.update(stepRuns).set({ cliSessionId: event.cliSessionId }).where(eq(stepRuns.id, step.id));
         return null;
       case "received":
-        await this.receipt(tx, step, event.n, "receipt");
+        await this.delivery.receipt(tx, step, event.n, "receipt");
         return null;
       case "text":
         await this.text(tx, step, event, out);
@@ -2516,7 +2342,7 @@ export class Engine {
         if (step.placement?.kind === "personal" && event.message === GRANT_ENDED && ACTIVE_STEP.includes(step.status)) {
           if (!step.working && (step.pendingAction?.paused || step.turnStatus === "idle")) return null;
           const checked = await checkPlacement(tx, step.id);
-          await this.unconfirm(tx, step, out);
+          await this.delivery.unconfirm(tx, step, out);
           await this.personal.pauseIn(tx, step.id, { kind: "resume" }, checked.kind === "paused" ? checked.reason : "grant", out);
           return null;
         }
@@ -2530,7 +2356,7 @@ export class Engine {
         if (event.kind === "already-running") return null;
         if (event.kind === "not-running") {
           if (staleNotRunning(step)) return null;
-          await this.unconfirm(tx, step, out);
+          await this.delivery.unconfirm(tx, step, out);
           return "resume";
         }
         // Its transcript is gone: the next session of this step starts fresh (`reopen`).
