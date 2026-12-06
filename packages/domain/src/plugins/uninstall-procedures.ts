@@ -3,6 +3,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   agents as agentsTable,
+  agentTables,
   agentSkills,
   agentTools,
   fields as fieldsTable,
@@ -137,6 +138,9 @@ export async function removeElements(
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const gone = of("table", false);
   if (gone.length) {
+    // The agents' rows naming them first, as a table's own deletion takes them, before the delete's cascade reaches
+    // their files' organization row.
+    await tx.delete(agentTables).where(inArray(agentTables.tableId, gone));
     await tx.delete(fieldsTable).where(and(inArray(fieldsTable.tableId, gone), sql`${fieldsTable.referencesTableId} is not null`));
     await tx.delete(tablesTable).where(inArray(tablesTable.id, gone));
   }

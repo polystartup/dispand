@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTables, runs } from "../db/schema.ts";
 import type { MemoryTarget } from "../memory/model.ts";
@@ -15,6 +15,15 @@ import { MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 // sees a save it waited for whole.
 /** The agent's tables: "all", or their ids. */
 export const tableScope = sql<TableScope>`(case when "agents"."all_tables" then '"all"'::jsonb else coalesce((select jsonb_agg(l."table_id" order by l."table_id" collate "C") from "agent_tables" l where l."agent_id" = "agents"."id"), '[]'::jsonb) end)`;
+
+/** An agent's row with its tables. */
+export type AgentRow = typeof agents.$inferSelect & { dataTables: TableScope };
+
+/**
+ * Agents' rows with their tables, read in one statement (`.where(…)` to add): never a row from one read and its tables
+ * from another, which a save between them would pair as no one saved them (its bundles with another list).
+ */
+export const agentsWithTables = (db: Db | Tx) => db.select({ ...getTableColumns(agents), dataTables: tableScope }).from(agents);
 
 /** The agent's tables, in a statement of their own (none for an agent that is gone). */
 export async function scopeOf(db: Db | Tx, agentId: string): Promise<TableScope> {

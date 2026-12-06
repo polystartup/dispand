@@ -37,6 +37,7 @@ import { agentValues } from "./update.ts";
 import { writeFields } from "./write-field.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { isRunBound, type QuestionRow, runBound } from "../engine/views.ts";
+import { agentsWithTables } from "../platform/rights.ts";
 
 // "Let Stem deal with it": an update's conflicts the owner handed to Stem, one field each, and
 // how Stem's decisions apply. A decision applies only while the field is still the owner's value
@@ -81,10 +82,7 @@ export async function fieldNow(db: Db | Tx, c: Conflict): Promise<{ value: unkno
   if (c.kind === "table") return null;
   if (c.kind === "skill_file") return fileNow(db, c);
   if (c.kind === "agent") {
-    const [agent] = await db
-      .select()
-      .from(agentsTable)
-      .where(and(eq(agentsTable.id, c.elementId), eq(agentsTable.pluginId, c.pluginId)));
+    const [agent] = await agentsWithTables(db).where(and(eq(agentsTable.id, c.elementId), eq(agentsTable.pluginId, c.pluginId)));
     if (!agent?.upstream) return null;
     return { value: (await agentValues(db, agent))[c.field as keyof Awaited<ReturnType<typeof agentValues>>], plugin: agent.upstream[c.field] };
   }
@@ -151,7 +149,7 @@ async function fresh(db: Db | Tx, c: Conflict): Promise<{ plugin: unknown } | "g
 async function apply(context: Context, c: Conflict, value: unknown, mine?: unknown): Promise<boolean> {
   let extra = {};
   if (c.kind === "agent" && c.field === "toolIds" && Array.isArray(value)) {
-    const [agent] = await context.db.select().from(agentsTable).where(eq(agentsTable.id, c.elementId));
+    const [agent] = await agentsWithTables(context.db).where(eq(agentsTable.id, c.elementId));
     const had = agent ? (await agentValues(context.db, agent)).toolIds : [];
     const gained = (value as string[]).filter((id) => !had.includes(id));
     if (gained.length) extra = { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) };

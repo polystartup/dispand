@@ -19,7 +19,7 @@ import {
 import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
-import { tableScope } from "../platform/rights.ts";
+import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -137,7 +137,7 @@ async function setTables(tx: Tx, agentId: string, scope: TableScope) {
       .onConflictDoNothing();
 }
 
-function toAgent(row: typeof agentsTable.$inferSelect, dataTables: TableScope) {
+function toAgent(row: AgentRow) {
   const {
     id,
     ownerId,
@@ -147,6 +147,7 @@ function toAgent(row: typeof agentsTable.$inferSelect, dataTables: TableScope) {
     systemPrompt,
     model,
     bundles,
+    dataTables,
     selfLearning,
     consultMode,
     escalateMode,
@@ -173,24 +174,11 @@ function toAgent(row: typeof agentsTable.$inferSelect, dataTables: TableScope) {
   };
 }
 
-type Row = typeof agentsTable.$inferSelect;
-
-/** The agents with their tables and the plugin each came from (`null` for the owner's own). */
-async function withPlugins(db: Db, rows: Row[]) {
+/** The agents, read with their tables (`agentsWithTables`), and the plugin each came from (`null` for the owner's own). */
+async function withPlugins(db: Db, rows: AgentRow[]) {
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length ? await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
-  const scopes = rows.length
-    ? await db
-        .select({ id: agentsTable.id, dataTables: tableScope })
-        .from(agentsTable)
-        .where(
-          inArray(
-            agentsTable.id,
-            rows.map((r) => r.id),
-          ),
-        )
-    : [];
-  return rows.map((r) => ({ ...toAgent(r, scopes.find((a) => a.id === r.id)?.dataTables ?? []), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
+  return rows.map((r) => ({ ...toAgent(r), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
 }
 
 /** Refuses a change the Assistant can't take (`builtin.ts`), with its reason. */
@@ -222,10 +210,7 @@ async function visible({ db, job, actorId, access }: Reader) {
 }
 
 async function find(context: Reader, id: string) {
-  const [row] = await context.db
-    .select()
-    .from(agentsTable)
-    .where(and(eq(agentsTable.id, id), await visible(context)));
+  const [row] = await agentsWithTables(context.db).where(and(eq(agentsTable.id, id), await visible(context)));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return row;
 }
@@ -392,7 +377,7 @@ async function escalations(tx: Tx, workspaceId: string, agentId: string, entries
  * require, locked) and the agents it may consult, each with why it is inactive when a bundle
  * change put the pair on two sides of `configure` since it was made.
  */
-async function withSkillsAndTools(db: Db, row: Row) {
+async function withSkillsAndTools(db: Db, row: AgentRow) {
   const [agent] = await withPlugins(db, [row]);
   const entries = await consultsOf(db, row.id);
   const [harness] = await db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, row.harnessId));
@@ -472,7 +457,9 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     });
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
-    return row!;
+    // As saved: its row and its tables, read together.
+    const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
+    return saved!;
   });
   return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId)) };
 });
@@ -493,11 +480,13 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
     if (context.expectField) {
       const [locked] = await tx
-        .select()
+        .select({ id: agentsTable.id })
         .from(agentsTable)
         .where(and(eq(agentsTable.id, id), seen))
         .for("update");
-      const now = locked ? (await agentValues(tx, locked))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
+      // Read whole once held: no save changes its row or its tables meanwhile.
+      const [held] = locked ? await agentsWithTables(tx).where(eq(agentsTable.id, id)) : [];
+      const now = held ? (await agentValues(tx, held))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
       if (!locked || !sameValue("agent", context.expectField.field, now, context.expectField.value))
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     }
@@ -529,7 +518,10 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     // A person taken off, or escalation narrowed, ends nothing: a question already asked moves on at its next use.
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
-    return { row, ended: await context.engine.endConsults(tx, row.workspaceId, [id]) };
+    const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
+    // As saved: its row and its tables, read together.
+    const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+    return { row: saved!, ended };
   });
   context.engine.settled(ended);
   await context.engine.narrowSessions(id, context.db);
@@ -549,9 +541,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
 });
 
 const list = memberProcedure.handler(async ({ context }) => {
-  const rows = await context.db
-    .select()
-    .from(agentsTable)
+  const rows = await agentsWithTables(context.db)
     .where(await visible(context))
     .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
   return withPlugins(context.db, rows);
