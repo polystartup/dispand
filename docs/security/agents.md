@@ -214,7 +214,9 @@
   question moves to the next hop (`question.rerouted`), skipping whoever was asked already, or is
   settled with a fixed text when escalation is now disabled or no hop is left
   (`question.unanswered`); then the use goes on, so a removed member neither lists, answers nor is
-  notified of it. `engine/escalation-uses.test.ts` lists every such use and fails on a reader of a
+  notified of it. Closed, it stays theirs only while they may still be asked: settling clears an
+  addressee who failed the check, and listing the Inbox's answered items checks each closed escalation's hop again.
+  `engine/escalation-uses.test.ts` lists every such use and fails on a reader of a
   question's addressee that isn't one of them or doesn't say why. A membership change committed
   during a use applies from the next use: nothing locks against it. Each hop also has 72 h
   (`questions.answer_by`): the scheduler's sweep (`Engine.sweepEscalations`) moves a lapsed hop on

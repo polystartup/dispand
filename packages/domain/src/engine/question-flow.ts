@@ -197,9 +197,12 @@ export class QuestionFlow {
     }
     if (q.payload.kind !== "choice") return null;
     const answer: Answer = { kind: "choice", answers: Object.fromEntries(q.payload.questions.map((x) => [x.question, move.settle])) };
+    // Closed, it stays only with an addressee who may still be asked: one who failed the check, or whose hop no longer
+    // holds (escalation now disabled), no longer lists it.
+    const keeps = left === "timeout" && (await qualifies(tx, q));
     const [settled] = await tx
       .update(questions)
-      .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" }, answerBy: null })
+      .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" }, answerBy: null, ...(keeps ? {} : { addresseeId: null }) })
       .where(eq(questions.id, q.id))
       .returning();
     await recordAudit(tx, {

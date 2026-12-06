@@ -14,6 +14,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
+import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
 import { lockedZone } from "../spending/periods.ts";
@@ -209,8 +210,19 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
           .orderBy(desc(sql`coalesce(${questionsTable.answeredAt}, ${questionsTable.createdAt})`), desc(questionsTable.id))
           .limit(MAX_DONE)
       : [];
+  // Check at use for the caller's history too: a closed escalation is listed only while they may still be asked at its
+  // hop, read now in one transaction (an addressee who lost their hop since, or before it closed, doesn't list it).
+  const closed = input.agentId ? [] : done.filter((r) => r.q.route !== null);
+  const held = new Set<string>();
+  if (closed.length)
+    await context.db.transaction(async (tx) => {
+      // A run deleted meanwhile (retention) has no hop left to hold: not listed, rather than failing the whole history.
+      for (const r of closed) if (isRunBound(r.q) && (await qualifies(tx, r.q).catch(() => false))) held.add(r.q.id);
+    });
   // Joined on their runs: a run's questions only.
-  const rows = [...open, ...done].flatMap((r) => (isRunBound(r.q) ? [{ ...r, q: r.q }] : []));
+  const rows = [...open, ...done.filter((r) => r.q.route === null || held.has(r.q.id) || !!input.agentId)].flatMap((r) =>
+    isRunBound(r.q) ? [{ ...r, q: r.q }] : [],
+  );
   const versions = new Map<string, Map<string, string>>();
   const names = (def: WorkflowDef | undefined) => new Map((def ? nodesOf(def) : []).map((n) => [n.id, n.name]));
   const stepName = async (r: (typeof rows)[number]) => {
@@ -353,6 +365,16 @@ const answer = memberProcedure.input(z.object({ questionId: z.string(), answer: 
     .where(and(eq(questionsTable.id, input.questionId), inbox(context.db, context.actorId, context.access.workspaceId)));
   // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
   if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+  // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
+  // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
+  if (!q.route && q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+  if (q.route && (q.status !== "pending" || (await context.engine.checkEscalation(q.id, { type: "user", userId: context.actorId })) !== context.actorId)) {
+    // Answered (here, or by a request just before) only for an addressee who still holds its hop, as the history lists it.
+    const [now] = await context.db.select().from(questionsTable).where(eq(questionsTable.id, q.id));
+    const answered =
+      now?.status !== "pending" && now?.addresseeId === context.actorId && isRunBound(now) && (await context.db.transaction((tx) => qualifies(tx, now)));
+    throw answered ? new ORPCError("CONFLICT", message("questions.answer.notPending")) : new ORPCError("NOT_FOUND", message("questions.notFound"));
+  }
   const delivered = check(q.payload, input.answer);
   // An orphaned question's answer goes as a message (its words, with a prefix), and any question
   // can become orphaned before delivery: the message must fit the protocol too, or it would be lost.
