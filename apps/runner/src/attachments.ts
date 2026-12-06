@@ -23,13 +23,14 @@ export class AttachmentsRefused extends Error {
  * Fetches one file from `GET <server>/runner/attachments/<id>` with the runner's token: redirects
  * refused, the body capped at `MAX_FILE_BYTES` as it streams.
  */
-export async function fetchAttachment(server: string, token: string, attachmentId: string): Promise<Buffer> {
+/** `signal`: ends the fetch before its timeout (its start stopped, the runner shutting down). */
+export async function fetchAttachment(server: string, token: string, attachmentId: string, signal?: AbortSignal): Promise<Buffer> {
   let res: Response;
   try {
     res = await fetch(new URL(`${RUNNER_ATTACHMENTS_PATH}/${encodeURIComponent(attachmentId)}`, server), {
       headers: { authorization: `Bearer ${token}` },
       redirect: "error",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), signal]) : AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
     throw new AttachmentsRefused("Dispand couldn't be reached");
@@ -129,6 +130,7 @@ export async function copyAttachments(
   files: SessionFile[],
   from: { server: string; token: string } | undefined,
   stopped: () => boolean = () => false,
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   const note = (which: string, reason: string) => `(The runner couldn't copy ${which} into your working folder: ${reason}. Tell the person.)`;
   if (!from) return note("the attached files", "this runner has no way to fetch files from Dispand");
@@ -136,9 +138,9 @@ export async function copyAttachments(
   // One file at a time: at most one file's bytes in memory. Each is tried, until its session is stopped: one that fails keeps no other from the folder.
   const failed: string[] = [];
   for (const file of files) {
-    if (stopped()) break;
+    if (stopped() || signal?.aborted) break;
     try {
-      await writeAttachments(runDir, [{ file, bytes: await fetchAttachment(from.server, from.token, file.attachmentId) }]);
+      await writeAttachments(runDir, [{ file, bytes: await fetchAttachment(from.server, from.token, file.attachmentId, signal) }]);
     } catch (err) {
       failed.push(`${file.path} (${err instanceof AttachmentsRefused ? err.message : `error ${(err as NodeJS.ErrnoException).code ?? "writing it"}`})`);
     }
