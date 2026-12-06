@@ -862,6 +862,7 @@ export class Engine {
     if (!step.sessionId) return;
     // A personal step whose grant ended with its turn has no worker to take what waits: it starts a fresh one.
     const resumes = step.pendingAction.kind === "resume" || (step.placement?.kind === "personal" && !(await stepGrant(this.db, step.id)));
+    if (!resumes && step.runnerId !== CLOUD_SOURCE && (await this.nothingToDeliver(step.id))) return;
     const [claimed] = await this.db
       .update(stepRuns)
       .set({ pendingAction: null })
@@ -875,6 +876,41 @@ export class Engine {
       this.ask(claimed.id);
       if (claimed.runnerId === CLOUD_SOURCE) this.cloud?.resumeQueued?.(claimed.sessionId);
     }
+  }
+
+  /**
+   * A runner session's slot handed to deliver what a turn already answered (it went meanwhile, and its turn ran
+   * without one): nothing will use it, so it goes back with its hand-over, rather than held by an idle chat no turn
+   * releases. Evidence the turn ran: the chat went idle (`idle_since`) after every input and answer it was owed was
+   * received. Input still owed, or received after that (its turn not run yet), keeps it. Decided in one transaction
+   * under the step's row lock, which a new message takes too (`Chats.chatInput`).
+   */
+  private async nothingToDeliver(stepId: string): Promise<boolean> {
+    const out: Out[] = [];
+    const released = await this.db.transaction(async (tx) => {
+      const [now] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+      if (!now?.working || now.pendingAction?.kind !== "deliver" || now.turnStatus !== "idle" || !now.idleSince || !now.sessionId) return false;
+      if ((await undeliveredMessages(tx, stepId)).length || (await this.undeliveredAnswers(now.sessionId, tx)).length) return false;
+      // Received as it went idle counts as after: only a receipt strictly before shows that turn answered it.
+      const after = gte(messages.deliveredAt, now.idleSince);
+      const [message] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "user"), after))
+        .limit(1);
+      const [answer] = await tx
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(eq(questions.sessionId, now.sessionId), gte(questions.deliveredAt, now.idleSince)))
+        .limit(1);
+      if (message || answer) return false;
+      await release(tx, now, out, this.refused);
+      const [left] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId));
+      if (left) out.push({ type: "step", step: stepView(left) });
+      return true;
+    });
+    this.publish(out);
+    return released;
   }
 
   /** An escalation checked at use: its addressee now, or null once it no longer waits (`QuestionFlow.checkEscalation`). */
@@ -1228,7 +1264,8 @@ export class Engine {
       .from(stepRuns)
       .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, runnerId)));
     if (row?.status === "succeeded") await this.advance(row.runId);
-    else if ((row?.harness?.kind === "codex" || row?.placement?.kind === "personal") && row.turnStatus === "idle" && !row.codexInputId) await this.wake(row);
+    // A turn's end applied before a stop or a crash kept its wake from running: an idle chat takes a slot again for what it owes.
+    else if (row?.start?.interactive && row.startDeliveredAt && row.turnStatus === "idle" && !row.codexInputId) await this.wakeIdle(row);
     // A CLI report or turn start whose limits weren't asked after its commit (`enforceCli`) has them asked now.
     if (row && (event.type === "usage" || event.type === "turn-start") && cliStep(row) && row.placement?.kind !== "personal")
       await this.enforceCli(row.id, sessionId, runnerId);
@@ -1364,9 +1401,10 @@ export class Engine {
       return false;
     }
     if (!step.sessionId || !ACTIVE_STEP.includes(step.status)) return false;
-    // An idle Codex chat gives its slot back between inputs: one still owed takes a slot again (`wake` checks there is one).
+    // An idle chat may hold no slot with input owed (a Codex or personal one between inputs, another whose turn's end
+    // gave its slot back with no wake after it): it takes a slot again (`wake` checks what is owed, and may it).
     if (!holdsSlot(step)) {
-      if (step.harness?.kind === "codex" && step.turnStatus === "idle") await this.wake(step);
+      if (step.start?.interactive && step.startDeliveredAt && step.turnStatus === "idle") await this.wakeIdle(step);
       return false;
     }
     // A start never written: a runner's numbered one counts as written once it has its number (its catch-up sends it again).
@@ -1685,8 +1723,11 @@ export class Engine {
             if (lost) await this.unconfirmNow(step);
             if (!step.startDeliveredAt || lost) {
               await this.holdNow(step.id, { kind: lost ? "resume" : "start" });
-            } else if (holdsSlot(step) && !step.pendingAction) {
-              // Once: held again, a turn still running would give its slot back (`hold`).
+            } else if (
+              !step.pendingAction &&
+              (holdsSlot(step) || (step.start?.interactive && step.turnStatus === "idle" && (await undeliveredMessages(this.db, step.id)).length))
+            ) {
+              // Once: held again, a turn still running would give its slot back (`hold`); an idle chat owing input is held for it.
               await this.holdNow(step.id, { kind: "deliver" });
             }
             return;
@@ -1706,8 +1747,8 @@ export class Engine {
           }
           // Live: what it missed goes now, if it holds a slot; otherwise once it is handed one.
           else if (holdsSlot(step)) this.ask(step.id);
-          // It hands its slot over in this turn, once this decision is over.
-          else if (step.harness?.kind === "codex" && step.turnStatus === "idle") {
+          // An idle chat holding no slot takes one again for what it owes (`holderWork`), once this decision is over.
+          else if (step.start?.interactive && step.turnStatus === "idle") {
             const idle = step;
             return () => this.wake(idle);
           }
@@ -2190,8 +2231,8 @@ export class Engine {
   }
 
   /** The session's answers not received yet, as recorded: each write checks its own again (`writeAnswer`), after its own place's gate. */
-  private async undeliveredAnswers(sessionId: string) {
-    const rows = await this.db
+  private async undeliveredAnswers(sessionId: string, db: Db | Tx = this.db) {
+    const rows = await db
       .select()
       .from(questions)
       .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "answered"), isNull(questions.deliveredAt)))
@@ -2700,7 +2741,10 @@ export class Engine {
     return null;
   }
 
-  /** The end of a session's turn, for `apply`: "stop" when its session is held (`heldTurnEnded`); "wake" when a chat gave its slot back, or holds none and may still owe input. */
+  /**
+   * The end of a session's turn, for `apply`: "stop" when its session is held (`heldTurnEnded`); "wake" when a chat gave
+   * its slot back, or holds none, and may still owe input.
+   */
   private async turnEnded(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "turn-end" }>, out: Out[]): Promise<"stop" | "wake" | null> {
     if (event.held) return this.heldTurnEnded(tx, step, out);
     if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
@@ -2725,7 +2769,7 @@ export class Engine {
     // A chat that holds no slot (its turn waited on a question) may still owe it a steer: `wake` takes one to send it.
     if (step.turnId && step.interruptAfterPosition !== null) {
       await this.chats.withdrawTurn(tx, step, step.turnId, out);
-      return !step.working && (await undeliveredMessages(tx, step.id)).length ? "wake" : null;
+      return this.wakeForOwed(tx, step, out);
     }
     // A chat between turns waits for the owner's next message: it holds no slot meanwhile. A
     // message sent before this was applied (the last of the transcript) started its next turn
@@ -2734,6 +2778,20 @@ export class Engine {
     const [last] = await tx.select({ role: messages.role }).from(messages).where(eq(messages.stepRunId, step.id)).orderBy(desc(messages.position)).limit(1);
     // A message held by a paused root (`hold`) started no turn: the slot goes back too.
     if (last?.role !== "user" || !(await rootGoing(tx, step.runId, this.refused, step.id))) await release(tx, step, out, this.refused);
+    return this.wakeForOwed(tx, step, out);
+  }
+
+  /**
+   * A message still owed when a chat's turn ends (a steer written into that turn that no pass sent before it
+   * ended, `steerQueued`): `wake` takes a slot again to send it, as for any input a chat holding no slot owes.
+   * While its root may not go on (paused, refused, held at a limit), it is held for that delivery, as a message
+   * the person sends then is (`Chats.chatInput`): `goOn`, `redrain` and `releaseBudgets` wake it. Only once its
+   * start is written (a cloud chat's empty one waits for this very end: that start's write sends it, `dispatch`).
+   */
+  private async wakeForOwed(tx: Tx, step: StepRow, out: Out[]): Promise<"wake" | null> {
+    if (!step.startDeliveredAt || !(await undeliveredMessages(tx, step.id)).length) return null;
+    if (await rootGoing(tx, step.runId, this.refused, step.id)) return "wake";
+    await this.budgets.hold(tx, step.id, { kind: "deliver" }, out);
     return null;
   }
 
@@ -3440,6 +3498,16 @@ export class Engine {
   }
 
   /** `hold` in a transaction of its own, then its events. */
+  /**
+   * An idle chat a recovery path finds (a hint, a replay), which may owe input: it takes a slot again while its root
+   * goes on, or hands over the one it holds (`wake` decides what is owed); otherwise it is held for that delivery,
+   * taking no slot, as at its turn's end (`wakeForOwed`): `goOn`, `redrain` and `releaseBudgets` wake it.
+   */
+  private async wakeIdle(step: StepRow) {
+    if (step.working || (await rootGoing(this.db, step.runId, this.refused, step.id))) return this.wake(step);
+    if (!step.pendingAction && (await undeliveredMessages(this.db, step.id)).length) await this.holdNow(step.id, { kind: "deliver" });
+  }
+
   private async holdNow(stepId: string, action: PendingAction) {
     const out: Out[] = [];
     await this.db.transaction((tx) => this.budgets.hold(tx, stepId, action, out));

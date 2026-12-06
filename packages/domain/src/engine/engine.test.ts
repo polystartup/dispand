@@ -813,6 +813,9 @@ test.each([
     newInput ? ["First input", "New input"] : ["First input"],
   );
   if (newInput) {
+    // The new input reaches the harness, then the turn it opens runs, as a runner's receipt orders them.
+    await engine.idle();
+    expect(adapter.sent.map(([, text]) => text)).toEqual(["First input", "New input"]);
     await emit(sessionId, { type: "turn-start", turnId: "second", interruptible: true });
     await emit(sessionId, { type: "text", delta: "New answer" });
     await emit(sessionId, { type: "turn-end", turnId: "second" });
