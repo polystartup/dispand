@@ -733,20 +733,24 @@ export class RunnerHub {
       .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: PROTOCOL_VERSION, lastSeenAt: new Date() })
       .where(eq(runners.id, conn.runnerId));
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
-    // What it says it took, never past what was numbered for the session: a number ahead would have its inputs up to
-    // it taken as on their way, never written. A session the server has no row for keeps it: nothing is sent to it.
+    // What it says it took, unless past what was numbered for the session: no runner took that, and kept, it would
+    // have its inputs up to it taken as on their way, never written. What the server recorded as received counts
+    // instead. A session the server has no row for keeps it: nothing is sent to it.
     const ids = msg.sessions.map((held) => held.id);
-    const numbered = new Map(
+    const known = new Map(
       ids.length
         ? (
             await this.db
-              .select({ id: stepRuns.sessionId, n: stepRuns.inputsNumbered })
+              .select({ id: stepRuns.sessionId, numbered: stepRuns.inputsNumbered, received: stepRuns.inputsReceived })
               .from(stepRuns)
               .where(and(eq(stepRuns.runnerId, conn.runnerId), inArray(stepRuns.sessionId, ids)))
-          ).map((row) => [row.id!, row.n])
+          ).map((row) => [row.id!, row])
         : [],
     );
-    const sessions = msg.sessions.map((held) => ({ ...held, received: Math.min(held.received, numbered.get(held.id) ?? held.received) }));
+    const sessions = msg.sessions.map((held) => {
+      const row = known.get(held.id);
+      return row && held.received > row.numbered ? { ...held, received: row.received } : held;
+    });
     conn.catchUp = { lastSeq: msg.lastSeq, sessions };
     conn.inputs = new Map(sessions.map((held) => [held.id, held.received]));
   }
@@ -792,12 +796,6 @@ export class RunnerHub {
   }
 
   private async event(conn: Connection, state: RunnerState, msg: Extract<RunnerToServer, { type: "event" }>) {
-    // Ended on the runner: nothing of the session stays held for the connection, which may outlive many sessions.
-    if (msg.event.type === "session-ended") {
-      conn.inputs.delete(msg.sessionId);
-      conn.decided.delete(msg.sessionId);
-      for (const key of conn.written.keys()) if (key.startsWith(`${msg.sessionId}:`)) conn.written.delete(key);
-    }
     if (msg.event.type === "received") {
       const key = `${msg.sessionId}:${msg.event.n}`;
       const at = conn.written.get(key);
@@ -809,6 +807,12 @@ export class RunnerHub {
       }
     }
     if (msg.seq > state.lastSeq) {
+      // Ended on the runner: nothing of the session stays held for the connection, which may outlive many sessions.
+      // Only once, when first handled: a replay may come after a replacement start of the same session.
+      if (msg.event.type === "session-ended") {
+        conn.decided.delete(msg.sessionId);
+        if (conn.inputs.delete(msg.sessionId)) for (const key of conn.written.keys()) if (key.startsWith(`${msg.sessionId}:`)) conn.written.delete(key);
+      }
       // The engine keeps what it needs (and drops replays itself): events aren't stored here.
       try {
         await this.handler(conn.runnerId, msg.sessionId, msg.event, msg.seq);

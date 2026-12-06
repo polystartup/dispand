@@ -679,15 +679,19 @@ test("a receipt past what was numbered for its session is ignored, and the sessi
   expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2 });
 });
 
-test("a hello listing a session as taken past what was numbered for it is held to what was: its next input is written", async () => {
+test("a hello listing a session as taken past what was numbered for it counts what was received: an input numbered and never read goes again", async () => {
   const s = await idleChat();
+  // Input 2 is numbered and cut on the wire before the runner reads it.
+  s.runner().cut = { type: "session.send", at: "before" };
+  await s.context.engine.sendChat(s.runId, "Next");
+  await s.runner().closed;
+  expect(await s.row()).toMatchObject({ inputsNumbered: 2, inputsReceived: 1 });
   await s.reconnect([{ id: s.sessionId, received: 1 }], (runner) => {
     // Its hello says it took input 99; it took 1.
     const said = runner as unknown as { send(msg: { type: string; sessions?: unknown }): void };
     const send = said.send.bind(runner);
     said.send = (msg) => send(msg.type === "hello" ? { ...msg, sessions: [{ id: s.sessionId, received: 99 }] } : msg);
   });
-  await s.context.engine.sendChat(s.runId, "Next");
   await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
-  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2 });
+  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2, text: "Next" });
 });
