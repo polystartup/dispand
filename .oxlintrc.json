@@ -292,7 +292,7 @@
       "rules": { "max-params": ["error", 6] }
     },
     { "files": ["packages/domain/src/engine/engine.ts"], "rules": { "max-params": ["error", 7] } },
-    { "files": ["packages/domain/src/memory/store.ts"], "rules": { "max-params": ["error", 10] } },
+    { "files": ["packages/domain/src/memory/store.ts"], "rules": { "max-params": ["error", 7] } },
     { "files": ["apps/runner/src/main.ts"], "rules": { "max-lines-per-function": ["error", { "max": 260, "skipBlankLines": true, "skipComments": true }] } },
     { "files": ["apps/runner/src/plugins.ts"], "rules": { "max-lines-per-function": ["error", { "max": 177, "skipBlankLines": true, "skipComments": true }] } },
     {

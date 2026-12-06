@@ -959,15 +959,14 @@ test("a resumed cloud Job's model calls read its memory as it is at the resume",
     { context },
   );
   const remember = (path: string, body: string) =>
-    writeMemory(
-      context.db,
-      context.ownerId,
-      context.workspaceId,
-      { scope: "agent", agentId: agent.id },
-      { path, name: path, description: path, type: "fact", body },
-      { type: "user" },
-      "upsert",
-    );
+    writeMemory(context.db, {
+      ownerId: context.ownerId,
+      workspaceId: context.workspaceId,
+      where: { scope: "agent", agentId: agent.id },
+      entry: { path, name: path, description: path, type: "fact", body },
+      author: { type: "user" },
+      mode: "upsert",
+    });
   await remember("before.md", "Known before the start.");
   const runId = await engine.startJob(trigger.id, context.ownerId);
   const q = await pendingQuestion(engine, runId);

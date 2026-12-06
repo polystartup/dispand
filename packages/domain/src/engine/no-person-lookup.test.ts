@@ -88,7 +88,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "memory/tools.ts",
     "writeMemoryTool",
-    'const done = typeof where === "string" ? await refuseWrite(input.scope, mode, where) : await writeMemory(app.db, job.ownerId, job.workspaceId, where, entry, authorOf(job, rights), mode);',
+    'const done = typeof where === "string" ? await refuseWrite(input.scope, mode, where) : await writeMemory(app.db, { ownerId: job.ownerId, workspaceId: job.workspaceId, where, entry, author: authorOf(job, rights), mode });',
     1,
     "identity",
   ],
