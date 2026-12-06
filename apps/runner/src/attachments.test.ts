@@ -32,6 +32,21 @@ async function tree(dir: string, at = dir): Promise<string[]> {
   return out;
 }
 
+/** A Dispand that holds every request until its connections are cut (or the test ends): `asked`, how many it got. */
+async function heldDispand() {
+  let asked = 0;
+  const server = createServer(() => void asked++);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  onTestFinished(
+    () =>
+      new Promise<void>((r) => {
+        server.closeAllConnections();
+        server.close(() => r());
+      }),
+  );
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: () => asked };
+}
+
 /** A Dispand that serves these files to the runner's token only. */
 async function dispand(files: Record<string, Buffer>) {
   const server = createServer((req, res) => {
@@ -260,16 +275,7 @@ test("a stop isn't held up by a message whose files are still being fetched, and
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
   // A Dispand that never answers for the file.
-  const server = createServer(() => undefined);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  onTestFinished(
-    () =>
-      new Promise<void>((r) => {
-        server.closeAllConnections();
-        server.close(() => r());
-      }),
-  );
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { server, url } = await heldDispand();
   const inputs: string[] = [];
   let aborted!: () => void;
   const fake = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
@@ -329,17 +335,7 @@ test("a stop that comes while a resume's start fetches its files: its CLI never 
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
   // A Dispand that holds the file's request until it is cut.
-  let asked = 0;
-  const server = createServer(() => void asked++);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  onTestFinished(
-    () =>
-      new Promise<void>((r) => {
-        server.closeAllConnections();
-        server.close(() => r());
-      }),
-  );
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { server, url, asked } = await heldDispand();
   let launched = 0;
   const fake = (() => {
     launched++;
@@ -372,7 +368,7 @@ test("a stop that comes while a resume's start fetches its files: its CLI never 
       files: [{ attachmentId: "att_1", path }],
     },
   });
-  await vi.waitFor(() => expect(asked).toBe(1));
+  await vi.waitFor(() => expect(asked()).toBe(1));
   const stopped = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
   // The fetch fails: a start not stopped would launch with the failure said in its prompt.
   server.closeAllConnections();

@@ -292,6 +292,8 @@ test("a cloud chat's resume carries no file in its start: its message with files
   const { context, adapter, engine, trigger, harness } = await jobSetup("chat");
   const send = vi.spyOn(adapter, "send");
   const runId = await engine.startJob(trigger.id, context.ownerId);
+  // Its start's own pass done: the message below is owed only to the session found lost.
+  await engine.idle();
   const { sessionId } = adapter.starts[0]!.start;
   // Its session runs in the cloud, and owes a message with a file when it is lost.
   const [step] = await context.db

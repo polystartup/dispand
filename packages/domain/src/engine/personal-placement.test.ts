@@ -205,18 +205,7 @@ test("a runner with an enrollment and no workspace key is ready for its subscrib
 
 test("a personal chat's turn end retires its worker without failing it, and the next message resumes it on a grant of its own", async () => {
   const { context, mia, runnerId, engine, adapter } = await setup();
-  const talk = await call(
-    router.triggers.create,
-    {
-      agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-      name: "Talk",
-      instructions: "Help.",
-      config: { kind: "manual", placement: "chat" },
-    },
-    { context },
-  );
-  const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-  const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+  const { runId, chat } = await startTalk({ context, mia, engine });
   await vi.waitFor(async () => expect((await chat())?.placement).toMatchObject({ kind: "personal", actorId: "mia" }));
   const sessionId = (await chat()).sessionId;
   const first = adapter.starts.find((s) => s.start.sessionId === sessionId)!;
@@ -284,18 +273,7 @@ test("two paths deciding one personal start at once issue one grant, the one its
 
 test("a message she queued during a personal turn goes to a fresh worker after it, never the retiring one", async () => {
   const { context, mia, runnerId, engine, adapter } = await setup();
-  const talk = await call(
-    router.triggers.create,
-    {
-      agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-      name: "Talk",
-      instructions: "Help.",
-      config: { kind: "manual", placement: "chat" },
-    },
-    { context },
-  );
-  const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-  const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+  const { runId, chat } = await startTalk({ context, mia, engine });
   await vi.waitFor(async () => expect((await chat())?.sessionId).toBeTruthy());
   const sessionId = (await chat()).sessionId!;
   let seq = 0;
@@ -470,17 +448,8 @@ test.each([
   },
 );
 
-/**
- * Her chat whose first worker's turn has ended (idle, its grant gone). From then on, each worker's turn starts as soon
- * as its start is handed over, the worst case: its CLI takes its prompt before anything can follow it.
- */
-async function eagerChat(kind: "codex" | "claude-code", limit = 2) {
-  const s = await setup(limit);
-  const { context, mia, runnerId, engine, adapter, harness } = s;
-  if (kind === "claude-code") {
-    await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, harness.id));
-    await context.db.update(subscriptionEnrollments).set({ harness: kind });
-  }
+/** Her chat Job, "Talk" (on her subscription, as her harness's Jobs are): its run, and its chat step as it is now. */
+async function startTalk({ context, mia, engine }: Pick<Awaited<ReturnType<typeof setup>>, "context" | "mia" | "engine">) {
   const talk = await call(
     router.triggers.create,
     {
@@ -493,6 +462,21 @@ async function eagerChat(kind: "codex" | "claude-code", limit = 2) {
   );
   const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
   const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+  return { runId, chat };
+}
+
+/**
+ * Her chat whose first worker's turn has ended (idle, its grant gone). From then on, each worker's turn starts as soon
+ * as its start is handed over, the worst case: its CLI takes its prompt before anything can follow it.
+ */
+async function eagerChat(kind: "codex" | "claude-code", limit = 2) {
+  const s = await setup(limit);
+  const { context, mia, runnerId, engine, adapter, harness } = s;
+  if (kind === "claude-code") {
+    await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, harness.id));
+    await context.db.update(subscriptionEnrollments).set({ harness: kind });
+  }
+  const { runId, chat } = await startTalk({ context, mia, engine });
   await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
   const sessionId = (await chat()).sessionId!;
   let seq = 0;
@@ -672,18 +656,7 @@ test("a worker whose start is written, its turn not begun, isn't held while it h
 
 test("an answer her worker took in a finished turn stays settled, even when its worker is lost unannounced: the next message isn't paused", async () => {
   const { context, mia, runnerId, engine, adapter } = await setup();
-  const talk = await call(
-    router.triggers.create,
-    {
-      agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-      name: "Talk",
-      instructions: "Help.",
-      config: { kind: "manual", placement: "chat" },
-    },
-    { context },
-  );
-  const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-  const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+  const { runId, chat } = await startTalk({ context, mia, engine });
   await vi.waitFor(async () => expect((await chat())?.sessionId).toBeTruthy());
   const sessionId = (await chat()).sessionId!;
   let seq = 0;
@@ -956,18 +929,7 @@ describe("a grant that ends mid-turn", () => {
 
   test("a grant that lapses on a turn her message started: once its worker is gone, a fresh worker takes that message", async () => {
     const { context, mia, runnerId, engine, adapter, paused } = await setup();
-    const talk = await call(
-      router.triggers.create,
-      {
-        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-        name: "Talk",
-        instructions: "Help.",
-        config: { kind: "manual", placement: "chat" },
-      },
-      { context },
-    );
-    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    const { runId, chat } = await startTalk({ context, mia, engine });
     await vi.waitFor(async () => expect((await chat())?.sessionId).toBeTruthy());
     const sessionId = (await chat()).sessionId!;
     let n = 0;
@@ -1003,18 +965,7 @@ describe("a grant that ends mid-turn", () => {
 
   test("a chat's next message, its fresh worker starting, pauses too when its grant ends", async () => {
     const { context, mia, runnerId, engine, adapter, paused } = await setup();
-    const talk = await call(
-      router.triggers.create,
-      {
-        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-        name: "Talk",
-        instructions: "Help.",
-        config: { kind: "manual", placement: "chat" },
-      },
-      { context },
-    );
-    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+    const { runId, chat } = await startTalk({ context, mia, engine });
     await vi.waitFor(async () => expect((await chat())?.sessionId).toBeTruthy());
     const sessionId = (await chat()).sessionId!;
     let n = 0;
