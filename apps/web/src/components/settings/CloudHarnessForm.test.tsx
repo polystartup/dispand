@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -81,6 +81,20 @@ test("a submit sent twice before the first answers creates one harness", async (
   );
   answer(saved);
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
+});
+
+test("a second submit while the first is saving is not sent", async () => {
+  const saved = cloudHarness({ id: "harness_2", name: "Claude API" });
+  fake.harnesses.create.mockResolvedValue(saved);
+  const { user, onSaved } = form();
+  await user.type(screen.getByLabelText("Name"), "Claude API");
+  await user.type(screen.getByLabelText("API key"), "sk-secret");
+  const element = screen.getByRole("button", { name: "Create harness" }).closest("form")!;
+  // In one tick, before the first save has started writing.
+  fireEvent.submit(element);
+  fireEvent.submit(element);
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
+  expect(fake.harnesses.create).toHaveBeenCalledTimes(1);
 });
 
 test("a malformed address with a key entered is an error on its field, not a crash", async () => {
@@ -282,6 +296,42 @@ test("CloudHarnessForm › a harness made before its budget was refused is updat
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
   expect(fake.harnesses.create).toHaveBeenCalledTimes(1);
   expect(fake.harnesses.update).toHaveBeenCalledWith(expect.objectContaining({ id: "harness_6" }), expect.anything());
+});
+
+test("CloudHarnessForm › a price refused once the harness and its budget are written says why, and the next save updates the harness and sends the price again", async () => {
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  const saved = cloudHarness({ id: "harness_8", kind: "openai-compatible", model: "qwen", baseUrl: "http://localhost:8080/v1", apiKeySet: false });
+  fake.harnesses.create.mockResolvedValue(saved);
+  fake.harnesses.update.mockResolvedValue(saved);
+  let refuse: (e: Error) => void = () => {};
+  fake.spending.setPrice.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+  const { user, onSaved } = formAs("owner");
+  await screen.findByRole("textbox", { name: "Monthly budget for this workspace" });
+  await user.type(screen.getByLabelText("Name"), "Local");
+  await user.click(screen.getByLabelText("Provider"));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "http://localhost:8080/v1");
+  await user.type(screen.getByLabelText("Model"), "qwen");
+  await user.click(screen.getByRole("radio", { name: "This endpoint doesn’t charge" }));
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Create harness" });
+  await user.click(save);
+  // The price goes last, once the harness and the budget are written; the form waits for it.
+  await vi.waitFor(() => expect(fake.spending.setPrice).toHaveBeenCalledTimes(1));
+  const [priceCall] = fake.spending.setPrice.mock.invocationCallOrder;
+  expect(fake.harnesses.create.mock.invocationCallOrder[0]).toBeLessThan(priceCall!);
+  expect(fake.spending.setBudget.mock.invocationCallOrder[0]).toBeLessThan(priceCall!);
+  expect(save.disabled).toBe(true);
+  refuse(new Error("Couldn't set the price."));
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not save the harness. Check the details and try again.");
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  expect(onSaved).not.toHaveBeenCalled();
+
+  await user.click(save);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
+  expect(fake.harnesses.create).toHaveBeenCalledTimes(1);
+  expect(fake.harnesses.update).toHaveBeenCalledWith(expect.objectContaining({ id: "harness_8" }), expect.anything());
+  expect(fake.spending.setPrice).toHaveBeenLastCalledWith({ harnessId: "harness_8", model: "qwen", price: { free: true } });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("CloudHarnessForm › a price chosen for one address isn’t shown or sent for another", async () => {
