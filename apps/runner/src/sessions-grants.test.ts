@@ -160,6 +160,8 @@ test("a personal start stopped while it fetches its files never launches, fetche
   expect(fetched).toHaveBeenCalledTimes(1);
   expect(launched).not.toHaveBeenCalled();
   expect(events.map(([, e]) => e.type)).toContain("session-ended");
+  // Through its teardown, the other session's refusal stays the only error.
+  expect(errors(events)).toEqual(["this run's previous session is still running on this runner: try again once it has ended"]);
 });
 
 test("a grant that ends before its relay is reserved never launches", async () => {
