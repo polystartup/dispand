@@ -155,15 +155,22 @@ test("shutdown ends a start's stalled file fetch, then aborts the live CLIs, wit
       }),
   );
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  // A CLI that keeps working until aborted; its abort is read from its signal.
-  const signals: AbortSignal[] = [];
+  // A CLI that keeps working until aborted: it counts the aborts it gets once it listens for them.
+  let launched = 0;
+  let listening = 0;
+  let aborted = 0;
   const working = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
-    const signal = options!.abortController!.signal;
-    signals.push(signal);
+    launched++;
     async function* script(): AsyncGenerator<SDKMessage> {
       await prompt[Symbol.asyncIterator]().next();
       yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
-      await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      await new Promise((_resolve, reject) => {
+        options!.abortController!.signal.addEventListener("abort", () => {
+          aborted++;
+          reject(new Error("aborted"));
+        });
+        listening++;
+      });
     }
     return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
   }) as unknown as typeof query;
@@ -181,7 +188,9 @@ test("shutdown ends a start's stalled file fetch, then aborts the live CLIs, wit
     skills: { server: url, token: "rt_1", stateDir: join(base, "state") },
   });
   await sessions.handle({ type: "session.start", start: start("ses_live", "run_live") });
-  await vi.waitFor(() => expect(signals).toHaveLength(1));
+  // Running, its abort listened for, and not aborted yet.
+  await vi.waitFor(() => expect(listening).toBe(1));
+  expect(aborted).toBe(0);
   // Another session's resume, its file being fetched when the runner is told to stop.
   const files = [{ attachmentId: "att_1", path: attachmentPath("att_1", "a.png") }];
   void sessions.handle({ type: "session.start", start: { ...start("ses_files", "run_files"), files } });
@@ -190,21 +199,29 @@ test("shutdown ends a start's stalled file fetch, then aborts the live CLIs, wit
   await shutdown(sessions, conn, 5000);
   // Within the window, not at the window's end: the fetch was ended, the start launched nothing, the live CLI was aborted.
   expect(Date.now() - began).toBeLessThan(4000);
-  expect(signals.map((s) => s.aborted)).toEqual([true]);
+  expect(launched).toBe(1);
+  expect(aborted).toBe(1);
 });
 
 test("shutdown aborts the live CLIs at once, whatever a start still preparing waits on", async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "shutdown-")));
   made.push(base);
-  // A CLI that keeps working until aborted; its abort is read from its signal.
-  const signals: AbortSignal[] = [];
+  // A CLI that keeps working until aborted: it counts the aborts it gets once it listens for them.
+  let launched = 0;
+  let listening = 0;
+  let aborted = 0;
   const working = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
-    const signal = options!.abortController!.signal;
-    signals.push(signal);
+    launched++;
     async function* script(): AsyncGenerator<SDKMessage> {
       await prompt[Symbol.asyncIterator]().next();
       yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
-      await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      await new Promise((_resolve, reject) => {
+        options!.abortController!.signal.addEventListener("abort", () => {
+          aborted++;
+          reject(new Error("aborted"));
+        });
+        listening++;
+      });
     }
     return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
   }) as unknown as typeof query;
@@ -233,10 +250,13 @@ test("shutdown aborts the live CLIs at once, whatever a start still preparing wa
     },
   );
   await sessions.handle({ type: "session.start", start: start("ses_live", "run_live") });
-  await vi.waitFor(() => expect(signals).toHaveLength(1));
+  // Running, its abort listened for, and not aborted yet.
+  await vi.waitFor(() => expect(listening).toBe(1));
+  expect(aborted).toBe(0);
   void sessions.handle({ type: "session.start", start: { ...start("ses_skills", "run_skills"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
   await asked;
   await shutdown(sessions, conn, 1000);
   // Its window ended with the start still preparing; the live CLI was aborted all the same.
-  expect(signals.map((s) => s.aborted)).toEqual([true]);
+  expect(launched).toBe(1);
+  expect(aborted).toBe(1);
 });
