@@ -224,7 +224,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   an ask to a person is a `choice` question whose `to` names them, which the server never stores
   (outside a chat it is routed by `firstHop` in `engine/routing.ts`, which writes the question's
   `addressee_id` and its hop in `route`):
-  an ask to an agent is a `questions` row of kind `consult` (protocol 11) that `Engine.openConsult` checks
+  an ask to an agent is a `questions` row of kind `consult` (protocol 11) that `Consulting.openConsult` checks
   (`consultProblem`) and answers at once when refused, or turns into a Job of the consulted agent
   with no trigger (`RunTrigger` `consult`, `cause` the asking Job, the asking Job's root; its
   prompt is `CONSULT_PROMPT`). A consult asked while its root is paused waits with no Job until the
@@ -653,7 +653,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   own: the engine's source guards (`engine/place-sites.test.ts`, `db/launch-sites.test.ts`,
   `spending/holds.test.ts`) read that folder's files, not its subfolders. `Checkpoints` (`checkpoints.ts`) keeps the checkpoint Approvals
   `createJob` asks until their transaction is known to have committed (`announceCheckpoints`), and
-  settles a person's answer to one (`settleRoot`, from `Engine.answer`). `BudgetHolds`
+  settles a person's answer to one (`settleRoot`, from `QuestionFlow.answer`). `BudgetHolds`
   (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room (`hold`),
   reserves a cloud session's model call at its gate or holds its step (`reserveCall`), and lets
   what they held go on once none holds it (`releaseBudgets`, at once after a budget's change:
@@ -669,10 +669,18 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   back, and takes the slot a chat's next turn needs (`takeChatSlot`, and `claimCloudTurn` for a
   cloud session's); it also interrupts a chat's turn through the engine's harness adapter
   (`interruptChat`), withdraws the turn interrupted (`withdrawTurn`), and completes a chat quiet
-  long enough (`settleIdleChats`). A part calls back into the engine only through the functions
-  its constructor hands it (`publish`, `stopIn`, `wake`, `advance`, `questionChanged`, `ask`,
-  `resume`, `stopSession`, `complete`, `fail`, `failNow`, `finishRun`, `endSessions`, `expire`,
-  `syncWaiting`, `runTx`, and another part's `hold`), which look the method
+  long enough (`settleIdleChats`). `QuestionFlow` (`question-flow.ts`) checks an escalation at use
+  and moves it on past an addressee who may no longer answer it (`checkEscalation`,
+  `sweepEscalations`, `moveOn`), and records a person's answer once and sends it to its session
+  (`answer`, `toSession`). `Consulting` (`consulting.ts`) opens an ask to another agent as a Job of
+  that agent (`recordAsk`, `openConsult`, and `openWaitingConsults` once its root goes on), answers
+  it from that Job's end or its inbox (`answerConsult`, `answerFromInbox`), expires it with its
+  asker's questions (`expire`), and ends it when a right is taken back (`endConsults`). A part
+  calls back into the engine only through the functions its constructor hands it (`publish`,
+  `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
+  `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `complete`, `fail`,
+  `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's `hold`,
+  `settleRoot`, `toSession` or `expire`), which look the method
   up when called, so a test's spy on it still sees the call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods

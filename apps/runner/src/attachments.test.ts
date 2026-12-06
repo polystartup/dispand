@@ -335,7 +335,7 @@ test("a stop that comes while a resume's start fetches its files: its CLI never 
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
   // A Dispand that holds the file's request until it is cut.
-  const { server, url, asked } = await heldDispand();
+  const { url, asked } = await heldDispand();
   let launched = 0;
   const fake = (() => {
     launched++;
@@ -370,10 +370,11 @@ test("a stop that comes while a resume's start fetches its files: its CLI never 
   });
   await vi.waitFor(() => expect(asked()).toBe(1));
   const stopped = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
-  // The fetch fails: a start not stopped would launch with the failure said in its prompt.
-  server.closeAllConnections();
+  // The stop ends the fetch in flight, which the held Dispand would keep for its whole timeout: the start ends now.
+  const began = Date.now();
   await started;
   await stopped;
+  expect(Date.now() - began).toBeLessThan(10_000);
   expect(launched).toBe(0);
   expect(events.map(([, e]) => e.type)).toEqual(["session-ended"]);
   await sessions.shutdown();
