@@ -71,6 +71,35 @@ export function narrowServers(current: Granted, stored: Granted | null): Granted
 /** The most denied actions a permissions update names for one server (`SessionToolPermissions`). */
 const MAX_DENIED = 500;
 
+/**
+ * `servers` without what was taken from what is stored between `before` and `now` (a revocation stored meanwhile, another
+ * process's): unasked no longer, newly denied, or the server gone. Only that change: a start's own grants stand otherwise,
+ * as a new session regains what a former one was denied.
+ */
+export function withoutTaken(servers: Granted, before: Granted | null, now: Granted | null): Granted {
+  if (!before || !now) return servers;
+  return servers.flatMap((server) => {
+    const was = before.find((s) => s.name === server.name);
+    const is = now.find((s) => s.name === server.name);
+    if (!was) return [server];
+    if (!is) return [];
+    const taken = was.unasked.filter((a) => !is.unasked.includes(a));
+    const denied = [...new Set([...(server.denied ?? []), ...(is.denied ?? []).filter((a) => !(was.denied ?? []).includes(a))])];
+    return [{ name: server.name, unasked: server.unasked.filter((a) => !taken.includes(a)), ...(denied.length ? { denied } : {}) }];
+  });
+}
+
+/** A start's servers as `carries` grants them: a server it no longer has goes, the others take its unasked and denied actions. */
+function carriedRefs(refs: SessionStart["mcpServers"], carries: Granted): SessionStart["mcpServers"] {
+  return refs.flatMap((ref): SessionStart["mcpServers"] => {
+    if (ref.type === "http") return [ref];
+    const grant = carries.find((s) => s.name === ref.name);
+    if (!grant) return [];
+    const { denied: _old, ...rest } = ref;
+    return [{ ...rest, unasked: grant.unasked, ...(grant.denied ? { denied: grant.denied } : {}) }];
+  });
+}
+
 /** The frame a start message fits in, and what is left spare in it. */
 const MAX_FRAME_BYTES = 1024 * 1024;
 const FRAME_MARGIN_BYTES = 32 * 1024;
@@ -328,14 +357,20 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     // Numbered once built, right before it goes (none while its runner is away): a start that failed before has no number.
     if (!this.hub.isOnline(harness.runnerId)) return false;
     // The runner session this start makes has what it carries. Anything stored since the start read them (`before`: a
-    // remembered allow, another process's narrowing) was computed against the session's earlier permissions, so a
-    // narrowing from a fresh read follows the start.
+    // remembered allow, another process's narrowing) was computed against the session's earlier permissions: what it
+    // took applies to the start before it goes (`withoutTaken`), and a narrowing from a fresh read follows the start.
     const servers = granted(tooling.mcpServers);
     let raced = false;
-    const carried = (now: Granted | null) => ((raced ||= JSON.stringify(now) !== JSON.stringify(before)), servers);
+    let carries = servers;
+    const carried = (now: Granted | null) => {
+      if (JSON.stringify(now) === JSON.stringify(before)) return carries;
+      raced = true;
+      return (carries = withoutTaken(servers, before, now));
+    };
     const numbered = await this.numberStart(params.sessionId, renumber, carried);
     if (numbered === null) return null;
     msg.n = numbered.n;
+    if (raced) msg.start.mcpServers = carriedRefs(msg.start.mcpServers, carries);
     const written = await this.hub.sendInput(harness.runnerId, msg, on);
     // Under the number it had, the runner's session is this build once written now; one it carries is the earlier build's.
     if (written === "written" && !numbered.fresh) await this.store(params.sessionId, carried);

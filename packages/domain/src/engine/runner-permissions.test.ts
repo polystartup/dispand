@@ -5,7 +5,7 @@ import { agentTools, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
-import { narrowServers } from "./cli-harness.ts";
+import { narrowServers, withoutTaken } from "./cli-harness.ts";
 import type { PlaceWork } from "./places.ts";
 
 // A runner session's tool permissions only narrow: each update is narrowed against what the session last had
@@ -24,6 +24,18 @@ test("an update narrows against what the session had: unasked where both let it,
   expect(narrowServers(current, stored)).toEqual([{ name: "mail", unasked: ["read"], denied: ["send", "purge"] }]);
   // Nothing stored yet (a session from before it was kept): what it has now.
   expect(narrowServers(current, null)).toEqual(current);
+  // A start's grants lose only what was taken between two reads of what is stored: not what the old session lacked.
+  const start = [
+    { name: "mail", unasked: ["read", "send", "draft"] },
+    { name: "notes", unasked: ["write"] },
+  ];
+  const before = [
+    { name: "mail", unasked: ["read"] },
+    { name: "notes", unasked: ["write"] },
+  ];
+  const now = [{ name: "mail", unasked: [], denied: ["purge"] }];
+  expect(withoutTaken(start, before, now)).toEqual([{ name: "mail", unasked: ["send", "draft"], denied: ["purge"] }]);
+  expect(withoutTaken(start, before, before)).toEqual(start);
   // More denials together than an update may name (500): the server goes, denied whole, rather than an update the runner refuses.
   const many = (from: number) => Array.from({ length: 300 }, (_, i) => `action_${from + i}`);
   expect(narrowServers([{ name: "mail", unasked: [], denied: many(0) }], [{ name: "mail", unasked: [], denied: many(300) }])).toEqual([]);
@@ -187,7 +199,7 @@ test("a session lost and resumed under a new number has what its start carries a
   );
 });
 
-test("a narrowing stored while a new session's start was built follows that start from a fresh read, and takes nothing the start regained", async () => {
+test("a narrowing stored while a new session's start was built applies to that start before it goes, a fresh read follows it, and it takes nothing the start regained", async () => {
   const s = await startedJob({ tool: { run: ["read"], ask: ["send"] } });
   // The agent lets send run unasked now, straight in its row: the live session never had it, its resume will.
   await runOnly(s, ["read", "send"]);
@@ -206,7 +218,8 @@ test("a narrowing stored while a new session's start was built follows that star
   await s.reconnect([]);
   await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(2));
   const resumed = s.machine.took.at(-1) as Extract<Numbered, { type: "session.start" }>;
-  expect(resumed.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: ["read", "send"] })]);
+  // Read was revoked while it was built: the start goes without it; send, regained by this new session, stays.
+  expect(resumed.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: ["send"] })]);
   const narrowed = [{ name: s.server, unasked: ["send"] }];
   await waitFor(() => expect(s.machine.permissions.at(-1)).toEqual({ type: "session.permissions", sessionId: s.sessionId, servers: narrowed }));
   expect(s.machine.frames.lastIndexOf("session.permissions")).toBeGreaterThan(s.machine.frames.lastIndexOf("session.start"));
