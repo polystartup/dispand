@@ -109,7 +109,6 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.publish", "this.keep(woken);", 1, "re-scoped"],
   // `run` is `detached`: each tick then sets SYSTEM and splits its passes by workspace.
   ["engine/scheduler.ts", "Scheduler.start", "this.timer = setInterval(run, SCHEDULER_TICK_MS);", 1, "detached"],
-  // An interrupt's outcome given up after 10 s: it settles the interrupt's own promise.
   ["engine/cli-harness.ts", "CliHarnessAdapter.interrupt", 'const timer = setTimeout(() => finish("failed"), 10_000);', 1, "no database work"],
   ["runners/hub.ts", "RunnerHub.handleUpgrade", 'socket.on("error", () => socket.destroy());', 1, "no database work"],
   [
