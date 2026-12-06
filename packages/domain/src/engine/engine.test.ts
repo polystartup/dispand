@@ -3179,7 +3179,11 @@ test.each([false, true])("workspace disabling narrows live Job and workflow sess
   for (const update of updates)
     expect(update.servers).toEqual([{ name: runnerServerName({ id: "tool_fetch", runnerId, tool: "fetch" }), unasked: [], denied: [action.name] }]);
   await call(router.tools.setActionEnabled, { toolId: "tool_fetch", action: action.name, enabled: true }, { context: { ...context, engine } });
-  expect(sent.filter((m) => m.type === "session.permissions")).toHaveLength(2);
+  // Enabling narrows too (its new permission revision can revoke), and gives back nothing the sessions were denied.
+  const again = sent.filter((m) => m.type === "session.permissions").slice(2);
+  expect(again).toHaveLength(2);
+  for (const update of again)
+    expect(update.servers).toEqual([{ name: runnerServerName({ id: "tool_fetch", runnerId, tool: "fetch" }), unasked: [], denied: [action.name] }]);
 });
 
 test("workspace disabling narrows the live sessions of another member's agent too", async () => {

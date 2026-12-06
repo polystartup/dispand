@@ -373,8 +373,9 @@
   before agent permissions are listed or exposed to a session. Only a member's `tools.setActionEnabled`,
   which is no tool, can change it; it is unavailable to Jobs and setup proposals. Disabled actions are
   refused by current tool calls and workflow steps; polls skip them with a reason. Disabling
-  narrows live runner sessions, including tools inherited through skills, and so does enabling
-  under strict permissions: its new permission revision makes Run grants written for the old one ask.
+  narrows live runner sessions, including tools inherited through skills, and so does enabling:
+  its new permission revision makes Run grants written for the old one ask (skill and
+  run-remembered grants, and every one under strict permissions).
   Re-enabling restores saved per-agent Run/Ask/Off settings; a running native session only
   narrows, so it needs a new session to regain an action.
   **The invariant: a live runner session never runs an action its member's current settings

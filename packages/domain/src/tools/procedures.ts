@@ -497,14 +497,14 @@ const setPollable = memberProcedure.input(z.object({ id: z.string(), actions: z.
 const setActionEnabled = memberProcedure
   .input(z.object({ toolId: z.string(), action: z.string(), enabled: z.boolean() }))
   .handler(async ({ input, context }) => {
-    const { row, changed } = await context.db.transaction(async (tx) => {
+    const row = await context.db.transaction(async (tx) => {
       const [tool] = await tx
         .select()
         .from(toolsTable)
         .where(and(eq(toolsTable.id, input.toolId), eq(toolsTable.workspaceId, context.access.workspaceId)))
         .for("update");
       if (!tool?.actions.some((a) => a.name === input.action)) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-      if (tool.disabled.includes(input.action) === !input.enabled) return { row: tool, changed: false };
+      if (tool.disabled.includes(input.action) === !input.enabled) return tool;
       const disabled = tool.disabled.filter((name) => name !== input.action);
       if (!input.enabled) disabled.push(input.action);
       const [updated] = await tx
@@ -512,11 +512,12 @@ const setActionEnabled = memberProcedure
         .set({ disabled, permissionRevision: sql`${toolsTable.permissionRevision} + 1` })
         .where(eq(toolsTable.id, tool.id))
         .returning();
-      return { row: updated!, changed: true };
+      return updated!;
     });
-    // Disabling revokes; so does enabling under strict permissions: its new permission revision makes Run grants written for the old one ask.
-    if (changed && (!input.enabled || (await strictPermissionsOf(context.db, context.access.workspaceId))))
-      await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
+    // Enabling revokes too: its new permission revision makes Run grants written for the old one ask (skill and
+    // run-remembered grants, and every one under strict permissions). Unchanged, it narrows again: a retry after a
+    // narrowing that failed.
+    await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
     return view(context.db, row);
   });
 

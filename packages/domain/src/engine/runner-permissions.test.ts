@@ -351,25 +351,25 @@ test("an action disabled, then enabled again, while the runner is away stays den
   );
 });
 
-test("an action disabled, then enabled again, while the session's turn is held goes out disabled", async () => {
+test("an action disabled, then enabled again, while the session's turn is held goes out disabled, and the enable's own narrowing gives nothing back", async () => {
   const s = await startedJob({ tool: { run: ["read", "send"] } });
   // Each session's write turn is the engine's delivery's (`Delivery.inTurn`).
   const delivery = (s.context.engine as unknown as { delivery: Record<string, (...args: unknown[]) => Promise<unknown>> }).delivery;
   const inTurn = delivery.inTurn!.bind(delivery);
   const held = gate();
   void inTurn(s.sessionId, () => held.opened);
-  const queued = gate();
-  vi.spyOn(delivery, "inTurn").mockImplementationOnce((...args) => (queued.open(), inTurn(...args)));
+  const [disabled, enabled] = [gate(), gate()];
+  vi.spyOn(delivery, "inTurn")
+    .mockImplementationOnce((...args) => (disabled.open(), inTurn(...args)))
+    .mockImplementationOnce((...args) => (enabled.open(), inTurn(...args)));
   const disabling = call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: false }, { context: s.context });
-  await queued.opened;
-  await call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: true }, { context: s.context });
+  await disabled.opened;
+  const enabling = call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: true }, { context: s.context });
+  await enabled.opened;
   held.open();
-  await disabling;
-  await waitFor(() =>
-    expect(s.machine.permissions).toEqual([
-      { type: "session.permissions", sessionId: s.sessionId, servers: [{ name: s.server, unasked: ["read"], denied: ["send"] }] },
-    ]),
-  );
+  await Promise.all([disabling, enabling]);
+  const update = { type: "session.permissions", sessionId: s.sessionId, servers: [{ name: s.server, unasked: ["read"], denied: ["send"] }] };
+  await waitFor(() => expect(s.machine.permissions).toEqual([update, update]));
 });
 
 test("an action the owner allowed and remembered stays unasked in the session that asked, across a reconnect", async () => {
