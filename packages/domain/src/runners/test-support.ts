@@ -108,11 +108,16 @@ export async function limitOn(db: Db): Promise<void> {
   await db.execute(sql`alter table workspaces enable trigger workspaces_limit`);
 }
 
-/** `db` (default: the worker's database, emptied) through a client that records the statements it sends (PGlite's: `pgliteClient`). */
+/**
+ * `db` (default: the worker's database, emptied) through a client that records the statements it sends (PGlite's:
+ * `pgliteClient`), and in `bound` each with its parameters.
+ */
 export async function recordingDb(over?: Db) {
   const statements: string[] = [];
-  const db = drizzle(pgliteClient(over ?? (await testDb())), { schema, logger: { logQuery: (query) => statements.push(query) } }) as unknown as Db;
-  return { db, statements };
+  const bound: { query: string; params: unknown[] }[] = [];
+  const logQuery = (query: string, params: unknown[]) => (statements.push(query), bound.push({ query, params }));
+  const db = drizzle(pgliteClient(over ?? (await testDb())), { schema, logger: { logQuery } }) as unknown as Db;
+  return { db, statements, bound };
 }
 
 /**

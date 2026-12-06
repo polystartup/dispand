@@ -17,7 +17,7 @@ import {
 import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
-import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
+import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
 import { type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
@@ -31,7 +31,7 @@ import { acted, Id, PluginRow, findPlugin } from "./common.ts";
  * Locks every element row of the plugin, as their own writes lock them, before a removal works
  * out what is in use: an override, a row of its tables, or a new use of its skills or tools
  * (which share-locks them) waits for the removal instead of landing between the check and the
- * deletion. In the order the writes take them (the consult lock, its tables, agents, triggers, then
+ * deletion. In the order the writes take them (the consult lock, its tables by id, agents, triggers, then
  * their skills and tools). `leaving`: which of its elements (`<kind>:<id>`) leave it, all by default;
  * `kept`: which of those it keeps as the owner's own, none by default.
  */
@@ -44,7 +44,7 @@ export async function lockElements(
 ) {
   // The consult lock first, as an agent's edit and its deletion take it before the agent's row.
   await lockConsults(tx, workspaceId);
-  const tables = await tx.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.pluginId, pluginId)).for("update");
+  const tables = await lockTables(tx, eq(tablesTable.pluginId, pluginId), "update");
   // Agents before their triggers, by id (`lockAgents`): its own, and those listing a table it deletes, whose lists
   // `leaveDeletedTables` rewrites, in one pass; then its own again, to delete them.
   const deleted = tables.map((t) => t.id).filter((id) => leaving(`table:${id}`) && !kept(`table:${id}`));

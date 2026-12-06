@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { ownerContext, recordingDb } from "../runners/test-support.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -110,4 +110,42 @@ test("the parent field keeps its place on an unchanged save, and a new one takes
     { context: s.context },
   );
   expect(again.parent!.fieldId).toBe(parent.id);
+});
+
+test("a parent and a field naming another table lock their own table and key-share the other, by id", { tags: ["pglite-only"] }, async () => {
+  // First: it empties the database, which the context below shares.
+  const recording = await recordingDb();
+  const s = await setup();
+  const inRecording = { context: { ...s.context, db: recording.db } };
+  // Each lock on a table, with the table it names.
+  const locks = () =>
+    recording.bound.splice(0).flatMap(({ query, params }) => {
+      const mode = /^select .* from "tables" .* for (update|key share)$/s.exec(query)?.[1];
+      return mode ? [[params.find((p) => p === s.clients.id || p === s.matters.id), mode]] : [];
+    });
+  for (const [own, named, run] of [
+    [
+      s.matters.id,
+      s.clients.id,
+      () => call(router.tables.setPrimitive, { id: s.matters.id, primitive: true, parent: { tableId: s.clients.id, required: false } }, inRecording),
+    ],
+    [
+      s.clients.id,
+      s.matters.id,
+      () => call(router.fields.create, { tableId: s.clients.id, name: "Matter", type: "reference", referencesTableId: s.matters.id }, inRecording),
+    ],
+  ] as const) {
+    recording.bound.length = 0;
+    await run();
+    // The two tables first, in id order: the named one key-shared, so row writes on it never wait.
+    const expected = [
+      [own, "update"],
+      [named, "key share"],
+    ].sort(([a], [b]) => (a! < b! ? -1 : 1));
+    expect(locks()).toEqual(expected);
+  }
+  // An empty id names no table.
+  await expect(
+    call(router.fields.create, { tableId: s.clients.id, name: "Nothing", type: "reference", referencesTableId: "" }, { context: s.context }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

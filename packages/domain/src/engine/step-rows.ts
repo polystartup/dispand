@@ -1,6 +1,6 @@
 import { and, asc, type Column, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, messages, pollItems, roots, runs, stepRuns, triggers, workflowVersions } from "../db/schema.ts";
+import { agents, eventFires, messages, pollItems, roots, runs, stepRuns, tables, triggers, workflowVersions } from "../db/schema.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -146,9 +146,10 @@ export function expectRunLocked(tx: Tx, runId: string): void {
 }
 
 // An agent, its triggers, their runs and their fires, in the one order every path that waits on
-// several of them takes, after the consult lock, a table's row and a root, through the four
-// functions below: the agents (`lockAgents`), then the triggers (`lockTriggers`), then the runs
-// (`lockRuns`), then the fires (`lockFires`: poll items, then event fires), each kind sorted by id,
+// several of them takes, after the consult lock, the tables' rows (by id, `lockTables`: an
+// agent's save key-shares those it lists) and a root, through the four functions below: the
+// agents (`lockAgents`), then the triggers (`lockTriggers`), then the runs (`lockRuns`), then the
+// fires (`lockFires`: poll items, then event fires), each kind sorted by id,
 // byte by byte, as JavaScript compares the ids. A parent comes before its children: holding it
 // stops new children of it (their insert's foreign key waits), so its holder sees them all. A path
 // that holds a later kind never waits for an earlier one, so an agent's edit or deletion, a
@@ -158,6 +159,14 @@ export function expectRunLocked(tx: Tx, runId: string): void {
 
 /** Ids compared byte by byte (`collate "C"`), as `lockRuns` compares them, whatever the database's collation. */
 const byId = (id: Column) => sql`${id} collate "C"`;
+
+/**
+ * Locks the tables `where` matches, by id, before any agent: `FOR UPDATE` to change or delete them, `FOR KEY SHARE`
+ * to name them (an agent's list), which keeps them from being deleted meanwhile.
+ */
+export function lockTables(db: Db | Tx, where: SQL | undefined, mode: "update" | "key share") {
+  return db.select({ id: tables.id }).from(tables).where(where).orderBy(byId(tables.id)).for(mode);
+}
 
 /**
  * Locks the agents `where` matches, by id, before their triggers and runs: `FOR UPDATE` to delete

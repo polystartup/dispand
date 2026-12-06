@@ -95,7 +95,14 @@
   depth, then id (`lockRuns`). Agents come before their triggers and runs, by id (`lockAgents`):
   an agent's deletion and a plugin's removal take their agents, then their triggers; an edit,
   an answer that remembers and a consult's ask take the agent before the run; a table's deletion
-  takes the agents listing it before the table's delete. A held agent stops new triggers and Jobs
+  takes the agents listing it before the table's delete. Tables come before agents, by id
+  (`lockTables`): an agent's save key-shares the tables it lists after the consult lock and
+  before its row, so a table's deletion waits for the save or the save no longer finds the
+  table (a plugin's agent holds its plugin first, as the plugin's removal, its update and a
+  Stem decision on its table do: a plugin's row comes before its tables, and its own writes take
+  it for no key update, so a new row naming the plugin never waits on them). A field naming
+  another table, or a primitive table's parent, locks its own table and key-shares the other,
+  in id order. A held agent stops new triggers and Jobs
   of it (their insert waits for its lock), so its holder sees them all. `endStep`, `reopen`, `finishRun` and `syncWaiting` throw in a
   transaction that didn't lock the run (`expectRunLocked`). What counts a root's Jobs, pauses or
   settles it, opens a consult in it or moves a chat out of it holds the root (`lockRoot`,

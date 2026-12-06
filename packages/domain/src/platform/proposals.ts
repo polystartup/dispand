@@ -515,7 +515,7 @@ export async function recordInPlugin(db: Db, runId: string, proposalId: string):
       .select({ id: plugins.id, created: plugins.created })
       .from(plugins)
       .where(and(eq(plugins.workspaceId, row.workspaceId), eq(plugins.source, "generated"), eq(plugins.name, name)))
-      .for("update");
+      .for("no key update");
     // Removed by the owner since the insert: the next item made creates it again.
     if (!plugin) return null;
     for (const [kind, id] of made) await recordCreated(tx, plugin.id, kind, id);
@@ -529,11 +529,12 @@ export async function recordInPlugin(db: Db, runId: string, proposalId: string):
  */
 export async function recordCreated(db: Db | Tx, pluginId: string, kind: (typeof CREATED_KINDS)[number], id: string, from?: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // No key update: one writer of the list at a time, while a new row naming the plugin (a conflict, an element) never waits.
     const [plugin] = await tx
       .select({ created: plugins.created, workspaceId: plugins.workspaceId })
       .from(plugins)
       .where(eq(plugins.id, pluginId))
-      .for("update");
+      .for("no key update");
     // Removed meanwhile: nothing lists what was made.
     if (!plugin) return;
     // Only an element of the plugin's workspace (a field or a trigger follows its table or agent).
