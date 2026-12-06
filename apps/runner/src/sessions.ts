@@ -397,6 +397,15 @@ export class Sessions {
     return session.commands();
   }
 
+  /**
+   * A start stopped while it prepared (`handle`) never launches. Its stop, queued behind it, says the session ended once
+   * the runtime confirms its worker gone, then the rest goes (its plugin servers' workers), as a live session's end does.
+   */
+  private async dropStopped(start: SessionStart, worker: Worker | undefined, cleanUp: () => Promise<void>): Promise<void> {
+    if (worker) await removed(worker, `stopped start ${start.sessionId} of run ${start.cwd.runKey}`);
+    await cleanUp();
+  }
+
   /** `at`: the `disconnects` count when `msg` arrived. */
   private async dispatch(msg: Unnumbered<SessionMessage>, at: number): Promise<void> {
     if (msg.type === "session.start") {
@@ -691,26 +700,12 @@ export class Sessions {
         memoryIn = cwd;
         await writeMemoryFiles(cwd, start.memory ?? []);
       }
-      // Stopped while it prepared: it never launches, and its stop, queued behind it, says it ended once the runtime confirms
-      // its worker gone, as a live session's end does (its plugin servers' workers go with the rest). Asked before its tools
-      // connect, and again right before it launches.
-      const dropped = async () => {
-        if (!this.stoppedStarts.has(start)) return false;
-        if (worker) await removed(worker, `stopped start ${start.sessionId} of run ${start.cwd.runKey}`);
-        worker = undefined;
-        await cleanUp();
-        return true;
-      };
-      if (await dropped()) return;
-      // Checked again right before launching: shutdown or stopAll may have run, or the backlog filled, meanwhile.
+      // Checked again right before launching: a stop (`dropStopped`, also before its tools connect), shutdown or stopAll may have come, or the backlog filled, meanwhile.
+      if (this.stoppedStarts.has(start)) return this.dropStopped(start, worker, cleanUp);
       if (this.shuttingDown) return cleanUp();
-      if (this.stops !== stops) {
+      if (this.stops !== stops || (this.options.accepting && !this.options.accepting())) {
         void cleanUp();
-        return emit({ type: "error", message: this.stopMessage });
-      }
-      if (this.options.accepting && !this.options.accepting()) {
-        void cleanUp();
-        return emit({ type: "error", message: refusal });
+        return emit({ type: "error", message: this.stops !== stops ? this.stopMessage : refusal });
       }
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();
@@ -733,8 +728,7 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
-      // Nothing is awaited from here until it is live.
-      if (await dropped()) return;
+      if (this.stoppedStarts.has(start)) return this.dropStopped(start, worker, cleanUp); // Nothing is awaited from here until it is live.
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =
