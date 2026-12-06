@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
+import { RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
@@ -149,12 +149,12 @@ test("an id mapped to another run's folder is refused", async () => {
   await expect(stat(join(base, "root", "runs", "run_b"))).rejects.toThrow();
 });
 
-test("stopAll ends every live session with the error and stops its CLI; new sessions wait while not accepting", async () => {
+/** Sessions whose CLI keeps running until it is aborted, with every event they emit and each CLI's options. */
+async function hangingSessions(accepting: () => boolean = () => true) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
   const events: [string, HarnessEvent][] = [];
   const calls: Options[] = [];
-  // A CLI that keeps running until it is aborted.
   const hanging = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     calls.push(options!);
     async function* script(): AsyncGenerator<SDKMessage> {
@@ -164,12 +164,17 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
     }
     return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
   }) as unknown as typeof query;
-  let accepting = true;
   const sessions = new Sessions(
     { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false },
     (sessionId, event) => events.push([sessionId, event]),
-    { claude: { query: hanging }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311", accepting: () => accepting },
+    { claude: { query: hanging }, resumeMap: join(base, "sessions.json"), claudeVersion: "2.1.311", accepting },
   );
+  return { sessions, events, calls };
+}
+
+test("stopAll ends every live session with the error and stops its CLI; new sessions wait while not accepting", async () => {
+  let accepting = true;
+  const { sessions, events, calls } = await hangingSessions(() => accepting);
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
   await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
   await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(2));
@@ -185,6 +190,52 @@ test("stopAll ends every live session with the error and stops its CLI; new sess
   await sessions.handle({ type: "session.start", start: start("ses_3", "run_c") });
   expect(events.at(-1)).toEqual(["ses_3", { type: "error", message: expect.stringContaining("backlog") }]);
   expect(calls).toHaveLength(2);
+});
+
+test("a revoked runner stops every CLI, those after one whose end can't be recorded too", async () => {
+  const { sessions, events, calls } = await hangingSessions();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
+  await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(2));
+  // The first session's end can't be written (a full disk).
+  const internals = sessions as unknown as { emit: (id: string, e: HarnessEvent) => void };
+  const record = internals.emit;
+  internals.emit = (id, e) => {
+    if (id === "ses_1" && e.type === "error") throw new Error("no space left on device");
+    record(id, e);
+  };
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  sessions.disconnected(true);
+  expect(calls.map((o) => o.abortController!.signal.aborted)).toEqual([true, true]);
+  expect(events).toContainEqual(["ses_2", { type: "error", message: RUNNER_REVOKED }]);
+});
+
+test("a start queued behind its session's earlier work when the runner is revoked never launches", async () => {
+  const { sessions, events, calls } = await hangingSessions();
+  // Earlier work of the same session (an attachment still fetched, say) holds its queue.
+  let go!: () => void;
+  (sessions as unknown as { queues: Map<string, Promise<void>> }).queues.set("ses_1", new Promise<void>((resolve) => (go = resolve)));
+  const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  sessions.disconnected(true);
+  go();
+  await started;
+  expect(events).toEqual([["ses_1", { type: "error", message: RUNNER_REVOKED }]]);
+  expect(calls).toHaveLength(0);
+});
+
+test("a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it", async () => {
+  const { sessions, events, calls } = await hangingSessions();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await waitFor(() => expect(events.filter(([, e]) => e.type === "cli-session")).toHaveLength(1));
+
+  sessions.disconnected();
+  // A plain loss stops nothing: no error, its CLI still running (both happen at once on a stop).
+  expect(events.some(([, e]) => e.type === "error")).toBe(false);
+  expect(calls[0]!.abortController!.signal.aborted).toBe(false);
+  sessions.disconnected(true);
+  await waitFor(() => expect(sessions.ids()).toEqual([]));
+  expect(events).toContainEqual(["ses_1", { type: "error", message: RUNNER_REVOKED }]);
+  expect(calls[0]!.abortController!.signal.aborted).toBe(true);
 });
 
 test("a start still preparing its folder when the backlog fills never launches the CLI", async () => {

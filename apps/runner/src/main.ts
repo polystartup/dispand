@@ -527,7 +527,7 @@ async function run(args: string[]) {
     onBacklogFull: () => sessions.stopAll("Dispand unreachable: the runner's backlog is full"),
     // No relayed stream stays open without Dispand, and no check pending can pass.
     // Its sessions' tool grants are confirmed again by the next connection's catch-up.
-    onDisconnect: () => (grantChecks.lost(), sessions.disconnected()),
+    onDisconnect: (revoked) => (grantChecks.lost(), sessions.disconnected(revoked)),
   });
   // The image's sessions each run in a gVisor worker, mounting folders of its state volume (HOME).
   // gVisor where this host runs it, else runc with only the modes verified there (`sandbox/verified.ts`).

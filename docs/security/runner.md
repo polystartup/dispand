@@ -10,7 +10,9 @@
   An upgrade with conflicting legacy runner placement waits for an explicit database administrator
   assignment. Existing bearer tokens and pairing codes keep their values.
   Revoking a runner clears its token
-  and closes its connection, and an upgrade still in flight is refused. A runner's
+  and closes its connection, and an upgrade still in flight is refused. The runner then ends its
+  sessions and stops their CLIs (closed as revoked, 4001, or refused at a reconnect, 401) rather
+  than keeping them for a reconnect. A runner's
   frames are capped at 1 MiB, and its connection is closed past 1000 messages or 8 MiB waiting
   to be handled; every protocol string, list and record has a maximum. A paired runner is the
   owner's own machine: these limits contain its mistakes, not a hostile runner, which a workspace manager

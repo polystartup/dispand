@@ -126,9 +126,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 ### [The server and a runner](docs/security/runner.md)
 
-- **Runners authenticate with a revocable token**, never a session.
+- **Runners authenticate with a revocable token**, never a session; a revoked runner ends its sessions.
   [`pairing.test.ts`](packages/domain/src/runners/pairing.test.ts): "pairing code works once";
-  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "revoked runner token is refused at upgrade".
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "revoked runner token is refused at upgrade";
+  [`connection.test.ts`](apps/runner/src/connection.test.ts): "a runner revoked in Dispand is told so when its connection closes, and at each reconnect refused after it";
+  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it".
 - **The runner does not trust the server blindly**: its own config decides where sessions run and whether they may bypass permissions.
   [`workdir.test.ts`](apps/runner/src/workdir.test.ts): "a per-run dir under a runs symlink out of the root is refused before anything is created";
   [`claude.test.ts`](apps/runner/src/claude.test.ts): "bypass refused when allowBypass is false".
