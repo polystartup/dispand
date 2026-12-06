@@ -15,7 +15,19 @@ import { Button } from "../ui/button.tsx";
  * or warning: "This conversation: about $3.20". Both read `spending.job`, which answers only for a
  * chat the reader may open; a chat it can't read shows neither.
  */
-export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: string; chatStepId: string | undefined; paused: boolean; messages: number }) {
+export function ChatSpending({
+  runId,
+  chatStepId,
+  paused,
+  messages,
+  turn,
+}: {
+  runId: string;
+  chatStepId: string | undefined;
+  paused: boolean;
+  messages: number;
+  turn: string | null | undefined;
+}) {
   const { t } = useTranslation(["chat", "spending"]);
   const format = useFormat();
   const holdLines = useHoldLines();
@@ -25,13 +37,14 @@ export function ChatSpending({ runId, chatStepId, paused, messages }: { runId: s
   const read = useQuery({
     ...orpc.spending.job.queryOptions({ input: { runId } }),
     retry: false,
-    // Followed while it is paused; else read again when a message lands or the pause changes.
+    // Followed while it is paused; else read again when a message lands, when its reply's turn starts or ends (its call is
+    // recorded before the turn ends), or when the pause changes.
     refetchInterval: (q) => (paused && !q.state.error ? POLL_MS : false),
   });
   const { refetch } = read;
   useEffect(() => {
     void refetch();
-  }, [refetch, messages, paused]);
+  }, [refetch, messages, turn, paused]);
   if (!read.data) return null;
   const { spend, held, timeZone } = read.data;
   // The chat step's own limits: another step's, or a pause for another reason, aren't its reply's.
@@ -91,7 +104,8 @@ function topUpOf(holds: Hold[]): Budget | null {
 
 /**
  * A manager lets the budget holding the chat spend more, this period only (`spending.topUp`),
- * prefilled with a quarter of its amount rounded up to a dollar, naming what else it lets go on.
+ * prefilled with a quarter of its amount rounded up to a dollar. It promises no more than that: what
+ * else this budget holds may still wait at another limit.
  */
 function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
   const { t, i18n } = useTranslation(["chat", "questions"]);
@@ -115,14 +129,6 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
     // Refused or not, the hold is read again: a changed budget shows as it is now.
     onSettled: onDone,
   });
-  // What else goes on, in the budget item's counts: this chat aside.
-  const w = hold.waiting && { ...hold.waiting, chats: hold.waiting.chats - 1 };
-  const parts = w
-    ? (["jobs", "chats", "consults", "workflowRuns", "pollItems", "tableChanges"] as const)
-        .filter((k) => w[k] > 0)
-        .map((k) => t(`questions:budget.count.${k}`, { count: w[k] }))
-    : [];
-  const list = format.list(parts);
   const amount = cents === null ? "" : format.money.limit(cents);
   return (
     <form
@@ -139,7 +145,7 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
         <MoneyInput id={id} value={text} onChange={setText} aria-invalid={cents === null || cents === 0} />
       </div>
       <Button type="submit" className="w-full sm:w-auto" disabled={!cents || top.isPending}>
-        {parts.length ? t(`topUp.releases_${hold.period}`, { amount, list }) : t(`questions:budget.topUp.${hold.period}`, { amount })}
+        {t(`questions:budget.topUp.${hold.period}`, { amount })}
       </Button>
       {top.error && (
         <p role="alert" className="w-full text-[13px] text-danger">

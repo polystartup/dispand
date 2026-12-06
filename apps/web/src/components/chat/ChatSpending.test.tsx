@@ -49,12 +49,15 @@ const atBudget = [
   },
 ];
 
-function mount(paused: boolean) {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} />
-    </QueryClientProvider>,
+function mount(paused: boolean, turn: string | null = "idle") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const at = (turn: string | null) => (
+    <QueryClientProvider client={client}>
+      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} turn={turn} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(at(turn));
+  return { turn: (next: string | null) => rerender(at(next)) };
 }
 
 test("a paused chat says why its reply waits and when it comes, as a polite status, to a manager and a member", async () => {
@@ -96,6 +99,15 @@ test("the conversation's estimate, by kind, with no notice while it isn't paused
   expect(await screen.findByText("This conversation: about $3.20 ($2.00 estimated, $1.20 subscription use)")).toBeTruthy();
 });
 
+test("the estimate is read again once a reply's turn ends, after its call was recorded", async () => {
+  fake.spending.job.mockResolvedValue(read({ spend: { estimatedMicros: 1_000_000, subscriptionMicros: 0 } }));
+  const chat = mount(false, "running");
+  expect(await screen.findByText(/\$1\.00/)).toBeTruthy();
+  fake.spending.job.mockResolvedValue(read({ spend: { estimatedMicros: 2_500_000, subscriptionMicros: 0 } }));
+  chat.turn("idle");
+  expect(await screen.findByText(/\$2\.50/)).toBeTruthy();
+});
+
 test("a chat the reader can't read shows nothing", async () => {
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   mount(true);
@@ -123,7 +135,7 @@ const held = (over: Partial<Budget> = {}, unpriced = false) => {
   return read({ paused: "step", holds: [hold], held: [{ stepRunId: "step_chat", holds: [hold], unpriced }] });
 };
 
-test("a manager tops up the budget holding the chat, naming what else goes on, and the reply comes", async () => {
+test("a manager tops up the budget holding the chat, promising only what it does, and the reply comes", async () => {
   fake.spending.job.mockResolvedValue(held());
   fake.spending.topUp.mockResolvedValue(undefined as never);
   mount(true);
@@ -132,7 +144,8 @@ test("a manager tops up the budget holding the chat, naming what else goes on, a
   expect((field as HTMLInputElement).value).toBe("3");
   fireEvent.change(field, { target: { value: "10" } });
   fake.spending.job.mockResolvedValue(read());
-  fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today: 3 Jobs, 20 items, and 3 table changes go on too" }));
+  // What else the budget holds may still wait at another limit: the button promises none of it.
+  fireEvent.click(screen.getByRole("button", { name: "Let it spend $10 more today" }));
   // Bound to the budget as the form showed it.
   await vi.waitFor(() =>
     expect(fake.spending.topUp).toHaveBeenCalledWith({
@@ -152,7 +165,7 @@ test("a top-up refused because the budget changed meanwhile says so, and reads t
   await screen.findByLabelText("Top-up for today");
   // Made monthly meanwhile: read again, the form tops up this month.
   fake.spending.job.mockResolvedValue(held({ period: "month", resetsAt: new Date(2026, 11, 1) }));
-  fireEvent.click(screen.getByRole("button", { name: /^Let it spend \$3 more today/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Let it spend $3 more today" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
     "This budget changed since you saw it, so nothing was added. Check it as it is now before topping it up.",
   );

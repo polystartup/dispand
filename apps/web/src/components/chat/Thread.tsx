@@ -569,6 +569,7 @@ function ChatThreadView({
                     chatStepId={chatStepId}
                     paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
                     messages={run.messages.length}
+                    turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
                   />
                 )}
                 {children}

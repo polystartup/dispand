@@ -159,9 +159,5 @@
     "estimated": "Cette conversation : environ {{amount}}",
     "subscription": "Cette conversation : {{amount}} d’usage d’abonnement",
     "both": "Cette conversation : environ {{amount}} ({{split}})"
-  },
-  "topUp": {
-    "releases_day": "Autoriser {{amount}} de plus aujourd’hui : {{list}} reprennent aussi",
-    "releases_month": "Autoriser {{amount}} de plus ce mois-ci : {{list}} reprennent aussi"
   }
 }
