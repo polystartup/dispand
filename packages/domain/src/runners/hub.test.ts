@@ -337,6 +337,8 @@ test("a numbered input is written once per connection, never past the next numbe
   await runner.opened;
   runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // Its catch-up has decided the session: its inputs go from then on, not 'undecided'.
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_1")).toBeNull());
   // Taken before its hello: on its way already.
   expect(await context.hub.sendInput(runnerId, send(2))).toBe("carried");
   expect(await context.hub.sendInput(runnerId, send(4))).toBe("gap");
@@ -454,6 +456,8 @@ test("a numbered input whose write fails isn't held on the connection: the next 
   await runner.opened;
   runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  // Its catch-up has decided the session: its inputs go from then on, not 'undecided'.
+  await vi.waitFor(() => expect(context.hub.decided(runnerId, "ses_1")).toBeNull());
   const send: NumberedInput = { type: "session.send", sessionId: "ses_1", n: 3, text: "m3" };
   vi.spyOn(context.hub as unknown as { write: () => Promise<void> }, "write").mockRejectedValueOnce(new Error("closed"));
   expect(await context.hub.sendInput(runnerId, send)).toBe("offline");
