@@ -1,7 +1,9 @@
 import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import type { Tx } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
+import { refuses } from "../db/scope.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
+import { organizationRefusal } from "../workspace/gate.ts";
 
 export type { QueueClass };
 
@@ -19,6 +21,11 @@ const counts = meter("engine");
  * A required argument of everything that grants a slot, so no path forgets it.
  */
 export type Refused = ((organizationId: string) => boolean) | null;
+
+/** Whether the install refuses an organization now, counted (`organizationRefusal`); null when it refuses none. */
+export function refusedOf(db: Db): Refused {
+  return refuses(db) ? (organizationId) => !!organizationRefusal(db, organizationId, "work") : null;
+}
 
 const OPEN: StepStatus[] = ["pending", "running", "waiting"];
 
