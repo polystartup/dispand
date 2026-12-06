@@ -623,6 +623,45 @@ test("interrupting an approval queues the cloud continuation behind an occupied 
   await stepWhen(engine, runId, trigger.id, (s) => !s.working && s.turnStatus === "idle" && s.queuedAt === null);
 });
 
+test("stopping a turn whose approval answer waits for a slot leaves the slot free", async () => {
+  let ask!: () => void;
+  let finishOther!: () => void;
+  const first = new Promise<void>((resolve) => (ask = resolve));
+  const other = new Promise<void>((resolve) => (finishOther = resolve));
+  const model = fakeModel(
+    async () => {
+      await first;
+      return { toolCalls: [{ id: "blocked", name: "GitHub_create_repo", args: { name: "x" } }] };
+    },
+    async () => {
+      await other;
+      return { text: "Other done" };
+    },
+  );
+  const { context, engine, agent, harness } = await setup(chat, { client: model.client, tools: fakeTools().tools });
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, harness.id));
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "Chat", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  ask();
+  const question = await pendingQuestion(engine, runId);
+  const note = await call(router.workflows.create, { name: "Other" }, { context });
+  await call(router.workflows.update, { id: note.id, name: "Other", def: buttonStep(agent.id) }, { context });
+  const otherRun = await engine.startRun(note.id);
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  await engine.answer(question.id, { kind: "permission", decision: "allow" });
+  const waiting = await stepOf(engine, runId, trigger.id);
+  expect(await engine.interruptChat(runId, waiting.turnId!)).toEqual({ outcome: "requested" });
+  await stepWhen(engine, runId, trigger.id, (s) => s.turnStatus === "idle");
+  finishOther();
+  await until(engine, otherRun, "succeeded");
+  await stepWhen(engine, runId, trigger.id, (s) => !s.working && s.queuedAt === null);
+});
+
 test("a steer sent while a cloud turn waits on an approval goes as the next message once that turn is stopped", async () => {
   let ask!: () => void;
   const first = new Promise<void>((resolve) => (ask = resolve));
