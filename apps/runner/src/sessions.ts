@@ -180,6 +180,8 @@ export class Sessions {
   /** The skill packages each live session got as files (`writeSkills`), not through a native installation. */
   private readonly staged = new Map<string, SkillPackage[]>();
   private readonly stopping = new Set<string>();
+  /** Starts a stop came for while they prepared (`handle`): none of them launches its CLI. */
+  private readonly stoppedStarts = new WeakSet<SessionStart>();
   // No parameter properties: `node src/main.ts` runs this file with type stripping only.
   private readonly config: RunnerConfig;
   private readonly emit: Emit;
@@ -359,6 +361,11 @@ export class Sessions {
       }
     }
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+    // A start still preparing (fetching its files, say) never launches once stopped; the stop, queued behind it, then says the session ended.
+    if (msg.type === "session.stop") {
+      const preparing = this.starting.get(id);
+      if (preparing) this.stoppedStarts.add(preparing);
+    }
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
     if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
       return this.dispatch(msg, at);
@@ -714,6 +721,8 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
+      // Stopped while it prepared: it never launches. Nothing is awaited from here until it is live.
+      if (this.stoppedStarts.has(start)) return cleanUp();
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =

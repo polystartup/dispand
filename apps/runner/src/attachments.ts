@@ -125,14 +125,17 @@ export async function writeAnchored(writes: { dir: string; name: string; base64:
  * runner adds to the message so the agent knows (in English, with the reason only).
  */
 export async function copyAttachments(runDir: string, files: SessionFile[], from: { server: string; token: string } | undefined): Promise<string | undefined> {
-  try {
-    if (!from) throw new AttachmentsRefused("this runner has no way to fetch files from Dispand");
-    if (files.some((f) => !SessionFile.safeParse(f).success)) throw new AttachmentsRefused("a file has a path a session may not get");
-    // One file at a time: at most one file's bytes in memory.
-    for (const file of files) await writeAttachments(runDir, [{ file, bytes: await fetchAttachment(from.server, from.token, file.attachmentId) }]);
-    return undefined;
-  } catch (err) {
-    const reason = err instanceof AttachmentsRefused ? err.message : `error ${(err as NodeJS.ErrnoException).code ?? "writing them"}`;
-    return `(The runner couldn't copy the attached files into your working folder: ${reason}. Tell the person.)`;
+  const note = (which: string, reason: string) => `(The runner couldn't copy ${which} into your working folder: ${reason}. Tell the person.)`;
+  if (!from) return note("the attached files", "this runner has no way to fetch files from Dispand");
+  if (files.some((f) => !SessionFile.safeParse(f).success)) return note("the attached files", "a file has a path a session may not get");
+  // One file at a time: at most one file's bytes in memory. Each is tried: one that fails keeps no other from the folder.
+  const failed: string[] = [];
+  for (const file of files) {
+    try {
+      await writeAttachments(runDir, [{ file, bytes: await fetchAttachment(from.server, from.token, file.attachmentId) }]);
+    } catch (err) {
+      failed.push(`${file.path} (${err instanceof AttachmentsRefused ? err.message : `error ${(err as NodeJS.ErrnoException).code ?? "writing it"}`})`);
+    }
   }
+  return failed.length ? note(failed.length === files.length ? "the attached files" : "some of the attached files", failed.join("; ")) : undefined;
 }

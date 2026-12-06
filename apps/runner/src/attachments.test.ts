@@ -124,19 +124,23 @@ test("a folder swapped for a link after the checks gets nothing: the write is an
   expect((await lstat(join(dir, ".dispand", "attachments", "att_2", "file.md"))).mode & 0o777).toBe(0o444);
 });
 
-test("a file Dispand doesn't serve leaves a line for the agent; files are copied one at a time, those before it stay", async () => {
+test("a file Dispand doesn't serve leaves a line for the agent naming it; every other file is still copied, one at a time", async () => {
   const dir = await runDir();
-  const server = await dispand({ att_1: Buffer.from("one") });
+  const server = await dispand({ att_1: Buffer.from("one"), att_3: Buffer.from("three") });
   const note = await copyAttachments(
     dir,
     [
       { attachmentId: "att_1", path: ".dispand/attachments/att_1/file.txt" },
       { attachmentId: "att_9", path: ".dispand/attachments/att_9/file.txt" },
+      { attachmentId: "att_3", path: ".dispand/attachments/att_3/file.txt" },
     ],
     { server, token: "rt_1" },
   );
-  expect(note).toBe("(The runner couldn't copy the attached files into your working folder: Dispand refused a file (404). Tell the person.)");
-  expect(await readdir(join(dir, ".dispand", "attachments"))).toEqual(["att_1"]);
+  expect(note).toBe(
+    "(The runner couldn't copy some of the attached files into your working folder: .dispand/attachments/att_9/file.txt (Dispand refused a file (404)). Tell the person.)",
+  );
+  expect(await readdir(join(dir, ".dispand", "attachments"))).toEqual(["att_1", "att_3"]);
+  expect(await readFile(join(dir, ".dispand", "attachments", "att_3", "file.txt"), "utf8")).toBe("three");
 });
 
 test("a CLI chat message's files are in the run folder before its text, which names their paths, reaches the CLI", async () => {
@@ -245,7 +249,7 @@ test("a resume's start has its files in the run folder before the CLI's first pr
   await vi.waitFor(() => expect(seen.size).toBe(2), { timeout: 20_000 });
   const refused = [...seen.values()][1]!;
   expect(refused.text).toMatch(
-    /\n\n\(The runner couldn't copy the attached files into your working folder: Dispand refused a file \(404\)\. Tell the person\.\)$/,
+    /\n\n\(The runner couldn't copy the attached files into your working folder: \.dispand\/attachments\/att_2\/file\.png \(Dispand refused a file \(404\)\)\. Tell the person\.\)$/,
   );
   expect(refused.files).toEqual([]);
   sessions.stopAll("done");
@@ -318,5 +322,63 @@ test("a stop isn't held up by a message whose files are still being fetched, and
   server.closeAllConnections();
   await pending;
   expect(inputs).toEqual([]);
+  await sessions.shutdown();
+});
+
+test("a stop that comes while a resume's start fetches its files: its CLI never launches, and the session is said ended", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  // A Dispand that holds the file's request until it is cut.
+  let asked = 0;
+  const server = createServer(() => void asked++);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  onTestFinished(
+    () =>
+      new Promise<void>((r) => {
+        server.closeAllConnections();
+        server.close(() => r());
+      }),
+  );
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  let launched = 0;
+  const fake = (() => {
+    launched++;
+    async function* script(): AsyncGenerator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) });
+  }) as unknown as typeof query;
+  const events: [string, HarnessEvent][] = [];
+  const sessions = new Sessions({ server: url, roots: [join(base, "root")], allowBypass: false }, (id, e) => events.push([id, e]), {
+    claude: { query: fake },
+    resumeMap: join(base, "state", "sessions.json"),
+    claudeVersion: "2.1.311",
+    skills: { server: url, token: "rt_1", stateDir: join(base, "state") },
+  });
+  const path = ".dispand/attachments/att_1/file.png";
+  const started = sessions.handle({
+    type: "session.start",
+    start: {
+      sessionId: "ses_1",
+      harness: "claude-code",
+      cwd: { mode: "per-run", runKey: "run_a" },
+      systemPrompt: "",
+      prompt: `look at ${path}`,
+      expectedOutputs: [],
+      interactive: true,
+      permissionMode: "default",
+      skills: [],
+      mcpServers: [],
+      files: [{ attachmentId: "att_1", path }],
+    },
+  });
+  await vi.waitFor(() => expect(asked).toBe(1));
+  const stopped = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  // The fetch fails: a start not stopped would launch with the failure said in its prompt.
+  server.closeAllConnections();
+  await started;
+  await stopped;
+  expect(launched).toBe(0);
+  expect(events.map(([, e]) => e.type)).toEqual(["session-ended"]);
   await sessions.shutdown();
 });

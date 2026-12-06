@@ -589,6 +589,26 @@ test("a worker whose turn left owed the input it was started for is followed by 
   expect(adapter.starts.at(-1)!.start.sessionId).toBe((await chat()).sessionId);
 });
 
+test("a reconnect whose runner no longer lists a worker spent on the input it left owed starts no other for it", async () => {
+  const { context, mia, engine, adapter, runId, runnerId, chat, end } = await eagerChat("codex");
+  const { id } = await chat();
+  // As above: an input its fresh worker's start can't carry, owed once that worker's turn has ended.
+  await context.db.insert(messages).values({ id: newId("msg"), ownerId: mia.ownerId, runId, stepRunId: id, role: "user", text: "a".repeat(TEXT) });
+  await engine.deliver(id);
+  await engine.idle();
+  const starts = adapter.starts.length;
+  await end();
+  // Its runner reconnects, the retired worker no longer listed: recorded lost, it would start another.
+  await engine.reconcile(runnerId, []);
+  await engine.idle();
+  expect(adapter.starts).toHaveLength(starts);
+  expect(await chat()).toMatchObject({ turnStatus: "idle", working: false, queuedAt: null });
+  // Her new message starts one.
+  await call(router.runs.sendChat, { runId, text: "And now?" }, { context: { ...mia, engine } });
+  await engine.idle();
+  expect(adapter.starts).toHaveLength(starts + 1);
+});
+
 test("a message she steers into a worker's turn is new input: once that turn ends, a worker starts again for what it left owed", async () => {
   const { context, mia, engine, adapter, runId, chat, end } = await eagerChat("codex");
   const { id } = await chat();

@@ -2791,6 +2791,9 @@ export class Engine {
               .where(and(eq(stepRuns.id, step.id), idleChat));
             if (idle) return;
           }
+          // A personal worker whose turn left owed the input it was started for, gone since: recorded lost, it would be
+          // resumed past the check (`workerSpent`, which counts an ended turn only). Her next message starts one.
+          if (!live && (await this.workerSpent(step))) return;
           // Its root paused at a checkpoint, or its organization refused: nothing goes to it (a turn
           // under way finishes); what it would do now waits, held, for the root to go on (`goOn`) or
           // the organization to be allowed (`redrain`), a lost session's resume included.
