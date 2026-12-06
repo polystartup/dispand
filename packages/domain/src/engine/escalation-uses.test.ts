@@ -32,7 +32,11 @@ const SRC = join(import.meta.dirname, "..");
 
 /** The uses: each file, what it does with an escalation. Each calls `checkEscalation` before going on. */
 const USES: Record<string, string[]> = {
-  "questions/procedures.ts": ["listing (a closed one too, re-checked as its history is read)", "counting (the bell and its stream)"],
+  "questions/procedures.ts": [
+    "listing (a closed one too, re-checked as its history is read)",
+    "counting (the bell and its stream)",
+    "answering (re-checked before its payload is read)",
+  ],
   "push/sender.ts": ["notifying, and each retry"],
 };
 
@@ -347,6 +351,23 @@ describe("escalation uses", () => {
     expect(await listed()).toContain(id);
     await s.setAgent({ escalateMode: "disabled" });
     expect(await listed()).not.toContain(id);
+  });
+
+  test("answering a closed escalation is refused before its payload is read", async () => {
+    const s = await setup();
+    const id = await s.escalation(s.context.ownerId, { hop: 3, reason: "orgOwner", tried: [s.context.ownerId] });
+    await s.context.db
+      .update(questions)
+      .set({
+        status: "answered",
+        answer: { kind: "choice", answers: { "Which region?": "EU" } },
+        answeredAt: new Date(),
+        answeredBy: { type: "user", userId: s.context.ownerId },
+      })
+      .where(eq(questions.id, id));
+    // An answer the payload would refuse: refused as closed instead, so nothing of the payload is said.
+    const odd = { kind: "choice" as const, answers: { "Something else?": "Mars" } };
+    await expect(call(router.questions.answer, { questionId: id, answer: odd }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
   test("a closed escalation stays with an addressee who may still be asked: their last hop lapsed, and they list it", async () => {

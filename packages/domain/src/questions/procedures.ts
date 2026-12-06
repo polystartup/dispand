@@ -216,7 +216,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
   const held = new Set<string>();
   if (closed.length)
     await context.db.transaction(async (tx) => {
-      for (const r of closed) if (isRunBound(r.q) && (await qualifies(tx, r.q))) held.add(r.q.id);
+      // A run deleted meanwhile (retention) has no hop left to hold: not listed, rather than failing the whole history.
+      for (const r of closed) if (isRunBound(r.q) && (await qualifies(tx, r.q).catch(() => false))) held.add(r.q.id);
     });
   // Joined on their runs: a run's questions only.
   const rows = [...open, ...done.filter((r) => r.q.route === null || held.has(r.q.id) || !!input.agentId)].flatMap((r) =>
@@ -364,6 +365,11 @@ const answer = memberProcedure.input(z.object({ questionId: z.string(), answer: 
     .where(and(eq(questionsTable.id, input.questionId), inbox(context.db, context.actorId, context.access.workspaceId)));
   // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
   if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+  // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
+  // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
+  if (q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+  if (q.route && (await context.engine.checkEscalation(q.id, { type: "user", userId: context.actorId })) !== context.actorId)
+    throw new ORPCError("NOT_FOUND", message("questions.notFound"));
   const delivered = check(q.payload, input.answer);
   // An orphaned question's answer goes as a message (its words, with a prefix), and any question
   // can become orphaned before delivery: the message must fit the protocol too, or it would be lost.
