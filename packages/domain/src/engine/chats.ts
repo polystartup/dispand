@@ -1,38 +1,49 @@
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import { recordAudit } from "../audit/record.ts";
 import { takeChatFiles } from "../data/files.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
-import { attachments, chatQueue, harnesses, messages, type MessageFile, runners, runs, stepRuns } from "../db/schema.ts";
+import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
+import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
-import { spanEvent } from "../telemetry/index.ts";
-import { ACTIVE_RUN } from "./discovery.ts";
+import { budgetHolds, type Hold } from "../spending/holds.ts";
+import { inJobTrace, markSpan, spanEvent, tracer } from "../telemetry/index.ts";
+import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
-import { CLOUD_SOURCE } from "./harness.ts";
+import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harness.ts";
+import { messageText } from "./message-parts.ts";
 import { newRoot, rootGoing } from "./roots.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession } from "./step-lifecycle.ts";
-import { defOf, lockRun, personOf, pushStep, rootGoingLocked } from "./step-rows.ts";
-import { continuationNode, messageView, type Out, queuedView, type StepRow } from "./views.ts";
+import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
+import { continuationNode, messageView, type Out, queuedView, type StepRow, stepView } from "./views.ts";
 
-/** What the chat queue calls on the engine and its parts, looked up when called. */
+const traces = tracer("engine");
+
+/** What a run's chat calls on the engine and its parts, looked up when called. */
 type Host = {
   publish(out: Out[]): void;
   ask(stepId: string): void;
   resume(listed: StepRow): Promise<void>;
   stopSession(sessionId: string, source: string): void;
   advance(runId: string): Promise<void>;
-  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[]): Promise<void>;
+  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], options?: { decided?: Hold | null }): Promise<void>;
+  complete(tx: Tx, step: StepRow, outputs: Record<string, string>, out: Out[]): Promise<boolean>;
+  finishRun(tx: Tx, runId: string, status: "succeeded" | "failed", error: string | null, out: Out[]): Promise<void>;
+  endSessions(sessions: StepRow[]): void;
+  expire(tx: Tx, where: SQL, out: Out[], stop: "stopped"): Promise<void>;
+  syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]): Promise<void>;
 };
 
-/** What the engine shares with its chats: its database, its `SecretBox`, and its `keep`. */
+/** What the engine shares with its chats: its database, its harness adapter, its `SecretBox`, and its `keep`. */
 type Shared = {
   db: Db;
+  adapter: HarnessAdapter;
   secrets: SecretBox | undefined;
   keep: (work: Promise<void>) => void;
 };
@@ -48,20 +59,24 @@ async function senderOf(tx: Tx, runId: string): Promise<string> {
  * A run's chat: the owner's messages, each sent to its session (`chatInput`) or queued while the
  * chat is busy (`chat_queue`), the queue's dispatch once it is idle (`drainQueue`), a queued
  * message steered into the turn under way, edited or taken back, and the slot a chat's next turn
- * takes (`takeChatSlot`).
+ * takes (`takeChatSlot`, `claimCloudTurn`); its turns, interrupted (`interruptChat`, `withdrawTurn`)
+ * or, once quiet long enough, completed (`settleIdleChats`).
  */
 export class Chats {
   private readonly db: Db;
+  /** The engine's harness adapter: an interrupt goes through it. */
+  private readonly adapter: HarnessAdapter;
   /** Seals each Job's token; without one, Jobs get no token (and no Job endpoint). */
   private readonly secrets: SecretBox | undefined;
   /** The engine's `keep`: `stop()` waits for what it keeps. */
   private readonly keep: (work: Promise<void>) => void;
 
   constructor(
-    { db, secrets, keep }: Shared,
+    { db, adapter, secrets, keep }: Shared,
     private readonly host: Host,
   ) {
     this.db = db;
+    this.adapter = adapter;
     this.secrets = secrets;
     this.keep = keep;
   }
@@ -69,6 +84,149 @@ export class Chats {
   /** Whether the install refuses an organization now, read at each use (`refusedOf`). */
   private get refused(): Refused {
     return refusedOf(this.db);
+  }
+
+  /** Complete a quiet chat and retire its harness while the transcript is still resumable. */
+  async settleIdleChats(): Promise<void> {
+    const due = and(eq(stepRuns.status, "running"), lte(stepRuns.idleSince, new Date(Date.now() - 30 * 60_000)));
+    const candidates = await inScope(SYSTEM, () => this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(due));
+    for (const { id, runId } of candidates)
+      await inRunScope(this.db, runId, async () => {
+        const out: Out[] = [];
+        const eligible = and(eq(stepRuns.id, id), due, idleChat);
+        const [candidate] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(eligible);
+        if (!candidate) return;
+        const settled = await this.db.transaction(async (tx) => {
+          // The organization gate doesn't hold it: settling an idle chat ends work, it starts none.
+          if (!(await rootGoingLocked(tx, runId, null))) return;
+          const run = await lockRun(tx, runId, { skipLocked: true });
+          if (run?.status !== "running") return;
+          // A concurrent input or harness event wins. Read the blockers again under the step lock.
+          const [locked] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, id)).for("update", { skipLocked: true });
+          if (!locked) return;
+          const [step] = await tx.select().from(stepRuns).where(eligible);
+          if (!step) return;
+          const [reply] = await tx
+            .select({ text: messageText })
+            .from(messages)
+            .where(and(eq(messages.stepRunId, id), eq(messages.role, "assistant")))
+            .orderBy(desc(messages.position))
+            .limit(1);
+          await this.host.complete(tx, step, { result: reply?.text ?? "" }, out);
+          await this.host.finishRun(tx, runId, "succeeded", null, out);
+          return { step, run };
+        });
+        if (settled) {
+          inJobTrace(settled.run, () => markSpan(traces, "engine.chat.idle-completed", { "dispand.run.id": runId, "dispand.step.id": id }));
+          this.host.publish(out);
+          this.host.endSessions([settled.step]);
+        }
+      });
+  }
+
+  /** Stops the reported turn, without ending its Job or treating a pending question as approved. */
+  async interruptChat(runId: string, turnId: string): Promise<{ outcome: InterruptOutcome }> {
+    return traces.startActiveSpan(
+      "engine.interrupt",
+      { attributes: { "dispand.run.id": runId, "dispand.turn.id": turnId } },
+      async (span): Promise<{ outcome: InterruptOutcome }> => {
+        try {
+          const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
+          if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
+          const [step] = await this.db
+            .select()
+            .from(stepRuns)
+            .where(
+              and(
+                eq(stepRuns.runId, runId),
+                eq(stepRuns.turnId, turnId),
+                eq(stepRuns.turnStatus, "running"),
+                eq(stepRuns.interruptible, true),
+                inArray(stepRuns.status, ACTIVE_STEP),
+              ),
+            );
+          if (!ACTIVE_RUN.includes(run.status) || !step?.start?.interactive || !step.sessionId) return { outcome: "stale" };
+          const [lastInput] = await this.db
+            .select({ position: messages.position })
+            .from(messages)
+            .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user")))
+            .orderBy(desc(messages.position))
+            .limit(1);
+          const [target] = await this.db
+            .update(stepRuns)
+            .set({ interruptAfterPosition: lastInput?.position ?? -1 })
+            .where(
+              and(
+                eq(stepRuns.id, step.id),
+                eq(stepRuns.sessionId, step.sessionId),
+                eq(stepRuns.turnId, turnId),
+                eq(stepRuns.interruptible, true),
+                eq(stepRuns.turnStatus, "running"),
+                inArray(stepRuns.status, ACTIVE_STEP),
+              ),
+            )
+            .returning();
+          if (!target) return { outcome: "stale" };
+          let outcome: InterruptOutcome;
+          try {
+            outcome = (await this.adapter.interrupt?.(step.sessionId, turnId)) ?? "failed";
+          } catch {
+            outcome = "failed";
+          }
+          span.setAttribute("dispand.result", outcome);
+          const out: Out[] = [];
+          await this.db.transaction(async (tx) => {
+            await lockRun(tx, runId);
+            if (run.source === "agent")
+              await recordAudit(tx, {
+                workspaceId: run.workspaceId,
+                ownerId: run.ownerId,
+                actor: run.ownerId ? { type: "user", userId: run.ownerId } : { type: "job", runId },
+                agentId: run.agentId,
+                jobId: runId,
+                action: "job.turnInterrupt",
+                resource: { type: "job", id: runId },
+                details: { status: outcome },
+              });
+            if (outcome !== "requested") return;
+            await this.withdrawTurn(tx, step, turnId, out);
+          });
+          this.host.publish(out);
+          await this.drainQueue(step.id);
+          return { outcome };
+        } finally {
+          span.end();
+        }
+      },
+    );
+  }
+
+  async withdrawTurn(tx: Tx, step: StepRow, turnId: string, out: Out[]) {
+    const [current] = await tx
+      .update(stepRuns)
+      .set({ interruptible: false })
+      .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!), eq(stepRuns.turnId, turnId), inArray(stepRuns.status, ACTIVE_STEP)))
+      .returning();
+    if (!current) return;
+    out.push({ type: "step", step: stepView(current) });
+    await this.host.expire(tx, eq(questions.stepRunId, step.id), out, "stopped");
+    await this.host.syncWaiting(tx, step.id, step.runId, out);
+    if (current.turnStatus === "idle" && (await this.interruptedInputFinished(tx, current))) {
+      // Consume the cleanup boundary before a continuation can claim another slot or queue position.
+      await tx.update(stepRuns).set({ interruptAfterPosition: null }).where(eq(stepRuns.id, current.id));
+      await release(tx, current, out, this.refused);
+    }
+  }
+
+  private async interruptedInputFinished(tx: Tx, step: StepRow): Promise<boolean> {
+    if (step.interruptAfterPosition === null) return false;
+    if (step.harness?.kind === "codex") return true;
+    const [newer] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), sql`${messages.position} > ${step.interruptAfterPosition}`))
+      .limit(1);
+    return !newer;
   }
 
   /**
@@ -395,6 +553,37 @@ export class Chats {
     if (!item) throw new EngineError("NOT_PENDING", message("engine.queuedGone"));
     spanEvent("engine.queue", { "dispand.queue.action": "remove", "dispand.step.id": item.stepRunId });
     this.host.publish([{ type: "queued", queued: queuedView(item) }]);
+  }
+
+  /** Cloud input may already be delivered when an approval releases its slot. Its next turn still waits its place. */
+  async claimCloudTurn(sessionId: string): Promise<boolean> {
+    const [step] = await this.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
+    if (!step?.harnessId) return false;
+    const out: Out[] = [];
+    const working = await this.db.transaction(async (tx) => {
+      const rootGoes = await rootGoingLocked(tx, step.runId, this.refused);
+      const [current] = await tx
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
+        .for("update");
+      if (!current || !ACTIVE_STEP.includes(current.status)) return false;
+      // Decided under the step's lock, and the hold marks what was decided.
+      const budget = await budgetHolds(tx, step.id);
+      if (!rootGoes || budget) {
+        // Held at a budget, its turn hasn't begun: the slot a message took goes back with it.
+        if (budget) await release(tx, current, out, this.refused);
+        await this.host.hold(tx, step.id, { kind: "deliver" }, out, { decided: budget });
+        return false;
+      }
+      const got = await this.takeChatSlot(tx, current, out);
+      return got === "working";
+    });
+    this.host.publish(out);
+    return working;
   }
 
   /** Cloud and native followups join the person's queue; audit only a new queue entry. */

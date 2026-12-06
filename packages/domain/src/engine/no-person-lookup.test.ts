@@ -241,8 +241,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   [
-    "engine/engine.ts",
-    "Engine.interruptChat",
+    "engine/chats.ts",
+    "Chats.interruptChat",
     'if (run.source === "agent") await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: run.ownerId ? { type: "user", userId: run.ownerId } : { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.turnInterrupt", resource: { type: "job", id: runId }, details: { status: outcome } });',
     1,
     "identity",
