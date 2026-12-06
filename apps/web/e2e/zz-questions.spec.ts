@@ -1,3 +1,4 @@
+// Its "zz" prefix is historical: it asserts only the questions it makes, so it passes anywhere in its chain.
 import { expect, test } from "@playwright/test";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { FakeRunner } from "./fake-runner.ts";
