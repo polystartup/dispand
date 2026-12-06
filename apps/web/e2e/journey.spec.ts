@@ -130,6 +130,8 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   await page.emulateMedia({ colorScheme: "dark" });
   await chat.screenshot({ path: test.info().outputPath("chat-controls-dark.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "light" });
+  // Other specs may have left questions waiting: the badge is compared with what waited before this one.
+  const before = (await rpc<{ count: number }>(page, "questions/count")).count;
   runner.emit(start.sessionId, {
     type: "question",
     questionId: "aq_1",
@@ -146,10 +148,9 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
     },
   });
   await expect(chat.getByRole("radio", { name: /Makers/ })).toBeVisible();
-  // Also counted in the Inbox (other specs may have left questions waiting: the badge shows at least this one).
+  // Also counted in the Inbox.
   const badge = page.getByTestId("pending-badge");
-  await expect(badge.first()).toHaveText(/^[1-9]\d*$/);
-  const waiting = Number(await badge.first().innerText());
+  await expect(badge.first()).toHaveText(String(before + 1));
   await page.screenshot({ path: test.info().outputPath("home-chat-light.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: test.info().outputPath("home-chat-dark.png"), animations: "disabled" });
@@ -163,8 +164,8 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   const answered = await runner.waitFor("session.answer", WAIT_MS);
   expect(answered).toMatchObject({ sessionId: start.sessionId, questionId: "aq_1", answer: { kind: "choice", answers: { "Who is it for?": "Makers" } } });
   await expect(chat.getByRole("radio", { name: /Makers/ })).toHaveCount(0);
-  // The badge counts one down (it is gone when this was the only question waiting).
-  await expect.poll(async () => ((await badge.count()) ? Number(await badge.first().innerText()) : 0)).toBe(waiting - 1);
+  // The badge counts one down (it is gone when nothing else waits).
+  await expect.poll(async () => ((await badge.count()) ? Number(await badge.first().innerText()) : 0)).toBe(before);
 
   // submit_outputs: the owner confirms the values, then the next step runs.
   runner.emit(start.sessionId, { type: "tool", name: "submit_outputs", status: "started" });
