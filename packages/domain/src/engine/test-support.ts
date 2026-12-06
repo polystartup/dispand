@@ -15,7 +15,7 @@ type Optional = { [K in keyof HarnessAdapter]-?: undefined extends HarnessAdapte
  * would still take a parameter added at the end, unread: each must be exactly as written here.
  */
 type Written = {
-  start: (harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber) => Promise<string | boolean>;
+  start: (harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber) => Promise<string | boolean | null>;
   send: (sessionId: string, text: string, files?: MessageFile[], input?: InputRow) => Promise<boolean>;
   steer: (sessionId: string, turnId: string, requestId: string, text: string, files?: MessageFile[]) => Promise<boolean>;
   narrowPermissions: (sessionId: string, db?: Db) => Promise<boolean>;

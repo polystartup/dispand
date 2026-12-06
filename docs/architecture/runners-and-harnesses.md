@@ -57,8 +57,8 @@
   not started yet follows its harness: a fresh start's scope is checked against the runner its
   harness names then (`openSession`), not one a former session left on the row, which may be
   revoked; a chat's next session follows it too. So does a session the source never got the start
-  of (no start written, no event of it: a runner that died), decided under its start claim
-  (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
+  of (no start written, no event of it: a runner that died), decided in the session's write turn,
+  on its step locked (`Engine.followMoved`): it is opened again on its harness's runner, keeping its slot or its place
   in the queue, and starts there once the tools below have moved (not a run that has ended). Its
   Job token is replaced, as a chat's that follows its harness is. It writes no Audit row of its own:
   the harness's `workspace.harnessMoved` row says where it went, and its start there its

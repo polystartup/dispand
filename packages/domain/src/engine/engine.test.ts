@@ -1086,6 +1086,8 @@ test("an answer that didn't reach the runner goes to the live session once it is
   const runId = await engine.startRun(workflow.id);
   const chatSession = adapter.starts[0]!.start.sessionId;
   await startDelivered(engine, chatSession);
+  // What the written start asks for has gone: only the answer's own sends are counted below.
+  await engine.idle();
   await emit(chatSession, { type: "question", questionId: "rq_1", payload: { kind: "confirm-outputs", values: {} } });
   const [question] = await context.db.select().from(questions).where(eq(questions.runId, runId));
   adapter.online = false;
@@ -1127,7 +1129,8 @@ test("a runner restart leaves an idle chat asleep until its next message", async
   await engine.sendChat(runId, "A followup");
   await vi.waitFor(() => expect(adapter.sent).toEqual([[sessionId, "A followup"]]));
   await emit(sessionId, SESSION_NOT_RUNNING);
-  expect(adapter.starts).toHaveLength(2);
+  // The resume is decided in the session's write turn, after the event is handled.
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   expect(adapter.starts[1]!.start).toMatchObject({ resumeCliSessionId: "cli_chat", prompt: expect.stringContaining("A followup") });
 });
 
@@ -1230,14 +1233,15 @@ test("a start not written yet is sent once when the runner is back, never twice"
   adapter.online = true;
   let release!: () => void;
   adapter.hold = new Promise((resolve) => (release = resolve));
-  await engine.reconcile(runnerId, []);
-  // Held, so not idle: wait for the start to reach the adapter.
+  // Its decision settles once the start is written: held, it is not awaited yet.
+  const first = engine.reconcile(runnerId, []);
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   expect(adapter.starts[1]!.start).toEqual(adapter.starts[0]!.start);
-  // The runner reconnects while that write is under way, and runs it: the reconcile waits for the
-  // write, then finds it live, and doesn't send it again.
+  // The runner reconnects while that write is under way, and runs it: the reconcile decides after the
+  // write, in the session's write turn, then finds it live, and doesn't send it again.
   const again = engine.reconcile(runnerId, [sessionId]);
   release();
+  await first;
   await again;
   await engine.idle();
   expect(adapter.starts).toHaveLength(2);
@@ -1355,6 +1359,7 @@ test("the runner saying a session isn't running resumes it instead of failing th
   await startDelivered(engine, sessionId);
   await emit(sessionId, { type: "cli-session", cliSessionId: "cli_1" });
   await emit(sessionId, SESSION_NOT_RUNNING);
+  await engine.idle();
   expect(adapter.starts).toHaveLength(2);
   expect(adapter.starts[1]!.start).toMatchObject({ sessionId, resumeCliSessionId: "cli_1" });
   const { run, steps } = await runOf(engine, runId);
@@ -1481,6 +1486,7 @@ test("a message the runner rejected for a missing session is carried by the resu
     .where(and(eq(messages.runId, runId), eq(messages.role, "user")));
   await delivered(engine, messages, m!.id);
   await emit(chatSession, SESSION_NOT_RUNNING);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   const resumed = adapter.starts.at(-1)!.start;
   expect(resumed.resumeCliSessionId).toBe("cli_1");
   expect(resumed.prompt).toContain("The owner wrote: Make it short");
@@ -1729,7 +1735,7 @@ test("the CLI adapter builds the runner's session.start from the harness, number
   expect(sent).toHaveLength(1);
   // Nothing is numbered or written while its runner is away.
   online = false;
-  expect(await adapter.start({ ...harness, kind: "claude-code" }, params, undefined, async () => {})).toBe(false);
+  expect(await adapter.start({ ...harness, kind: "claude-code" }, params, undefined, { expect: 1, carried: async () => {} })).toBe(false);
   expect(sent).toHaveLength(1);
 });
 
@@ -1787,21 +1793,21 @@ test("a chat message sent while the runner's 'not running' resumes the session g
 });
 
 /**
- * A chat on the CLI adapter (protocol 43): its writes recorded, the next one held by `holdNext` until
- * released, its session's start taken and its CLI session reported.
+ * A chat on the CLI adapter (protocol 43): its writes recorded, the next input (or, with `start`, the next
+ * start) held by `holdNext` until released, its session's start taken and its CLI session reported.
  */
 async function numberedChat() {
   const s = await setup(chatThenStep);
   const sent: ServerToRunner[] = [];
   const base = recordingHub(sent);
-  let hold: { gate: Promise<void>; reached: () => void } | undefined;
+  let hold: { gate: Promise<void>; reached: () => void; start: boolean } | undefined;
   const hub = {
     ...base,
     isOnline: base.isOnline,
     send: base.send,
     inputOnItsWay: base.inputOnItsWay,
     sendInput: async (runnerId: string, msg: Parameters<RunnerHub["sendInput"]>[1]) => {
-      const held = msg.type === "session.start" ? undefined : hold;
+      const held = hold?.start === (msg.type === "session.start") ? hold : undefined;
       if (held) {
         hold = undefined;
         held.reached();
@@ -1819,17 +1825,124 @@ async function numberedChat() {
   const emit = (event: HarnessEvent) => engine.onHarnessEvent(sessionId, event, { runnerId: s.runnerId, seq: ++seq });
   await emit({ type: "received", n: 1 });
   await emit({ type: "cli-session", cliSessionId: "cli_1" });
-  const holdNext = () => {
+  const holdNext = (start = false) => {
     let release!: () => void;
     let reached!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const at = new Promise<void>((resolve) => (reached = resolve));
-    hold = { gate, reached };
+    hold = { gate, reached, start };
     return { release, reached: at };
   };
   const starts = () => sent.flatMap((m) => (m.type === "session.start" ? [m] : []));
-  return { ...s, engine, sent, starts, emit, runId, sessionId, holdNext };
+  const row = async () => (await s.context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!;
+  return { ...s, engine, sent, starts, emit, runId, sessionId, holdNext, row };
 }
+
+test.each(["a hand-over", "another reconcile"] as const)(
+  "a lost session that a reconcile and %s resume at once gets one new number and one start",
+  async (other) => {
+    const s = await numberedChat();
+    const handOver = (s.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver.bind(s.engine);
+    const { id } = await s.row();
+    // The runner restarted without it, and a slot was handed to resume it meanwhile: each decides on its own read.
+    await s.context.db
+      .update(stepRuns)
+      .set({ working: true, pendingAction: { kind: "resume" } })
+      .where(eq(stepRuns.id, id));
+    // A resume past its checks waits a moment there for another one: two decided on the same row would both go on together.
+    const steps = s.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const audit = steps.auditResume!.bind(s.engine);
+    let arrived = 0;
+    let meet!: () => void;
+    const met = new Promise<void>((resolve) => (meet = resolve));
+    vi.spyOn(steps, "auditResume").mockImplementation(async (...args: unknown[]) => {
+      if (++arrived === 2) meet();
+      await Promise.race([met, new Promise((resolve) => setTimeout(resolve, 500))]);
+      return audit(...args);
+    });
+    await Promise.all([s.engine.reconcile(s.runnerId, []), other === "a hand-over" ? handOver(id) : s.engine.reconcile(s.runnerId, [])]);
+    await s.engine.idle();
+    expect(s.starts().map((m) => m.n)).toEqual([1, 2]);
+    expect(await s.row()).toMatchObject({ startInput: 2, inputsNumbered: 2, carryFrom: null, pendingAction: null });
+  },
+);
+
+test("a resume numbers its own start where it retires the lost session's numbers, and a decider meanwhile adds no other", async () => {
+  const s = await numberedChat();
+  const handOver = (s.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver.bind(s.engine);
+  await s.engine.sendChat(s.runId, "Hi");
+  await vi.waitFor(() => expect(s.sent.filter((m) => m.type === "session.send")).toEqual([expect.objectContaining({ n: 2 })]));
+  // Lost before it took "Hi": its resume's start is numbered, then held on its way to the runner.
+  const { release, reached } = s.holdNext(true);
+  const first = s.engine.reconcile(s.runnerId, []);
+  await reached;
+  // One transaction gave the start its number, retired the number "Hi" had, and recorded that the start carries it.
+  const [hi] = await s.context.db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.runId, s.runId), eq(messages.text, "Hi")));
+  expect(hi).toMatchObject({ input: null, carriedIn: 3, deliveredAt: null });
+  expect(await s.row()).toMatchObject({ startInput: 3, inputsNumbered: 3, carryFrom: null, startDeliveredAt: null, pendingAction: null });
+  // Meanwhile another catch-up, and a slot handed to resume it, each decide on the session as they read it.
+  await s.context.db
+    .update(stepRuns)
+    .set({ working: true, pendingAction: { kind: "resume" } })
+    .where(eq(stepRuns.sessionId, s.sessionId));
+  const again = s.engine.reconcile(s.runnerId, []);
+  const handed = handOver((await s.row()).id);
+  release();
+  await Promise.all([first, again, handed]);
+  await s.engine.idle();
+  expect(s.starts().map((m) => m.n)).toEqual([1, 3]);
+  expect(s.sent.filter((m) => m.type === "session.send" && m.n > 2)).toEqual([]);
+  expect(await s.row()).toMatchObject({ startInput: 3, inputsNumbered: 3 });
+  await s.emit({ type: "received", n: 3 });
+  expect((await s.context.db.select().from(messages).where(eq(messages.id, hi!.id)))[0]!.deliveredAt).toBeInstanceOf(Date);
+});
+
+test("a resume another server decided on the session as it was before this one's numbers its start nothing", async () => {
+  const s = await numberedChat();
+  const t = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  // A second server on the same database, writing to the same runner: it finds the session lost first.
+  const other = new Engine(
+    s.context.db,
+    new CliHarnessAdapter(s.context.db, recordingHub(s.sent), s.context.secrets),
+    undefined,
+    undefined,
+    undefined,
+    s.context.secrets,
+  );
+  onTestFinished(() => other.stop());
+  let go!: () => void;
+  const gate = new Promise<void>((resolve) => (go = resolve));
+  let reach!: () => void;
+  const decided = new Promise<void>((resolve) => (reach = resolve));
+  const steps = other as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const audit = steps.auditResume!.bind(other);
+  // Held once it decided, past its checks in its own write turn, before its start is numbered.
+  vi.spyOn(steps, "auditResume").mockImplementation(async (...args: unknown[]) => {
+    reach();
+    await gate;
+    return audit(...args);
+  });
+  const stale = other.reconcile(s.runnerId, []);
+  await decided;
+  // This server resumes it meanwhile, under the next number.
+  await s.engine.reconcile(s.runnerId, []);
+  await s.engine.idle();
+  expect(s.starts().map((m) => m.n)).toEqual([1, 2]);
+  go();
+  await stale;
+  await other.idle();
+  // The other's start expected the session's first: refused where it would be numbered, it goes nowhere.
+  expect(s.starts().map((m) => m.n)).toEqual([1, 2]);
+  expect(await s.row()).toMatchObject({ startInput: 2, inputsNumbered: 2 });
+  expect(await t.metrics()).toContainEqual({
+    name: "dispand.sessions.started",
+    attributes: { "dispand.harness.kind": "claude-code", "dispand.result": "stopped" },
+  });
+});
 
 test("a chat message whose write is under way when the session is found lost is carried by the resume", async () => {
   const s = await numberedChat();
@@ -2350,11 +2463,11 @@ test("native rules are filtered per CLI on Job starts and re-read after removal 
     interactive: false,
     resumeCliSessionId: "cli-1",
   };
-  // Each a resume's start: numbered anew.
-  const resume = async () => {};
-  await adapter.start(harness, params, undefined, resume);
+  // Each a resume's start: numbered anew, replacing the start before it.
+  const resume = (expect: number) => ({ expect, carried: async () => {} });
+  await adapter.start(harness, params, undefined, resume(1));
   expect(sent[1]).toMatchObject({ start: { rules: { allow: [], deny: ["Edit"] }, resumeCliSessionId: "cli-1" } });
-  await adapter.start({ ...harness, kind: "codex", permissionMode: "default" }, params, undefined, resume);
+  await adapter.start({ ...harness, kind: "codex", permissionMode: "default" }, params, undefined, resume(2));
   expect(sent[2]).toMatchObject({ start: { rules: { allow: [], deny: ["FileChange"] } } });
   await adapter.start(harness, { ...params, sessionId: await workflowSession(s) });
   expect(sent[3]).not.toHaveProperty("start.rules");
@@ -2420,15 +2533,15 @@ test("a resumed Job merges its run's native rules and refuses denial overflow", 
     interactive: false,
     resumeCliSessionId: "cli-1",
   };
-  // A resume's start: numbered anew.
-  const resume = async () => {};
-  await adapter.start(harness, params, undefined, resume);
+  // A resume's start: numbered anew, replacing the first.
+  const resume = (expect: number) => ({ expect, carried: async () => {} });
+  await adapter.start(harness, params, undefined, resume(1));
   expect(sent[1]).toMatchObject({ start: { rules: { allow: [subject.rule], deny: ["Edit"] } } });
   await context.db
     .update(agentsTable)
     .set({ cliRules: Array.from({ length: 200 }, (_, i) => ({ cli: "claude-code" as const, rule: `Bash(command${i})`, decision: "deny" as const })) })
     .where(eq(agentsTable.id, agent.id));
-  await expect(adapter.start(harness, params, undefined, resume)).rejects.toThrow("Too many native denial rules");
+  await expect(adapter.start(harness, params, undefined, resume(2))).rejects.toThrow("Too many native denial rules");
   expect(sent).toHaveLength(2);
 });
 
@@ -2645,12 +2758,12 @@ test("a session being resumed when its run is stopped is not started again", asy
   await startDelivered(engine, session);
   await engine.onHarnessEvent(session, { type: "cli-session", cliSessionId: "cli_1" }, { runnerId, seq: 1 });
   // The runner comes back without the session, and the owner's stop lands after the reconcile
-  // read the step as still going, right before it is resumed.
-  const internals = engine as unknown as { resumeClaimed(claim: unknown): Promise<void> };
-  const resume = internals.resumeClaimed.bind(engine);
-  internals.resumeClaimed = async (claim) => {
+  // found it lost, right before it is resumed.
+  const internals = engine as unknown as { resumeHere(step: StepRow, lost?: boolean): Promise<unknown> };
+  const resume = internals.resumeHere.bind(engine);
+  internals.resumeHere = async (step, lost) => {
     await engine.stopRun(runId);
-    await resume(claim);
+    return resume(step, lost);
   };
   await engine.reconcile(runnerId, []);
   await engine.stop();
@@ -3236,6 +3349,7 @@ test("a resume whose start never reached the runner keeps the transcript", async
   await engine.sendChat(runId, "Continue", undefined, [], true);
   adapter.online = false;
   await emit(old.sessionId, { type: "session-ended" });
+  await engine.idle();
   const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
   await engine.stopRun(runId);
   expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]).toMatchObject({ startDeliveredAt: null });
@@ -3377,6 +3491,7 @@ test("a reopened chat survives restart and waits for a live old process before r
   await recovered.reconcile(runnerId, [old.sessionId]);
   expect(after.starts).toEqual([]);
   await recovered.onHarnessEvent(old.sessionId, { type: "session-ended" }, { runnerId: "other-runner", seq: 9 });
+  await recovered.idle();
   expect(after.starts).toEqual([]);
   await recovered.reconcile(runnerId, []);
   await vi.waitFor(() => expect(after.starts).toHaveLength(1));
@@ -3510,14 +3625,15 @@ test.each([
     let write!: () => void;
     after.hold = new Promise<void>((resolve) => (write = resolve));
     after.connection = on === "current" ? "conn_2" : "conn_1";
-    await recovered.recover();
-    expect(after.starts).toHaveLength(1);
+    // The recovery's start settles once written: held, it is not awaited yet.
+    const recovering = recovered.recover();
+    await vi.waitFor(() => expect(after.starts).toHaveLength(1));
     const listing = holdQuery(context.db, /from "step_runs" inner join "runs" .*"step_runs"\."runner_id" = /, when);
     const reconciled = recovered.reconcile(runnerId, [], "conn_2");
     await listing.held;
     write();
     // Recorded before the listing goes on: read as written ("before"), or older than it ("after").
-    await recovered.idle();
+    await recovering;
     listing.release();
     await reconciled;
     await recovered.idle();
@@ -3526,9 +3642,26 @@ test.each([
   },
 );
 
-test("a slot handed over for a start while another path holds that session's start claim starts it once the claim settles", async () => {
-  const { context, adapter, engine, workflow } = await setup(buttonThenStep);
-  const internals = engine as unknown as { claimStart(step: StepRow): Promise<{ end(): void } | undefined>; handOver(stepId: string): Promise<void> };
+/**
+ * A reconcile writes the step's start (held) while a hand-over of its slot decides on the same session: the hand-over
+ * takes what the slot was handed for (`pending_action`) before the start is written, and adds no start of its own.
+ */
+async function handOverWhileReconciling(t: Pick<Awaited<ReturnType<typeof setup>>, "adapter" | "engine" | "runnerId">, step: () => Promise<StepRow>) {
+  let write!: () => void;
+  t.adapter.hold = new Promise<void>((resolve) => (write = resolve));
+  const reconciled = t.engine.reconcile(t.runnerId, []);
+  await vi.waitFor(() => expect(t.adapter.starts).toHaveLength(2));
+  const handed = (t.engine as unknown as { handOver(stepId: string): Promise<void> }).handOver((await step()).id);
+  await vi.waitFor(async () => expect((await step()).pendingAction).toBeNull());
+  write();
+  await reconciled;
+  await handed;
+  await t.engine.idle();
+  expect(t.adapter.starts).toHaveLength(2);
+}
+
+test("a slot handed over for a start a reconcile is writing meanwhile sends it once, and is done", async () => {
+  const { context, adapter, engine, workflow, runnerId } = await setup(buttonThenStep);
   // A start never written (its runner was away), handed a slot to go again (`pending_action`).
   adapter.online = false;
   await engine.startRun(workflow.id);
@@ -3540,14 +3673,8 @@ test("a slot handed over for a start while another path holds that session's sta
     .set({ working: true, pendingAction: { kind: "start" } })
     .where(eq(stepRuns.sessionId, sessionId));
   adapter.online = true;
-  // A reconcile is deciding on it meanwhile: the hand-over doesn't drop what the slot was handed for.
-  const claim = (await internals.claimStart(await step()))!;
-  await internals.handOver((await step()).id);
-  expect(adapter.starts).toHaveLength(1);
-  expect((await step()).pendingAction).toEqual({ kind: "start" });
-  claim.end();
-  await engine.idle();
-  expect(adapter.starts).toHaveLength(2);
+  // The runner is back: its reconcile writes the start, and the hand-over decides on it while that write is under way.
+  await handOverWhileReconciling({ adapter, engine, runnerId }, step);
   expect(await step()).toMatchObject({ pendingAction: null, startDeliveredAt: expect.any(Date) });
 });
 
@@ -3571,27 +3698,18 @@ test.each([
 });
 
 test("a slot handed over to resume a session a reconcile is resuming resumes it once", async () => {
-  const { context, adapter, engine, emit, workflow } = await setup(buttonThenStep);
-  const internals = engine as unknown as {
-    claimStart(step: StepRow): Promise<unknown>;
-    handOver(stepId: string): Promise<void>;
-    resumeClaimed(claim: unknown): Promise<void>;
-  };
+  const { context, adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
   await engine.startRun(workflow.id);
   const { sessionId } = adapter.starts[0]!.start;
   await startDelivered(engine, sessionId);
   await emit(sessionId, { type: "cli-session", cliSessionId: "cli_1" });
   const step = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!;
-  // Lost, and handed a slot to resume, while a reconcile holds its start claim and resumes it.
+  // Lost, and handed a slot to resume, while a reconcile resumes it: its resume's start is being written.
   await context.db
     .update(stepRuns)
     .set({ working: true, pendingAction: { kind: "resume" } })
     .where(eq(stepRuns.sessionId, sessionId));
-  const claim = await internals.claimStart(await step());
-  await internals.handOver((await step()).id);
-  await internals.resumeClaimed(claim);
-  await engine.idle();
-  expect(adapter.starts).toHaveLength(2);
+  await handOverWhileReconciling({ adapter, engine, runnerId }, step);
   expect(adapter.starts[1]!.start).toMatchObject({ sessionId, resumeCliSessionId: "cli_1" });
   expect((await step()).pendingAction).toBeNull();
 });
@@ -3602,12 +3720,15 @@ test("a Job whose start went to the runner's previous connection resumes on the 
   let write!: () => void;
   adapter.hold = new Promise<void>((resolve) => (write = resolve));
   adapter.connection = "conn_1";
-  const runId = await engine.startRun(workflow.id);
+  // It settles once its start is written: held, it is not awaited yet.
+  const started = engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
   const { sessionId } = adapter.starts[0]!.start;
   // The runner reconnects without it, and stays connected; no one sends the Job anything.
   adapter.connection = "conn_2";
   const reconciled = engine.reconcile(runnerId, [], "conn_2");
   write();
+  const runId = await started;
   await reconciled;
   await engine.idle();
   // It never reported its CLI session: it starts afresh, in a new folder, on the new connection.
@@ -3778,6 +3899,7 @@ test("stopping a reopened chat while it waits prevents a later exit acknowledgem
   await engine.sendChat(runId, "Continue.");
   await engine.stopRun(runId);
   await emit(old, { type: "session-ended" });
+  await engine.idle();
   expect(adapter.starts).toHaveLength(1);
   expect((await runOf(engine, runId)).run.status).toBe("failed");
 });
@@ -3794,7 +3916,8 @@ test("a reopened chat sends prompt overflow only after its resumed start is writ
   adapter.hold = new Promise<void>((resolve) => (write = resolve));
   try {
     await emit(old, { type: "session-ended" });
-    expect(adapter.starts).toHaveLength(2);
+    // Held in the session's write turn, where the resume is decided after the event is handled.
+    await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
     expect(adapter.starts[1]!.start.prompt).toContain("a".repeat(100_000));
     expect(adapter.sent).toEqual([]);
     write();

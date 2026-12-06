@@ -41,7 +41,6 @@ type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
  */
 const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.keep", "class _ { private keep(work: Promise<void>): void {} }", 1, "no database work"],
-  ["engine/engine.ts", "Engine.dispatch", "this.keep(sent);", 1, "inherits"],
   // A step's sender runs each pass in its run's scope, read under SYSTEM (`pass`), whoever asked for it; so does
   // the pass it asks for again once what it waited for settles (`later`).
   ["engine/engine.ts", "Engine.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
@@ -53,7 +52,14 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "re-scoped",
   ],
   ["engine/engine.ts", "Engine.startTool", "this.keep(call);", 1, "inherits"],
+  // A resume an event (or a message sent from one) asks for, enqueued in its session's write turn as its caller
+  // returns: of that caller's run. It never rejects (`resume` logs its failure).
+  ["engine/engine.ts", "Engine.chatInput", "this.keep(this.resume(chat));", 1, "inherits"],
+  ["engine/engine.ts", "Engine.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
+  ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resume(result.step, true));', 1, "inherits"],
   ["engine/engine.ts", "Engine.dispatch", "this.keep(failed);", 1, "inherits"],
+  // A runner's start, written in its session's write turn after its caller returns: of that caller's run.
+  ["engine/engine.ts", "Engine.launch", "this.keep(turn.catch(() => undefined));", 1, "inherits"],
   [
     "engine/engine.ts",
     "Engine.stopSession",
@@ -86,14 +92,6 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ],
   // A budget newly holding a step told reached once its hold commits, in the held run's scope.
   ["engine/engine.ts", "Engine.publish", 'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));', 1, "re-scoped"],
-  // A hand-over retried once the start claim it met settles (`handOverLater`).
-  [
-    "engine/engine.ts",
-    "Engine.handOverLater",
-    'this.keep(settled.then(() => inRunScope(this.db, step.runId, () => this.handOver(step.id))).catch((err: unknown) => logError("slot hand-over failed", err, { ref: step.id })));',
-    1,
-    "re-scoped",
-  ],
   [
     "engine/engine.ts",
     "Engine.publish",
@@ -133,6 +131,13 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "setTimeout(() => { if (conn.ws.readyState !== WebSocket.CLOSED) conn.ws.terminate(); }, 1000).unref();",
     1,
     "no database work",
+  ],
+  [
+    "runners/hub.ts",
+    "RunnerHub.write",
+    'const late = setTimeout(detached(() => { const conn = this.connectionOf.get(ws); if (conn) this.retire(conn, 1011, "write timed out"); reject(new Error("runner write timed out")); }), WRITE_DEADLINE_MS);',
+    1,
+    "detached",
   ],
   [
     "push/sender.ts",
