@@ -3,12 +3,12 @@ import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { detached, inScope, type Scope } from "../db/scope.ts";
-import { runners } from "../db/schema.ts";
+import { runners, stepRuns } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
@@ -733,8 +733,22 @@ export class RunnerHub {
       .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: PROTOCOL_VERSION, lastSeenAt: new Date() })
       .where(eq(runners.id, conn.runnerId));
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
-    conn.catchUp = { lastSeq: msg.lastSeq, sessions: msg.sessions };
-    conn.inputs = new Map(msg.sessions.map((held) => [held.id, held.received]));
+    // What it says it took, never past what was numbered for the session: a number ahead would have its inputs up to
+    // it taken as on their way, never written. A session the server has no row for keeps it: nothing is sent to it.
+    const ids = msg.sessions.map((held) => held.id);
+    const numbered = new Map(
+      ids.length
+        ? (
+            await this.db
+              .select({ id: stepRuns.sessionId, n: stepRuns.inputsNumbered })
+              .from(stepRuns)
+              .where(and(eq(stepRuns.runnerId, conn.runnerId), inArray(stepRuns.sessionId, ids)))
+          ).map((row) => [row.id!, row.n])
+        : [],
+    );
+    const sessions = msg.sessions.map((held) => ({ ...held, received: Math.min(held.received, numbered.get(held.id) ?? held.received) }));
+    conn.catchUp = { lastSeq: msg.lastSeq, sessions };
+    conn.inputs = new Map(sessions.map((held) => [held.id, held.received]));
   }
 
   /**
@@ -778,6 +792,12 @@ export class RunnerHub {
   }
 
   private async event(conn: Connection, state: RunnerState, msg: Extract<RunnerToServer, { type: "event" }>) {
+    // Ended on the runner: nothing of the session stays held for the connection, which may outlive many sessions.
+    if (msg.event.type === "session-ended") {
+      conn.inputs.delete(msg.sessionId);
+      conn.decided.delete(msg.sessionId);
+      for (const key of conn.written.keys()) if (key.startsWith(`${msg.sessionId}:`)) conn.written.delete(key);
+    }
     if (msg.event.type === "received") {
       const key = `${msg.sessionId}:${msg.event.n}`;
       const at = conn.written.get(key);

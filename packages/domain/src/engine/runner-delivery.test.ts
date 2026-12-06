@@ -660,3 +660,34 @@ test("a hold recorded while a stranded replacement's start is written stays once
 test("a hold recorded while a resume's start replacing an ended session is written stays once the start is", async () => {
   await heldWhileReplaced(false);
 });
+
+/** A chat Job whose first turn has ended: idle, so a chat message goes at once as its session's input 2. */
+async function idleChat() {
+  const s = await startedJob({ chat: true });
+  s.runner().emit(s.sessionId, { type: "turn-start", turnId: "t0", interruptible: true });
+  s.runner().emit(s.sessionId, { type: "turn-end", turnId: "t0" });
+  await waitFor(async () => expect((await s.row()).turnStatus).toBe("idle"));
+  return s;
+}
+
+test("a receipt past what was numbered for its session is ignored, and the session's later receipts still count", async () => {
+  const s = await idleChat();
+  // Input 99 was never numbered: only the start (1) was.
+  s.runner().emit(s.sessionId, { type: "received", n: 99 });
+  await s.context.engine.sendChat(s.runId, "Next");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
+  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2 });
+});
+
+test("a hello listing a session as taken past what was numbered for it is held to what was: its next input is written", async () => {
+  const s = await idleChat();
+  await s.reconnect([{ id: s.sessionId, received: 1 }], (runner) => {
+    // Its hello says it took input 99; it took 1.
+    const said = runner as unknown as { send(msg: { type: string; sessions?: unknown }): void };
+    const send = said.send.bind(runner);
+    said.send = (msg) => send(msg.type === "hello" ? { ...msg, sessions: [{ id: s.sessionId, received: 99 }] } : msg);
+  });
+  await s.context.engine.sendChat(s.runId, "Next");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
+  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2 });
+});

@@ -1813,3 +1813,15 @@ test("a second hello on the same connection ends it, and its catch-up runs once"
   expect(await runner.closed).toBe(1002);
   expect(catchUps).toBe(1);
 });
+
+test("a session that ends on its runner leaves nothing of it held for the connection", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, sessions: [{ id: "ses_1", received: 2 }] });
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const conn = () => (context.hub as unknown as { connections: Map<string, { inputs: Map<string, number> }> }).connections.get(runnerId)!;
+  expect(conn().inputs.has("ses_1")).toBe(true);
+  runner.send(event(1, { type: "session-ended" }));
+  await vi.waitFor(() => expect(conn().inputs.has("ses_1")).toBe(false));
+});

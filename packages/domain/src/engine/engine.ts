@@ -3533,7 +3533,10 @@ export class Engine {
    * that start carries; so is every input numbered up to `n`.
    */
   private async receipt(tx: Tx, step: StepRow, n: number, source: "receipt" | "hello") {
-    counts.counter("dispand.engine.receipts").add(1, { "dispand.receipt.source": source });
+    // Past what was numbered for the session, no runner took it: kept, it would make every later receipt look old.
+    const ahead = n > step.inputsNumbered;
+    counts.counter("dispand.engine.receipts").add(1, { "dispand.receipt.source": source, ...(ahead ? { "dispand.result": "ahead" } : {}) });
+    if (ahead) return;
     const start = step.startInput !== null && n >= step.startInput && !step.startDeliveredAt;
     if (n <= step.inputsReceived && !start) return;
     const at = new Date();
