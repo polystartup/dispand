@@ -47,6 +47,13 @@ export async function openIteration(db: Db, run: RunRow, def: WorkflowDef, loopI
 /** An ended step is held by no limit any more: its mark goes (`spending/holds.ts`), or the release sweep would keep looking at it. */
 export const noHold = sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'`;
 
+/**
+ * What a resume's start consumes as it is numbered: a slot handed for it, or a limit's mark its caller found no longer
+ * holding it (asked while the mark is there: a limit per Job is read only then). A personal step's pause stays.
+ */
+export const resumeOwned = () =>
+  sql`${stepRuns.pendingAction}->>'kind' = 'resume' and coalesce(${stepRuns.pendingAction}->>'paused', 'none') in ('none', 'budget', 'jobLimit')`;
+
 /** A step on a branch the run didn't take: it never runs. */
 export async function skip(db: Db, step: StepRow, out: Out[]): Promise<boolean> {
   const [row] = await db

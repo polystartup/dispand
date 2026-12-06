@@ -1,0 +1,462 @@
+import { type AskTarget, type Grant, TEXT } from "@dispand/runner-protocol";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { consultRights, type ConsultEntry } from "../agents/consults.ts";
+import { escalationRights } from "../agents/escalations.ts";
+import type { AuditDetails } from "../audit/model.ts";
+import { recordAudit } from "../audit/record.ts";
+import { loadTableSchemas } from "../data/tables.ts";
+import type { Db, Tx } from "../db/client.ts";
+import type { PendingAction } from "../db/jsonb.ts";
+import { agents, messages, questions, type QueueClass, stepRuns } from "../db/schema.ts";
+import { newId } from "../ids.ts";
+import { errorKind, logError } from "../log.ts";
+import { stored } from "../messages/index.ts";
+import { issueGrant, type Paused } from "../runners/grants.ts";
+import { annotate, inJobTrace, meter, recordError, tracer, withJob } from "../telemetry/index.ts";
+import { loadToolSchemas } from "../tools/executor.ts";
+import { tableIdsOf } from "../workflows/data-steps.ts";
+import { deriveExpectedOutputs } from "../workflows/derive.ts";
+import type { WorkflowDef, WorkflowNode } from "../workflows/model.ts";
+import { toolIdsOf } from "../workflows/tool-steps.ts";
+import { earlierConversation, resumePrompt } from "./answers.ts";
+import type { Delivery } from "./delivery.ts";
+import { STATE_UNREADABLE } from "./errors.ts";
+import { CLOUD_SOURCE, type Harness, type HarnessAdapter, isCloud, type Renumber, type StartParams } from "./harness.ts";
+import { lostScope, withMemory } from "./job-reads.ts";
+import { valuesFor } from "./next-actions.ts";
+import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
+import { startProblem } from "./problems.ts";
+import { othersValues, renderPrompt } from "./prompt-data.ts";
+import { rootGoing } from "./roots.ts";
+import { sessionHarness } from "./session-harness.ts";
+import { refusedOf, take, type Refused } from "./slots.ts";
+import { deliveredTranscript, resumeOwned } from "./step-rows.ts";
+import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
+import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
+
+const traces = tracer("engine");
+const counts = meter("engine");
+
+/** What session starts call on the engine and its parts, looked up when called. */
+type Host = {
+  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[]): Promise<void>;
+  holdNow(stepId: string, action: PendingAction): Promise<void>;
+  ask(stepId: string): void;
+  publish(out: Out[]): void;
+  fail(tx: Tx, step: StepRow, error: string, out: Out[]): Promise<void>;
+  failNow(step: StepRow, error: string): Promise<void>;
+  runTx(runId: string, work: (tx: Tx) => Promise<void>): Promise<void>;
+  pausePersonal(stepId: string, action: PendingAction, reason: Paused): Promise<void>;
+  auditPersonal(tx: Tx, stepId: string, action: "job.grantIssued", details: AuditDetails): Promise<void>;
+};
+
+/** What the engine shares with its session starts: its database, harness adapter and gate, its `keep`, and its step sender. */
+type Shared = {
+  db: Db;
+  adapter: HarnessAdapter;
+  gate: PlaceGate | undefined;
+  keep: (work: Promise<void>) => void;
+  delivery: Delivery;
+};
+
+/** The agents `entries` names that `agentId` may still consult (`consultRights`), as `ask` lists them, with their names and descriptions as they are now. */
+async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string): Promise<AskTarget[]> {
+  const then = new Set(entries.map((e) => e.agentId));
+  return (await consultRights(db, agentId)).filter((a) => then.has(a.id)).map(({ id, name, description }) => ({ kind: "agent", id, name, description }));
+}
+
+/** The people `entries` names that `agentId` may still ask (`escalationRights`), as `ask` lists them, with their names and profiles as they are now. */
+async function escalationTargets(db: Db, entries: { userId: string }[], agentId: string): Promise<AskTarget[]> {
+  const then = new Set(entries.map((e) => e.userId));
+  return (await escalationRights(db, agentId))
+    .filter((p) => then.has(p.id))
+    .map(({ id, name, description }) => ({ kind: "person", id, name, description: description ?? "" }));
+}
+
+/**
+ * A step's session starts: its first (`startSession`, `openSession`), and every start sent again (`launch`,
+ * `launchHere`, `startAgain`), each decided in its session's write turn (`Delivery.inTurn`) on its step read again
+ * there (`still`), its scope checked right before it goes (`refusedForScope`), and written to the harness without
+ * waiting for it to arrive (`dispatch`).
+ */
+export class SessionStarts {
+  private readonly db: Db;
+  /** The engine's harness adapter: the same instance, so a test's spy on it sees the starts. */
+  private readonly adapter: HarnessAdapter;
+  /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
+  private readonly gate: PlaceGate | undefined;
+  /** The engine's `keep`: `stop()` waits for what it keeps. */
+  private readonly keep: (work: Promise<void>) => void;
+  /** The engine's step sender, whose write turn (`inTurn`) every start goes through. */
+  private readonly delivery: Delivery;
+
+  constructor(
+    { db, adapter, gate, keep, delivery }: Shared,
+    private readonly host: Host,
+  ) {
+    this.db = db;
+    this.adapter = adapter;
+    this.gate = gate;
+    this.keep = keep;
+    this.delivery = delivery;
+  }
+
+  /** Whether the gate admits `work` on the step's place, counting a refusal (`admitted`). Called only when there is a gate. */
+  private admits(work: PlaceWork, step: { id: string; sessionId: string | null }): Promise<boolean> {
+    return admitted(this.gate!, work, step);
+  }
+
+  /** Whether the install refuses an organization now, read at each use (`refusedOf`). */
+  private get refused(): Refused {
+    return refusedOf(this.db);
+  }
+
+  /** A step's session, started in its own span (inside the Job's, for a Job). */
+  startSession(run: RunRow, def: WorkflowDef, steps: StepRow[], node: WorkflowNode, step: StepRow): Promise<void> {
+    const traced = () =>
+      traces.startActiveSpan(
+        "engine.session.start",
+        { attributes: { "dispand.run.id": run.id, "dispand.step.id": step.id, "dispand.node.id": node.id } },
+        async (span) => {
+          try {
+            await this.openSession(run, def, steps, node, step);
+          } catch (err) {
+            recordError(span, errorKind(err));
+            throw err;
+          } finally {
+            span.end();
+          }
+        },
+      );
+    return run.source === "agent" ? inJobTrace(run, () => withJob(run.id, traced)) : traced();
+  }
+
+  private async openSession(run: RunRow, def: WorkflowDef, steps: StepRow[], node: WorkflowNode, step: StepRow) {
+    // Queued: it starts when it is handed a slot (`slots.ts`), not before.
+    if (step.queuedAt) return;
+    const resolved = await sessionHarness(this.db, run, node, step);
+    if ("problem" in resolved) return this.host.failNow(step, resolved.problem);
+    const { systemPrompt, h, harness, runnerRow, placement } = resolved;
+    const values = valuesFor(def, steps, node.id, step.iteration);
+    const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
+    // A chat started again without its transcript (gone, or its harness changed) is told the
+    // conversation so far: a session's own transcript is the only history it reads.
+    const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), TEXT - prompt.length - 2) : "";
+    const start: StartParams = {
+      sessionId: newId("ses"),
+      // One folder per session: the run and the step (a resume reuses its own).
+      runKey: step.startedAt ? `${run.id}-${step.id}-${newId("ses")}` : `${run.id}-${step.id}`,
+      // A Job's memory joins it when the start is sent (`launch`).
+      systemPrompt,
+      prompt: earlier ? [prompt, earlier].filter(Boolean).join("\n\n") : prompt,
+      expectedOutputs:
+        deriveExpectedOutputs(
+          def,
+          await loadTableSchemas(this.db, run.workspaceId, tableIdsOf(def)),
+          await loadToolSchemas(this.db, run.workspaceId, toolIdsOf(def)),
+        )[node.id] ?? [],
+      interactive: node.kind === "trigger",
+      ...(run.snapshot?.only ? { restricted: true as const } : {}),
+    };
+    // A Job's session may ask the agents of its snapshot that its agent still has (each call is
+    // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
+    const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
+    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!) : [];
+    // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
+    const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];
+    // A runner session lists as many as the protocol carries (sorted by name), and offers only those.
+    const targets = isCloud(harness) ? [...consults, ...people] : [...consults.slice(0, 50), ...people.slice(0, 50)];
+    if (targets.length) start.askTargets = targets;
+    const [modes] = job
+      ? await this.db
+          .select({ consult: agents.consultMode, escalate: agents.escalateMode, prefer: agents.preferAgents })
+          .from(agents)
+          .where(eq(agents.id, run.agentId!))
+      : [];
+    // With escalation on, a question with nobody named reaches a person (`firstHop`): `ask` is offered even with nobody listed.
+    if (modes && modes.escalate !== "disabled") start.escalate = true;
+    if (modes?.prefer && modes.consult !== "disabled" && modes.escalate !== "disabled") start.preferAgents = true;
+    // A fresh start goes to its harness's runner as it is now, not to one a former session left on
+    // the row (its harness moved since, `runners.move`), which may be revoked.
+    if (await this.refusedForScope(step, isCloud(harness) ? step.runnerId : harness.runnerId)) return;
+    // A person waits on a manual run; the other starts are new work.
+    const cls: QueueClass = run.trigger.type === "manual" ? "person" : "new";
+    const held: Out[] = [];
+    const [started, queued] = await this.db.transaction(async (tx) => {
+      // The step's row first, then its harness's (`slots.ts`): a step no longer pending takes nothing.
+      const [open] = await tx
+        .select({ id: stepRuns.id, placement: stepRuns.placement })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
+        .for("update");
+      if (!open) return [];
+      // Its credential is chosen once, when it is authorized, queued or not (`runners/grants.ts`).
+      if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
+      // Its root paused at a checkpoint: it starts once the root goes on (`goOn`).
+      if (!(await rootGoing(tx, run.id, this.refused, step.id))) {
+        await this.host.hold(tx, step.id, { kind: "start" }, held);
+        return [];
+      }
+      const life = {
+        workspaceId: run.workspaceId,
+        ownerId: run.ownerId,
+        actor: { type: "job", runId: run.id },
+        agentId: run.agentId,
+        jobId: run.id,
+        resource: { type: "job", id: run.id },
+      } as const;
+      if ((await take(tx, { id: step.id, harnessId: h.id }, cls, this.refused)) === "queued") {
+        if (run.source === "agent") await recordAudit(tx, { ...life, action: "job.queued", details: { harnessId: h.id, harnessName: h.name } });
+        return [undefined, (await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)))[0]];
+      }
+      const begun = await tx
+        .update(stepRuns)
+        .set({
+          status: "running",
+          sessionId: start.sessionId,
+          harness,
+          runnerId: isCloud(harness) ? CLOUD_SOURCE : harness.runnerId,
+          start,
+          startedAt: new Date(),
+          pendingAction: null,
+        })
+        .where(eq(stepRuns.id, step.id))
+        .returning();
+      if (run.source === "agent") {
+        await recordAudit(tx, {
+          ...life,
+          action: "job.started",
+          details: { harnessId: h.id, harnessName: h.name, ...(runnerRow ? { runnerId: runnerRow.id, runnerName: runnerRow.name } : {}) },
+        });
+      }
+      return begun;
+    });
+    this.host.publish(held);
+    if (queued) this.host.publish([{ type: "step", step: stepView(queued) }]);
+    if (!started) return;
+    annotate({ "dispand.harness.kind": harness.kind, "dispand.session.id": start.sessionId });
+    this.host.publish([{ type: "step", step: stepView(started) }]);
+    // Chat messages sent while it was queued go once the start is written (an unwritten one is
+    // resent with them by the runner's reconcile).
+    await this.launch(harness, start, started, start.interactive ? async () => this.host.ask(started.id) : undefined);
+  }
+
+  /**
+   * Hands a session start to the harness, with a Job's memory as it is now (`withMemory`): every start, first
+   * or sent again, goes this way. Decided in the session's write turn (`inTurn`), on its step read again there
+   * (`still`): nothing goes if the step ended, moved to another session, or had a start written or numbered
+   * since `step` was read (that start already did what was decided), or was held since. A cloud start settles
+   * once written (or found not to go); a runner's once queued in its turn. `asked`: its caller asked the gate
+   * for it (`handOver`).
+   */
+  async launch(harness: Harness, start: StartParams, step: StepRow, written?: () => Promise<void>, asked = false) {
+    if (!asked && this.gate && !(await this.admits("launch", step))) return;
+    let handed!: () => void;
+    const decided = new Promise<void>((resolve) => (handed = resolve));
+    // What its caller checked may have changed while it waited for its turn: checked again there.
+    const turn = this.delivery.inTurn(start.sessionId, async () => {
+      const now = await this.still(step);
+      // Held since it was read (its root paused, its slot given back: `reconcile`): it goes once handed a slot.
+      if (!now || now.pendingAction || !holdsSlot(now)) return;
+      // Its root paused at a checkpoint: the slot goes back, the start waits on.
+      if (!(await rootGoing(this.db, now.runId, this.refused, now.id))) return this.host.holdNow(now.id, { kind: "start" });
+      if (await this.refusedForScope(now)) return;
+      await this.launchHere(harness, start, now, { written, handed });
+    });
+    // A cloud start is awaited: at boot, its record lands before the cloud runner's recovery reads. A runner's
+    // until it is decided and handed to its adapter, never for its write: a runner that stops reading would hold
+    // its caller (the scheduler's tick among them) up to the write deadline. A failure before then rejects there.
+    if (isCloud(harness)) return turn;
+    this.keep(turn.catch(() => undefined));
+    await Promise.race([decided, turn]);
+  }
+
+  /**
+   * `launch` in the session's write turn, on `step` as read there; a resume's start (`renumber`) comes from
+   * `resumeHere`. Its grant is issued here, after every check: one per start that goes.
+   */
+  async launchHere(
+    harness: Harness,
+    start: StartParams,
+    step: StepRow,
+    { written, renumber, handed }: { written?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined; handed?: (() => void) | undefined } = {},
+  ) {
+    // A runner session's start numbered and never received: on its runner's connection already, nothing more
+    // (no grant, no write; its receipt is on its way); otherwise it goes again under its number, as it was.
+    if (!renumber && step.startInput !== null && !step.startDeliveredAt) {
+      if (await this.adapter.onItsWay?.(step.sessionId!, step.startInput)) return;
+      start = await this.startAgain(step);
+    }
+    const sent = await withMemory(this.db, harness, step, start);
+    // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
+    if (!sent) return await this.host.failNow(step, STATE_UNREADABLE);
+    // Stopped while its memory was read: it never starts. A stop committed after this read is sent
+    // after the start, on the same connection.
+    const [now] = await this.db.select({ status: stepRuns.status, placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, step.id));
+    if (!now || !ACTIVE_STEP.includes(now.status)) return;
+    // A personal action gets a grant of its own for this start, after its checks; or it pauses.
+    const issued =
+      now.placement?.kind === "personal"
+        ? await issueGrant(this.db, step.id, (tx, grant) =>
+            this.host.auditPersonal(tx, step.id, "job.grantIssued", {
+              grantId: grant.id,
+              enrollmentId: grant.enrollmentId,
+              ...(step.runnerId ? { runnerId: step.runnerId } : {}),
+            }),
+          )
+        : null;
+    if (issued && "paused" in issued) {
+      await this.host.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
+      return;
+    }
+    await this.dispatch(harness, sent, step, issued?.grant, { written, renumber, handed });
+  }
+
+  /**
+   * The step read again in its session's write turn, to decide a start on: while it still runs that session,
+   * active, with the start `listed` was read with (neither written nor numbered since).
+   */
+  async still(listed: StepRow): Promise<StepRow | undefined> {
+    const [now] = await this.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.id, listed.id), eq(stepRuns.sessionId, listed.sessionId!), inArray(stepRuns.status, ACTIVE_STEP)));
+    const same = now?.startInput === listed.startInput && now.startDeliveredAt?.getTime() === listed.startDeliveredAt?.getTime();
+    return same ? now : undefined;
+  }
+
+  /**
+   * Writes a start as it is to the harness, in the session's write turn (`launchHere`), without waiting for it
+   * to arrive. Once written, the step records it in that turn (and `written` runs), and the session's sender is
+   * asked: what waited for the start goes after it. Unwritten, the runner's next reconcile sends it again. A
+   * failure fails the step, never its caller.
+   */
+  private async dispatch(
+    harness: Harness,
+    start: StartParams,
+    step: StepRow,
+    grant: Grant | undefined,
+    { written, renumber, handed }: { written?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined; handed?: (() => void) | undefined },
+  ): Promise<void> {
+    // How the start ended, once it has: delivered, waiting for its runner, refused, or failed.
+    const outcome = (result: string) => counts.counter("dispand.sessions.started").add(1, { "dispand.harness.kind": harness.kind, "dispand.result": result });
+    // Out of the protocol's bounds, the runner would refuse it and every reconcile would resend it.
+    const problem = isCloud(harness) ? null : startProblem(harness, start);
+    if (problem) {
+      outcome("refused");
+      const out: Out[] = [];
+      const failed = this.host
+        .runTx(step.runId, (tx) => this.host.fail(tx, step, problem, out))
+        .then(() => this.host.publish(out))
+        .catch((err: unknown) => logError("session start failed", err, { ref: step.id }));
+      this.keep(failed);
+      return;
+    }
+    try {
+      const starting = this.adapter.start(harness, start, grant, renumber);
+      handed?.();
+      const on = await starting;
+      // Not to go at all (its step stopped, or another resume numbered its session since), or not written.
+      if (on === null) return outcome("stopped");
+      if (!on) return outcome("offline");
+      // With the connection it went on: a cloud session reported on a later one without it was lost (`reconcile`).
+      // Delivered now unless its adapter numbered it (a runner's, protocol 43): then its receipt says so. A cloud
+      // resume is, with its record, the one a slot was handed for, if one was: a hand-over reading after it finds
+      // it done (a runner's start clears it as it is numbered, `Renumber.carried`).
+      await this.db
+        .update(stepRuns)
+        .set({
+          startDeliveredAt: sql`case when ${stepRuns.startInput} is null then now() else ${stepRuns.startDeliveredAt} end`,
+          startConnection: typeof on === "string" ? on : null,
+          ...(renumber
+            ? { pendingAction: sql`case when ${stepRuns.startInput} is null and ${resumeOwned()} then null else ${stepRuns.pendingAction} end` }
+            : {}),
+        })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, start.sessionId)));
+      await written?.();
+      this.host.ask(step.id);
+      // Last: a failure above is counted once, as failed.
+      outcome("ok");
+    } catch (err) {
+      outcome("failed");
+      logError("session start failed", err, { ref: step.id });
+      await this.host.failNow(step, stored("engine.fail.sessionNotStarted"));
+    }
+  }
+
+  /**
+   * Rights shrink at once: a Job told of a row's change never gets it once its agent may no
+   * longer read that table, nor a Job told of a poll's item once its agent lost the tool or the
+   * action stopped being pollable, however long its start waited (a runner offline, a resume).
+   * Called right before each start of its session is sent; fails the step and says so when it must not go.
+   */
+  /** `runnerId`: the runner it goes to, by default the one on its row. */
+  async refusedForScope(step: StepRow, runnerId = step.runnerId): Promise<boolean> {
+    const problem = await lostScope(this.db, step.runId, runnerId);
+    if (!problem) return false;
+    await this.host.failNow(step, problem);
+    return true;
+  }
+
+  /**
+   * A runner session's start (protocol 43) that was never received, as it goes again under its number:
+   * built anew from rows, as every send is. A resume's prompt carries again what it carried
+   * (`carried_in`), each answer checked again, and resumes the CLI session. A start that resumes no
+   * CLI session gets a fresh folder: the runner may have made the first before the connection went.
+   */
+  private async startAgain(step: StepRow): Promise<StartParams> {
+    const n = step.startInput!;
+    const sessionId = step.sessionId!;
+    const answers = (
+      await this.db
+        .select()
+        .from(questions)
+        .where(and(eq(questions.sessionId, sessionId), eq(questions.carriedIn, n)))
+        .orderBy(asc(questions.answeredAt))
+        .for("update")
+    ).filter(isRunBound);
+    const carried = await this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.carriedIn, n)))
+      .orderBy(asc(messages.position));
+    let start: StartParams = step.start!;
+    if (step.cliSessionId || answers.length || carried.length || n > 1) {
+      const waiting = (
+        await this.db
+          .select()
+          .from(questions)
+          .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "pending"), eq(questions.orphaned, true)))
+      ).filter(isRunBound);
+      // Only a runner's numbered start comes here: it carries the same files again.
+      const built = resumePrompt(
+        step.cliSessionId ? null : start.prompt,
+        await Promise.all(answers.map((q) => this.delivery.checkedAnswer(q))),
+        carried,
+        waiting,
+        true,
+      );
+      // What a check made longer since no longer fits: owed again, to follow the start.
+      // What no longer fits is owed again, as `resumeHere`'s overflow is, while this start is still not received.
+      await this.delivery.oweAgain(
+        { id: step.id, sessionId },
+        built.laterAnswers.map((q) => q.id),
+        built.laterMessages.map((m) => m.id),
+        n,
+      );
+      start = {
+        ...start,
+        prompt: built.prompt,
+        ...(built.files.length ? { files: built.files } : {}),
+        ...(step.cliSessionId ? { resumeCliSessionId: step.cliSessionId } : {}),
+      };
+    }
+    if (start.resumeCliSessionId) return start;
+    const runKey = `${step.runId}-${step.id}-${Date.now().toString(36)}`;
+    await this.db
+      .update(stepRuns)
+      .set({ start: { ...step.start!, runKey } })
+      .where(eq(stepRuns.id, step.id));
+    return { ...start, runKey };
+  }
+}

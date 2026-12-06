@@ -600,7 +600,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   Telemetry: `dispand.spending.cli_holds`, `engine.cli` span events.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a
-  step run with `working` set (`engine/slots.ts`). `Engine.openSession` takes one before it
+  step run with `working` set (`engine/slots.ts`). `SessionStarts.openSession` takes one before it
   writes a start: `take` locks the step's row, then its harness's (`FOR NO KEY UPDATE`: a step
   written with its harness holds the harness's key share, which `FOR UPDATE` would wait on), counts the
   working steps and marks the step working, or queues it (`queued_at`, `queue_class`: `person`
@@ -683,16 +683,21 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   reached a session (a runner's receipt, `receipt`, or its `hello`, `receivedAtHello`) and owes
   again what may not have: a lost session's inputs (`unconfirm`, `unconfirmNow`, `dropSteers`),
   what a resume's start doesn't carry (`oweAgain`) and what a held session gives back
-  (`heldInputsBack`). A part
+  (`heldInputsBack`). `SessionStarts` (`session-starts.ts`) starts a step's session (`startSession`,
+  `openSession`) and sends every start of it, first or sent again (`launch`, `launchHere`,
+  `startAgain`), each decided in the session's write turn on its step read again there (`still`), its
+  scope checked right before it goes (`refusedForScope`), and written to the harness without waiting
+  for it to arrive (`dispatch`); it holds the step sender, whose write turn every start goes through. A part
   calls back into the engine only through the functions its constructor hands it (`publish`,
   `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
   `questionChanged`, `narrowSessions`, `ask`, `resume`, `stopSession`, `holdNow`, `turn`, `complete`,
   `fail`, `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, and another part's
-  `hold`, `settleRoot`, `toSession`, `expire`, `personalAnswer` or `personalUse`), which look the method
-  up when called, so a test's spy on it still sees the call. The engine calls a part's holder (a
+  `hold`, `settleRoot`, `toSession`, `expire`, `personalAnswer`, `personalUse`, `pausePersonal` or
+  `auditPersonal`), which look the method up when called, so a test's spy on it still sees the call. The
+  engine, or a part holding another (`SessionStarts` holds `Delivery`), calls a part's holder (a
   function that runs only where the step's place is held, such as `delivered`) through the field
-  holding that part (`this.delivery.delivered(`), where `engine/place-sites.test.ts` finds each
-  call. A part that sends work on a step's
+  holding that part (`this.delivery.delivered(`, `this.starts.launchHere(`), where
+  `engine/place-sites.test.ts` finds each call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods
   stay on it and call the part. Code moved into a part keeps its telemetry exactly as it was (the

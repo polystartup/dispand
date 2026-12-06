@@ -87,7 +87,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "delivery.ts#Delivery.unconfirm": ["holder", "a lost session, found by its holder"],
   "delivery.ts#Delivery.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
   "delivery.ts#Delivery.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
-  "engine.ts#Engine.startAgain": ["holder", "runs in launchHere, in the session's write turn, past its gated caller's gate"],
+  "session-starts.ts#SessionStarts.startAgain": ["holder", "runs in launchHere, in the session's write turn, past its gated caller's gate"],
   "delivery.ts#Delivery.oweAgain": ["holder", "runs in resumeHere and startAgain, in the session's write turn, past their gated callers' gates"],
   "cli-harness.ts#CliHarnessAdapter.numberStart": [
     "forwarded",
@@ -107,9 +107,9 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.onCloudEvent": ["holder", "called by this process's cloud runner for the session it drives"],
   "delivery.ts#Delivery.dropSteers": ["holder", "a lost or ended session's steers, found by its holder"],
   "tool-calls.ts#ToolCalls.startTool": ["gated", "tool, before the step's claim"],
-  "engine.ts#Engine.launch": ["gated", "launch, before its decision in the session's write turn and the grant"],
-  "engine.ts#Engine.launchHere": ["holder", "runs in the session's write turn, for launch, reconcile and resumeHere, past their gates"],
-  "engine.ts#Engine.dispatch": ["holder", "launchHere's, in the session's write turn, past its gated caller's gate"],
+  "session-starts.ts#SessionStarts.launch": ["gated", "launch, before its decision in the session's write turn and the grant"],
+  "session-starts.ts#SessionStarts.launchHere": ["holder", "runs in the session's write turn, for launch, reconcile and resumeHere, past their gates"],
+  "session-starts.ts#SessionStarts.dispatch": ["holder", "launchHere's, in the session's write turn, past its gated caller's gate"],
   "delivery.ts#Delivery.delivered": ["holder", "marks what a delivery or a resume past the gate wrote to a cloud session"],
   "delivery.ts#Delivery.admitCodexInput": ["holder", "a delivery's write, past the gate"],
   "step-lifecycle.ts#NO_TURN": ["row", "a new session's rows: its start goes through launch (gated)"],
@@ -122,7 +122,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
 
 /** Where the engine asks for each kind of work (`this.admits("…"`), by `file#path`, once per ask: a move or a new ask fails until listed. */
 const ASKED: Record<string, string[]> = {
-  launch: ["engine.ts#Engine.launch"],
+  launch: ["session-starts.ts#SessionStarts.launch"],
   resume: ["engine.ts#Engine.resume"],
   handOver: ["engine.ts#Engine.handOver"],
   wake: ["engine.ts#Engine.wake"],
@@ -139,7 +139,7 @@ const ASKED: Record<string, string[]> = {
  * A part's file, and the engine's field holding that part: a holder of the part is called from another class
  * as `this.<field>.<holder>(` (`this.delivery.delivered(`), found so in every file read.
  */
-const PARTS: Record<string, string> = { "delivery.ts": "delivery" };
+const PARTS: Record<string, string> = { "delivery.ts": "delivery", "session-starts.ts": "starts" };
 
 type Site = { file: string; at: ts.Node; what: string };
 type Call = { call: ts.CallExpression | ts.NewExpression; self: ts.Node; names: string[] };
