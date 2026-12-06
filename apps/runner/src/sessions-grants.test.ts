@@ -128,7 +128,7 @@ test("a personal start whose files are fetched past its grant's first deadline s
   expect(asked).toHaveBeenCalled();
 });
 
-test("a personal start stopped while it fetches its files never launches, fetches no other, and is said ended once its worker is gone", async () => {
+test("a personal start stopped while it fetches its files never makes its worker or launches, fetches no other, and is said ended", async () => {
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   const fetched = vi.fn(async () => {
@@ -137,31 +137,23 @@ test("a personal start stopped while it fetches its files never launches, fetche
   });
   vi.stubGlobal("fetch", fetched);
   onTestFinished(() => void vi.unstubAllGlobals());
-  const { sessions, events, launched, removed } = await setup();
-  // Every removal of its worker is confirmed at once, when the runtime says so.
-  let gone!: () => void;
-  const confirmed = new Promise<undefined>((r) => (gone = () => r(undefined)));
-  removed.mockImplementation(() => confirmed);
+  const made = vi.fn(async () => undefined);
+  const { sessions, events, launched, removed } = await setup({ worker: made });
   const files = ["att_1", "att_2"].map((id) => ({ attachmentId: id, path: attachmentPath(id, "a.png") }));
   const begun = start(GRANT);
   const started = sessions.handle({ type: "session.start", start: { ...begun, prompt: "Look", files } });
   await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
   const stopped = sessions.handle({ type: "session.stop", sessionId: begun.sessionId });
   release();
-  // Its worker was set up: the session isn't said ended until the runtime confirms it gone.
-  await vi.waitFor(() => expect(removed).toHaveBeenCalled());
-  expect(events.map(([, e]) => e.type)).not.toContain("session-ended");
-  // Until then it still holds its run, as any start does: another session of that run isn't attached to a second worker.
-  await sessions.handle({ type: "session.start", start: { ...start({ ...GRANT, id: "grant-2" }), sessionId: "ses_2" } });
-  expect(errors(events)).toEqual(["this run's previous session is still running on this runner: try again once it has ended"]);
-  gone();
   await started;
   await stopped;
   expect(fetched).toHaveBeenCalledTimes(1);
+  // Stopped before its worker was made: none is, so none is removed.
+  expect(made).not.toHaveBeenCalled();
+  expect(removed).not.toHaveBeenCalled();
   expect(launched).not.toHaveBeenCalled();
   expect(events.map(([, e]) => e.type)).toContain("session-ended");
-  // Through its teardown, the other session's refusal stays the only error.
-  expect(errors(events)).toEqual(["this run's previous session is still running on this runner: try again once it has ended"]);
+  expect(errors(events)).toEqual([]);
 });
 
 test("a grant that ends before its relay is reserved never launches", async () => {
