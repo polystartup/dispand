@@ -155,7 +155,7 @@ export async function writeMemoryTool(app: PlatformApp, job: JobIdentity, input:
   const done =
     typeof where === "string"
       ? await refuseWrite(input.scope, mode, where)
-      : await writeMemory(app.db, job.ownerId, job.workspaceId, where, entry, authorOf(job, rights), mode);
+      : await writeMemory(app.db, { ownerId: job.ownerId, workspaceId: job.workspaceId, where, entry, author: authorOf(job, rights), mode });
   return "error" in done ? { ok: false, error: done.error } : { ok: true, output: { path: entry.path } };
 }
 

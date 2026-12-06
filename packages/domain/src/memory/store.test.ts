@@ -73,23 +73,26 @@ test("paths an agent or a person may try are refused with the path rule; a 101st
       code: "BAD_REQUEST",
       message: PATH_RULE,
     });
-    expect(await writeMemory(db, ownerId, workspaceId, where, entry(path), agentAuthor, "add")).toMatchObject({ error: PATH_RULE });
+    expect(await writeMemory(db, { ownerId, workspaceId, where, entry: entry(path), author: agentAuthor, mode: "add" })).toMatchObject({ error: PATH_RULE });
   }
-  expect(await writeMemory(db, ownerId, workspaceId, where, { ...entry("x.md"), description: "two\nlines" }, agentAuthor, "add")).toMatchObject({
+  expect(
+    await writeMemory(db, { ownerId, workspaceId, where, entry: { ...entry("x.md"), description: "two\nlines" }, author: agentAuthor, mode: "add" }),
+  ).toMatchObject({
     error: "The description is one line.",
   });
-  for (let i = 0; i < MAX_MEMORY_ENTRIES; i++) await writeMemory(db, ownerId, workspaceId, where, entry(`e${i}.md`), agentAuthor, "add");
+  for (let i = 0; i < MAX_MEMORY_ENTRIES; i++)
+    await writeMemory(db, { ownerId, workspaceId, where, entry: entry(`e${i}.md`), author: agentAuthor, mode: "add" });
   const cap = `This memory holds ${MAX_MEMORY_ENTRIES} entries already: remove one first.`;
   await expect(call(router.memories.write, { where, entry: entry("one-more.md") }, { context })).rejects.toMatchObject({
     code: "BAD_REQUEST",
     message: cap,
     data: { key: "memory.full" },
   });
-  expect(await writeMemory(db, ownerId, workspaceId, where, entry("one-more.md"), agentAuthor, "add")).toMatchObject({ error: cap });
+  expect(await writeMemory(db, { ownerId, workspaceId, where, entry: entry("one-more.md"), author: agentAuthor, mode: "add" })).toMatchObject({ error: cap });
   // Updating one that is there still works, and a removed one doesn't count.
-  expect(await writeMemory(db, ownerId, workspaceId, where, entry("e0.md", "New"), agentAuthor, "update")).toHaveProperty("id");
+  expect(await writeMemory(db, { ownerId, workspaceId, where, entry: entry("e0.md", "New"), author: agentAuthor, mode: "update" })).toHaveProperty("id");
   expect(await removeMemory(db, ownerId, workspaceId, where, "e0.md", agentAuthor)).toBe(true);
-  expect(await writeMemory(db, ownerId, workspaceId, where, entry("one-more.md"), agentAuthor, "add")).toHaveProperty("id");
+  expect(await writeMemory(db, { ownerId, workspaceId, where, entry: entry("one-more.md"), author: agentAuthor, mode: "add" })).toHaveProperty("id");
   // Restoring would make 101.
   const [removed] = await db.select().from(memories).where(eq(memories.path, "e0.md"));
   expect(await restoreMemory(db, ownerId, workspaceId, removed!.id)).toMatchObject({ error: cap });
@@ -99,14 +102,20 @@ test("add refuses a live path, update a missing one; a table's or an agent's mem
   const { context, db, ownerId, workspaceId, agent, table, agentAuthor } = await setup();
   const t = { scope: "table" as const, tableId: table.id };
   const a = { scope: "agent" as const, agentId: agent.id };
-  await writeMemory(db, ownerId, workspaceId, t, entry("x.md"), agentAuthor, "add");
-  expect(await writeMemory(db, ownerId, workspaceId, t, entry("x.md"), agentAuthor, "add")).toMatchObject({ error: "An entry x.md exists already." });
-  expect(await writeMemory(db, ownerId, workspaceId, t, entry("y.md"), agentAuthor, "update")).toMatchObject({ error: "There is no entry y.md." });
-  expect(await writeMemory(db, ownerId, workspaceId, { scope: "table", tableId: "tbl_other" }, entry("x.md"), agentAuthor, "add")).toEqual({
+  await writeMemory(db, { ownerId, workspaceId, where: t, entry: entry("x.md"), author: agentAuthor, mode: "add" });
+  expect(await writeMemory(db, { ownerId, workspaceId, where: t, entry: entry("x.md"), author: agentAuthor, mode: "add" })).toMatchObject({
+    error: "An entry x.md exists already.",
+  });
+  expect(await writeMemory(db, { ownerId, workspaceId, where: t, entry: entry("y.md"), author: agentAuthor, mode: "update" })).toMatchObject({
+    error: "There is no entry y.md.",
+  });
+  expect(
+    await writeMemory(db, { ownerId, workspaceId, where: { scope: "table", tableId: "tbl_other" }, entry: entry("x.md"), author: agentAuthor, mode: "add" }),
+  ).toEqual({
     error: "Not found",
   });
   await expect(call(router.memories.list, { scope: "agent", agentId: "agt_other" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await writeMemory(db, ownerId, workspaceId, a, entry("x.md"), agentAuthor, "add");
+  await writeMemory(db, { ownerId, workspaceId, where: a, entry: entry("x.md"), author: agentAuthor, mode: "add" });
   await call(router.tables.delete, { id: table.id }, { context });
   await call(router.agents.delete, { id: agent.id }, { context });
   expect(await db.select().from(memories)).toEqual([]);
@@ -116,13 +125,13 @@ test("add refuses a live path, update a missing one; a table's or an agent's mem
 test("accept, an agent's next write clearing it, a person's write making the person the author", async () => {
   const { db, ownerId, workspaceId, agentAuthor } = await setup();
   const where = { scope: "workspace" as const };
-  const added = await writeMemory(db, ownerId, workspaceId, where, entry("x.md"), agentAuthor, "add");
+  const added = await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md"), author: agentAuthor, mode: "add" });
   const id = (added as { id: string }).id;
   expect(await acceptMemory(db, ownerId, workspaceId, id)).toEqual({ id });
   expect((await listMemory(db, workspaceId, where))[0]!.acceptedAt).toBeInstanceOf(Date);
-  await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Changed"), agentAuthor, "update");
+  await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Changed"), author: agentAuthor, mode: "update" });
   expect((await listMemory(db, workspaceId, where))[0]!.acceptedAt).toBeNull();
-  await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Mine"), { type: "user" }, "upsert");
+  await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Mine"), author: { type: "user" }, mode: "upsert" });
   const [row] = await listMemory(db, workspaceId, where);
   expect([row!.author, row!.acceptedAt]).toEqual([{ type: "user" }, null]);
   expect(await acceptMemory(db, ownerId, workspaceId, id)).toMatchObject({ error: "Only an agent's entry, not removed, can be accepted." });
@@ -131,15 +140,17 @@ test("accept, an agent's next write clearing it, a person's write making the per
 test("revert brings back the previous revision with its author, and of a first revision removes the entry", async () => {
   const { db, ownerId, workspaceId, agentAuthor } = await setup();
   const where = { scope: "workspace" as const };
-  const { id } = (await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Agent's"), agentAuthor, "add")) as { id: string };
+  const { id } = (await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Agent's"), author: agentAuthor, mode: "add" })) as { id: string };
   await acceptMemory(db, ownerId, workspaceId, id);
-  await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Person's"), { type: "user" }, "upsert");
+  await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Person's"), author: { type: "user" }, mode: "upsert" });
   await revertMemory(db, ownerId, workspaceId, id);
   const [row] = await listMemory(db, workspaceId, where);
   // Not an acceptance: the agent's revision waits for one again.
   expect([row!.body, row!.author, row!.acceptedAt, row!.revision]).toEqual(["Agent's", agentAuthor, null, 3]);
 
-  const { id: first } = (await writeMemory(db, ownerId, workspaceId, where, entry("y.md", "Only"), agentAuthor, "add")) as { id: string };
+  const { id: first } = (await writeMemory(db, { ownerId, workspaceId, where, entry: entry("y.md", "Only"), author: agentAuthor, mode: "add" })) as {
+    id: string;
+  };
   await revertMemory(db, ownerId, workspaceId, first);
   expect((await listMemory(db, workspaceId, where)).map((e) => e.path)).toEqual(["x.md"]);
   await restoreMemory(db, ownerId, workspaceId, first);
@@ -152,7 +163,7 @@ test("revert brings back the previous revision with its author, and of a first r
 test("an entry an agent removed is skipped and restored by the owner with its last body; a later add at its path brings it back", async () => {
   const { context, db, ownerId, workspaceId, agentAuthor } = await setup();
   const where = { scope: "workspace" as const };
-  const { id } = (await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Last"), agentAuthor, "add")) as { id: string };
+  const { id } = (await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Last"), author: agentAuthor, mode: "add" })) as { id: string };
   expect(await removeMemory(db, ownerId, workspaceId, where, "x.md", agentAuthor)).toBe(true);
   expect(await removeMemory(db, ownerId, workspaceId, where, "x.md", agentAuthor)).toBe(false);
   expect(await listMemory(db, workspaceId, where)).toEqual([]);
@@ -161,7 +172,7 @@ test("an entry an agent removed is skipped and restored by the owner with its la
   await call(router.memories.restore, { id }, { context });
   expect((await listMemory(db, workspaceId, where)).map((e) => [e.body, e.author])).toEqual([["Last", agentAuthor]]);
   await removeMemory(db, ownerId, workspaceId, where, "x.md", agentAuthor);
-  expect(await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Again"), agentAuthor, "add")).toEqual({ id });
+  expect(await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Again"), author: agentAuthor, mode: "add" })).toEqual({ id });
   await expect(call(router.memories.restore, { id }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
@@ -169,13 +180,13 @@ test("two adds of one path at once: one lands; two updates: both revisions kept"
   const { db, ownerId, workspaceId, agentAuthor } = await setup();
   const where = { scope: "workspace" as const };
   const adds = await Promise.all([
-    writeMemory(db, ownerId, workspaceId, where, entry("x.md", "A"), agentAuthor, "add"),
-    writeMemory(db, ownerId, workspaceId, where, entry("x.md", "B"), agentAuthor, "add"),
+    writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "A"), author: agentAuthor, mode: "add" }),
+    writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "B"), author: agentAuthor, mode: "add" }),
   ]);
   expect(adds.filter((r) => "error" in r)).toMatchObject([{ error: "An entry x.md exists already." }]);
   await Promise.all([
-    writeMemory(db, ownerId, workspaceId, where, entry("x.md", "C"), agentAuthor, "update"),
-    writeMemory(db, ownerId, workspaceId, where, entry("x.md", "D"), agentAuthor, "update"),
+    writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "C"), author: agentAuthor, mode: "update" }),
+    writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "D"), author: agentAuthor, mode: "update" }),
   ]);
   const [row] = await listMemory(db, workspaceId, where);
   const revisions = await db.select().from(memoryRevisions).where(eq(memoryRevisions.memoryId, row!.id));
@@ -219,8 +230,8 @@ test("every memory write is one memory.written row with its actor, a refused one
   const where = { scope: "table" as const, tableId: table.id };
   const user: MemoryAuthor = { type: "user" };
   const e = entry("secret/path.md", "Sentinel body");
-  const added = (await writeMemory(db, ownerId, workspaceId, where, e, user, "add")) as { id: string };
-  await writeMemory(db, ownerId, workspaceId, where, { ...e, body: "Sentinel two" }, agentAuthor, "update");
+  const added = (await writeMemory(db, { ownerId, workspaceId, where, entry: e, author: user, mode: "add" })) as { id: string };
+  await writeMemory(db, { ownerId, workspaceId, where, entry: { ...e, body: "Sentinel two" }, author: agentAuthor, mode: "update" });
   await acceptMemory(db, ownerId, workspaceId, added.id);
   await revertMemory(db, ownerId, workspaceId, added.id);
   await removeMemory(db, ownerId, workspaceId, where, "secret/path.md", agentAuthor);
@@ -237,14 +248,17 @@ test("every memory write is one memory.written row with its actor, a refused one
   for (const r of got)
     expect(r).toMatchObject({ resourceType: "memory", resourceId: added.id, result: "ok", details: { memoryId: added.id, scope: "table", tableId: table.id } });
   // A write at the agent's scope names the agent.
-  await writeMemory(db, ownerId, workspaceId, { scope: "agent", agentId: agent.id }, entry("a.md"), user, "add");
+  await writeMemory(db, { ownerId, workspaceId, where: { scope: "agent", agentId: agent.id }, entry: entry("a.md"), author: user, mode: "add" });
   expect((await rows()).at(-1)!.details).toMatchObject({ scope: "agent", agentId: agent.id });
-  for (let i = 0; i < MAX_MEMORY_ENTRIES; i++) await writeMemory(db, ownerId, workspaceId, { scope: "workspace" }, entry(`w${i}.md`), user, "add");
+  for (let i = 0; i < MAX_MEMORY_ENTRIES; i++)
+    await writeMemory(db, { ownerId, workspaceId, where: { scope: "workspace" }, entry: entry(`w${i}.md`), author: user, mode: "add" });
   const before = (await rows()).length;
-  expect(await writeMemory(db, ownerId, workspaceId, { scope: "workspace" }, entry("over.md"), user, "add")).toHaveProperty("error");
-  await writeMemory(db, ownerId, workspaceId, where, entry("../bad.md"), user, "add");
-  await writeMemory(db, ownerId, workspaceId, where, e, user, "add");
-  await writeMemory(db, ownerId, workspaceId, where, entry("missing.md"), user, "update");
+  expect(await writeMemory(db, { ownerId, workspaceId, where: { scope: "workspace" }, entry: entry("over.md"), author: user, mode: "add" })).toHaveProperty(
+    "error",
+  );
+  await writeMemory(db, { ownerId, workspaceId, where, entry: entry("../bad.md"), author: user, mode: "add" });
+  await writeMemory(db, { ownerId, workspaceId, where, entry: e, author: user, mode: "add" });
+  await writeMemory(db, { ownerId, workspaceId, where, entry: entry("missing.md"), author: user, mode: "update" });
   expect(await rows()).toHaveLength(before);
   const text = JSON.stringify(await rows());
   for (const secret of ["secret/path.md", "Sentinel", "Name of"]) expect(text).not.toContain(secret);
@@ -254,15 +268,17 @@ test("a scope's memory is its workspace's: another member's entry is the same en
   const { context, db, ownerId, workspaceId, agentAuthor } = await setup();
   await db.insert(user).values({ id: "user_bo", name: "Bo", email: "bo@example.com" });
   const where = { scope: "workspace" } as const;
-  await writeMemory(db, "user_bo", workspaceId, where, entry("x.md", "Bo's"), { type: "user" }, "add");
-  expect(await writeMemory(db, ownerId, workspaceId, where, entry("x.md", "Mine"), agentAuthor, "add")).toMatchObject({
+  await writeMemory(db, { ownerId: "user_bo", workspaceId, where, entry: entry("x.md", "Bo's"), author: { type: "user" }, mode: "add" });
+  expect(await writeMemory(db, { ownerId, workspaceId, where, entry: entry("x.md", "Mine"), author: agentAuthor, mode: "add" })).toMatchObject({
     error: "An entry x.md exists already.",
   });
   expect((await listMemory(db, workspaceId, where)).map((e) => e.body)).toEqual(["Bo's"]);
   // The memory page lists the workspace's entries too.
   expect((await call(router.memories.list, where, { context })).entries.map((e) => e.body)).toEqual(["Bo's"]);
   await db.insert(workspaces).values({ id: "sibling", organizationId: context.organizationId });
-  expect(await writeMemory(db, ownerId, "sibling", where, entry("x.md", "Elsewhere"), agentAuthor, "add")).toHaveProperty("id");
+  expect(await writeMemory(db, { ownerId, workspaceId: "sibling", where, entry: entry("x.md", "Elsewhere"), author: agentAuthor, mode: "add" })).toHaveProperty(
+    "id",
+  );
   expect((await listMemory(db, "sibling", where)).map((e) => e.body)).toEqual(["Elsewhere"]);
   expect(await removeMemory(db, ownerId, workspaceId, where, "x.md", agentAuthor)).toBe(true);
   expect(await listMemory(db, workspaceId, where)).toEqual([]);

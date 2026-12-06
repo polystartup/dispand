@@ -54,7 +54,7 @@ async function setup(
   const engine = new Engine(context.db, adapter);
   onTestFinished(() => engine.stop());
   const write = (where: MemoryScope, path: string, body: string, author: MemoryAuthor = person) =>
-    writeMemory(context.db, context.ownerId, context.workspaceId, where, entry(path, body), author, "upsert");
+    writeMemory(context.db, { ownerId: context.ownerId, workspaceId: context.workspaceId, where, entry: entry(path, body), author, mode: "upsert" });
   /** Starts a Job and returns its run id and its session start's system prompt. */
   const job = async () => {
     const runId = await engine.startJob(trigger.id, context.ownerId);
@@ -469,7 +469,14 @@ test("a Job reads the tables of its run's workspace, whoever made them, never it
 test("a Job reads the memory another member of its workspace wrote", async () => {
   const { context, job, runRow } = await setup(["data"], () => "all");
   await context.db.insert(user).values({ id: "user_v", name: "Vi", email: "vi@example.com" });
-  await writeMemory(context.db, "user_v", context.workspaceId, { scope: "workspace" }, entry("billing.md", "Invoices go out monthly."), person, "add");
+  await writeMemory(context.db, {
+    ownerId: "user_v",
+    workspaceId: context.workspaceId,
+    where: { scope: "workspace" },
+    entry: entry("billing.md", "Invoices go out monthly."),
+    author: person,
+    mode: "add",
+  });
   const { runId } = await job();
   const read = await memoryForJob(context.db, await runRow(runId));
   expect(read.scopes[0]!.entries.map((e) => e.body)).toEqual(["Invoices go out monthly."]);

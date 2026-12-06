@@ -116,14 +116,21 @@ const list = memberProcedure.input(Scope).handler(async ({ input, context }) => 
 });
 
 /** Adds the entry at its path, or changes the one there: the person becomes its author. */
-const write = memberProcedure
-  .input(z.object({ where: Scope, entry: Entry }))
-  .handler(
-    async ({ input, context }) => (
-      await refuseOthersAssistant(context, input.where),
-      done(await writeMemory(context.db, context.actorId, context.access.workspaceId, input.where, input.entry, PERSON, "upsert"))
-    ),
-  );
+const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).handler(
+  async ({ input, context }) => (
+    await refuseOthersAssistant(context, input.where),
+    done(
+      await writeMemory(context.db, {
+        ownerId: context.actorId,
+        workspaceId: context.access.workspaceId,
+        where: input.where,
+        entry: input.entry,
+        author: PERSON,
+        mode: "upsert",
+      }),
+    )
+  ),
+);
 
 const remove = memberProcedure
   .input(z.object({ id: ID }))
