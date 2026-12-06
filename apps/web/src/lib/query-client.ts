@@ -5,7 +5,7 @@ import { type DefaultError, MutationCache, type MutationKey, QueryClient, type Q
 
 type Client = RouterClient<Router>;
 /** An oRPC namespace (`"skills"`) or one of its procedures (`"skills.list"`): only those name a query's key, so the compiler refuses any other. */
-type OrpcPath = { [N in keyof Client & string]: N | `${N}.${keyof Client[N] & string}` }[keyof Client & string];
+type OrpcPath = { [N in Extract<keyof Client, string>]: N | `${N}.${Extract<keyof Client[N], string>}` }[Extract<keyof Client, string>];
 
 /** What a plugin is made of, and what its setup and updates make: one list for every write that can change them. */
 export const PLUGIN_WORK: OrpcPath[] = ["plugins", "skills", "tools", "agents", "tables", "triggers"];
