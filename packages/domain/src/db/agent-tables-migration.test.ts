@@ -7,7 +7,7 @@ import { migrateTo } from "./upgrade-fixture.ts";
 test("an agent's list of tables becomes one row each on upgrade, the workspace's tables only; all stays all", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
-  await migrateTo(db, "0156_skill_package_tools");
+  await migrateTo(db, "0158_drop_delivering");
   // Two workspaces: past the install's limit of one.
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   await db.execute(sql`insert into organizations (id) values ('org'), ('org_b')`);
