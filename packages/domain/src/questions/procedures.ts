@@ -367,9 +367,14 @@ const answer = memberProcedure.input(z.object({ questionId: z.string(), answer: 
   if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
   // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
   // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
-  if (q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
-  if (q.route && (await context.engine.checkEscalation(q.id, { type: "user", userId: context.actorId })) !== context.actorId)
-    throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+  if (!q.route && q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+  if (q.route && (q.status !== "pending" || (await context.engine.checkEscalation(q.id, { type: "user", userId: context.actorId })) !== context.actorId)) {
+    // Answered (here, or by a request just before) only for an addressee who still holds its hop, as the history lists it.
+    const [now] = await context.db.select().from(questionsTable).where(eq(questionsTable.id, q.id));
+    const answered =
+      now?.status !== "pending" && now?.addresseeId === context.actorId && isRunBound(now) && (await context.db.transaction((tx) => qualifies(tx, now)));
+    throw answered ? new ORPCError("CONFLICT", message("questions.answer.notPending")) : new ORPCError("NOT_FOUND", message("questions.notFound"));
+  }
   const delivered = check(q.payload, input.answer);
   // An orphaned question's answer goes as a message (its words, with a prefix), and any question
   // can become orphaned before delivery: the message must fit the protocol too, or it would be lost.

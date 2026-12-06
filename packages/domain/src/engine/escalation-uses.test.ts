@@ -368,6 +368,9 @@ describe("escalation uses", () => {
     // An answer the payload would refuse: refused as closed instead, so nothing of the payload is said.
     const odd = { kind: "choice" as const, answers: { "Something else?": "Mars" } };
     await expect(call(router.questions.answer, { questionId: id, answer: odd }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+    // Once its addressee no longer holds the hop, it isn't theirs at all, closed or not.
+    await s.setAgent({ escalateMode: "disabled" });
+    await expect(call(router.questions.answer, { questionId: id, answer: odd }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   test("a closed escalation stays with an addressee who may still be asked: their last hop lapsed, and they list it", async () => {
