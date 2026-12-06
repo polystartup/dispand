@@ -1,3 +1,4 @@
+import { MAX_RESULT_FILES, TEXT } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { earlierConversation, resumePrompt } from "./answers.ts";
 
@@ -50,6 +51,15 @@ test("a runner's resume carries a message with files in its start: its words nam
     files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.pdf" }],
     messages: command,
   });
+  // One that doesn't fit a start (more files than it holds, or its words and file lines past the prompt's room) follows it, as itself.
+  for (const big of [
+    { id: "m1", text: "/office:read", files: Array.from({ length: MAX_RESULT_FILES + 1 }, (_, i) => ({ id: `att_${i}`, name: "f.txt" })) },
+    { id: "m1", text: `/office:read ${"x".repeat(TEXT - 20)}`, files: [{ id: "att_1", name: "a.pdf" }] },
+  ]) {
+    const follows = resumePrompt(null, [], [big] as Parameters<typeof resumePrompt>[2], [], true);
+    expect(follows).toMatchObject({ files: [], messages: [], laterMessages: [big] });
+    expect(follows.prompt.length).toBeLessThanOrEqual(TEXT);
+  }
 });
 
 test("a fresh chat session's context keeps the newest turns that fit and skips tool rows", () => {

@@ -133,11 +133,14 @@ export function resumePrompt(
   withFiles = false,
 ): { prompt: string; files: SessionFile[]; answers: QuestionRow[]; messages: MessageRow[]; laterAnswers: QuestionRow[]; laterMessages: MessageRow[] } {
   // A native command must be the first text the harness sees, not quoted transcript prose: its file lines follow it, as a send's do.
+  // Only while it fits a start (the protocol's text and its files): otherwise it follows the start as itself, as a send carries it.
   const first = unsent[0];
-  if (original === null && !answered.length && !waiting.length && first?.text.startsWith("/") && (withFiles || !first.files?.length)) {
-    const sent = chatFiles(first.text, first.files ?? []);
-    return { prompt: sent.text, files: sent.files ?? [], answers: [], messages: [first], laterAnswers: [], laterMessages: unsent.slice(1) };
-  }
+  const command =
+    original === null && !answered.length && !waiting.length && first?.text.startsWith("/") && (withFiles || !first.files?.length)
+      ? chatFiles(first.text, first.files ?? [])
+      : undefined;
+  if (command && command.text.length <= TEXT && (command.files?.length ?? 0) <= MAX_RESULT_FILES)
+    return { prompt: command.text, files: command.files ?? [], answers: [], messages: [first!], laterAnswers: [], laterMessages: unsent.slice(1) };
   // An empty original (a chat whose trigger has no instructions) adds nothing.
   const parts = original === "" ? [] : [original ?? RESUME_PROMPT];
   let length = parts[0]?.length ?? 0;
