@@ -671,8 +671,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`interruptChat`), withdraws the turn interrupted (`withdrawTurn`), and completes a chat quiet
   long enough (`settleIdleChats`). `QuestionFlow` (`question-flow.ts`) checks an escalation at use
   and moves it on past an addressee who may no longer answer it (`checkEscalation`,
-  `sweepEscalations`, `moveOn`), and records a person's answer once and sends it to its session
-  (`answer`, `toSession`). `Consulting` (`consulting.ts`) opens an ask to another agent as a Job of
+  `sweepEscalations`, `moveOn`), and records a person's answer once, while the question is still
+  theirs, and sends it to its session (`answer`, `toSession`). `Consulting` (`consulting.ts`) opens an ask to another agent as a Job of
   that agent (`recordAsk`, `openConsult`, and `openWaitingConsults` once its root goes on), answers
   it from that Job's end or its inbox (`answerConsult`, `answerFromInbox`), expires it with its
   asker's questions (`expire`), and ends it when a right is taken back (`endConsults`).

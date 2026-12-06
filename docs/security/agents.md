@@ -206,7 +206,9 @@
   still allows them, else the agent's creator (a workflow run's: the workflow's creator) while
   `authorize` admits them, else the organization's owner. A `to` that resolves to nobody is
   neither stored nor audited. In a chat, the person talking is asked, whatever the mode. Being
-  addressed lets a person answer a question; it never grants a role an Approval needs.
+  addressed lets a person answer a question, checked again in the transaction that records the
+  answer (`QuestionFlow.answer`), so one re-addressed meanwhile refuses whom it left; it never
+  grants a role an Approval needs.
 - **Every use of an escalation checks its addressee again, live, first.** Listing it in an Inbox,
   answering it, and sending a push for it (each retry too) call `Engine.checkEscalation` in their
   own transaction: the rule of its hop is read again (escalation still enabled, the addressee still
