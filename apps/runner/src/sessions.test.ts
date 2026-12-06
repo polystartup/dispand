@@ -563,8 +563,8 @@ test("a stop while a start still fetches its plugin's files cancels it: no CLI l
   expect(events).toEqual([["ses_1", { type: "session-ended" }]]);
 });
 
-test("a sandboxed start stopped once its worker is made ends once that worker is gone; its stop reports the end after it", async () => {
-  const { events, fake, sessions } = await setup();
+/** A sandbox for `sessions` whose worker is made once `make()` is called, and confirmed gone once `gone()` is. */
+function heldSandbox(sessions: Sessions) {
   let make!: () => void;
   const making = new Promise<void>((r) => (make = r));
   let gone!: () => void;
@@ -575,6 +575,12 @@ test("a sandboxed start stopped once its worker is made ends once that worker is
     return { claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove };
   });
   (sessions as unknown as { options: SessionsOptions }).options.sandbox = { runtime: "runsc", worker } as unknown as Sandbox;
+  return { make, gone, remove, worker };
+}
+
+test("a sandboxed start stopped once its worker is made ends once that worker is gone; its stop reports the end after it", async () => {
+  const { events, fake, sessions } = await setup();
+  const { make, gone, remove, worker } = heldSandbox(sessions);
   const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
   await waitFor(() => expect(worker).toHaveBeenCalled());
   const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
@@ -592,6 +598,23 @@ test("a sandboxed start stopped once its worker is made ends once that worker is
   expect(fake.calls).toHaveLength(0);
   expect(remove).toHaveBeenCalledTimes(1);
   expect(events).toEqual([held, ["ses_1", { type: "session-ended" }]]);
+});
+
+test("a start stopped once its worker is made waits for that worker gone even when the runner shuts down meanwhile", async () => {
+  const { events, fake, sessions } = await setup();
+  const { make, gone, remove, worker } = heldSandbox(sessions);
+  const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await waitFor(() => expect(worker).toHaveBeenCalled());
+  const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  const shut = sessions.shutdown();
+  make();
+  await waitFor(() => expect(remove).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 50));
+  expect(events).toEqual([]);
+  gone();
+  await Promise.all([started, stopping, shut]);
+  expect(fake.calls).toHaveLength(0);
+  expect(events).toEqual([["ses_1", { type: "session-ended" }]]);
 });
 
 test("shutdown aborts every live CLI at once, not behind a start still preparing, and one that goes live meanwhile once it has", async () => {
