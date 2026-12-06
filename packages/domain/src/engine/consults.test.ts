@@ -301,6 +301,25 @@ test("each refusal at the call answers the consult with its reason and makes no 
   expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.expert.id))).toEqual([]);
 });
 
+test("a Job stays on the side of `configure` its snapshot took: agents crossing it after the Job started don't let it consult", async () => {
+  const s = await setup();
+  // Started with neither agent configuring; both take `configure` afterwards, one save each (nothing is in flight to end).
+  const before = await s.start();
+  await s.edit(s.asker.id, { bundles: ["configure"] });
+  await s.edit(s.expert.id, { bundles: ["configure"] });
+  const q = await s.consult(before.sessionId, s.expert.id);
+  expect((await s.question(q.id)).consultRunId).toBeNull();
+  expect(await s.answered(before.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
+  await s.engine().stopRun(before.runId);
+  // And back: a Job started with `configure` doesn't consult once both agents dropped it.
+  const configuring = await s.start();
+  await s.edit(s.asker.id, { bundles: [] });
+  await s.edit(s.expert.id, { bundles: [] });
+  const q2 = await s.consult(configuring.sessionId, s.expert.id);
+  expect((await s.question(q2.id)).consultRunId).toBeNull();
+  expect(await s.answered(configuring.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
+});
+
 test("an agent higher in the chain of consults can't be consulted: A asks B, B asks A is refused", async () => {
   const s = await setup();
   const asker = await s.start();
@@ -382,7 +401,8 @@ test("a right taken back after the answer was recorded and before it reached the
   const other = await s.start();
   const asker = await s.start();
   const q = await s.consult(asker.sessionId, s.expert.id);
-  const expertSession = await s.sessionOf(await s.consulted(q.id));
+  const expertRun = await s.consulted(q.id);
+  const expertSession = await s.sessionOf(expertRun);
   await s.engine().setLimit(s.harness.id, 1);
   await s.emit(expertSession, { type: "result", text: "Plan D." });
   await vi.waitFor(async () => expect((await s.question(q.id)).status).toBe("answered"));
@@ -392,6 +412,13 @@ test("a right taken back after the answer was recorded and before it reached the
   await s.engine().stopRun(other.runId);
   expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
   expect((await s.question(q.id)).answer).toEqual({ kind: "consult", outcome: "failed", text: NOT_LISTED });
+  // Audited as its end, by its asker; ids and kinds only.
+  expect((await s.consultRows(q.id)).at(-1)).toMatchObject({
+    action: "consult.ended",
+    result: "failed",
+    actor: { type: "job", runId: asker.runId },
+    details: { agentId: s.expert.id, consultedJobId: expertRun, outcome: "stopped" },
+  });
 });
 
 test("a failure recorded before a right was taken back reaches the asker as the reason, not the consulted Job's error", async () => {
@@ -406,6 +433,8 @@ test("a failure recorded before a right was taken back reaches the asker as the 
   await s.list(s.asker.id, []);
   await s.engine().stopRun(other.runId);
   expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
+  // The failure ended it with its row: the reason replacing it writes none.
+  expect((await s.consultRows(q.id)).map((r) => r.action)).toEqual(["consult.asked", "consult.ended"]);
 });
 
 test("a consult is no person's Inbox item: no list, count, answer, approval or interaction event reaches it, and only its agent's tools do", async () => {
@@ -544,7 +573,8 @@ test("a consult taken back stops the chain below it, each Job audited as consult
       .where(and(eq(audit.jobId, id), eq(audit.action, "job.failed")));
     expect(failed).toMatchObject({ result: "failed", details: { reason: "consult-revoked" } });
   }
-  // Each consult in the chain ended stopped, its consulted Job named.
+  // Each consult in the chain ended stopped, once, its consulted Job named.
+  expect((await s.consultRows(q.id)).map((r) => r.action)).toEqual(["consult.asked", "consult.ended"]);
   expect((await s.consultRows(q.id)).at(-1)).toMatchObject({
     action: "consult.ended",
     result: "failed",
@@ -585,6 +615,23 @@ test("each right taken back while a consult is in flight stops its consulted Job
   expect(await ended(c)).toContain("never consult each other");
 });
 
+test("deleting the consulted agent while its Job runs ends the consult once, and the asker gets why", async () => {
+  const s = await setup();
+  const asker = await s.start();
+  const q = await s.consult(asker.sessionId, s.expert.id);
+  const expertRun = await s.consulted(q.id);
+  await s.sessionOf(expertRun);
+  await call(router.agents.delete, { id: s.expert.id }, { context: { ...s.context, engine: s.engine() } });
+  // The Job's stop ended the consult; the deletion's reason replaces its words and writes no second row.
+  const notFound = { kind: "consult", outcome: "failed", text: message("agent.notFound").message };
+  expect((await s.question(q.id)).answer).toEqual(notFound);
+  expect(await s.answered(asker.sessionId)).toEqual([notFound]);
+  expect((await s.consultRows(q.id)).map((r) => [r.action, r.actor, r.details])).toEqual([
+    ["consult.asked", { type: "job", runId: asker.runId }, { agentId: s.expert.id }],
+    ["consult.ended", { type: "job", runId: expertRun }, { agentId: s.expert.id, consultedJobId: expertRun, outcome: "stopped" }],
+  ]);
+});
+
 test("a change that takes nothing back leaves consults in flight alone", async () => {
   const s = await setup();
   const asker = await s.start();
@@ -601,7 +648,8 @@ test("an answer recorded while the asker is held, then taken back before deliver
   const s = await setup();
   const asker = await s.start();
   const q = await s.consult(asker.sessionId, s.expert.id);
-  const expertSession = await s.sessionOf(await s.consulted(q.id));
+  const expertRun = await s.consulted(q.id);
+  const expertSession = await s.sessionOf(expertRun);
   // The asker's root pauses: the answer is recorded and held.
   const rootId = (await s.run(asker.runId)).rootId!;
   await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
@@ -610,6 +658,44 @@ test("an answer recorded while the asker is held, then taken back before deliver
   // Taken back, then given again: the consult ended there, for good.
   await s.edit(s.asker.id, { consults: [] });
   expect((await s.question(q.id)).answer).toEqual({ kind: "consult", outcome: "failed", text: NOT_LISTED });
+  // Audited: ended answered, then stopped by its asker once taken back; ids and kinds only.
+  const ended = [
+    ["consult.asked", "ok", { agentId: s.expert.id }],
+    ["consult.ended", "ok", { agentId: s.expert.id, consultedJobId: expertRun, outcome: "answered" }],
+    ["consult.ended", "failed", { agentId: s.expert.id, consultedJobId: expertRun, outcome: "stopped" }],
+  ];
+  expect((await s.consultRows(q.id)).map((r) => [r.action, r.result, r.details])).toEqual(ended);
+  expect((await s.consultRows(q.id)).at(-1)!.actor).toEqual({ type: "job", runId: asker.runId });
+  // A later save that takes nothing more back writes nothing more.
+  await s.edit(s.asker.id, { description: "Asks." });
+  expect((await s.consultRows(q.id)).map((r) => [r.action, r.result, r.details])).toEqual(ended);
+  await s.edit(s.asker.id, { consults: [{ agentId: s.expert.id }] });
+  await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, rootId));
+  await s.restart();
+  expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
+});
+
+// On PostgreSQL behind a pool only: the two transactions interleave.
+test.skipIf(!onPostgres)("an answer recorded while a right is being taken back is replaced by the reason in that transaction, for good", async () => {
+  const s = await setup();
+  const asker = await s.start();
+  const q = await s.consult(asker.sessionId, s.expert.id);
+  const expertSession = await s.sessionOf(await s.consulted(q.id));
+  // The asker's root pauses: the answer is recorded and held, not delivered.
+  const rootId = (await s.run(asker.runId)).rootId!;
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
+  const askerStep = await s.stepOf(asker.runId);
+  // The expert's end takes the asker's run, records the answer and waits on the asker's step before it commits; the
+  // edit reads the consult as it was before that answer, then waits for the asker's run.
+  const results = await forced(
+    s.context.db,
+    (tx) => tx.select().from(stepRuns).where(eq(stepRuns.id, askerStep.id)).for("update"),
+    () => s.emit(expertSession, { type: "result", text: "Plan X." }),
+    () => s.edit(s.asker.id, { consults: [] }),
+  );
+  expect(results).toEqual([null, null]);
+  expect((await s.question(q.id)).answer).toEqual({ kind: "consult", outcome: "failed", text: NOT_LISTED });
+  // Given again before delivery: the consult stays ended.
   await s.edit(s.asker.id, { consults: [{ agentId: s.expert.id }] });
   await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, rootId));
   await s.restart();

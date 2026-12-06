@@ -1,5 +1,5 @@
 import { type Answer, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type JobCause, questions, runs, type RunTrigger, stepRuns } from "../db/schema.ts";
@@ -66,6 +66,27 @@ async function consultEnded(tx: Tx, q: QuestionRow, outcome: "answered" | "refus
   counts
     .histogram("dispand.consult.wait", { unit: "ms", description: "From a consult to its answer, or its end" })
     .record(Date.now() - q.createdAt.getTime(), { "dispand.consult.outcome": outcome });
+}
+
+/**
+ * A consult's answer recorded and not delivered yet, whose right was taken back since: replaced by
+ * the reason, for good, in `tx`; a consulted Job's answer is audited as its end (`consult.ended`,
+ * stopped), while a failure or refusal ended it with its own row already. Null when nothing
+ * changed: not answered, delivered meanwhile, or the reason is already its answer.
+ */
+export async function takeBackAnswer(tx: Tx, questionId: string, problem: string): Promise<QuestionRow | null> {
+  const reason = failed(problem);
+  const [before] = await tx.select({ answer: questions.answer }).from(questions).where(eq(questions.id, questionId)).for("update");
+  // Compared in the update, on the row as it is once locked: of two that take one answer back, only the first writes.
+  const [replaced] = await tx
+    .update(questions)
+    .set({ answer: reason })
+    .where(and(eq(questions.id, questionId), eq(questions.status, "answered"), isNull(questions.deliveredAt), ne(questions.answer, reason)))
+    .returning();
+  if (!replaced) return null;
+  const q = runBound(replaced);
+  if (before?.answer?.kind === "consult" && before.answer.outcome === "answered") await consultEnded(tx, q, "stopped");
+  return q;
 }
 
 /**
@@ -357,15 +378,10 @@ export class Consulting {
     for (const { consultRunId: id } of pending)
       if (id && going.has(id)) out.push({ type: "end", steps: await this.host.stopIn(tx, id, out, "consult-revoked") });
     for (const { q, problem } of ended) {
-      if (q.status === "pending") await this.settleConsult(tx, q.id, failed(problem), out, { by: null, outcome: "stopped" });
-      else {
-        const [replaced] = await tx
-          .update(questions)
-          .set({ answer: failed(problem) })
-          .where(and(eq(questions.id, q.id), isNull(questions.deliveredAt)))
-          .returning();
-        if (replaced) out.push({ type: "question", question: questionView(runBound(replaced)) });
-      }
+      // Decided on the row as it is now, under the run locks: one answered since the read above is replaced like one read answered.
+      if (q.status === "pending" && (await this.settleConsult(tx, q.id, failed(problem), out, { by: null, outcome: "stopped" }))) continue;
+      const replaced = await takeBackAnswer(tx, q.id, problem);
+      if (replaced) out.push({ type: "question", question: questionView(replaced) });
     }
     if (ended.length) spanEvent("engine.consults.ended", { "dispand.consults.count": ended.length });
     return out;

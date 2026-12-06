@@ -27,20 +27,20 @@ export const CONSULTED_STOPPED_AT_CHECKPOINT = "The consulted Job was stopped at
 
 /**
  * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in
- * the Job's snapshot, the pair must pass `pairProblem`, and the agent's mode must allow it now
+ * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must be on the
+ * consulted agent's side of `configure` too, and the agent's mode must allow it now
  * (`consultRights`). Checked at the call and again before the answer reaches the asker, so a
  * right taken back meanwhile turns the answer into this reason.
  */
 async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "workspaceId" | "agentId" | "snapshot">, consultedId: string): Promise<string | null> {
   if (!run.agentId || !run.snapshot?.consults?.some((e) => e.agentId === consultedId)) return NOT_LISTED;
+  const [consulted] = await db.select({ builtIn: agents.builtIn, bundles: agents.bundles }).from(agents).where(eq(agents.id, consultedId));
   // An Assistant is its person's, and a consult's answer lands in a Job the workspace reads: no Job consults one.
-  const [assistant] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.id, consultedId), eq(agents.builtIn, "assistant")));
-  if (assistant) return NOT_LISTED;
+  if (consulted?.builtIn === "assistant") return NOT_LISTED;
   const pair = await pairProblem(db, run.workspaceId, run.agentId, consultedId);
   if (pair) return sentence(pair);
+  // The Job keeps the side of `configure` its snapshot took, as its inbox does (`ownInbox`): its agent crossing since doesn't move it.
+  if ((run.snapshot?.bundles ?? []).includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
   return (await consultRights(db, run.agentId, consultedId)).length ? null : NOT_LISTED;
 }
 
