@@ -501,6 +501,8 @@ test("a steer claimed before a restart that never reached the runner goes again 
   const { adapter, engine, emit, runId, sessionId, runnerId } = await busyChat();
   await engine.sendChat(runId, "Next");
   const { queuedId: now } = await engine.sendChat(runId, "Now");
+  // What the written start asks for has gone: only the steer's own pass runs before the restart is forged.
+  await engine.idle();
   adapter.online = false;
   await engine.steerQueued(runId, now!);
   await vi.waitFor(() => expect(adapter.steers).toHaveLength(1));
