@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
@@ -14,18 +14,7 @@ type Access = Awaited<ReturnType<typeof api.runs.access>>;
 export function RunFailure({ runId, access }: { runId: string; access: Pick<Access, "acknowledged" | "canAcknowledge"> }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
-  const queryClient = useQueryClient();
-  const acknowledge = useMutation(
-    orpc.runs.acknowledge.mutationOptions({
-      onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: orpc.runs.access.key({ input: { runId } }) });
-        void queryClient.invalidateQueries({ queryKey: orpc.runs.failures.key() });
-        void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
-        // Its Audit row, which the run's own list (stopped polling once the run ended) reads.
-        void queryClient.invalidateQueries({ queryKey: orpc.audit.list.key() });
-      },
-    }),
-  );
+  const acknowledge = useMutation(orpc.runs.acknowledge.mutationOptions());
   if (access.acknowledged) {
     const when = format.dateTime(access.acknowledged.at);
     return (

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Maximize2, Minimize2, PanelLeft, MoreHorizontal, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -186,13 +186,11 @@ function Conversation({ triggerId, agentId, reviewTriggerId, run, onOpen }: { tr
 function PickHarness() {
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const assistantName = t("messages:agent.assistant.name");
-  const queryClient = useQueryClient();
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const [adding, setAdding] = useState(false);
   const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: adding });
   const [harnessId, setHarnessId] = useState("");
-  // It adds an agent, its chat and the platform skill: everything shown may have changed.
-  const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions({ onSuccess: () => queryClient.invalidateQueries() }));
+  const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions());
   if (harnesses.error && !harnesses.data)
     return (
       <p role="alert" className="text-[14px] text-danger">

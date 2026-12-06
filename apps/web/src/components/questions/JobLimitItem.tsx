@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,7 +24,6 @@ const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
 export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId: string; notice: JobLimit; jobs: Job[]; onDone?: (said: string) => void }) {
   const { t, i18n } = useTranslation("questions");
   const format = useFormat();
-  const queryClient = useQueryClient();
   const id = useId();
   // The Jobs it showed when the person opened it: any that joined since are marked as new.
   const [first] = useState(() => new Set(jobs.map((j) => j.runId)));
@@ -40,14 +39,9 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
   const count = jobs.length;
   const runIds = jobs.map((j) => j.runId);
   const frozen = stopping?.length ?? count;
-  const settled = () => {
-    void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
-    void queryClient.invalidateQueries({ queryKey: orpc.runs.key() });
-  };
   const letGoOn = useMutation(
     orpc.questions.letGoOn.mutationOptions({
       onSuccess: (done, input) => onDone?.(t("jobLimit.said.letGoOn", { count: done.jobs, amount: format.money.limit(input.cents) })),
-      onSettled: settled,
     }),
   );
   const stop = useMutation(
@@ -56,7 +50,6 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
         setStopping(null);
         onDone?.(t("jobLimit.said.stopped", { count: done.jobs }));
       },
-      onSettled: settled,
     }),
   );
   if (count === 0) return null;

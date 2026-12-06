@@ -67,7 +67,7 @@ test("a plugin nothing uses is removed whole, with no question and no choice to 
   expect(screen.getByText("Nothing of it is in use: its 3 elements go with it.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
   await waitFor(() => expect(close).toHaveBeenCalled());
-  expect(fake.plugins.uninstall).toHaveBeenCalledWith({ id: "plugin_1", reviewed: preview.reviewed, choices: {} });
+  expect(fake.plugins.uninstall).toHaveBeenCalledWith({ id: "plugin_1", reviewed: preview.reviewed, choices: {} }, expect.anything());
 });
 
 test("an agent in use starts kept with what it needs, and the choices made are what is sent", async () => {
@@ -81,11 +81,14 @@ test("an agent in use starts kept with what it needs, and the choices made are w
   expect(tool.textContent).toContain("takes it off the agents and skills that use it");
   await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
   await waitFor(() =>
-    expect(fake.plugins.uninstall).toHaveBeenCalledWith({
-      id: "plugin_1",
-      reviewed: preview.reviewed,
-      choices: { "agent:a1": "keep", "skill:s1": "keep", "tool:t1": "delete" },
-    }),
+    expect(fake.plugins.uninstall).toHaveBeenCalledWith(
+      {
+        id: "plugin_1",
+        reviewed: preview.reviewed,
+        choices: { "agent:a1": "keep", "skill:s1": "keep", "tool:t1": "delete" },
+      },
+      expect.anything(),
+    ),
   );
 });
 
