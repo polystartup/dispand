@@ -116,7 +116,8 @@
     is, and its "not running" reply resumes the session (a lost idle chat comes back so). A start is
     built for the connection ready when it began (`readyConnection`) and goes on no other (`moved`):
     one built before a drop goes again under its number at the next connection's catch-up, built
-    anew from rows. A permissions update (`session.permissions`) isn't numbered: it is written in
+    anew from rows, never wider than what is stored for it (its grants are checked when it is
+    numbered, its step locked). A permissions update (`session.permissions`) isn't numbered: it is written in
     its session's turn, after a start under way, and narrowed against what the session last had
     (`step_runs.narrowed`), so one read before a drop gives nothing back on the next connection. A
     receipt's time from its write is measured (`dispand.runner.receipt.duration`).

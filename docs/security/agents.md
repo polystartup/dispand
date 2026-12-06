@@ -373,14 +373,23 @@
   before agent permissions are listed or exposed to a session. Only a member's `tools.setActionEnabled`,
   which is no tool, can change it; it is unavailable to Jobs and setup proposals. Disabled actions are
   refused by current tool calls and workflow steps; polls skip them with a reason. Disabling
-  narrows live runner sessions, including tools inherited through skills. Re-enabling restores
-  saved per-agent Run/Ask/Off settings; a running native session only narrows, so it needs a new
-  session to regain an action. The server narrows the same way: each update is narrowed against
-  what the session last had (`step_runs.narrowed`), so an update read before a change was undone,
-  or a reconnect's after a disable and a re-enable it both missed, gives nothing back. Only a new
-  session resets that (a start under a new number, or a new session id) to what its start
-  carries; anything stored while that start was built is narrowed again, from a fresh read, right
-  after it. A remembered allow joins it for the session that asked. New discovery actions remain enabled and Ask for existing agents.
+  narrows live runner sessions, including tools inherited through skills, and so does enabling:
+  its new permission revision makes Run grants written for the old one ask (strict permissions).
+  Re-enabling restores saved per-agent Run/Ask/Off settings; a running native session only
+  narrows, so it needs a new session to regain an action.
+  **The invariant: a live runner session never runs an action its member's current settings
+  forbid**, from when the change's update reaches its runner (a runner away gets it at its
+  reconnect's catch-up). **It may get back an action the member has just re-enabled:** a change's
+  narrowing reads each session's grants after the change commits, so a disable undone before that
+  read narrows nothing, and the session keeps the action the settings give again. Otherwise the
+  server narrows as the runner does: each update is narrowed against what the session last had
+  (`step_runs.narrowed`), so an update read before a change was undone gives nothing back. Only a
+  new session resets that (a start under a new number, or a new session id) to what its start
+  carries, checked when it is numbered (`numberStart`, its step locked as each narrowing's store
+  locks it): its grants as built, narrowed by its grants read then, so a revocation committed
+  while it was built goes with it, and one stored after narrows what it stored. A start retried
+  under its number is never wider than what is stored for it. A remembered allow joins it for the
+  session that asked. New discovery actions remain enabled and Ask for existing agents.
   Disabled names survive temporary discovery omissions. Catalog entries may supply initial
   disabled names. Availability changes invalidate previously frozen setup grants through the
   tool's permission revision, so an old approval cannot override the new availability.
@@ -467,7 +476,8 @@
   action selects Ask; changing it to Run is a separate grant. Runner denials are sent to live
   Job and workflow sessions (a step of an ended run whose turn goes on included), including after
   reconnect; re-enabling applies in a new CLI session because a running one only narrows its
-  permissions, and so does what the server stored for it.
+  permissions, and so does what the server stored for it (a disable undone before its narrowing
+  read the session narrows nothing: see the invariant above).
 - **The runner is told which of the Job's tools run unasked, and that only spares prompts.**
   A Job's session start may carry `unasked`: names of the tools endpoint's tools (at most 500,
   each at most 48 characters of `a-z0-9_-` with no `__`). The runner makes the CLI's tool names

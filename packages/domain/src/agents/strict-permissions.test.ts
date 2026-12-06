@@ -194,6 +194,20 @@ test("turning strict permissions on narrows the sessions already running", async
   expect(narrow).toHaveBeenCalledWith(s.context.workspaceId, s.context.db);
 });
 
+test("with strict permissions, enabling an action again makes the tool's Always ask, and narrows the sessions already running", async () => {
+  const s = await setup();
+  await s.strict(true);
+  await s.edits.newAction();
+  const enabled = (on: boolean) => call(router.tools.setActionEnabled, { toolId: s.echo.id, action: "shout", enabled: on }, { context: s.context });
+  await enabled(false);
+  await s.grant();
+  expect((await s.nextJob()).echo).toEqual(["echo"]);
+  const narrow = vi.spyOn(s.context.engine, "narrowWorkspaceSessions");
+  await enabled(true);
+  expect((await s.nextJob()).echo).toEqual([]);
+  expect(narrow).toHaveBeenCalledWith(s.context.workspaceId, s.context.db);
+});
+
 /** A pending future-run approval of `action` of `toolId` in a new Job, answered Always: whether it was remembered. */
 async function asking(s: Awaited<ReturnType<typeof setup>>, toolId: string, action: string) {
   const { runId, step } = await s.startJob();

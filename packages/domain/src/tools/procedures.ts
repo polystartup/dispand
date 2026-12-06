@@ -514,7 +514,8 @@ const setActionEnabled = memberProcedure
         .returning();
       return updated!;
     });
-    if (!input.enabled) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
+    // Enabling narrows too: the new permission revision makes Run grants stamped for the old one ask (strict permissions).
+    await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
     return view(context.db, row);
   });
 

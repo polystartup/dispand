@@ -250,10 +250,12 @@
   Live denials accumulate; a removed server is refused in full,
   and no later update restores it or clears a denial in that session. The server narrows each
   update the same way, against what the session last had (`step_runs.narrowed`), and writes it in
-  the session's turn, after a start under way: an update read before a drop, or computed at a
-  reconnect after a disable and a re-enable it both missed, can't widen the session either. A
-  session's start goes only on the runner connection it was built for (`RunnerHub.readyConnection`):
-  one built before a drop goes again under its number, built anew. What only a start carries
+  the session's turn, after a start under way: an update read before a drop can't widen the
+  session either (a disable undone before its narrowing read the session narrows nothing:
+  `docs/security/agents.md`). A start carries its grants as they stand when it is numbered, its
+  step locked (`numberStart`). A session's start goes only on the runner connection it was built
+  for (`RunnerHub.readyConnection`): one built before a drop goes again under its number, built
+  anew, never wider than what is stored for it. What only a start carries
   (native rules, the Job token, the HTTP tools' unasked list) applies from the session's next
   start. A preparing session
   applies these restrictions before rebuilding native MCP configuration. Re-enabling applies

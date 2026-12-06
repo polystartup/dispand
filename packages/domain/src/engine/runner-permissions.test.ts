@@ -1,11 +1,11 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { agentTools, runs, stepRuns } from "../db/schema.ts";
+import { agentTools, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
-import { narrowServers, withoutTaken } from "./cli-harness.ts";
+import { narrowServers } from "./cli-harness.ts";
 import type { PlaceWork } from "./places.ts";
 
 // A runner session's tool permissions only narrow: each update is narrowed against what the session last had
@@ -24,22 +24,9 @@ test("an update narrows against what the session had: unasked where both let it,
   expect(narrowServers(current, stored)).toEqual([{ name: "mail", unasked: ["read"], denied: ["send", "purge"] }]);
   // Nothing stored yet (a session from before it was kept): what it has now.
   expect(narrowServers(current, null)).toEqual(current);
-  // A start's grants lose only what was taken between two reads of what is stored: not what the old session lacked.
-  const start = [
-    { name: "mail", unasked: ["read", "send", "draft"] },
-    { name: "notes", unasked: ["write"] },
-  ];
-  const before = [
-    { name: "mail", unasked: ["read"] },
-    { name: "notes", unasked: ["write"] },
-  ];
-  const now = [{ name: "mail", unasked: [], denied: ["purge"] }];
-  expect(withoutTaken(start, before, now)).toEqual([{ name: "mail", unasked: ["send", "draft"], denied: ["purge"] }]);
-  expect(withoutTaken(start, before, before)).toEqual(start);
   // More denials together than an update may name (500): the server goes, denied whole, rather than an update the runner refuses.
   const many = (from: number) => Array.from({ length: 300 }, (_, i) => `action_${from + i}`);
   expect(narrowServers([{ name: "mail", unasked: [], denied: many(0) }], [{ name: "mail", unasked: [], denied: many(300) }])).toEqual([]);
-  expect(withoutTaken([{ name: "mail", unasked: [], denied: many(0) }], [{ name: "mail", unasked: [] }], [{ name: "mail", unasked: [], denied: many(300) }])).toEqual([]);
 });
 
 /** Lets only `run` run unasked on the Job's agent, straight in its row: no update goes for it. */
@@ -183,7 +170,17 @@ test("a start built before a drop isn't written on the next connection: it goes 
   expect(await stored(s, step!.sessionId!)).toEqual([{ name: s.server, unasked: ["read"] }]);
 });
 
-test("a narrowing stored while a retried start was built applies to it before it goes, under its number", async () => {
+test.each([
+  ["the agent's settings revoke read", (s: Awaited<ReturnType<typeof startedJob>>) => runOnly(s, [])],
+  [
+    "another process stores read revoked",
+    (s: Awaited<ReturnType<typeof startedJob>>, stepId: string) =>
+      s.context.db
+        .update(stepRuns)
+        .set({ narrowed: [{ name: s.server, unasked: [] }] })
+        .where(eq(stepRuns.id, stepId)),
+  ],
+])("a start retried under its number carries no more than when it is numbered: %s while it is built", async (_, revoke) => {
   const s = await startedJob({ tool: { run: ["read", "send"] } });
   const write = s.context.hub.sendInput.bind(s.context.hub);
   const reached = gate();
@@ -196,15 +193,8 @@ test("a narrowing stored while a retried start was built applies to it before it
   await runOnly(s, ["read"]);
   const cli = (s.context.engine as unknown as { adapter: { cli: Record<string, (...args: unknown[]) => Promise<unknown>> } }).adapter.cli;
   const numberStart = cli.numberStart!.bind(cli);
-  // Once its retry is built: another process revokes read and stores its narrowing.
-  vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => {
-    await runOnly(s, []);
-    await s.context.db
-      .update(stepRuns)
-      .set({ narrowed: [{ name: s.server, unasked: [] }] })
-      .where(eq(stepRuns.id, step!.id));
-    return numberStart(...args);
-  });
+  // Once its retry is built: read is revoked.
+  vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => (await revoke(s, step!.id), numberStart(...args)));
   const mark = s.machine.seen.length;
   await s.reconnect([{ id: s.sessionId, received: 1 }]);
   release.open();
@@ -233,14 +223,13 @@ test("a session lost and resumed under a new number has what its start carries a
   );
 });
 
-test("a narrowing stored while a new session's start was built applies to that start before it goes, a fresh read follows it, and it takes nothing the start regained", async () => {
+test("a revocation committed while a new session's start was built comes off that start before it goes, and what an old session was denied stays off it", async () => {
   const s = await startedJob({ tool: { run: ["read"], ask: ["send"] } });
   // The agent lets send run unasked now, straight in its row: the live session never had it, its resume will.
   await runOnly(s, ["read", "send"]);
   const cli = (s.context.engine as unknown as { adapter: { cli: Record<string, (...args: unknown[]) => Promise<unknown>> } }).adapter.cli;
   const numberStart = cli.numberStart!.bind(cli);
-  // Once the resume's start is built: another process revokes read and stores its narrowing, computed against
-  // what the lost runner session had.
+  // Once the resume's start is built: read is revoked, and another process stores its narrowing of the lost session.
   vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => {
     await runOnly(s, ["send"]);
     await s.context.db
@@ -249,15 +238,37 @@ test("a narrowing stored while a new session's start was built applies to that s
       .where(eq(stepRuns.sessionId, s.sessionId));
     return numberStart(...args);
   });
+  const mark = s.machine.permissions.length;
   await s.reconnect([]);
   await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(2));
   const resumed = s.machine.took.at(-1) as Extract<Numbered, { type: "session.start" }>;
   // Read was revoked while it was built: the start goes without it; send, regained by this new session, stays.
   expect(resumed.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: ["send"] })]);
-  const narrowed = [{ name: s.server, unasked: ["send"] }];
-  await waitFor(() => expect(s.machine.permissions.at(-1)).toEqual({ type: "session.permissions", sessionId: s.sessionId, servers: narrowed }));
-  expect(s.machine.frames.lastIndexOf("session.permissions")).toBeGreaterThan(s.machine.frames.lastIndexOf("session.start"));
-  expect(await stored(s)).toEqual(narrowed);
+  await s.context.engine.idle();
+  expect(s.machine.permissions.slice(mark)).toEqual([]);
+  expect(await stored(s)).toEqual([{ name: s.server, unasked: ["send"] }]);
+});
+
+test("an action disabled again while a resume's start is built stays off it, though what the lost session was denied doesn't change", async () => {
+  const s = await startedJob({ tool: { run: ["read", "send"] } });
+  for (const enabled of [false, true]) await call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled }, { context: s.context });
+  const denied = [{ name: s.server, unasked: ["read"], denied: ["send"] }];
+  expect(await stored(s)).toEqual(denied);
+  const cli = (s.context.engine as unknown as { adapter: { cli: Record<string, (...args: unknown[]) => Promise<unknown>> } }).adapter.cli;
+  const numberStart = cli.numberStart!.bind(cli);
+  // Once the resume's start is built with send enabled: send is disabled again. What is stored already denies it.
+  vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => {
+    await s.context.db
+      .update(tools)
+      .set({ disabled: ["send"] })
+      .where(eq(tools.id, "tool_mail"));
+    return numberStart(...args);
+  });
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(2));
+  const resumed = s.machine.took.at(-1) as Extract<Numbered, { type: "session.start" }>;
+  expect(resumed.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: ["read"], denied: ["send"] })]);
+  expect(await stored(s)).toEqual(denied);
 });
 
 test("a session gone while a change's narrowing waits narrows nothing, and the others are narrowed", async () => {
@@ -340,25 +351,25 @@ test("an action disabled, then enabled again, while the runner is away stays den
   );
 });
 
-test("an action disabled, then enabled again, while the session's turn is held goes out disabled", async () => {
+test("an action disabled, then enabled again, while the session's turn is held goes out disabled, and the enable's own narrowing gives nothing back", async () => {
   const s = await startedJob({ tool: { run: ["read", "send"] } });
   // Each session's write turn is the engine's delivery's (`Delivery.inTurn`).
   const delivery = (s.context.engine as unknown as { delivery: Record<string, (...args: unknown[]) => Promise<unknown>> }).delivery;
   const inTurn = delivery.inTurn!.bind(delivery);
   const held = gate();
   void inTurn(s.sessionId, () => held.opened);
-  const queued = gate();
-  vi.spyOn(delivery, "inTurn").mockImplementationOnce((...args) => (queued.open(), inTurn(...args)));
+  const [disabled, enabled] = [gate(), gate()];
+  vi.spyOn(delivery, "inTurn")
+    .mockImplementationOnce((...args) => (disabled.open(), inTurn(...args)))
+    .mockImplementationOnce((...args) => (enabled.open(), inTurn(...args)));
   const disabling = call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: false }, { context: s.context });
-  await queued.opened;
-  await call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: true }, { context: s.context });
+  await disabled.opened;
+  const enabling = call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: true }, { context: s.context });
+  await enabled.opened;
   held.open();
-  await disabling;
-  await waitFor(() =>
-    expect(s.machine.permissions).toEqual([
-      { type: "session.permissions", sessionId: s.sessionId, servers: [{ name: s.server, unasked: ["read"], denied: ["send"] }] },
-    ]),
-  );
+  await Promise.all([disabling, enabling]);
+  const update = { type: "session.permissions", sessionId: s.sessionId, servers: [{ name: s.server, unasked: ["read"], denied: ["send"] }] };
+  await waitFor(() => expect(s.machine.permissions).toEqual([update, update]));
 });
 
 test("an action the owner allowed and remembered stays unasked in the session that asked, across a reconnect", async () => {

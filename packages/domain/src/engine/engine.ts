@@ -392,9 +392,9 @@ export class Engine {
 
   /**
    * Narrows every live runner session of these agents (of run `runId` only, if given), a step of an ended run whose
-   * turn goes on included (`closeEnded`). Each session's grants are read first, as the change left them, before any
-   * turn is waited for: a change undone while one waits never reaches what goes. A cloud session reads its tools at
-   * each call: it has nothing to narrow.
+   * turn goes on included (`closeEnded`). Each session's grants are read after the change committed, before any turn is
+   * waited for: a change undone while one waits never reaches what goes, and one undone before the read narrows nothing
+   * (the session keeps what the settings give again). A cloud session reads its tools at each call: it has nothing to narrow.
    */
   private async narrowAgents(agentIds: string[], db: Db, runId?: string): Promise<void> {
     const steps = await db
