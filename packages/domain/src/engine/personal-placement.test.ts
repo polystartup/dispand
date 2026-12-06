@@ -339,32 +339,39 @@ test("a message sent as her chat starts, that its first turn didn't take, goes t
   expect(adapter.sent.length).toBe(sent);
 });
 
+/** Her personal chat on `kind`, started and its start delivered; `event` reports an event of its current worker. */
+async function personalChat(kind: "codex" | "claude-code") {
+  const s = await setup();
+  if (kind === "claude-code") {
+    await s.context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, s.harness.id));
+    await s.context.db.update(subscriptionEnrollments).set({ harness: kind });
+  }
+  const talk = await call(
+    router.triggers.create,
+    {
+      agentId: (await s.context.db.select({ id: agents.id }).from(agents))[0]!.id,
+      name: "Talk",
+      instructions: "Help.",
+      config: { kind: "manual", placement: "chat" },
+    },
+    { context: s.context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...s.mia, engine: s.engine } });
+  const chat = async () => (await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
+  await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
+  let seq = 0;
+  const event = async (e: Parameters<Engine["onHarnessEvent"]>[1]) =>
+    s.engine.onHarnessEvent((await chat()).sessionId!, e, { runnerId: s.runnerId, seq: ++seq });
+  return { ...s, runId, chat, event };
+}
+
 test.each(["codex", "claude-code"] as const)(
   "a message owed to her %s chat isn't written to the worker whose one turn ended: the next worker's start carries it",
   async (kind) => {
-    const { context, mia, runnerId, engine, adapter, harness } = await setup();
-    if (kind === "claude-code") {
-      await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, harness.id));
-      await context.db.update(subscriptionEnrollments).set({ harness: kind });
-    }
-    const talk = await call(
-      router.triggers.create,
-      {
-        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-        name: "Talk",
-        instructions: "Help.",
-        config: { kind: "manual", placement: "chat" },
-      },
-      { context },
-    );
+    const { context, mia, engine, adapter, runId, chat, event } = await personalChat(kind);
     const sent = adapter.sent.length;
-    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
-    await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
     const sessionId = (await chat()).sessionId!;
-    let seq = 0;
-    const on = (event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
-    await on({ type: "turn-start", turnId: "t1", interruptible: true });
+    await event({ type: "turn-start", turnId: "t1", interruptible: true });
     // Owed while that turn runs, and asked for by no pass but the stale one below.
     await context.db
       .insert(messages)
@@ -388,7 +395,7 @@ test.each(["codex", "claude-code"] as const)(
       return internals.writeMessage(step, message!);
     });
     // Not awaited yet: its fresh worker's resume waits in the write turn behind the stale pass.
-    const ended = on({ type: "turn-end", turnId: "t1" });
+    const ended = event({ type: "turn-end", turnId: "t1" });
     await vi.waitFor(async () => expect(await chat()).toMatchObject({ working: true, turnStatus: "idle" }));
     release();
     await stale;
@@ -408,29 +415,10 @@ test.each([
 ] as const)(
   "%s: a personal chat's message its next worker's start can't carry (%s) reaches a fresh worker, and no worker starts once nothing is owed",
   async (kind, what) => {
-    const { context, mia, runnerId, engine, adapter, harness } = await setup();
-    if (kind === "claude-code") {
-      await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, harness.id));
-      await context.db.update(subscriptionEnrollments).set({ harness: kind });
-    }
-    const talk = await call(
-      router.triggers.create,
-      {
-        agentId: (await context.db.select({ id: agents.id }).from(agents))[0]!.id,
-        name: "Talk",
-        instructions: "Help.",
-        config: { kind: "manual", placement: "chat" },
-      },
-      { context },
-    );
-    const { runId } = await call(router.jobs.start, { triggerId: talk.id }, { context: { ...mia, engine } });
-    const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((r) => r.start?.interactive)!;
-    await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
-    let seq = 0;
+    const { context, mia, engine, adapter, runId, chat, event } = await personalChat(kind);
     const turn = async (turnId: string) => {
-      const sessionId = (await chat()).sessionId!;
-      await engine.onHarnessEvent(sessionId, { type: "turn-start", turnId, interruptible: true }, { runnerId, seq: ++seq });
-      await engine.onHarnessEvent(sessionId, { type: "turn-end", turnId }, { runnerId, seq: ++seq });
+      await event({ type: "turn-start", turnId, interruptible: true });
+      await event({ type: "turn-end", turnId });
       await engine.idle();
     };
     // Its first worker's turn ended with its grant: the chat is idle.
