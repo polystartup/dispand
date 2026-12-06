@@ -27,13 +27,13 @@ const server = (port: number, extra: Record<string, string> = {}) => ({
   reuseExistingServer,
 });
 
-/** Matches the spec files with these names exactly (`pages` is not `yy-pages`). */
+/** Matches the spec files with these names exactly (`assistant` is not `sidebar-assistant`). */
 const specs = (...names: string[]) => new RegExp(`/(${names.join("|")})\\.spec\\.ts$`);
 /** The specs of "main-2" to "main-4", besides the ones every chain runs. */
 const CHAINS = [
   ["skills", "tools", "widgets"],
-  ["workflows", "y-journey", "yx-memory"],
-  ["yx-memory-pages", "yy-data-steps", "yy-pages", "yz-assistant", "yz-axe"],
+  ["workflows", "journey", "memory"],
+  ["memory-pages", "data-steps", "pages", "sidebar-assistant", "axe"],
 ];
 
 /** The projects of the specs that share an app and its owner: "main-1" takes every spec the others don't name. */
@@ -75,22 +75,23 @@ export default defineConfig({
   testDir: "./e2e",
   // Removes the cookies the setup projects saved.
   globalTeardown: "./e2e/global-teardown.ts",
-  // Required: more workers would share an app, its owner and its data (and zz-questions.spec.ts
-  // and zzz-telemetry.spec.ts must stay last in their chain).
+  // Required: more workers would share an app, its owner and its data (and zzz-telemetry.spec.ts
+  // must stay last in its chain).
   workers: 1,
   // A failed test keeps its trace in test-results/: a flake leaves more than its call log.
   // E2E_BROWSER runs the specs in another of Playwright's browsers: the artifact frame's isolation
   // is checked in "firefox" and "webkit" too (docs/security/browser.md).
   use: { trace: "retain-on-failure", browserName: (process.env.E2E_BROWSER ?? "chromium") as "chromium" | "firefox" | "webkit" },
-  // "main-1" to "main-4": the chains of specs that share one app and one owner, run in file order,
+  // "main-1" to "main-4": the chains of specs that share one app and one owner, run in file name order,
   // each on its own server and database so CI runs them in parallel. Each starts with its setup
   // (auth.setup.ts: the owner), then auth.spec.ts and settings.spec.ts, and ends with yz-audit.spec.ts
   // and zzz-telemetry.spec.ts, which check that nothing its chain did leaked into telemetry or Audit.
   // A spec makes what it needs (an agent, Stem) with e2e/fixtures.ts, so it passes alone, and asserts
   // only on what it made (a list is never asserted empty: the unit tests do that). What still holds the
-  // order is auth.spec.ts, which needs a first launch (it comes first), and zzz-telemetry, which reads
-  // the whole chain's telemetry. "main-1" takes
-  // every spec the others don't name, so a new spec always runs. "custom-setup", "assistant" (the
+  // order is auth.spec.ts, which needs a first launch (its name sorts first), and yz-audit and
+  // zzz-telemetry, which read the whole chain's Audit and telemetry (their prefixes sort them last, in
+  // that order: no other spec's name starts with y or z). "main-1" takes every spec the others don't
+  // name, so a new spec always runs. "custom-setup", "assistant" (the
   // day-one acceptance) and "harness-choice" need an app with nothing set up (first launch: no harness, no Assistant).
   projects,
   webServer: [

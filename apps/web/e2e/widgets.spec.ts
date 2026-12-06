@@ -22,7 +22,7 @@ async function shots(page: Page, name: string) {
   await page.setViewportSize({ width: 1280, height: 1000 });
 }
 
-// Runs after the Data specs (the owner exists) and cleans up the table and workflow it makes.
+// Cleans up the table and workflow it makes.
 test("grid and table widgets show a table's rows and follow every change live", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await openApp(page);

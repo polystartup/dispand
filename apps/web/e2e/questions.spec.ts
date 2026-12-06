@@ -4,7 +4,7 @@ import { FakeRunner } from "./fake-runner.ts";
 import { openApp } from "./session.ts";
 import { rpc } from "./fixtures.ts";
 
-// Runs last (file order): it adds an agent and a workflow, which the earlier specs expect not to exist.
+// Asserts only the questions it asks itself (other specs may leave some waiting in the Inbox).
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
@@ -60,13 +60,13 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
   // The earlier address leads to the Inbox.
   await expect(page).toHaveURL(/\/inbox$/);
   const waiting = page.getByRole("region", { name: "Waiting for you" });
+  const own = (text: string) => waiting.getByRole("article").filter({ hasText: text });
   await page.setViewportSize({ width: 1100, height: 1500 });
-  await expect(waiting.getByRole("article")).toHaveCount(3);
-  await expect(page.getByTestId("pending-badge").first()).toHaveText("3");
+  for (const text of ["Which tone", "git status", "A weekly newsletter"]) await expect(own(text)).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath("inbox-questions-light.png"), fullPage: true });
 
-  // Answer the choice question: the answer reaches its session and the badge counts down.
-  const choice = waiting.getByRole("article").filter({ hasText: "Which tone" });
+  // Answer the choice question: the answer reaches its session and its card leaves the list.
+  const choice = own("Which tone");
   await choice.getByRole("radio", { name: /Casual/ }).click();
   await choice.getByRole("button", { name: "Send answer" }).click();
   const { answer, questionId, sessionId } = await runner.waitFor("session.answer");
@@ -75,19 +75,18 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
     questionId: "rq_0",
     answer: { kind: "choice", answers: { "Which tone should the post have?": "Casual" } },
   });
-  await expect(waiting.getByRole("article")).toHaveCount(2);
-  await expect(page.getByTestId("pending-badge").first()).toHaveText("2");
+  await expect(own("Which tone")).toHaveCount(0);
 
-  const confirm = waiting.getByRole("article").filter({ hasText: "A weekly newsletter" });
+  const confirm = own("A weekly newsletter");
   await confirm.getByLabel("Feedback").fill("Name the day");
   await confirm.getByRole("button", { name: "Not yet" }).click();
   expect((await runner.waitFor("session.answer")).answer).toEqual({ kind: "confirm-outputs", confirmed: false, feedback: "Name the day" });
-  await waiting.getByRole("article").getByRole("button", { name: "Deny" }).click();
+  await own("git status").getByRole("button", { name: "Deny" }).click();
   expect((await runner.waitFor("session.answer")).answer).toEqual({ kind: "permission", decision: "deny" });
-  await expect(page.getByText("Nothing waits for you")).toBeVisible();
+  await expect(own("git status")).toHaveCount(0);
+  await expect(own("A weekly newsletter")).toHaveCount(0);
   // What was answered stays, under Done, with the answer.
   const done = page.getByRole("region", { name: "Done" });
-  // Earlier specs share this database: only this test's own answers are looked for.
   await expect(
     done
       .getByRole("article")
@@ -95,8 +94,7 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
       .getByText(/Casual/),
   ).toBeVisible();
   await expect(done.getByRole("article").filter({ hasText: "Not confirmed: Name the day" })).toHaveCount(1);
-  await expect(done.getByText("Denied", { exact: true }).first()).toBeVisible();
-  await expect(page.getByTestId("pending-badge")).toHaveCount(0);
+  await expect(done.getByRole("article").filter({ hasText: "git status" }).getByText("Denied", { exact: true })).toBeVisible();
 });
 
 test("tool approvals offer run-only and future-run memory and deliver the selected scope", async ({ page }) => {
