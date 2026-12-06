@@ -1751,7 +1751,7 @@ test("on boot, a reopened chat's resume still being decided when the cloud sessi
   const { engine } = set;
   const { runId, trigger } = await answeredChat(set);
   // Reopened: its new session's resume is decided in that session's write turn, held there before its cloud session is written.
-  const resuming = stallFirst(engine, "auditResume");
+  const resuming = stallFirst((engine as unknown as { resumes: object }).resumes, "auditResume");
   await engine.sendChat(runId, "One more thing.");
   await resuming.reached;
   const { sessionId } = await stepOf(engine, runId, trigger.id);

@@ -1898,8 +1898,8 @@ test.each(["a hand-over", "another reconcile"] as const)(
       .set({ working: true, pendingAction: { kind: "resume" } })
       .where(eq(stepRuns.id, id));
     // A resume past its checks waits a moment there for another one: two decided on the same row would both go on together.
-    const steps = s.engine as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-    const audit = steps.auditResume!.bind(s.engine);
+    const steps = (s.engine as unknown as { resumes: Record<string, (...args: unknown[]) => Promise<unknown>> }).resumes;
+    const audit = steps.auditResume!.bind(steps);
     let arrived = 0;
     let meet!: () => void;
     const met = new Promise<void>((resolve) => (meet = resolve));
@@ -1966,8 +1966,8 @@ test("a resume another server decided on the session as it was before this one's
   const gate = new Promise<void>((resolve) => (go = resolve));
   let reach!: () => void;
   const decided = new Promise<void>((resolve) => (reach = resolve));
-  const steps = other as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  const audit = steps.auditResume!.bind(other);
+  const steps = (other as unknown as { resumes: Record<string, (...args: unknown[]) => Promise<unknown>> }).resumes;
+  const audit = steps.auditResume!.bind(steps);
   // Held once it decided, past its checks in its own write turn, before its start is numbered.
   vi.spyOn(steps, "auditResume").mockImplementation(async (...args: unknown[]) => {
     reach();
@@ -2807,8 +2807,8 @@ test("a session being resumed when its run is stopped is not started again", asy
   await engine.onHarnessEvent(session, { type: "cli-session", cliSessionId: "cli_1" }, { runnerId, seq: 1 });
   // The runner comes back without the session, and the owner's stop lands after the reconcile
   // found it lost, right before it is resumed.
-  const internals = engine as unknown as { resumeHere(step: StepRow, lost?: boolean): Promise<unknown> };
-  const resume = internals.resumeHere.bind(engine);
+  const internals = (engine as unknown as { resumes: { resumeHere(step: StepRow, lost?: boolean): Promise<unknown> } }).resumes;
+  const resume = internals.resumeHere.bind(internals);
   internals.resumeHere = async (step, lost) => {
     await engine.stopRun(runId);
     return resume(step, lost);
@@ -3829,7 +3829,7 @@ test.each(["resume", "launch"] as const)(
     const { context, adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
     // Every start goes through `resume` (a lost session) or `launch` (the others): each is handed a step its caller read earlier.
     const internals = engine as unknown as {
-      resume(step: StepRow): Promise<void>;
+      resumes: { resume(step: StepRow): Promise<void> };
       starts: { launch(harness: Harness, start: StartParams, step: StepRow): Promise<void> };
     };
     if (entry === "launch") adapter.online = false;
@@ -3852,7 +3852,7 @@ test.each(["resume", "launch"] as const)(
     await engine.idle();
     expect(adapter.starts).toHaveLength(2);
     expect((await step()).startDeliveredAt).not.toEqual(read.startDeliveredAt);
-    if (entry === "resume") await internals.resume(read);
+    if (entry === "resume") await internals.resumes.resume(read);
     else await internals.starts.launch(read.harness!, read.start!, read);
     await engine.idle();
     expect(adapter.starts).toHaveLength(2);

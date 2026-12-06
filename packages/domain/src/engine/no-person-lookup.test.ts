@@ -255,8 +255,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   [
-    "engine/engine.ts",
-    "Engine.auditResume",
+    "engine/session-resumes.ts",
+    "SessionResumes.auditResume",
     'await recordAuditAfter(this.db, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: step.runId }, agentId: run.agentId, jobId: step.runId, action: "job.started", resource: { type: "job", id: step.runId }, details: { status: "resumed", ...(harnessId ? { harnessId } : {}), ...(h ? { harnessName: h.name } : {}), ...(runnerId ? { runnerId } : {}), ...(runner ? { runnerName: runner.name } : {}) } });',
     1,
     "identity",

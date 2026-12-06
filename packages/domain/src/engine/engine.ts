@@ -3,7 +3,7 @@ import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, GRANT_ENDED, type HarnessEvent, type QuestionPayload } from "@dispand/runner-protocol";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -28,7 +28,6 @@ import {
   chatQueue,
   eventFires,
   harnesses,
-  runners,
   messages,
   pollItems,
   questions,
@@ -53,7 +52,7 @@ import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
 import { noToolSteps, type ToolExecutor } from "../tools/executor.ts";
 import { loopOf, nodesOf, type WorkflowDef } from "../workflows/model.ts";
-import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud, type Renumber, type StartParams } from "./harness.ts";
+import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } from "./harness.ts";
 import type { HeldSession } from "../runners/hub.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
@@ -79,31 +78,17 @@ import { Checkpoints } from "./checkpoints.ts";
 import { Consulting } from "./consulting.ts";
 import { Delivery } from "./delivery.ts";
 import { PersonalGrants } from "./personal-grants.ts";
+import { type After, SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
-import { recordAudit, recordAuditAfter } from "../audit/record.ts";
+import { recordAudit } from "../audit/record.ts";
 import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
-import {
-  type MessageRow,
-  messageView,
-  type Out,
-  isRunBound,
-  type QuestionRow,
-  questionView,
-  runBound,
-  type RowEvent,
-  type RunEvent,
-  type RunRow,
-  runView,
-  type StepRow,
-  stepView,
-} from "./views.ts";
-import { resumePrompt } from "./answers.ts";
+import { messageView, type Out, questionView, runBound, type RowEvent, type RunEvent, type RunRow, runView, type StepRow, stepView } from "./views.ts";
 import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
 import { runIssues } from "./problems.ts";
@@ -123,7 +108,6 @@ import {
   personOf,
   pushStep,
   release,
-  resumeOwned,
   skip,
   startLoop,
   undeliveredMessages,
@@ -131,7 +115,7 @@ import {
 import { runnerForRun, sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop } from "./routing.ts";
-import { ACTIVE_STEP, endStep, followHarness, followUnseen, movedRunner, OPEN_STEP, startUnseen, transcriptGone } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, endStep, followUnseen, movedRunner, OPEN_STEP, startUnseen, transcriptGone } from "./step-lifecycle.ts";
 import { holdsSlot, turnUnderWay } from "./step-status.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, wholeText } from "./message-parts.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
@@ -145,9 +129,6 @@ const counts = meter("engine");
 
 /** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back. */
 type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked";
-
-/** What a decision made in a session's write turn leaves to do once out of it: work that may enter that turn again. */
-type After = (() => Promise<void>) | void;
 
 /** Who made a Job, for its `job.created` row: the person who started it, the asking Job of a consult, else its agent, fired unattended. */
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
@@ -198,9 +179,6 @@ function staleNotRunning(step: StepRow): boolean {
   return stale;
 }
 
-/** A slot handed to resume the step's session (`pending_action`), not a pause's. */
-const resumeHanded = () => sql`${stepRuns.pendingAction}->>'kind' = 'resume' and ${stepRuns.pendingAction}->'paused' is null`;
-
 /** A question as it is stored: an ask's `to` is the Job's input to routing, never kept (`ask.ts`). */
 function withoutTo(payload: QuestionPayload): QuestionPayload {
   return payload.kind === "choice" && payload.to !== undefined ? { kind: "choice", questions: payload.questions } : payload;
@@ -250,6 +228,8 @@ export class Engine {
   private readonly delivery: Delivery;
   /** A step's session starts, each decided in its session's write turn on its step read again there. */
   private readonly starts: SessionStarts;
+  /** A step's session resumes, each decided in its session's write turn on its step read again there. */
+  private readonly resumes: SessionResumes;
   /**
    * By step, the whole text of its message streaming here, with the latest part this engine added:
    * the message's live events carry its whole text without reading its parts back. A copy whose part
@@ -307,7 +287,7 @@ export class Engine {
       {
         publish: (out) => this.publish(out),
         ask: (stepId) => this.ask(stepId),
-        resume: (step) => this.resume(step),
+        resume: (step) => this.resumes.resume(step),
         stopSession: (sessionId, source) => this.stopSession(sessionId, source),
         advance: (runId) => this.advance(runId),
         hold: (tx, stepId, action, out, options) => this.budgets.hold(tx, stepId, action, out, options),
@@ -363,6 +343,20 @@ export class Engine {
         runTx: (runId, work) => this.runTx(runId, work),
         pausePersonal: (stepId, action, reason) => this.personal.pausePersonal(stepId, action, reason),
         auditPersonal: (tx, stepId, action, details) => this.personal.auditPersonal(tx, stepId, action, details),
+      },
+    );
+    this.resumes = new SessionResumes(
+      { db, gate, secrets, keep, delivery: this.delivery, starts: this.starts },
+      {
+        failNow: (step, error) => this.failNow(step, error),
+        stopSession: (sessionId, source) => this.stopSession(sessionId, source),
+        advance: (runId) => this.advance(runId),
+        hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
+        workerSpent: (step) => this.workerSpent(step),
+        ask: (stepId) => this.ask(stepId),
+        publish: (out) => this.publish(out),
+        pausePersonal: (stepId, action, reason) => this.personal.pausePersonal(stepId, action, reason),
+        personalUse: (stepId, answers, action) => this.personal.personalUse(stepId, answers, action),
       },
     );
   }
@@ -757,30 +751,6 @@ export class Engine {
     return this.chats.removeQueued(runId, queuedId);
   }
 
-  /** A process-ended acknowledgement, or a hello without that process, releases its resume. */
-  private async retired(sessionId: string, runnerId: string) {
-    const rows = await this.db.transaction(async (tx) => {
-      const ended = await tx
-        .update(stepRuns)
-        .set({ resumeAfterSession: { sessionId, ended: true } })
-        .where(
-          and(
-            sessionSource(tx, runnerId),
-            inArray(stepRuns.status, ACTIVE_STEP),
-            sql`${stepRuns.resumeAfterSession}->>'sessionId' = ${sessionId}`,
-            sql`${stepRuns.resumeAfterSession}->>'ended' = 'false'`,
-          ),
-        )
-        .returning();
-      // A held CLI session waits for itself (`holdCli`): whatever ended it, what it may not have read goes in its
-      // resume, given back with its end (a replay finds both or neither).
-      for (const step of ended) if (step.sessionId === sessionId) await this.delivery.heldInputsBack(tx, step);
-      return ended;
-    });
-    // Kept, as an event's resume is (`applyEvent`): a session's end comes as its event.
-    for (const step of rows) this.keep(this.resume(step));
-  }
-
   /** A cloud session's next turn takes its place once an approval releases its slot (`Chats.claimCloudTurn`). */
   claimCloudTurn(sessionId: string): Promise<boolean> {
     return this.chats.claimCloudTurn(sessionId);
@@ -795,7 +765,7 @@ export class Engine {
   private async handOver(stepId: string) {
     const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, stepId));
     if (!step?.working || !step.pendingAction) return;
-    if (step.resumeAfterSession) return this.resume(step);
+    if (step.resumeAfterSession) return this.resumes.resume(step);
     // Refused, it stays handed: `pending_action` waits for the place's holder.
     if (this.gate && !(await this.admits("handOver", step))) return;
     // A pending action no writer makes (a bug, a migration) fails the step rather than run on a guess.
@@ -832,7 +802,7 @@ export class Engine {
       .returning();
     if (!claimed?.sessionId) return;
     if (resumes) {
-      const then = await this.delivery.inTurn(claimed.sessionId, () => this.resumeHere(claimed));
+      const then = await this.delivery.inTurn(claimed.sessionId, () => this.resumes.resumeHere(claimed));
       await then?.();
     } else {
       this.ask(claimed.id);
@@ -1044,7 +1014,7 @@ export class Engine {
     // A CLI session held at a limit, not ended yet (`holdCli`): it stays as it is while a limit holds it; let go, it is told to end.
     const step = endingHeld(woken) && heldAtLimit(woken) ? await this.letGoCli(woken) : woken;
     if (!step) return;
-    if (step.resumeAfterSession) return this.resume(step);
+    if (step.resumeAfterSession) return this.resumes.resume(step);
     if (this.gate && !(await this.admits("wake", step))) return;
     const undelivered = async () =>
       (await this.delivery.undeliveredAnswers(step.sessionId!)).length > 0 || (await undeliveredMessages(this.db, step.id)).length > 0;
@@ -1151,7 +1121,7 @@ export class Engine {
   }
 
   private async applyEvent(sessionId: string, event: CloudEvent, from: { runnerId: string; seq: number }): Promise<void> {
-    if (event.type === "session-ended") await this.retired(sessionId, from.runnerId);
+    if (event.type === "session-ended") await this.resumes.retired(sessionId, from.runnerId);
     const out: Out[] = [];
     const result = await this.db.transaction(async (tx) => {
       // A consult makes a Job in the asking Job's root: that root is locked first, as a
@@ -1213,7 +1183,7 @@ export class Engine {
     }
     // Kept, never awaited: the resume is decided in the session's write turn, which a start of it under way may hold
     // while the event's sender waits for this (the cloud runner's lock). Decided there, it finds whether it is still owed.
-    if (result.next === "resume") this.keep(this.resume(result.step, true));
+    if (result.next === "resume") this.keep(this.resumes.resume(result.step, true));
     if (result.next === "limits") await this.enforceCli(result.step.id, sessionId, from.runnerId);
     if (result.next === "stop") {
       spanEvent("engine.cli", { "dispand.cli.action": "stop", "dispand.step.id": result.step.id });
@@ -1295,7 +1265,7 @@ export class Engine {
     if (step.sessionId && step.startDeliveredAt && ACTIVE_STEP.includes(step.status)) await this.adapter.narrowPermissions?.(step.sessionId);
     // A session replacing another: the old one is told to end, or, once it has, the new one starts.
     if (step.resumeAfterSession) {
-      await this.resume(step);
+      await this.resumes.resume(step);
       return false;
     }
     if (step.pendingAction) {
@@ -1322,7 +1292,7 @@ export class Engine {
       // Chat messages sent before the start was written go once it is.
       if (!(await this.starts.refusedForScope(step)))
         await this.starts.launch(step.harness!, step.start!, step, step.start!.interactive ? async () => this.ask(step.id) : undefined);
-    } else if ((await undeliveredMessages(this.db, step.id)).length) await this.resume(step);
+    } else if ((await undeliveredMessages(this.db, step.id)).length) await this.resumes.resume(step);
     return false;
   }
 
@@ -1591,9 +1561,9 @@ export class Engine {
                 else await this.holdNow(step.id, { kind: "deliver" });
               }
             } else if (!liveSessions.includes(step.resumeAfterSession.sessionId)) {
-              if (step.resumeAfterSession.ended) return this.resumeHere(step);
+              if (step.resumeAfterSession.ended) return this.resumes.resumeHere(step);
               // It resumes the step in this turn, once this decision is over.
-              await this.retired(step.resumeAfterSession.sessionId, runnerId);
+              await this.resumes.retired(step.resumeAfterSession.sessionId, runnerId);
             } else this.stopSession(step.resumeAfterSession.sessionId, runnerId);
             return;
           }
@@ -1647,7 +1617,7 @@ export class Engine {
           } else if (!live) {
             // Lost, and resumed in the turn it was found lost in: no other start of it goes between the two.
             await this.delivery.unconfirmNow(step);
-            return this.resumeHere(step, true);
+            return this.resumes.resumeHere(step, true);
           }
           // Live: what it missed goes now, if it holds a slot; otherwise once it is handed one.
           else if (holdsSlot(step)) this.ask(step.id);
@@ -1671,278 +1641,6 @@ export class Engine {
     for (const sessionId of liveSessions) {
       if (!going.has(sessionId) && !decided.has(sessionId)) this.stopSession(sessionId, runnerId);
     }
-  }
-
-  /**
-   * The runner lost the session after its start was written: it starts again from its CLI
-   * session, told what it missed. Its pending questions are orphaned first (their answer now
-   * goes as a message), then the answers and messages it missed are read: an answer racing this
-   * lands in one or the other. Decided in the session's write turn (`resumeHere`), after what is
-   * already there: settles once that is done, and never rejects. A caller reached from a session's
-   * event keeps it rather than awaits it (the cloud runner hands its events over under the session's
-   * lock, which a start written in that turn needs). `lost`: its caller found the session lost.
-   */
-  private async resume(listed: StepRow, lost = false): Promise<void> {
-    try {
-      if (this.gate && !(await this.admits("resume", listed))) return;
-      if (listed.resumeAfterSession && !listed.resumeAfterSession.ended) {
-        this.stopSession(listed.resumeAfterSession.sessionId, listed.runnerId!);
-        return;
-      }
-      const then = await this.delivery.inTurn(listed.sessionId!, () => this.resumeHere(listed, lost));
-      await then?.();
-    } catch (err) {
-      logError("session resume failed", err, { ref: listed.id });
-    }
-  }
-
-  /**
-   * `resume` in the session's write turn. Its callers decided on rows read earlier (`listed`): it goes on
-   * with the step as it is now (`still`), or not at all. A session found lost still owes its resume (`lost`:
-   * `carry_from` set), a replacement still waits for it (`resume_after_session`). Never while a runner
-   * session's start is numbered and on its way (its catch-up sends it again if it is lost), nor before an
-   * unnumbered session's start was written. Returns what is left to do once out of the turn.
-   */
-  private async resumeHere(listed: StepRow, lost = false): Promise<After> {
-    const step = await this.starts.still(listed);
-    if (!step || (listed.resumeAfterSession && !step.resumeAfterSession)) return;
-    // A replacement whose start was numbered and never received (its write failed, or the server stopped first):
-    // that start goes again under its number, as it was (below), never numbered anew.
-    const stranded = !!step.resumeAfterSession && step.startInput !== null && !step.startDeliveredAt && step.carryFrom === null;
-    // A runner session's resume is owed while its loss is recorded, or, its start received, for another reason; an
-    // unnumbered session's once its start was written, or when it starts a replacement.
-    const owed =
-      step.startInput !== null
-        ? stranded || step.carryFrom !== null || (!lost && !!step.startDeliveredAt)
-        : !!step.startDeliveredAt || !!step.resumeAfterSession;
-    if (!owed) return;
-    const sessionId = step.sessionId!;
-    const out: Out[] = [];
-    // Its run has ended: a lost session of it never resumes (`closeEnded`).
-    const [run] = await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
-    if (run && !ACTIVE_RUN.includes(run.status)) return this.failNow(step, RUN_ENDED);
-    // A chat whose harness was moved since starts fresh on the harness's runner instead (`followHarness`).
-    if (step.start?.interactive) {
-      const moved: Out[] = [];
-      const followed = await this.db.transaction(async (tx) => {
-        await lockRun(tx, step.runId);
-        const [now] = await tx
-          .select()
-          .from(stepRuns)
-          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
-          .for("update");
-        return now && followHarness(tx, now, moved, { refused: this.refused, secrets: this.secrets });
-      });
-      this.publish(moved);
-      if (followed) return () => this.advance(step.runId);
-    }
-    // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`).
-    if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
-      await this.db.transaction((tx) => this.budgets.hold(tx, step.id, { kind: "resume" }, out));
-      return this.publish(out);
-    }
-    // A personal worker's turn left owed the input it was started for: no other starts for it, and a slot handed for one goes back.
-    if (await this.workerSpent(step)) {
-      await this.db.transaction((tx) => release(tx, step, out, this.refused));
-      return this.publish(out);
-    }
-    // A resume is a turn: it takes a slot first, or queues and resumes once handed one.
-    if (step.harnessId) {
-      const harnessId = step.harnessId;
-      const got = await this.db.transaction(async (tx) => {
-        const got = await take(tx, { id: step.id, harnessId }, "resume", this.refused, { kind: "resume" });
-        if (got === "queued") await pushStep(tx, step.id, out);
-        return got;
-      });
-      if (got === "queued") return this.publish(out);
-    }
-    if (stranded) {
-      if (await this.starts.refusedForScope(step)) return;
-      // Once written, the step has replaced its session: the hold it waited under is over, as after any resume.
-      await this.starts.launchHere(step.harness!, step.start!, step, {
-        written: async () => {
-          await this.db
-            .update(stepRuns)
-            .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
-            .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
-          this.ask(step.id);
-        },
-      });
-      return;
-    }
-    const waiting = (
-      await this.db
-        .update(questions)
-        .set({ orphaned: true })
-        .where(and(eq(questions.sessionId, sessionId), eq(questions.status, "pending")))
-        .returning()
-    ).filter(isRunBound);
-    for (const q of waiting) out.push({ type: "question", question: questionView(q) });
-    this.publish(out);
-    const answered = await this.toCarry(questions, step);
-    // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery would.
-    if (step.placement?.kind === "personal") {
-      if (!(await this.personal.personalUse(step.id, answered, { kind: "resume" }))) return;
-      // Even her own: the request it answers lived in the lost worker, and no replacement restores it (explicit recovery).
-      if (answered.length) return this.personal.pausePersonal(step.id, { kind: "resume" }, "worker");
-    }
-    // In the session's write turn: its sender sends nothing the prompt carries meanwhile, and reads its rows
-    // again once the start is written.
-    let laterAnswers: QuestionRow[];
-    let laterMessages: MessageRow[];
-    {
-      // Read through `checkedAnswer` (`toCarry`): a consult taken back since it was answered goes as its refusal.
-      const unsent = await this.toCarry(messages, step);
-      const built = resumePrompt(
-        step.cliSessionId ? null : step.start!.prompt,
-        answered,
-        step.harness?.kind === "codex" ? unsent.slice(0, 1) : unsent,
-        waiting,
-        // A cloud session's start takes the prompt's words only: its files follow, as messages.
-        !isCloud(step.harness!),
-      );
-      ({ laterAnswers, laterMessages } = built);
-      if (step.harness?.kind === "codex") {
-        laterMessages.push(...unsent.slice(1));
-        await this.db
-          .update(stepRuns)
-          .set({ codexInputId: built.messages[0]?.id ?? null })
-          .where(eq(stepRuns.id, step.id));
-      }
-      // What doesn't fit, received by the lost session or not, is owed again: it follows the start, numbered anew.
-      await this.delivery.oweAgain(
-        { id: step.id, sessionId },
-        laterAnswers.map((q) => q.id),
-        laterMessages.map((m) => m.id),
-      );
-      // A runner's start (protocol 43) is numbered anew, in the transaction that retires what the lost
-      // session never received, while its start is still the one read here: what its prompt carries is
-      // delivered once that start is received. This is the resume a slot was handed for, if one was: a
-      // hand-over reading after it finds it done. A personal step's pause stays (`apply` ignores its old
-      // worker's errors by it).
-      const carriedAnswers = built.answers.map((q) => q.id);
-      const carriedMessages = built.messages.map((m) => m.id);
-      // A personal worker records the owed input its start carries as it starts: its turn's end checks it was taken
-      // (`workerSpent`). One that follows the start was never this worker's, unless the start carries nothing: then
-      // the oldest owed follows it, and is the one it was started for.
-      const owedIn = built.messages.find((m) => !m.deliveredAt)?.id ?? (built.messages.length ? null : (unsent.find((m) => !m.deliveredAt)?.id ?? null));
-      const startedFor = async (db: Db | Tx, where: SQL | undefined) => {
-        if (step.placement?.kind !== "personal") return;
-        await db.update(stepRuns).set({ workerStartedFor: owedIn }).where(where);
-      };
-      const renumber: Renumber = {
-        expect: step.startInput,
-        carried: async (tx, n) => {
-          if (carriedAnswers.length) await tx.update(questions).set({ carriedIn: n }).where(inArray(questions.id, carriedAnswers));
-          if (carriedMessages.length) await tx.update(messages).set({ carriedIn: n }).where(inArray(messages.id, carriedMessages));
-          await tx
-            .update(stepRuns)
-            .set({ pendingAction: null })
-            .where(and(eq(stepRuns.id, step.id), resumeOwned()));
-          await startedFor(tx, eq(stepRuns.id, step.id));
-        },
-      };
-      const files = built.files.length ? { files: built.files } : {};
-      let start: StartParams;
-      if (step.cliSessionId) start = { ...step.start!, prompt: built.prompt, resumeCliSessionId: step.cliSessionId, ...files };
-      else {
-        // Nothing to resume (the CLI never reported its session): start afresh, in a new folder,
-        // since the runner may have created the first one before it stopped.
-        const runKey = `${step.runId}-${step.id}-${Date.now().toString(36)}`;
-        await this.db
-          .update(stepRuns)
-          .set({ start: { ...step.start!, runKey } })
-          .where(eq(stepRuns.id, step.id));
-        start = { ...step.start!, runKey, prompt: built.prompt, ...files };
-      }
-      // Its run may have been stopped since the step was read: a stopped run never starts again.
-      // Read right before the launch, so a stop is either seen here or sent after this start.
-      const [now] = await this.db.select({ status: stepRuns.status }).from(stepRuns).where(eq(stepRuns.id, step.id));
-      if (!now || !ACTIVE_STEP.includes(now.status)) return;
-      if (await this.starts.refusedForScope(step)) return;
-      await this.auditResume(step);
-      const written = async () => {
-        // A cloud session took what its prompt carries; a runner's start carries it until its receipt.
-        await this.delivery.delivered(questions, carriedAnswers, sessionId);
-        await this.delivery.delivered(messages, carriedMessages, sessionId);
-        // A session its adapter doesn't number (`carried` never runs): recorded once written. Never over a numbered
-        // one's, which a message sent since the frame left may have cleared.
-        await startedFor(this.db, and(eq(stepRuns.id, step.id), isNull(stepRuns.startInput)));
-        if (!step.resumeAfterSession) return;
-        await this.db
-          .update(stepRuns)
-          .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
-          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
-        this.ask(step.id);
-      };
-      await this.starts.launchHere(step.harness!, start, step, { written, renumber });
-    }
-    // What didn't fit follows, owed again (`oweAgain`), once the start is written: the resumed session doesn't
-    // know the old question ids, so those answers go as words (orphaned).
-    if (laterAnswers.length || laterMessages.length) this.ask(step.id);
-  }
-
-  /** A Job's session resumed: its `job.started` row, `resumed`, with the harness and runner it runs on. */
-  private async auditResume(step: StepRow) {
-    const [run] = await this.db
-      .select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, source: runs.source, agentId: runs.agentId })
-      .from(runs)
-      .where(eq(runs.id, step.runId));
-    if (run?.source !== "agent") return;
-    const harnessId = step.harness?.id ?? step.harnessId;
-    const [h] = harnessId ? await this.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harnessId)) : [];
-    const runnerId = step.harness && !isCloud(step.harness) ? step.harness.runnerId : null;
-    const [runner] = runnerId ? await this.db.select({ name: runners.name }).from(runners).where(eq(runners.id, runnerId)) : [];
-    await recordAuditAfter(this.db, {
-      workspaceId: run.workspaceId,
-      ownerId: run.ownerId,
-      actor: { type: "job", runId: step.runId },
-      agentId: run.agentId,
-      jobId: step.runId,
-      action: "job.started",
-      resource: { type: "job", id: step.runId },
-      details: {
-        status: "resumed",
-        ...(harnessId ? { harnessId } : {}),
-        ...(h ? { harnessName: h.name } : {}),
-        ...(runnerId ? { runnerId } : {}),
-        ...(runner ? { runnerName: runner.name } : {}),
-      },
-    });
-  }
-
-  /**
-   * The answers or chat messages a resume carries, in their order: those owed (never received); for a
-   * runner session lost after its start was numbered (`carryFrom`, protocol 43), also what that start
-   * carried and every one numbered after it, taken or not: the gone CLI may have lost any of them
-   * (a Codex session's messages: only its admitted input, never a completed turn's).
-   * Answers are read through `checkedAnswer`.
-   */
-  private async toCarry(table: typeof questions, step: StepRow): Promise<QuestionRow[]>;
-  private async toCarry(table: typeof messages, step: StepRow): Promise<MessageRow[]>;
-  private async toCarry(table: typeof messages | typeof questions, step: StepRow): Promise<QuestionRow[] | MessageRow[]> {
-    // As the step is now: its loss may have been recorded since its caller read it (`unconfirm`).
-    const [now] = await this.db.select({ from: stepRuns.carryFrom, admitted: stepRuns.codexInputId }).from(stepRuns).where(eq(stepRuns.id, step.id));
-    const from = now?.from ?? null;
-    const admitted = now?.admitted ? eq(table.id, now.admitted) : undefined;
-    const again =
-      from === null
-        ? undefined
-        : or(table === messages && step.harness?.kind === "codex" ? undefined : or(eq(table.carriedIn, from), gt(table.input, from)), admitted);
-    if (table === messages)
-      return this.db
-        .select()
-        .from(messages)
-        .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), or(isNull(messages.deliveredAt), again)))
-        .orderBy(asc(messages.position));
-    // For update: a revocation rewriting one (`endConsults`) is waited for, then checked.
-    const rows = await this.db
-      .select()
-      .from(questions)
-      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), or(isNull(questions.deliveredAt), again)))
-      .orderBy(asc(questions.answeredAt))
-      .for("update");
-    return Promise.all(rows.filter(isRunBound).map((q) => this.delivery.checkedAnswer(q)));
   }
 
   /** Execution reports own activity; receiving work or holding a slot does not prove a turn started. */
