@@ -211,7 +211,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
     // A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and
     // it holds the root's kind, agents' names and counts (`roots.ts`); answered later, it keeps no
-    // words either (`Engine.recordAnswer`).
+    // words either (`QuestionFlow.recordAnswer`).
     await tx
       .update(questions)
       .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
