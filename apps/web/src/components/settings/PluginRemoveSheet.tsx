@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { Check, Section, toggled } from "./parts.tsx";
-import { refreshPluginWork } from "./plugin-work.ts";
 import { useNativeTargets } from "./NativeSkills.tsx";
 import { cliLabels } from "./HarnessSheet.tsx";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
@@ -51,6 +50,8 @@ export function PluginRemoveSheet({ id, name, onClose }: { id: string; name: str
 function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; onClose: () => void }) {
   const { t } = useTranslation("plugins");
   const client = useQueryClient();
+  const nativeWrite = useMutation(orpc.runners.workspacePlugin.mutationOptions());
+  const uninstall = useMutation(orpc.plugins.uninstall.mutationOptions());
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const runners = useQuery(orpc.runners.list.queryOptions());
   const targets = useNativeTargets(harnesses.data ?? [], runners.data ?? [], "remove");
@@ -72,27 +73,25 @@ function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; on
   async function submit() {
     setBusy(true);
     setError(null);
+    let removed = false;
     try {
       for (const target of native.filter((n) => n.enabled && !kept.has(n.harness.id) && !removedNative.has(n.harness.id))) {
         const request = { harnessIds: [target.harness.id], resource: { kind: "plugin" as const, id }, action: "remove" as const };
-        const plan = await api.runners.workspacePlugin({ ...request, dryRun: true });
+        const plan = await nativeWrite.mutateAsync({ ...request, dryRun: true });
         if (plan.error || plan.blocked || !plan.revision) throw new ORPCError("CONFLICT", { message: plan.error ?? t("remove.blocked") });
-        const result = await api.runners.workspacePlugin({ ...request, dryRun: false, revision: plan.revision });
+        const result = await nativeWrite.mutateAsync({ ...request, dryRun: false, revision: plan.revision });
         if (result.error || result.blocked || result.results?.some((r) => r.status === "failed"))
           throw new ORPCError("CONFLICT", { message: result.error ?? t(result.blocked ? "remove.blocked" : "remove.nativeFailed") });
         setRemovedNative((prev) => new Set([...prev, target.harness.id]));
-        void client.invalidateQueries({ queryKey: ["native-plugins"] });
+        removed = true;
       }
-      await api.plugins.uninstall({ id, reviewed: preview.reviewed, choices: plan.choices });
-      // What an install made, and the Jobs and native installs an uninstall also changes.
-      await Promise.all([
-        refreshPluginWork(client),
-        client.invalidateQueries({ queryKey: orpc.jobs.key() }),
-        client.invalidateQueries({ queryKey: ["native-plugins"] }),
-      ]);
+      // Its success reads the runners' inventories again (`lib/query-client.ts`).
+      await uninstall.mutateAsync({ id, reviewed: preview.reviewed, choices: plan.choices });
       onClose();
     } catch (e) {
       setError(refusal(e, t("remove.failed")));
+      // Some native removals went out: read the inventories again once, after the loop, as a runner takes one plugin request at a time.
+      if (removed) void client.invalidateQueries({ queryKey: orpc.runners.plugins.key() });
     } finally {
       setBusy(false);
     }

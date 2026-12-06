@@ -292,7 +292,7 @@
       "rules": { "max-params": ["error", 6] }
     },
     { "files": ["packages/domain/src/engine/engine.ts"], "rules": { "max-params": ["error", 7] } },
-    { "files": ["packages/domain/src/memory/store.ts"], "rules": { "max-params": ["error", 10] } },
+    { "files": ["packages/domain/src/memory/store.ts"], "rules": { "max-params": ["error", 7] } },
     { "files": ["apps/runner/src/main.ts"], "rules": { "max-lines-per-function": ["error", { "max": 260, "skipBlankLines": true, "skipComments": true }] } },
     { "files": ["apps/runner/src/plugins.ts"], "rules": { "max-lines-per-function": ["error", { "max": 177, "skipBlankLines": true, "skipComments": true }] } },
     {
@@ -325,7 +325,7 @@
     },
     {
       "files": ["apps/web/src/components/settings/HarnessSheet.tsx"],
-      "rules": { "max-lines-per-function": ["error", { "max": 173, "skipBlankLines": true, "skipComments": true }] }
+      "rules": { "max-lines-per-function": ["error", { "max": 156, "skipBlankLines": true, "skipComments": true }] }
     },
     {
       "files": ["apps/web/src/components/settings/PluginInstallSheet.tsx"],
@@ -366,11 +366,6 @@
     {
       "files": ["apps/web/src/routes/_app.settings.workflows.$id.tsx"],
       "rules": { "max-lines-per-function": ["error", { "max": 215, "skipBlankLines": true, "skipComments": true }] }
-    },
-    // 173 before formatting wrapped `apply`'s lines.
-    {
-      "files": ["packages/domain/src/engine/engine.ts"],
-      "rules": { "max-lines-per-function": ["error", { "max": 216, "skipBlankLines": true, "skipComments": true }] }
     },
     // 150 before formatting wrapped `itemsView`'s lines.
     {

@@ -67,7 +67,7 @@ test("a plugin nothing uses is removed whole, with no question and no choice to 
   expect(screen.getByText("Nothing of it is in use: its 3 elements go with it.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
   await waitFor(() => expect(close).toHaveBeenCalled());
-  expect(fake.plugins.uninstall).toHaveBeenCalledWith({ id: "plugin_1", reviewed: preview.reviewed, choices: {} });
+  expect(fake.plugins.uninstall).toHaveBeenCalledWith({ id: "plugin_1", reviewed: preview.reviewed, choices: {} }, expect.anything());
 });
 
 test("an agent in use starts kept with what it needs, and the choices made are what is sent", async () => {
@@ -81,11 +81,14 @@ test("an agent in use starts kept with what it needs, and the choices made are w
   expect(tool.textContent).toContain("takes it off the agents and skills that use it");
   await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
   await waitFor(() =>
-    expect(fake.plugins.uninstall).toHaveBeenCalledWith({
-      id: "plugin_1",
-      reviewed: preview.reviewed,
-      choices: { "agent:a1": "keep", "skill:s1": "keep", "tool:t1": "delete" },
-    }),
+    expect(fake.plugins.uninstall).toHaveBeenCalledWith(
+      {
+        id: "plugin_1",
+        reviewed: preview.reviewed,
+        choices: { "agent:a1": "keep", "skill:s1": "keep", "tool:t1": "delete" },
+      },
+      expect.anything(),
+    ),
   );
 });
 
@@ -100,6 +103,18 @@ test("native removals default selected and use reviewed revisions before workspa
     { harnessIds: ["h1"], resource: { kind: "plugin", id: "plugin_1" }, action: "remove", dryRun: false, revision: "reviewed-removal" },
   ]);
   expect(fake.runners.workspacePlugin.mock.invocationCallOrder.at(-1)!).toBeLessThan(fake.plugins.uninstall.mock.invocationCallOrder[0]!);
+});
+
+test("native removals followed by a refused uninstall read the runners' plugin inventories again, once", async () => {
+  await mount(preview, true);
+  fake.plugins.uninstall.mockRejectedValue(new Error("refused"));
+  const read = fake.runners.plugins.mock.calls.length;
+  await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
+  await waitFor(() => expect(fake.runners.plugins.mock.calls.length).toBeGreaterThan(read));
+  // Both targets removed, then one read per runner: never one between the two removals.
+  expect(fake.runners.workspacePlugin).toHaveBeenCalledTimes(4);
+  expect(fake.runners.plugins.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(fake.runners.workspacePlugin.mock.invocationCallOrder.at(-1)!);
+  expect(fake.runners.plugins.mock.calls.length).toBe(read + 1);
 });
 
 test("a partial native failure retains the workspace and retries without repeating successful removals", async () => {

@@ -49,7 +49,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "forwarded",
     "narrowing goes out through the hub's send (the CLI adapter), which a process sharing the database wraps to reach the runner's holder, or through the cloud runner's entries",
   ],
-  "engine.ts#Engine.interruptChat": ["forwarded", "an interrupt's waiter lives with the holder: the entry runs there"],
+  "chats.ts#Chats.interruptChat": ["forwarded", "an interrupt's waiter lives with the holder: the entry runs there"],
   "engine.ts#Engine.stopSession": [
     "forwarded",
     "a stop goes out through the hub's send (the CLI adapter), wrapped as narrowing is, or through the cloud runner's entries",
@@ -100,12 +100,13 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.unconfirmNow": ["holder", "a lost session, found by its holder"],
   "engine.ts#Engine.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
+  "engine.ts#Engine.turnEnded": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
   "engine.ts#Engine.applyEvent": ["holder", "applies a session's own event, which comes from its holder"],
   "engine.ts#Engine.handleEvent": ["holder", "a session's own event, which comes from its holder"],
   "engine.ts#Engine.onHarnessEvent": ["holder", "called by the hub for the runner connected here, and by onCloudEvent"],
   "engine.ts#Engine.onCloudEvent": ["holder", "called by this process's cloud runner for the session it drives"],
   "engine.ts#Engine.dropSteers": ["holder", "a lost or ended session's steers, found by its holder"],
-  "engine.ts#Engine.startTool": ["gated", "tool, before the step's claim"],
+  "tool-calls.ts#ToolCalls.startTool": ["gated", "tool, before the step's claim"],
   "engine.ts#Engine.launch": ["gated", "launch, before its decision in the session's write turn and the grant"],
   "engine.ts#Engine.launchHere": ["holder", "runs in the session's write turn, for launch, reconcile and resumeHere, past their gates"],
   "engine.ts#Engine.dispatch": ["holder", "launchHere's, in the session's write turn, past its gated caller's gate"],
@@ -119,19 +120,19 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "step-lifecycle.ts#forgetInputs": ["row", "a new session id's: its messages keep no number of the former one, and go through the delivery claim (gated)"],
 };
 
-/** Where the engine asks for each kind of work (`this.admits("…"`), by function, once per ask: a move or a new ask fails until listed. */
+/** Where the engine asks for each kind of work (`this.admits("…"`), by `file#path`, once per ask: a move or a new ask fails until listed. */
 const ASKED: Record<string, string[]> = {
-  launch: ["Engine.launch"],
-  resume: ["Engine.resume"],
-  handOver: ["Engine.handOver"],
-  wake: ["Engine.wake"],
-  flush: ["Engine.answer"],
+  launch: ["engine.ts#Engine.launch"],
+  resume: ["engine.ts#Engine.resume"],
+  handOver: ["engine.ts#Engine.handOver"],
+  wake: ["engine.ts#Engine.wake"],
+  flush: ["engine.ts#Engine.answer"],
   // Once per kind per pass, before the rows.
-  answer: ["Engine.inputs"],
-  message: ["Engine.inputs"],
-  reconcile: ["Engine.followMoved", "Engine.reconcile"],
-  tool: ["Engine.startTool"],
-  failTool: ["Engine.failInterruptedTools"],
+  answer: ["engine.ts#Engine.inputs"],
+  message: ["engine.ts#Engine.inputs"],
+  reconcile: ["engine.ts#Engine.followMoved", "engine.ts#Engine.reconcile"],
+  tool: ["tool-calls.ts#ToolCalls.startTool"],
+  failTool: ["tool-calls.ts#ToolCalls.failInterruptedTools"],
 };
 
 type Site = { file: string; at: ts.Node; what: string };
@@ -239,12 +240,13 @@ test("each kind of work is asked where it is listed", () => {
   const unclaimed: string[] = [];
   const either = shape((statement("table === questions") as ts.ExpressionStatement).expression);
   const asked: Record<string, string[]> = {};
-  for (const { call } of callsOf(
-    "engine.ts",
-    (c) => c.names.length === 1 && c.names[0] === "admits",
-    ["this", DOT, named("admits"), optional("!"), optional("?."), "("],
-    unclaimed,
-  )) {
+  // In every file read, so a part split out of the engine with its own `admits` is read as engine.ts is.
+  const admits = FILES.flatMap((file) =>
+    callsOf(file, (c) => c.names.length === 1 && c.names[0] === "admits", ["this", DOT, named("admits"), optional("!"), optional("?."), "("], unclaimed).map(
+      ({ call }) => ({ file, call }),
+    ),
+  );
+  for (const { file, call } of admits) {
     // A literal, or `table === questions ? "answer" : "message"`, which asks either; anything else (a
     // name holding one, say) fails, as what it asks can't be read here.
     const work = call.arguments?.[0] && unwrap(call.arguments[0]);
@@ -252,7 +254,7 @@ test("each kind of work is asked where it is listed", () => {
     for (const w of branches) {
       const kind = literal(w);
       expect(kind, `${where(call)}: ${call.getText()} asks a kind of work given as a literal`).toBeDefined();
-      (asked[kind!] ??= []).push(owner(call)!.path);
+      (asked[kind!] ??= []).push(`${file}#${owner(call)!.path}`);
     }
   }
   expect(unclaimed).toEqual([]);

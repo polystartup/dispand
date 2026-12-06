@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/client";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
-import { createQueryClient, staleQueries } from "./query-client.ts";
+import { createQueryClient, PLUGIN_WORK, staleQueries } from "./query-client.ts";
 
 const fake = {
   skills: { list: vi.fn(async () => []), get: vi.fn(async () => ({})), create: vi.fn(async () => ({})), delete: vi.fn(async () => ({})) },
@@ -10,6 +10,8 @@ const fake = {
   agents: { list: vi.fn(async () => []) },
   widgets: { saveLayout: vi.fn(async () => ({})) },
   pages: { list: vi.fn(async () => []) },
+  runners: { plugins: vi.fn(async () => ({})), workspacePlugin: vi.fn(async () => ({})) },
+  plugins: { uninstall: vi.fn(async () => ({})) },
 };
 const orpc = createTanstackQueryUtils(fake as never) as never as Record<
   string,
@@ -55,6 +57,17 @@ test("a mutation that changes more than its namespace reads those again too", as
   await settle();
   expect(fake.tools.list).toHaveBeenCalledTimes(1);
   expect(fake.agents.list).toHaveBeenCalledTimes(1);
+});
+
+test.each([["plugins", "uninstall"]])("a plugin's %s.%s reads every runner's plugin inventory again", async (namespace, procedure) => {
+  vi.clearAllMocks();
+  const { watch, run } = setup();
+  watch(orpc.runners!.plugins!.queryOptions({ input: { runnerId: "r1", operation: { action: "list" } } }));
+  await settle();
+  vi.clearAllMocks();
+  await run(orpc[namespace]![procedure]!);
+  await settle();
+  expect(fake.runners.plugins).toHaveBeenCalledTimes(1);
 });
 
 test("the queries are read again before the mutation's own callback runs", async () => {
@@ -130,6 +143,89 @@ test("only a mutation made by oRPC has a key to read from", () => {
   expect(staleQueries([["plugins", "install"], { type: "mutation" }])).toEqual(
     expect.arrayContaining(["plugins", "tables", "triggers", "tools", "skills", "agents"]),
   );
+});
+
+/** What each procedure that changes more than its own namespace reads again, as the screens that once did it by hand did. */
+test.each([
+  [
+    ["runs", "acknowledge"],
+    ["runs.access", "runs.failures", "questions.count", "audit.list"],
+  ],
+  [
+    ["jobs", "start"],
+    ["jobs", "triggers", "runs.list"],
+  ],
+  [
+    ["spending", "setBudget"],
+    ["spending", "triggers"],
+  ],
+  [
+    ["spending", "setJobLimit"],
+    ["spending", "triggers"],
+  ],
+  [
+    ["spending", "topUp"],
+    ["spending", "questions"],
+  ],
+  [
+    ["workspace", "setCheckpoint"],
+    ["workspace.checkpoint", "spending"],
+  ],
+  [
+    ["questions", "letGoOn"],
+    ["questions", "runs"],
+  ],
+  [
+    ["questions", "stopJobLimit"],
+    ["questions", "runs"],
+  ],
+  [
+    ["agents", "update"],
+    ["agents", "assistantCommands"],
+  ],
+  [
+    ["agents", "ensureAssistant"],
+    ["agents", "assistantCommands", "skills", "triggers"],
+  ],
+  [
+    ["plugins", "uninstall"],
+    [...PLUGIN_WORK, "jobs", "runners.plugins"],
+  ],
+  [["runners", "workspacePlugin"], []],
+])("a successful %j reads again %j", (path, expected) => {
+  expect(staleQueries([path, { type: "mutation" }])).toEqual(expected);
+});
+
+test("a mutation of an oRPC namespace with no entry keeps reading its own", () => {
+  // Listed ones above read more; these did their own namespace by hand and now need no entry.
+  for (const path of [
+    ["spending", "setPrice"],
+    ["spending", "setTimeZone"],
+    ["questions", "acknowledge"],
+    ["questions", "mute"],
+  ])
+    expect(staleQueries([path, { type: "mutation" }])).toEqual([path[0]]);
+});
+
+test.each([
+  ["spending", "setBudget", ["spending", "triggers"]],
+  ["spending", "setJobLimit", ["spending", "triggers"]],
+  ["spending", "setTimeZone", ["spending"]],
+  ["workspace", "setCheckpoint", ["workspace.checkpoint", "spending"]],
+  ["spending", "topUp", ["questions", "spending"]],
+  ["questions", "acknowledge", ["questions"]],
+  ["questions", "mute", ["questions"]],
+  ["questions", "letGoOn", ["questions", "runs"]],
+  ["questions", "stopJobLimit", ["questions", "runs"]],
+])("a failed %s.%s reads %j again", async (namespace, procedure, lists) => {
+  const { client } = setup();
+  const invalidate = vi.spyOn(client, "invalidateQueries").mockReturnValue(new Promise(() => {}));
+  const mutation = new MutationObserver(client, {
+    mutationKey: [[namespace, procedure], { type: "mutation" }],
+    mutationFn: () => Promise.reject(new Error("no")),
+  });
+  await expect(mutation.mutate()).rejects.toThrow("no");
+  expect(invalidate.mock.calls).toEqual(lists.map((list: string) => [{ queryKey: [list.split(".")] }]));
 });
 
 test("a query is asked again up to three times, but not after the server refused it", async () => {

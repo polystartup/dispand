@@ -75,8 +75,8 @@ export default defineConfig({
   testDir: "./e2e",
   // Removes the cookies the setup projects saved.
   globalTeardown: "./e2e/global-teardown.ts",
-  // Required: more workers would share an app, its owner and its data (and zz-questions.spec.ts
-  // and zzz-telemetry.spec.ts must stay last in their chain).
+  // Required: more workers would share an app, its owner and its data (and zzz-telemetry.spec.ts
+  // must stay last in its chain).
   workers: 1,
   // A failed test keeps its trace in test-results/: a flake leaves more than its call log.
   // E2E_BROWSER runs the specs in another of Playwright's browsers: the artifact frame's isolation

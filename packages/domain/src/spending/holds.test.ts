@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -256,16 +256,25 @@ test("every pause reason reads in both languages", () => {
 });
 
 test("every check of whether a run may work asks about its step's budget, but settling an idle chat and locking a consult's root", () => {
-  const source = readFileSync(new URL("../engine/engine.ts", import.meta.url), "utf8");
-  const calls = [...source.matchAll(/rootGoing(?:Locked)?\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].map((m) => m[1]!.split(",").map((a) => a.trim()));
+  // Every engine module, so a part split out of the engine is read as it was; a declaration is no check.
+  const dir = new URL("../engine/", import.meta.url);
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.startsWith("test-support"))
+    .sort();
+  const calls = files.flatMap((file) =>
+    [...readFileSync(new URL(file, dir), "utf8").matchAll(/(?<!function )rootGoing(?:Locked)?\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].map((m) => ({
+      file,
+      args: m[1]!.split(",").map((a) => a.trim()),
+    })),
+  );
   expect(calls.length).toBeGreaterThan(10);
   // Without a step: the two that hold nothing (the organization gate is off for them too), a cloud turn's claim, which asks the
   // budget itself under its step's lock, and the cloud recovery, whose model calls are each checked.
-  expect(calls.filter((args) => args.length < 4).map((args) => args.join(", "))).toEqual([
-    "tx, runId, null",
-    "tx, step.runId, this.refused",
-    "tx, runId, null",
-    "this.db, runId, this.refused",
+  expect(calls.filter(({ args }) => args.length < 4).map(({ file, args }) => [file, args.join(", ")])).toEqual([
+    ["chats.ts", "tx, runId, null"],
+    ["chats.ts", "tx, step.runId, this.refused"],
+    ["engine.ts", "tx, runId, null"],
+    ["engine.ts", "this.db, runId, this.refused"],
   ]);
 });
 

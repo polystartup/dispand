@@ -1,7 +1,15 @@
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "./tooling.ts";
 import { call } from "@orpc/server";
-import { type HarnessEvent, parseServerMessage, type ServerToRunner, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, TEXT } from "@dispand/runner-protocol";
+import {
+  attachmentPath,
+  type HarnessEvent,
+  parseServerMessage,
+  type ServerToRunner,
+  SESSION_ALREADY_RUNNING,
+  SESSION_NOT_RUNNING,
+  TEXT,
+} from "@dispand/runner-protocol";
 import { and, eq, or } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
@@ -257,16 +265,51 @@ test("Codex lost-session resume preserves attachment order and does not repeat a
   await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(session, "File input", files, expect.objectContaining({ table: "messages" })));
   await engine.reconcile(runnerId, []);
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
-  expect(adapter.starts[1]!.start.prompt).not.toContain("Completed input");
-  expect(adapter.starts[1]!.start.prompt).not.toContain("After file");
-  expect(adapter.sent).toHaveLength(2);
+  // The resume's start carries the input the lost session never took, its file with it (protocol 44): neither the
+  // completed input nor the one after it.
+  const resume = adapter.starts[1]!.start;
+  expect(resume.prompt).toContain("File input");
+  expect(resume.files).toEqual([{ attachmentId: "att_saved", path: attachmentPath("att_saved", "notes.txt") }]);
+  expect(resume.prompt).not.toContain("Completed input");
+  expect(resume.prompt).not.toContain("After file");
+  await engine.idle();
+  expect(adapter.sent).toEqual([
+    [session, "Completed input"],
+    [session, "File input"],
+  ]);
+  // Its turn over, the next input goes, once; the file's input never goes again.
   await emit(session, { type: "turn-start", turnId: "resumed", interruptible: true });
   await emit(session, { type: "turn-end", turnId: "resumed" });
-  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith(session, "File input", files, expect.objectContaining({ table: "messages" })));
-  await vi.waitFor(() => expect(adapter.sent).toHaveLength(3));
-  await emit(session, { type: "turn-start", turnId: "file", interruptible: true });
-  await emit(session, { type: "turn-end", turnId: "file" });
-  await vi.waitFor(() => expect(adapter.sent.at(-1)).toEqual([session, "After file"]));
+  await engine.idle();
+  expect(adapter.sent).toEqual([
+    [session, "Completed input"],
+    [session, "File input"],
+    [session, "After file"],
+  ]);
+});
+
+test("a cloud chat's resume carries no file in its start: its message with files follows the start, files included", async () => {
+  const { context, adapter, engine, trigger, harness } = await jobSetup("chat");
+  const send = vi.spyOn(adapter, "send");
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  // Its start's own pass done: the message below is owed only to the session found lost.
+  await engine.idle();
+  const { sessionId } = adapter.starts[0]!.start;
+  // Its session runs in the cloud, and owes a message with a file when it is lost.
+  const [step] = await context.db
+    .update(stepRuns)
+    .set({ runnerId: CLOUD_SOURCE, harness: { id: harness.id, type: "cloud", kind: "openai-compatible" } })
+    .where(eq(stepRuns.sessionId, sessionId))
+    .returning();
+  const files = [{ id: "att_cloud", name: "notes.txt" }];
+  await context.db.insert(messages).values({ id: "msg_file", ownerId: context.ownerId, runId, stepRunId: step!.id, role: "user", text: "Look", files });
+  await engine.reconcile(CLOUD_SOURCE, []);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  const resume = adapter.starts[1]!.start;
+  expect(resume).not.toHaveProperty("files");
+  expect(resume.prompt).not.toContain("Look");
+  await engine.idle();
+  expect(send.mock.calls.map(([id, text, sent]) => [id, text, sent])).toEqual([[sessionId, "Look", files]]);
 });
 
 /** Records each Tool step call; answers with `answer`, or, without one, only when the engine stops (a call under way). */
@@ -501,6 +544,8 @@ test("a steer claimed before a restart that never reached the runner goes again 
   const { adapter, engine, emit, runId, sessionId, runnerId } = await busyChat();
   await engine.sendChat(runId, "Next");
   const { queuedId: now } = await engine.sendChat(runId, "Now");
+  // What the written start asks for has gone: only the steer's own pass runs before the restart is forged.
+  await engine.idle();
   adapter.online = false;
   await engine.steerQueued(runId, now!);
   await vi.waitFor(() => expect(adapter.steers).toHaveLength(1));
@@ -3281,7 +3326,11 @@ test("a transcript that cannot resume falls back to a fresh session in the same 
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   const resume = adapter.starts[1]!.start;
   expect(resume.resumeCliSessionId).toBe("history");
-  await vi.waitFor(() => expect(adapter.sent.map(([id]) => id)).toContain(resume.sessionId));
+  // Its start carries the message with its file (protocol 44): nothing follows it.
+  expect(resume.prompt).toContain("The owner wrote: Continue");
+  expect(resume.files).toEqual([{ attachmentId: "att_go", path: attachmentPath("att_go", "notes.txt") }]);
+  await engine.idle();
+  expect(adapter.sent.map(([id]) => id)).not.toContain(resume.sessionId);
   await emit(resume.sessionId, { type: "error", kind: "cannot-resume", message: "Transcript no longer available" });
   await engine.sendChat(runId, "Still here", undefined, [], true);
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(3));

@@ -1,5 +1,5 @@
 import { knownTimezone } from "@dispand/domain/workflows/schedule";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -36,16 +36,6 @@ function ZoneInput({
   );
 }
 
-/** Reads the workspace's spending and its checkpoint again once a write is done. */
-function useSaved() {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: orpc.spending.key() }),
-      queryClient.invalidateQueries({ queryKey: orpc.workspace.checkpoint.key() }),
-    ]);
-}
-
 /** A checkpoint: a whole number of Jobs, from 1 to 100,000. */
 const CHECKPOINT_MAX = 100_000;
 
@@ -53,8 +43,7 @@ const CHECKPOINT_MAX = 100_000;
 export function TimeZoneAsk() {
   const { t } = useTranslation("spending");
   const [zone, setZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const saved = useSaved();
-  const save = useMutation({ mutationFn: () => api.spending.setTimeZone({ timeZone: zone.trim() }), onSuccess: saved });
+  const save = useMutation(orpc.spending.setTimeZone.mutationOptions());
   const known = knownTimezone(zone.trim());
   return (
     <section aria-labelledby="spending-zone-ask" className="rounded-2xl bg-surface px-5 py-4 shadow-card">
@@ -66,7 +55,7 @@ export function TimeZoneAsk() {
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (known) save.mutate();
+          if (known) save.mutate({ timeZone: zone.trim() });
         }}
       >
         <FormField label={t("workspace.timeZone")} htmlFor="spending-zone-asked" error={known ? undefined : t("workspace.unknownZone")}>
@@ -185,8 +174,10 @@ function LimitsForm({
   // Lowered to what was spent this month or below: said before it is saved, as its work pauses at once (reached is spent ≥ limit).
   const lowered = newBudget !== null && newBudget * 10_000 <= spending.month.spentMicros && newBudget < (spending.budget?.cents ?? Infinity);
 
-  const saved = useSaved();
   const save = useMutation({
+    // Keyed as its widest write, which reads the spending and the checkpoint again once all of them have settled: a read between
+    // two would remount the form (its saved values are its key) and drop the outcome of the others.
+    mutationKey: orpc.workspace.setCheckpoint.mutationKey(),
     // Sent together, in one tick: each call names the workspace the tab is in as it is saved
     // (`lib/api.ts` reads it per call), never one the tab switched to while an earlier call ran.
     // Each settles before the form reads them again, a refused one too.
@@ -204,7 +195,6 @@ function LimitsForm({
     onMutate: () => onOutcome(null),
     onSuccess: () => onOutcome({ saved: true }),
     onError: (error) => onOutcome({ error: error.message }),
-    onSettled: saved,
   });
 
   return (

@@ -219,7 +219,10 @@
   only for a file a message carries, of a Job with a session on that runner, `attachmentForRunner`, span
   `runner.attachment`), writes it read-only in the run folder, then hands the text to the CLI;
   if it can't, the text goes with a line saying so. The files stay with the run folder for later
-  turns and resumes. Runner protocol 28.
+  turns and resumes. Runner protocol 28. A resume's start carries the messages it owes with their
+  files too (`SessionStart.files`, protocol 44), copied the same way before the CLI starts, so a
+  personal chat's worker, which runs one turn, has them in that turn. A cloud session's resume
+  still sends a message with files after its start, as a message.
 - **Steering (protocol 33):** `HarnessAdapter.steer` sends a chat message that joins the turn
   running now (`turnId`); when that turn isn't running, it goes like `send`. Whoever holds the
   turn's state decides, atomically, so a steer that meets the turn's end is delivered once, as the

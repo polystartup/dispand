@@ -138,6 +138,17 @@
     session live when its runner updates is resumed once, from its CLI session (migration 0157
     counts a start delivered before it as its session's first number, received, and what was
     delivered since as carried by it).
+- **A start's files (protocol 44):** a runner session's resume carries the chat messages it owes in
+  its start's prompt, a message with files included: its words name each file's path, as a send's
+  do, and the start's `files` (`SessionStart.files`, at most 20, each an attachment path) name the
+  attachments. The runner copies them into the run folder before the CLI starts (a personal start's
+  once its grant's relay is up, which renews the grant during a slow fetch), with the checks
+  and the failure line of `session.send` (`copyAttachments`: a file it can't copy is said at the
+  end of the prompt, and the CLI still starts). A file the folder already holds, a resumed run's,
+  is kept. A start sent again under its number carries the same files, rebuilt from the rows it
+  carried. What doesn't fit the prompt or the start's files follows it as messages, as before. A
+  personal chat's worker runs one turn, so what follows its start may reach no turn of it: carried
+  in its start, the message is part of that turn. 44 turns older runners away.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

@@ -139,7 +139,16 @@
   a check denied it, its deadline passed on the runner) has its worker stopped by the runner with
   the protocol's `GRANT_ENDED` words, whatever kind marks the error: the step pauses for why
   (`grant` when its checks still pass), and goes on only on a fresh grant, every check run again:
-  once that worker is gone (`session-ended`, or its runner's next report no longer lists it). Personal execution stays off behind `personalSwitch`: nothing is placed
+  once that worker is gone (`session-ended`, or its runner's next report no longer lists it).
+  A personal chat's worker runs one turn, its grant ending with it: what the chat still owes then
+  starts a fresh worker, whose start carries it, files included (runner protocol 44). A fresh
+  worker records the owed input its start carries (`step_runs.worker_started_for`; the oldest
+  owed, which follows the start, when it carries nothing); once its turn has ended (idle, its
+  grant gone) with that same input the oldest still owed, no other worker starts
+  for it, by any path (`Engine.workerSpent`, `dispand.personal.workers_held`), until the person
+  sends a new message. A worker lost or paused mid-turn didn't end its turn, and is resumed as
+  before. We chose to write no Audit row and to show nothing for it: the message stays unanswered
+  until the next one. Personal execution stays off behind `personalSwitch`: nothing is placed
   personally, the hub denies every grant check (`dispand.runner.personal_refusals`), and the
   runner refuses a start that carries a grant.
   `hub.request` sends

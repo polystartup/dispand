@@ -9,9 +9,9 @@ import { FakeRunner } from "./fake-runner.ts";
 import { rpc, stem, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
-// The pages a person lands on, scanned with axe (WCAG 2.2 A and AA), once the chain before it has made
-// an agent, a table and a workflow: all of them in light, the ones that vary with colour (axe checks
-// contrast) in dark too. A page with a violation fails with the rule, the elements and what to do.
+// The pages a person lands on, scanned with axe (WCAG 2.2 A and AA), once it has made an agent, a table
+// and a workflow: all of them in light, the ones that vary with colour (axe checks contrast) in dark too.
+// A page with a violation fails with the rule, the elements and what to do.
 // The dialogs, sheets and menus opened from them are scanned while open, in both too.
 
 // A menu is not a modal to axe, so the page behind it, hidden from assistive technology, counts as

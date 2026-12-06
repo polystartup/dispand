@@ -8,9 +8,14 @@ import { refusal } from "../../lib/refusal.ts";
 
 type CliHarness = Extract<Harness, { type: "cli" }>;
 type Resource = Parameters<typeof api.runners.workspacePlugin>[0]["resource"];
-const inventoryKey = (runnerId: string) => ["native-plugins", runnerId];
+/**
+ * A runner's plugin inventory, under oRPC's key so the writes' table in `lib/query-client.ts` reads it again. Its own
+ * fetch ignores the abort signal: a runner reads its plugins one at a time, so a sheet closed mid-read lets the read
+ * finish, and the next sheet reuses it rather than being refused as busy.
+ */
+const inventoryKey = (runnerId: string) => orpc.runners.plugins.key({ input: { runnerId } });
 const inventoryOptions = (runnerId: string, enabled: boolean) => ({
-  queryKey: inventoryKey(runnerId),
+  queryKey: orpc.runners.plugins.queryKey({ input: { runnerId, operation: { action: "list" as const } } }),
   queryFn: () => api.runners.plugins({ runnerId, operation: { action: "list" } }),
   enabled,
   retry: false,
@@ -109,7 +114,7 @@ export function NativePluginAction({
   const apply = useMutation({
     mutationFn: (revision: string) => api.runners.workspacePlugin({ harnessIds: [harnessId], resource, action, dryRun: false, revision, sourceKey }),
     onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["native-plugins"] });
+      await queryClient.invalidateQueries({ queryKey: orpc.runners.plugins.key() });
     },
     retry: false,
   });

@@ -233,6 +233,12 @@ export async function rootGoingLocked(tx: Tx, runId: string, refused: Refused, s
   return (!root || root.state === "going") && !(await refusedRun(tx, runId, refused)) && !(stepId && (await budgetHolds(tx, stepId)));
 }
 
+/** The run's person, read now: whom its Job acts for, or null for a run no person started. */
+export async function personOf(tx: Tx, runId: string): Promise<string | null> {
+  const [run] = await tx.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
+  return run?.ownerId ?? null;
+}
+
 /** A Job carries its own definition; a workflow run reads the version it started on. */
 export async function defOf(run: Pick<typeof runs.$inferSelect, "workflowId" | "version" | "def">, db: Tx | Db): Promise<WorkflowDef> {
   if (run.def) return run.def;

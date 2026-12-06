@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -20,15 +20,7 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
   const format = useFormat();
   const stored = useStored();
   const agentName = useAgentName();
-  const queryClient = useQueryClient();
-  const acknowledge = useMutation(
-    orpc.runs.acknowledge.mutationOptions({
-      onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: orpc.runs.failures.key() });
-        void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
-      },
-    }),
-  );
+  const acknowledge = useMutation(orpc.runs.acknowledge.mutationOptions());
   // A workflow run is named by its workflow, a Job by its agent.
   const from = failure.workflow?.name ?? (failure.agent ? agentName(failure.agent) : t("run"));
   return (

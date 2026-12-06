@@ -83,6 +83,7 @@ export const RUN_ROWS = [
       "interruptible",
       "interruptAfterPosition",
       "codexInputId",
+      "workerStartedFor",
       "queuedAt",
       "queueClass",
       "pendingAction",
@@ -155,7 +156,7 @@ export const RUN_ROWS_DELETED = [messageParts, cloudSessions] as const;
 /**
  * A run whose content its organization's period has passed: not emptied yet, and over and last
  * active before the period (`runPast`: a pending step of an ended run never starts). Once emptied,
- * nothing goes into it again (`continuationNode`, `reopen`, `Engine.chatInput`), so it is emptied once.
+ * nothing goes into it again (`continuationNode`, `reopen`, `Chats.chatInput`), so it is emptied once.
  */
 export const runContentDue = (now: Date) => and(isNull(runs.contentRemovedAt), runPast(pastContentPeriod, now));
 

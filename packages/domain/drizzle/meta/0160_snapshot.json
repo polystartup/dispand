@@ -1,6 +1,6 @@
 {
-  "id": "046918fd-e6d7-40eb-9b59-4c1b8df61503",
-  "prevId": "3f464654-0060-4c2e-a8bd-7b11ca05cbcd",
+  "id": "bd30e478-120c-4de4-bbfb-421797d3a7e4",
+  "prevId": "523660ce-78c9-423f-aecf-96a13b21fe74",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -552,6 +552,82 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.agent_tables": {
+      "name": "agent_tables",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "table_id": {
+          "name": "table_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "agent_tables_table_idx": {
+          "name": "agent_tables_table_idx",
+          "columns": [
+            {
+              "expression": "table_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_tables_agent_id_agents_id_fk": {
+          "name": "agent_tables_agent_id_agents_id_fk",
+          "tableFrom": "agent_tables",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_tables_table_id_tables_id_fk": {
+          "name": "agent_tables_table_id_tables_id_fk",
+          "tableFrom": "agent_tables",
+          "tableTo": "tables",
+          "columnsFrom": [
+            "table_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_tables_agent_id_table_id_pk": {
+          "name": "agent_tables_agent_id_table_id_pk",
+          "columns": [
+            "agent_id",
+            "table_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.agent_tools": {
       "name": "agent_tools",
       "schema": "",
@@ -708,12 +784,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "data_tables": {
-          "name": "data_tables",
-          "type": "jsonb",
+        "all_tables": {
+          "name": "all_tables",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": "'\"all\"'::jsonb"
+          "default": true
         },
         "self_learning": {
           "name": "self_learning",
@@ -1502,6 +1578,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "steer_turn": {
+          "name": "steer_turn",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "acked_at": {
           "name": "acked_at",
           "type": "timestamp with time zone",
@@ -1521,12 +1603,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "steer_turn": {
-          "name": "steer_turn",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -5072,6 +5148,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "input": {
+          "name": "input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carried_in": {
+          "name": "carried_in",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "orphaned": {
           "name": "orphaned",
           "type": "boolean",
@@ -5124,18 +5212,6 @@
         "consent": {
           "name": "consent",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "input": {
-          "name": "input",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "carried_in": {
-          "name": "carried_in",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
@@ -7787,6 +7863,32 @@
           "notNull": true,
           "default": 0
         },
+        "inputs_numbered": {
+          "name": "inputs_numbered",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "inputs_received": {
+          "name": "inputs_received",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "start_input": {
+          "name": "start_input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carry_from": {
+          "name": "carry_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "outputs": {
           "name": "outputs",
           "type": "jsonb",
@@ -7856,6 +7958,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "worker_started_for": {
+          "name": "worker_started_for",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "queued_at": {
           "name": "queued_at",
           "type": "timestamp with time zone",
@@ -7907,32 +8015,6 @@
         "cache_write_tokens": {
           "name": "cache_write_tokens",
           "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_input": {
-          "name": "start_input",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "inputs_numbered": {
-          "name": "inputs_numbered",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "inputs_received": {
-          "name": "inputs_received",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "carry_from": {
-          "name": "carry_from",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }

@@ -55,7 +55,7 @@
   by its runner to `.dispand/attachments/<attachment id>/file<.ext>` in the run folder, every part
   made by Dispand (the original name gives only its extension, letters and digits); the original
   name is words in the message, never a path. Both the server (before it names a path,
-  `chatFiles`) and the runner (`session.send`'s schema, then again before writing,
+  `chatFiles`) and the runner (`session.send`'s and `session.start`'s schemas, then again before writing,
   `apps/runner/src/attachments.ts`) refuse a path that isn't `isAttachmentPath`: so never a
   `.claude`, `.codex` or `.mcp.json` segment nor a `CLAUDE.md`, `AGENTS.md` or
   `AGENTS.override.md` (in any case), which a CLI would read as configuration or instructions.

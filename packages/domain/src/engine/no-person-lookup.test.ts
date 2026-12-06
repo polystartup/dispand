@@ -88,7 +88,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "memory/tools.ts",
     "writeMemoryTool",
-    'const done = typeof where === "string" ? await refuseWrite(input.scope, mode, where) : await writeMemory(app.db, job.ownerId, job.workspaceId, where, entry, authorOf(job, rights), mode);',
+    'const done = typeof where === "string" ? await refuseWrite(input.scope, mode, where) : await writeMemory(app.db, { ownerId: job.ownerId, workspaceId: job.workspaceId, where, entry, author: authorOf(job, rights), mode });',
     1,
     "identity",
   ],
@@ -177,7 +177,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   // The run's person, read when a message (decision: assistant and tool messages keep it), a root or an audit row needs it; steps keep no copy.
-  ["engine/engine.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
+  ["engine/step-rows.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
   // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
   ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   ["engine/step-lifecycle.ts", "reopen", 'const failedFor = run.status === "failed" ? run.ownerId : null;', 1, "identity"],
@@ -227,22 +227,22 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "copy",
   ],
   [
-    "engine/engine.ts",
-    "Engine.chatInput",
+    "engine/chats.ts",
+    "Chats.chatInput",
     'await tx.update(runs).set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) }).where(eq(runs.id, runId));',
     1,
     "copy",
   ],
   [
-    "engine/engine.ts",
-    "Engine.takeChatSlot",
+    "engine/chats.ts",
+    "Chats.takeChatSlot",
     'if (job) await recordAudit(tx, { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job", runId: current.runId }, agentId: job.agentId, jobId: current.runId, resource: { type: "job", id: current.runId }, action: "job.queued", details: { harnessId: current.harnessId, harnessName: job.harnessName } });',
     1,
     "identity",
   ],
   [
-    "engine/engine.ts",
-    "Engine.interruptChat",
+    "engine/chats.ts",
+    "Chats.interruptChat",
     'if (run.source === "agent") await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: run.ownerId ? { type: "user", userId: run.ownerId } : { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.turnInterrupt", resource: { type: "job", id: runId }, details: { status: outcome } });',
     1,
     "identity",
@@ -302,8 +302,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   [
-    "engine/engine.ts",
-    "Engine.auditPersonal",
+    "engine/personal-grants.ts",
+    "PersonalGrants.auditPersonal",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: by ?? { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action, resource: questionId ? { type: "question", id: questionId } : { type: "job", id: run.id }, details });',
     1,
     "identity",

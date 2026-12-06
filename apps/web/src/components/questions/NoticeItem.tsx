@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -280,7 +280,6 @@ function TopUp({
   const { t, i18n } = useTranslation("questions");
   const { t: ts } = useTranslation("spending");
   const format = useFormat();
-  const queryClient = useQueryClient();
   const id = useId();
   const [value, setValue] = useState(() => amountText(Math.max(100, Math.ceil(notice.amounts.limitCents / 400) * 100), i18n.language));
   const cents = parseCents(value);
@@ -298,10 +297,6 @@ function TopUp({
               ? t(`budget.done.toppedUpHeld.${notice.period}`, { amount, still })
               : t(`budget.done.toppedUpWaits.${notice.period}`, { amount }),
         );
-      },
-      onSettled: () => {
-        void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
-        void queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
       },
     }),
   );
@@ -366,17 +361,14 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
   const { t } = useTranslation("questions");
   const format = useFormat();
   const words = useNoticeWords()(notice);
-  const queryClient = useQueryClient();
   const acknowledge = useMutation(
     orpc.questions.acknowledge.mutationOptions({
       onSuccess: () => onDone?.(words.acted),
-      onSettled: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
     }),
   );
   const mute = useMutation(
     orpc.questions.mute.mutationOptions({
       onSuccess: () => onDone?.(t("budget.muted")),
-      onSettled: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
     }),
   );
   const open = notice.status === "pending";

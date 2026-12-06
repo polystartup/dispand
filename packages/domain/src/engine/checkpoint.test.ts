@@ -214,8 +214,11 @@ test("a checkpoint's Approval is announced once, even by two announcements runni
   await relay(s, 10);
   const [asked] = await s.approvals();
   // As a Job's start and a scheduler's walk would leave it, both announcing.
-  const internals = s.engine as unknown as { checkpointed: Map<string, number>; publish: (out: { type: string; question?: { id: string } }[]) => void };
-  internals.checkpointed.set(asked!.id, Date.now());
+  const internals = s.engine as unknown as {
+    checkpoints: { checkpointed: Map<string, number> };
+    publish: (out: { type: string; question?: { id: string } }[]) => void;
+  };
+  internals.checkpoints.checkpointed.set(asked!.id, Date.now());
   const published = vi.spyOn(internals, "publish");
   await Promise.all([s.engine.announceCheckpoints(), s.engine.announceCheckpoints()]);
   expect(published.mock.calls.flatMap(([out]) => out).filter((o) => o.type === "question" && o.question?.id === asked!.id)).toHaveLength(1);

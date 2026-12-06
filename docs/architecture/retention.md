@@ -43,7 +43,7 @@ ended, because only then is it found unable to go on (its session lost at a runn
 Tool step a long outage cut), counts from that close too: such a run's content becomes due one period
 after the close, never sooner than one period after anything of it ended. An emptied run is over for good: its page
 offers no chat to continue (`continuationNode`), continuing it or sending it a message is refused
-(`reopen`, `Engine.chatInput`, under the run's lock, which the sweep takes too), and a message it
+(`reopen`, `Chats.chatInput`, under the run's lock, which the sweep takes too), and a message it
 still had queued is closed (`removed`), so nothing is sent, edited, delivered, approved or written
 into it again, and it is emptied once. Its view carries
 `contentRemovedAt`. The sweep lists the workspaces with a due run under SYSTEM,

@@ -1,9 +1,8 @@
+// Its "yzz" prefix is historical: it makes what it needs, so it passes anywhere in its chain.
 import { expect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
 import { openApp } from "./session.ts";
 import { rpc } from "./fixtures.ts";
-
-// After the specs that expect no agent, and before zz-questions (it counts the Inbox): this one adds a Job and leaves nothing pending.
 
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());

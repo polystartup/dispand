@@ -1,5 +1,5 @@
 import { HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -57,12 +57,12 @@ function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void })
   const [model, setModel] = useState(agent.model ?? "");
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const harness = harnesses.data?.find((h) => h.id === harnessId);
-  const queryClient = useQueryClient();
+  const update = useMutation(orpc.agents.update.mutationOptions());
   const save = useMutation({
     mutationFn: async () => {
       // The update procedure also takes these fields: read them fresh so a settings save keeps other edits.
       const current = await api.agents.get({ id: agent.id });
-      return api.agents.update({
+      return update.mutateAsync({
         id: current.id,
         name: current.name,
         systemPrompt: current.systemPrompt,
@@ -72,11 +72,7 @@ function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void })
         ...(model.trim() ? { model: model.trim() } : {}),
       });
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: orpc.agents.key() });
-      await queryClient.invalidateQueries({ queryKey: orpc.assistantCommands.key() });
-      onSaved();
-    },
+    onSuccess: onSaved,
   });
   return (
     <form

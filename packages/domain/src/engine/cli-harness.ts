@@ -1,6 +1,4 @@
 import {
-  attachmentPath,
-  isAttachmentPath,
   mcpActionName,
   parseRule,
   type Answer,
@@ -8,7 +6,6 @@ import {
   type HarnessEvent,
   type HoldReason,
   type ServerToRunner,
-  type SessionFile,
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -27,7 +24,7 @@ import { jobMemoryFiles } from "../memory/read.ts";
 import { logError } from "../log.ts";
 import type { NumberedInput, RunnerHub } from "../runners/hub.ts";
 import { Engine } from "./engine.ts";
-import { attributed } from "./answers.ts";
+import { attributed, chatFiles } from "./answers.ts";
 import { CloudRunner, combineToolCallers, noTools, type ToolCaller } from "../cloud/runner.ts";
 import { installedToolCaller } from "../tools/cloud.ts";
 import type { ClientHarness, ModelClient } from "../cloud/model-client.ts";
@@ -39,22 +36,7 @@ import { type AgentAnswerer, type CliHarness, type HarnessAdapter, type InputRow
 import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
-import { oneLine } from "../text.ts";
 import type { Gate } from "../spending/reservations.ts";
-
-/**
- * A chat message to a CLI session with its files: each at a path Dispand makes in the run folder
- * (`attachmentPath`), which the text names, the original name only as words beside it. A path
- * that isn't `isAttachmentPath` (one a CLI reads as configuration) is refused here, before any
- * runner is told: the runner refuses it again.
- */
-export function chatFiles(text: string, files: MessageFile[]): { text: string; files?: SessionFile[] } {
-  if (files.length === 0) return { text };
-  const sent = files.map((f) => ({ attachmentId: f.id, path: attachmentPath(f.id, f.name) }));
-  if (sent.some((f) => !isAttachmentPath(f.path))) throw new Error("an attachment's path isn't one a session may get");
-  const lines = sent.map((f, i) => `- ${f.path} (attached as “${oneLine(files[i]!.name)}”)`);
-  return { text: `${text}\n\nFiles attached to this message, copied into your working folder (paths relative to it):\n${lines.join("\n")}`, files: sent };
-}
 
 /** The frame a start message fits in, and what is left spare in it. */
 const MAX_FRAME_BYTES = 1024 * 1024;

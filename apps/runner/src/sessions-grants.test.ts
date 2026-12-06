@@ -1,8 +1,8 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
-import { afterEach, expect, test, vi } from "vitest";
+import { attachmentPath, type HarnessEvent, type SessionStart } from "@dispand/runner-protocol";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
 import { GRANT_ENDED, PERSONAL_NEEDS_GVISOR, RUNNER_REVOKED, Sessions, type SessionsOptions } from "./sessions.ts";
 import { GrantChecks } from "./subscriptions/relay.ts";
@@ -38,18 +38,25 @@ async function setup(o: { runtime?: string; personal?: boolean; worker?: () => P
       } as unknown as Worker;
     },
   } as unknown as Sandbox;
+  // Dispand answers each check of the grant with a fresh deadline.
+  const asked = vi.fn((msg: { askId: string }) => {
+    checks.checked({ type: "grant.checked", askId: msg.askId, ttlMs: GRANT.ttlMs });
+    return true;
+  });
+  const checks: GrantChecks = new GrantChecks(asked);
   const personal: SessionsOptions["personal"] = {
-    checks: new GrantChecks(() => false),
+    checks,
     credential: (_h, id) => (id === "enrollment-1" ? credential : undefined),
   };
   const sessions = new Sessions({ server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false }, (id, e) => events.push([id, e]), {
     sandbox,
+    skills: { server: "https://dispand.test", token: "rt_1", stateDir: join(base, "state") },
     codex: { codexPath: "codex", env: {}, version: "0.169.0" },
     claudeVersion: "2.1.326",
     resumeMap: join(base, "sessions.json"),
     ...(o.personal === false ? {} : { personal }),
   });
-  return { sessions, events, launched, removed };
+  return { sessions, events, launched, removed, asked };
 }
 
 const start = (grant: SessionStart["grant"], harness: SessionStart["harness"] = "codex"): SessionStart => ({
@@ -91,6 +98,70 @@ test.each([
   await sessions.handle({ type: "session.start", start: s });
   expect(errors(events)).toEqual([message]);
   expect(launched).not.toHaveBeenCalled();
+});
+
+test("a personal start whose files are fetched past its grant's first deadline still launches: its relay renews the grant meanwhile", async () => {
+  // The relay's clocks and ticker only: the run folder and the file's write are real.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "performance"] });
+  onTestFinished(() => void vi.useRealTimers());
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const fetched = vi.fn(async () => {
+    await held;
+    return new Response("PNGDATA");
+  });
+  vi.stubGlobal("fetch", fetched);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { sessions, events, launched, asked } = await setup();
+  // Its CLI can't run here: launched, it fails at once.
+  launched.mockImplementation(() => {
+    throw new Error("no CLI here");
+  });
+  const path = attachmentPath("att_1", "a.png");
+  const started = sessions.handle({ type: "session.start", start: { ...start(GRANT), prompt: `Look at ${path}`, files: [{ attachmentId: "att_1", path }] } });
+  await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(2 * GRANT.ttlMs);
+  release();
+  await started;
+  expect(errors(events)).not.toContain(GRANT_ENDED);
+  expect(launched).toHaveBeenCalled();
+  expect(asked).toHaveBeenCalled();
+});
+
+test("a personal start stopped while it fetches its files never launches, fetches no other, and is said ended once its worker is gone", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const fetched = vi.fn(async () => {
+    await held;
+    return new Response("PNGDATA");
+  });
+  vi.stubGlobal("fetch", fetched);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { sessions, events, launched, removed } = await setup();
+  // Every removal of its worker is confirmed at once, when the runtime says so.
+  let gone!: () => void;
+  const confirmed = new Promise<undefined>((r) => (gone = () => r(undefined)));
+  removed.mockImplementation(() => confirmed);
+  const files = ["att_1", "att_2"].map((id) => ({ attachmentId: id, path: attachmentPath(id, "a.png") }));
+  const begun = start(GRANT);
+  const started = sessions.handle({ type: "session.start", start: { ...begun, prompt: "Look", files } });
+  await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+  const stopped = sessions.handle({ type: "session.stop", sessionId: begun.sessionId });
+  release();
+  // Its worker was set up: the session isn't said ended until the runtime confirms it gone.
+  await vi.waitFor(() => expect(removed).toHaveBeenCalled());
+  expect(events.map(([, e]) => e.type)).not.toContain("session-ended");
+  // Until then it still holds its run, as any start does: another session of that run isn't attached to a second worker.
+  await sessions.handle({ type: "session.start", start: { ...start({ ...GRANT, id: "grant-2" }), sessionId: "ses_2" } });
+  expect(errors(events)).toEqual(["this run's previous session is still running on this runner: try again once it has ended"]);
+  gone();
+  await started;
+  await stopped;
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(launched).not.toHaveBeenCalled();
+  expect(events.map(([, e]) => e.type)).toContain("session-ended");
+  // Through its teardown, the other session's refusal stays the only error.
+  expect(errors(events)).toEqual(["this run's previous session is still running on this runner: try again once it has ended"]);
 });
 
 test("a grant that ends before its relay is reserved never launches", async () => {

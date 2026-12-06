@@ -164,6 +164,39 @@ test("a keyed validation error shows its translated sentence on the form", async
   expect((await screen.findByRole("alert")).textContent).toBe("« Nom » doit contenir au moins 1 caractère.");
 });
 
+test("a name Dispand can't store blocks the save, says why on its field, and clears as it is put right", async () => {
+  fake.agents.update.mockResolvedValue(agent);
+  const user = mount({ ...agent, builtIn: undefined });
+  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  await user.clear(name);
+  await user.paste("Note\u0000taker");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const message = await screen.findByRole("alert");
+  expect(message.textContent).toBe("“Name” contains a character Dispand can't store (NUL or a lone surrogate).");
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  expect(name.getAttribute("aria-describedby")?.split(" ")).toContain(message.id);
+  expect(fake.agents.update).not.toHaveBeenCalled();
+  await user.clear(name);
+  await user.type(name, "Note taker");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(name.getAttribute("aria-invalid")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ id: agent.id, name: "Note taker" });
+});
+
+test("a save the checks stop takes the last save's banner away: the edit isn't saved", async () => {
+  fake.agents.update.mockResolvedValue(agent);
+  const user = mount({ ...agent, builtIn: undefined });
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Agent saved.")).toBeTruthy();
+  await user.click(screen.getByLabelText("System prompt"));
+  await user.paste("\u0000");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("“System prompt” contains a character Dispand can't store (NUL or a lone surrogate).");
+  expect(screen.queryByText("Agent saved.")).toBeNull();
+  expect(fake.agents.update).toHaveBeenCalledTimes(1);
+});
+
 test.each([
   ["a failure the server didn't explain", refused("INTERNAL_SERVER_ERROR", "Internal server error")],
   ["a network failure", new TypeError("Failed to fetch")],

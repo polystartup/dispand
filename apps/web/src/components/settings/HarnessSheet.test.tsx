@@ -79,3 +79,33 @@ test("HarnessSheet › an existing OpenAI-compatible harness can be marked as no
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(local, false));
   expect(fake.spending.setPrice).toHaveBeenCalledWith({ harnessId: "harness_local", model: "qwen", price: { free: true } });
 });
+
+test("HarnessSheet › a CLI harness saves what the form holds, and Codex drops a mode only Claude Code has", async () => {
+  const mine = { ...harness, permissionMode: "plan" };
+  const runner = { ...runnerRow(), clis: { sandboxed: true, claude: "2.1.0", codex: { version: "0.5.0", signedIn: true } } };
+  fake.harnesses.models.mockResolvedValue([]);
+  fake.harnesses.update.mockResolvedValue(mine as never);
+  const onSaved = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <HarnessSheet harness={mine as never} runners={[runner]} onClose={() => {}} onSaved={onSaved} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.clear(screen.getByLabelText("Name"));
+  await user.type(screen.getByLabelText("Name"), "Reviewer");
+  await user.type(screen.getByLabelText("Default model (optional)"), " opus ");
+  await user.click(screen.getByRole("combobox", { name: "CLI" }));
+  await user.click(await screen.findByRole("option", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(fake.harnesses.update.mock.calls[0]?.[0]).toEqual({
+    type: "cli",
+    name: "Reviewer",
+    runnerId: "runner_1",
+    model: "opus",
+    kind: "codex",
+    permissionMode: "default",
+    id: "harness_1",
+  });
+});

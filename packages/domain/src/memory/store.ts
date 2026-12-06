@@ -130,15 +130,27 @@ async function full(tx: Tx, workspaceId: string, where: MemoryScope): Promise<Re
  */
 async function commit(
   tx: Tx,
-  ownerId: string,
-  workspaceId: string,
-  where: MemoryScope,
-  row: MemoryEntry | null,
-  fields: MemoryEntryFields,
-  author: MemoryAuthor,
-  removed: boolean,
-  op: Op,
-  by: MemoryAuthor = author,
+  {
+    ownerId,
+    workspaceId,
+    where,
+    row,
+    fields,
+    author,
+    removed,
+    op,
+    by = author,
+  }: {
+    ownerId: string;
+    workspaceId: string;
+    where: MemoryScope;
+    row: MemoryEntry | null;
+    fields: MemoryEntryFields;
+    author: MemoryAuthor;
+    removed: boolean;
+    op: Op;
+    by?: MemoryAuthor;
+  },
 ) {
   const now = new Date();
   const state = { ...fields, author, acceptedAt: null, removedAt: removed ? now : null, updatedAt: now };
@@ -181,12 +193,21 @@ function fieldsOf(r: Pick<MemoryEntry, "path" | "name" | "description" | "type" 
  */
 export function writeMemory(
   db: Db | Tx,
-  ownerId: string,
-  workspaceId: string,
-  where: MemoryScope,
-  entry: unknown,
-  author: MemoryAuthor,
-  mode: "add" | "update" | "upsert",
+  {
+    ownerId,
+    workspaceId,
+    where,
+    entry,
+    author,
+    mode,
+  }: {
+    ownerId: string;
+    workspaceId: string;
+    where: MemoryScope;
+    entry: unknown;
+    author: MemoryAuthor;
+    mode: "add" | "update" | "upsert";
+  },
 ): Promise<{ id: string } | Refusal> {
   return recorded(where.scope, mode === "update" ? "update" : "add", async (setOp) => {
     const parsed = MemoryEntryInput.safeParse(entry);
@@ -207,7 +228,7 @@ export function writeMemory(
         const refused = await full(tx, workspaceId, where);
         if (refused) return refused;
       }
-      return commit(tx, ownerId, workspaceId, where, row ?? null, fields, author, false, live ? "update" : "add");
+      return commit(tx, { ownerId, workspaceId, where, row: row ?? null, fields, author, removed: false, op: live ? "update" : "add" });
     });
   });
 }
@@ -259,7 +280,7 @@ async function onEntry(db: Db | Tx, workspaceId: string, id: string, op: Op, wri
 export function removeMemoryById(db: Db | Tx, ownerId: string, workspaceId: string, id: string, author: MemoryAuthor) {
   return onEntry(db, workspaceId, id, "remove", async (tx, row) => {
     if (row.removedAt) return refuse("memory.removed");
-    return commit(tx, ownerId, row.workspaceId, scopeOf(row), row, fieldsOf(row), author, true, "remove");
+    return commit(tx, { ownerId, workspaceId: row.workspaceId, where: scopeOf(row), row, fields: fieldsOf(row), author, removed: true, op: "remove" });
   });
 }
 
@@ -286,7 +307,17 @@ export function revertMemory(db: Db | Tx, ownerId: string, workspaceId: string, 
         .select()
         .from(memoryRevisions)
         .where(and(eq(memoryRevisions.memoryId, row.id), eq(memoryRevisions.revision, 1)));
-      return commit(tx, ownerId, row.workspaceId, where, row, fieldsOf(row), first!.author, true, "revert", USER);
+      return commit(tx, {
+        ownerId,
+        workspaceId: row.workspaceId,
+        where,
+        row,
+        fields: fieldsOf(row),
+        author: first!.author,
+        removed: true,
+        op: "revert",
+        by: USER,
+      });
     }
     const [previous] = await tx
       .select()
@@ -296,7 +327,17 @@ export function revertMemory(db: Db | Tx, ownerId: string, workspaceId: string, 
       const refused = await full(tx, workspaceId, where);
       if (refused) return refused;
     }
-    return commit(tx, ownerId, row.workspaceId, where, row, fieldsOf(previous!), previous!.author, previous!.removed, "revert", USER);
+    return commit(tx, {
+      ownerId,
+      workspaceId: row.workspaceId,
+      where,
+      row,
+      fields: fieldsOf(previous!),
+      author: previous!.author,
+      removed: previous!.removed,
+      op: "revert",
+      by: USER,
+    });
   });
 }
 
@@ -314,7 +355,17 @@ export function restoreMemory(db: Db | Tx, ownerId: string, workspaceId: string,
       .orderBy(desc(memoryRevisions.revision))
       .limit(1);
     // Every entry's first revision is live, so there is one.
-    return commit(tx, ownerId, row.workspaceId, where, row, fieldsOf(last!), last!.author, false, "restore", USER);
+    return commit(tx, {
+      ownerId,
+      workspaceId: row.workspaceId,
+      where,
+      row,
+      fields: fieldsOf(last!),
+      author: last!.author,
+      removed: false,
+      op: "restore",
+      by: USER,
+    });
   });
 }
 

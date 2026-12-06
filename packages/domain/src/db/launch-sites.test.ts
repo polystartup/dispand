@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
@@ -17,7 +17,11 @@ import { called, listed, match, named, optional, owner, parse, site, stringSites
 // the tree (a call, or a function it declares, in its function), and its statement is compared with
 // its entry's by shape.
 
-const MODULES = ["engine/engine.ts", "engine/scheduler.ts", "runners/hub.ts", "cloud/runner.ts", "push/sender.ts"];
+// Every engine module, so a part split out of the engine is read as it was: all but tests and their support.
+const ENGINE = readdirSync(join(import.meta.dirname, "..", "engine"))
+  .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.startsWith("test-support"))
+  .map((f) => `engine/${f}`);
+const MODULES = [...ENGINE, "runners/hub.ts", "cloud/runner.ts", "push/sender.ts"];
 
 /** A name as the former regex's `\b` read it: an identifier (or `#private`) ending so, after a non-word character (`$keep`, `#keep`). */
 const ending = (re: RegExp) => (token: ts.Node) => (ts.isIdentifier(token) || ts.isPrivateIdentifier(token)) && re.test(token.text);
@@ -41,6 +45,7 @@ type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
  */
 const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.keep", "class _ { private keep(work: Promise<void>): void {} }", 1, "no database work"],
+  ["engine/engine.ts", "Engine.constructor", "const keep = (work: Promise<void>) => this.keep(work);", 1, "inherits"],
   // A step's sender runs each pass in its run's scope, read under SYSTEM (`pass`), whoever asked for it; so does
   // the pass it asks for again once what it waited for settles (`later`).
   ["engine/engine.ts", "Engine.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
@@ -51,10 +56,10 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     1,
     "re-scoped",
   ],
-  ["engine/engine.ts", "Engine.startTool", "this.keep(call);", 1, "inherits"],
+  ["engine/tool-calls.ts", "ToolCalls.startTool", "this.keep(call);", 1, "inherits"],
   // A resume an event (or a message sent from one) asks for, enqueued in its session's write turn as its caller
   // returns: of that caller's run. It never rejects (`resume` logs its failure).
-  ["engine/engine.ts", "Engine.chatInput", "this.keep(this.resume(chat));", 1, "inherits"],
+  ["engine/chats.ts", "Chats.chatInput", "this.keep(this.host.resume(chat));", 1, "inherits"],
   ["engine/engine.ts", "Engine.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
   ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resume(result.step, true));', 1, "inherits"],
   ["engine/engine.ts", "Engine.dispatch", "this.keep(failed);", 1, "inherits"],
@@ -105,6 +110,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.publish", "this.keep(woken);", 1, "re-scoped"],
   // `run` is `detached`: each tick then sets SYSTEM and splits its passes by workspace.
   ["engine/scheduler.ts", "Scheduler.start", "this.timer = setInterval(run, SCHEDULER_TICK_MS);", 1, "detached"],
+  ["engine/cli-harness.ts", "CliHarnessAdapter.interrupt", 'const timer = setTimeout(() => finish("failed"), 10_000);', 1, "no database work"],
   ["runners/hub.ts", "RunnerHub.handleUpgrade", 'socket.on("error", () => socket.destroy());', 1, "no database work"],
   [
     "runners/hub.ts",
