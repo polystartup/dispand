@@ -691,10 +691,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `SessionResumes` (`session-resumes.ts`) resumes a step's session once a session it replaces has
   ended (`retired`) or once it was lost (`resume`), decided in the session's write turn on its step
   read again there (`resumeHere`), with what the session missed in its start's prompt (`toCarry`)
-  and its Audit row (`auditResume`); it holds the step sender and the session starts, which send its
-  start. A part calls back into the engine only through the functions its constructor hands it (`publish`,
+  and its Audit row (`auditResume`); it also decides each session still open on a runner that is
+  back (`reconcile`), and opens a session whose start its runner never got again on its moved
+  harness's runner (`followMoved`). It holds the engine's harness adapter, the step sender and the
+  session starts, which send its start. A part calls back into the engine only through the functions its constructor hands it (`publish`,
   `settled`, `stopIn`, `wake`, `advance`, `goOn`, `createJob`, `announceCheckpoints`,
-  `questionChanged`, `narrowSessions`, `ask`, `stopSession`, `holdNow`, `turn`, `complete`,
+  `questionChanged`, `narrowSessions`, `ask`, `stopSession`, `sendHold`, `holdNow`, `turn`, `complete`,
   `fail`, `failNow`, `finishRun`, `endSessions`, `syncWaiting`, `runTx`, `workerSpent`, and another part's
   `hold`, `resume`, `settleRoot`, `toSession`, `expire`, `personalAnswer`, `personalUse`, `pausePersonal` or
   `auditPersonal`), which look the method up when called, so a test's spy on it still sees the call. The

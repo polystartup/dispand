@@ -19,3 +19,12 @@ export function holdsSlot(step: Pick<StepRow, "working" | "harnessId">): boolean
 export function turnUnderWay(step: StepRow): boolean {
   return step.status === "running" && !!step.sessionId && holdsSlot(step) && !step.pendingAction;
 }
+
+/** Whether a limit holds the step (`spending/holds.ts`): a budget, or its limit per Job. */
+export const heldAtLimit = (step: StepRow) => step.pendingAction?.paused === "budget" || step.pendingAction?.paused === "jobLimit";
+
+/**
+ * A CLI session held at a limit, whose step resumes its transcript once it has ended (`holdCli`): a
+ * replacement session has an id of its own, so only a held one waits for itself.
+ */
+export const endingHeld = (step: StepRow) => !!step.sessionId && step.resumeAfterSession?.sessionId === step.sessionId && !step.resumeAfterSession.ended;

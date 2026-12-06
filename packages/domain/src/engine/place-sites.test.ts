@@ -61,7 +61,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.handOver": ["gated", "handOver, before what it takes (`pending_action`), its resume and the cloud runner's resumeQueued"],
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
-  "engine.ts#Engine.reconcile": ["gated", "reconcile, for each step it lists"],
+  "session-resumes.ts#SessionResumes.reconcile": ["gated", "reconcile, for each step it lists"],
   "engine.ts#Engine.deliver": [
     "holder",
     "public code never calls it; a process sharing the database calls it for steps whose place it holds: only its own calls run its head (holderWork)",
@@ -130,7 +130,7 @@ const ASKED: Record<string, string[]> = {
   // Once per kind per pass, before the rows.
   answer: ["delivery.ts#Delivery.inputs"],
   message: ["delivery.ts#Delivery.inputs"],
-  reconcile: ["engine.ts#Engine.followMoved", "engine.ts#Engine.reconcile"],
+  reconcile: ["session-resumes.ts#SessionResumes.followMoved", "session-resumes.ts#SessionResumes.reconcile"],
   tool: ["tool-calls.ts#ToolCalls.startTool"],
   failTool: ["tool-calls.ts#ToolCalls.failInterruptedTools"],
 };
