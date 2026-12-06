@@ -177,7 +177,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   // The run's person, read when a message (decision: assistant and tool messages keep it), a root or an audit row needs it; steps keep no copy.
-  ["engine/engine.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
+  ["engine/step-rows.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
   // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
   ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   ["engine/step-lifecycle.ts", "reopen", 'const failedFor = run.status === "failed" ? run.ownerId : null;', 1, "identity"],
@@ -227,15 +227,15 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "copy",
   ],
   [
-    "engine/engine.ts",
-    "Engine.chatInput",
+    "engine/chats.ts",
+    "Chats.chatInput",
     'await tx.update(runs).set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) }).where(eq(runs.id, runId));',
     1,
     "copy",
   ],
   [
-    "engine/engine.ts",
-    "Engine.takeChatSlot",
+    "engine/chats.ts",
+    "Chats.takeChatSlot",
     'if (job) await recordAudit(tx, { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job", runId: current.runId }, agentId: job.agentId, jobId: current.runId, resource: { type: "job", id: current.runId }, action: "job.queued", details: { harnessId: current.harnessId, harnessName: job.harnessName } });',
     1,
     "identity",
