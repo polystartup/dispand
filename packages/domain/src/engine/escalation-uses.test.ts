@@ -32,7 +32,11 @@ const SRC = join(import.meta.dirname, "..");
 
 /** The uses: each file, what it does with an escalation. Each calls `checkEscalation` before going on. */
 const USES: Record<string, string[]> = {
-  "questions/procedures.ts": ["listing", "counting (the bell and its stream)"],
+  "questions/procedures.ts": [
+    "listing (a closed one too, re-checked as its history is read)",
+    "counting (the bell and its stream)",
+    "answering (re-checked before its payload is read)",
+  ],
   "push/sender.ts": ["notifying, and each retry"],
 };
 
@@ -319,6 +323,67 @@ describe("escalation uses", () => {
     await sender.flush();
     expect(sent).toHaveLength(1);
     expect(await s.row(later)).toMatchObject({ status: "answered" });
+  });
+
+  test("a closed escalation stays with no addressee who may no longer be asked: they don't list it among their answered items", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    const id = await s.escalation(s.context.ownerId, { hop: 2, reason: "noFit", tried: [s.context.ownerId] });
+    await s.setAgent({ escalateMode: "disabled" });
+    expect((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => q.id)).not.toContain(id);
+    expect(await s.row(id)).toMatchObject({ status: "answered", addresseeId: null });
+  });
+
+  test("a closed escalation is listed only while its addressee may still be asked: one who lost their hop since it closed doesn't", async () => {
+    const s = await setup();
+    await s.setAgent({ ownerId: s.context.ownerId });
+    const id = await s.escalation(s.context.ownerId, { hop: 2, reason: "noFit", tried: [s.context.ownerId] });
+    await s.context.db
+      .update(questions)
+      .set({
+        status: "answered",
+        answer: { kind: "choice", answers: { "Which region?": "EU" } },
+        answeredAt: new Date(),
+        answeredBy: { type: "user", userId: s.context.ownerId },
+      })
+      .where(eq(questions.id, id));
+    const listed = async () => (await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => q.id);
+    expect(await listed()).toContain(id);
+    await s.setAgent({ escalateMode: "disabled" });
+    expect(await listed()).not.toContain(id);
+  });
+
+  test("answering a closed escalation is refused before its payload is read", async () => {
+    const s = await setup();
+    const id = await s.escalation(s.context.ownerId, { hop: 3, reason: "orgOwner", tried: [s.context.ownerId] });
+    await s.context.db
+      .update(questions)
+      .set({
+        status: "answered",
+        answer: { kind: "choice", answers: { "Which region?": "EU" } },
+        answeredAt: new Date(),
+        answeredBy: { type: "user", userId: s.context.ownerId },
+      })
+      .where(eq(questions.id, id));
+    // An answer the payload would refuse: refused as closed instead, so nothing of the payload is said.
+    const odd = { kind: "choice" as const, answers: { "Something else?": "Mars" } };
+    await expect(call(router.questions.answer, { questionId: id, answer: odd }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+    // Once its addressee no longer holds the hop, it isn't theirs at all, closed or not.
+    await s.setAgent({ escalateMode: "disabled" });
+    await expect(call(router.questions.answer, { questionId: id, answer: odd }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("a closed escalation stays with an addressee who may still be asked: their last hop lapsed, and they list it", async () => {
+    const s = await setup();
+    // Hop 3 is the organization's owner, who still is; asked already, so no hop is left once it lapses.
+    const id = await s.escalation(s.context.ownerId, { hop: 3, reason: "orgOwner", tried: [s.context.ownerId] });
+    await s.context.db
+      .update(questions)
+      .set({ answerBy: new Date(Date.now() - 1000) })
+      .where(eq(questions.id, id));
+    await s.context.engine.sweepEscalations(new Date());
+    expect(await s.row(id)).toMatchObject({ status: "answered", addresseeId: s.context.ownerId });
+    expect((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => q.id)).toContain(id);
   });
 
   test("a hop with nobody left settles the question answered by nobody's text", async () => {
