@@ -199,6 +199,17 @@ export class Sessions {
   private stopMessage = "";
   /** Each grant's relay and session, until that session has ended. */
   private readonly grants = new Map<string, { relay: GrantRelay; sessionId: string; runKey: string; worker?: Worker; retire: () => void }>();
+  /** Bumped by each lost connection to Dispand (`disconnected`): tool grants that came before it may be outdated. */
+  private disconnects = 0;
+  /**
+   * When each session's tool grants last came, as the `disconnects` count when its message arrived:
+   * its start, then each `session.permissions`. Keyed by that attempt's own start (while it
+   * prepares) and its own live session, so no other attempt of the same id moves it, and an older
+   * message handled late never moves it back. Behind the
+   * count, its tool calls are refused (`ToolPolicyOptions.current`) until the reconnect's catch-up
+   * sends its grants again.
+   */
+  private readonly grantsAt = new WeakMap<object, { at: number }>();
   /** Grants that ended here, so a start that carries one again (or still prepares) never runs on it. */
   private readonly endedGrants = new Set<string>();
   /** Sessions between turns (after `turn-end`): a grant that ends there retires the worker, which is no failure. */
@@ -258,6 +269,14 @@ export class Sessions {
       session.stop(GRANT_ENDED);
     }
     void held.worker?.remove().catch(() => undefined);
+  }
+
+  /**
+   * The connection to Dispand is lost: what each session starting or live may call was granted
+   * before, and may have been taken away since. Its tool calls wait for its grants again.
+   */
+  disconnected(): void {
+    this.disconnects += 1;
   }
 
   /** The live sessions. */
@@ -321,6 +340,7 @@ export class Sessions {
    * sessions don't wait for it. Settles once this one is handled. Its number, if any, was taken (`receive`).
    */
   handle(msg: Unnumbered<SessionMessage>): Promise<void> {
+    const at = this.disconnects;
     if (msg.type === "session.permissions") {
       const preparing = this.starting.get(msg.sessionId);
       if (preparing) {
@@ -333,15 +353,18 @@ export class Sessions {
           ref.unasked = (ref.unasked ?? []).filter((action) => current.unasked.includes(action) && !denied.includes(action));
           return true;
         });
+        const seen = this.grantsAt.get(preparing);
+        if (seen) seen.at = Math.max(seen.at, at);
         return Promise.resolve();
       }
     }
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
-    if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id)) return this.dispatch(msg);
+    if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
+      return this.dispatch(msg, at);
     const before = this.queues.get(id);
     // Nothing before it: handled now, as the message arrives.
-    const done = before ? before.then(() => this.dispatch(msg)) : this.dispatch(msg);
+    const done = before ? before.then(() => this.dispatch(msg, at)) : this.dispatch(msg, at);
     const settled = done.catch(() => undefined);
     this.queues.set(id, settled);
     void settled.then(() => {
@@ -367,9 +390,10 @@ export class Sessions {
     return session.commands();
   }
 
-  private async dispatch(msg: Unnumbered<SessionMessage>): Promise<void> {
+  /** `at`: the `disconnects` count when `msg` arrived. */
+  private async dispatch(msg: Unnumbered<SessionMessage>, at: number): Promise<void> {
     if (msg.type === "session.start") {
-      const attempt = { live: false };
+      const attempt = { live: false, grants: { at } };
       const started = this.start(msg.start, attempt);
       this.inFlight.add(started);
       return started.finally(() => {
@@ -403,6 +427,8 @@ export class Sessions {
     if (msg.type === "session.permissions") {
       session.narrowPermissions?.(msg.servers);
       this.bridges.get(msg.sessionId)?.(msg.servers);
+      const seen = this.grantsAt.get(session);
+      if (seen) seen.at = Math.max(seen.at, at);
     } else if (msg.type === "session.send") {
       // Its files are in place before the text that names them reaches the CLI (this session's messages wait meanwhile).
       const cwd = this.folders.get(msg.sessionId);
@@ -422,8 +448,12 @@ export class Sessions {
     } else await session.interrupt();
   }
 
-  /** `attempt.live`: set once the session is live, which then holds what it took until it ends. */
-  private async start(start: SessionStart, attempt: { live: boolean }) {
+  /**
+   * `attempt.live`: set once the session is live, which then holds what it took until it ends.
+   * `attempt.grants`: when its tool grants last came (`grantsAt`).
+   */
+  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number } }) {
+    this.grantsAt.set(start, attempt.grants);
     let recorded = false;
     /** How the launched session ended, for its log line: its last result or error, never their words. */
     let outcome = "exited";
@@ -679,6 +709,7 @@ export class Sessions {
       }
       // Where each plugin server starts: paths in its arguments are read from there by the guards.
       const serverDirs = Object.fromEntries([...launches].map(([name, launch]) => [name, launch.cwd]));
+      const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
       // Ended, or past its first deadline, while it prepared: it never launches.
@@ -713,6 +744,7 @@ export class Sessions {
                   }
                 : {}),
               serverDirs,
+              permissionsCurrent,
               skillAliases: aliases,
               ...(codexMcp ? { mcp: codexMcp } : {}),
               ...jobServer,
@@ -732,6 +764,7 @@ export class Sessions {
               allowBypass: this.config.allowBypass,
               pluginRoots,
               serverDirs,
+              permissionsCurrent,
               mcpServers: claudeMcp,
               ...(sessionTools ? { sessionTools } : {}),
               usage: this.usage,
@@ -742,6 +775,7 @@ export class Sessions {
       const steer = session.steer?.bind(session);
       if (steer) session.steer = (turnId, text) => steer(turnId, resolve(text));
       this.live.set(start.sessionId, session);
+      this.grantsAt.set(session, attempt.grants);
       attempt.live = true;
       // Its tools narrow with the session: servers by URL stay, the others only while still granted.
       if (sessionTools) {

@@ -4,6 +4,8 @@ import { deniedTools, narrowUnasked, runnerArgumentsAllowed, unaskedTools } from
 import { fitsWhole } from "./sanitize.ts";
 
 export const TOOL_DISABLED = "This tool action is disabled for this session.";
+/** A call made while the session's grants may be outdated: from a lost connection to Dispand until the reconnect narrowed them. */
+export const TOOL_UNCONFIRMED = "Dispand can't confirm this tool action is still allowed while the runner reconnects to it: try again shortly.";
 
 type Permission = Extract<QuestionPayload, { kind: "permission" }>;
 
@@ -23,6 +25,13 @@ export type ToolPolicyOptions = {
   forbidden: string[];
   /** Where each plugin server starts: relative paths in its arguments are read from there. */
   serverDirs?: Record<string, string>;
+  /**
+   * Whether the session's grants are current, read at each call: false from a lost connection to
+   * Dispand until the reconnect's catch-up narrows them (`Sessions.disconnected`). Meanwhile a call to
+   * one of the agent's servers, which those grants decide, is refused; Dispand's own tools (its Job
+   * server, decided by Dispand at the call, and its in-process ones) and other servers' don't use them.
+   */
+  current?: () => boolean;
 };
 
 /**
@@ -55,6 +64,7 @@ export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: Too
   function check(call: ToolCall): "allow" | "ask" | { deny: string } {
     if (denied.blocks(call.name)) return { deny: TOOL_DISABLED };
     const server = agentServer(call);
+    if (server !== undefined && options.current?.() === false) return { deny: TOOL_UNCONFIRMED };
     if (server !== undefined && server !== JOB_TOOLS_SERVER && !runnerArgumentsAllowed(call.input, options.forbidden, options.serverDirs?.[server]))
       return { deny: PROTECTED_DENIAL };
     if ((options.jobServer !== undefined && serverOf(call) === options.jobServer) || preApproved(call)) return "allow";
@@ -77,8 +87,9 @@ export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: Too
       // The owner approves exactly what they see: an input that can't be shown whole isn't asked about.
       if (!fitsWhole({ type: "question", questionId: "", payload })) return { allow: false, message: TOOL_TEXTS.tooLargeToAsk };
       const answer = await ask(payload, signal);
-      // Disabled while the owner was answering.
+      // Disabled, or its grants left uncertain by a lost connection, while the owner was answering.
       if (denied.blocks(call.name)) return { allow: false, message: TOOL_DISABLED };
+      if (agentServer(call) !== undefined && options.current?.() === false) return { allow: false, message: TOOL_UNCONFIRMED };
       const permission = answer?.kind === "permission" ? answer : null;
       if (permission?.remember && agentTool) {
         if (permission.decision === "deny") denied.names.add(call.name);
