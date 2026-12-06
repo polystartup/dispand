@@ -143,7 +143,7 @@ import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.t
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
 import { ACTIVE_STEP, endStep, followHarness, followUnseen, movedRunner, OPEN_STEP, startUnseen, transcriptGone } from "./step-lifecycle.ts";
-import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
+import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
 import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
@@ -348,7 +348,7 @@ export class Engine {
   private readonly personal: PersonalGrants;
   /** A run's Tool step calls under way. */
   private readonly tools: ToolCalls;
-  /** A run's chat: the owner's messages, sent or queued while it is busy, and its queue's dispatch. */
+  /** A run's chat: the owner's messages, sent or queued while it is busy, its queue's dispatch, and its turns. */
   private readonly chats: Chats;
   /**
    * By step, the whole text of its message streaming here, with the latest part this engine added:
@@ -403,14 +403,19 @@ export class Engine {
       },
     );
     this.chats = new Chats(
-      { db, secrets, keep },
+      { db, adapter, secrets, keep },
       {
         publish: (out) => this.publish(out),
         ask: (stepId) => this.ask(stepId),
         resume: (step) => this.resume(step),
         stopSession: (sessionId, source) => this.stopSession(sessionId, source),
         advance: (runId) => this.advance(runId),
-        hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
+        hold: (tx, stepId, action, out, options) => this.budgets.hold(tx, stepId, action, out, options),
+        complete: (tx, step, outputs, out) => this.complete(tx, step, outputs, out),
+        finishRun: (tx, runId, status, error, out) => this.finishRun(tx, runId, status, error, out),
+        endSessions: (sessions) => this.endSessions(sessions),
+        expire: (tx, where, out, stop) => this.expire(tx, where, out, stop),
+        syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
       },
     );
   }
@@ -722,147 +727,14 @@ export class Engine {
     for (const step of sessions) if (step.start?.interactive) await this.chats.drainQueue(step.id);
   }
 
-  /** Complete a quiet chat and retire its harness while the transcript is still resumable. */
-  async settleIdleChats(): Promise<void> {
-    const due = and(eq(stepRuns.status, "running"), lte(stepRuns.idleSince, new Date(Date.now() - 30 * 60_000)));
-    const candidates = await inScope(SYSTEM, () => this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(due));
-    for (const { id, runId } of candidates)
-      await inRunScope(this.db, runId, async () => {
-        const out: Out[] = [];
-        const eligible = and(eq(stepRuns.id, id), due, idleChat);
-        const [candidate] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(eligible);
-        if (!candidate) return;
-        const settled = await this.db.transaction(async (tx) => {
-          // The organization gate doesn't hold it: settling an idle chat ends work, it starts none.
-          if (!(await rootGoingLocked(tx, runId, null))) return;
-          const run = await lockRun(tx, runId, { skipLocked: true });
-          if (run?.status !== "running") return;
-          // A concurrent input or harness event wins. Read the blockers again under the step lock.
-          const [locked] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, id)).for("update", { skipLocked: true });
-          if (!locked) return;
-          const [step] = await tx.select().from(stepRuns).where(eligible);
-          if (!step) return;
-          const [reply] = await tx
-            .select({ text: messageText })
-            .from(messages)
-            .where(and(eq(messages.stepRunId, id), eq(messages.role, "assistant")))
-            .orderBy(desc(messages.position))
-            .limit(1);
-          await this.complete(tx, step, { result: reply?.text ?? "" }, out);
-          await this.finishRun(tx, runId, "succeeded", null, out);
-          return { step, run };
-        });
-        if (settled) {
-          inJobTrace(settled.run, () => markSpan(traces, "engine.chat.idle-completed", { "dispand.run.id": runId, "dispand.step.id": id }));
-          this.publish(out);
-          this.endSessions([settled.step]);
-        }
-      });
+  /** Completes a quiet chat and retires its harness while the transcript is still resumable (`Chats.settleIdleChats`). */
+  settleIdleChats(): Promise<void> {
+    return this.chats.settleIdleChats();
   }
 
-  /** Stops the reported turn, without ending its Job or treating a pending question as approved. */
-  async interruptChat(runId: string, turnId: string): Promise<{ outcome: InterruptOutcome }> {
-    return traces.startActiveSpan(
-      "engine.interrupt",
-      { attributes: { "dispand.run.id": runId, "dispand.turn.id": turnId } },
-      async (span): Promise<{ outcome: InterruptOutcome }> => {
-        try {
-          const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
-          if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
-          const [step] = await this.db
-            .select()
-            .from(stepRuns)
-            .where(
-              and(
-                eq(stepRuns.runId, runId),
-                eq(stepRuns.turnId, turnId),
-                eq(stepRuns.turnStatus, "running"),
-                eq(stepRuns.interruptible, true),
-                inArray(stepRuns.status, ACTIVE_STEP),
-              ),
-            );
-          if (!ACTIVE_RUN.includes(run.status) || !step?.start?.interactive || !step.sessionId) return { outcome: "stale" };
-          const [lastInput] = await this.db
-            .select({ position: messages.position })
-            .from(messages)
-            .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user")))
-            .orderBy(desc(messages.position))
-            .limit(1);
-          const [target] = await this.db
-            .update(stepRuns)
-            .set({ interruptAfterPosition: lastInput?.position ?? -1 })
-            .where(
-              and(
-                eq(stepRuns.id, step.id),
-                eq(stepRuns.sessionId, step.sessionId),
-                eq(stepRuns.turnId, turnId),
-                eq(stepRuns.interruptible, true),
-                eq(stepRuns.turnStatus, "running"),
-                inArray(stepRuns.status, ACTIVE_STEP),
-              ),
-            )
-            .returning();
-          if (!target) return { outcome: "stale" };
-          let outcome: InterruptOutcome;
-          try {
-            outcome = (await this.adapter.interrupt?.(step.sessionId, turnId)) ?? "failed";
-          } catch {
-            outcome = "failed";
-          }
-          span.setAttribute("dispand.result", outcome);
-          const out: Out[] = [];
-          await this.db.transaction(async (tx) => {
-            await lockRun(tx, runId);
-            if (run.source === "agent")
-              await recordAudit(tx, {
-                workspaceId: run.workspaceId,
-                ownerId: run.ownerId,
-                actor: run.ownerId ? { type: "user", userId: run.ownerId } : { type: "job", runId },
-                agentId: run.agentId,
-                jobId: runId,
-                action: "job.turnInterrupt",
-                resource: { type: "job", id: runId },
-                details: { status: outcome },
-              });
-            if (outcome !== "requested") return;
-            await this.withdrawTurn(tx, step, turnId, out);
-          });
-          this.publish(out);
-          await this.chats.drainQueue(step.id);
-          return { outcome };
-        } finally {
-          span.end();
-        }
-      },
-    );
-  }
-
-  private async withdrawTurn(tx: Tx, step: StepRow, turnId: string, out: Out[]) {
-    const [current] = await tx
-      .update(stepRuns)
-      .set({ interruptible: false })
-      .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, step.sessionId!), eq(stepRuns.turnId, turnId), inArray(stepRuns.status, ACTIVE_STEP)))
-      .returning();
-    if (!current) return;
-    out.push({ type: "step", step: stepView(current) });
-    await this.expire(tx, eq(questions.stepRunId, step.id), out, "stopped");
-    await this.syncWaiting(tx, step.id, step.runId, out);
-    if (current.turnStatus === "idle" && (await this.interruptedInputFinished(tx, current))) {
-      // Consume the cleanup boundary before a continuation can claim another slot or queue position.
-      await tx.update(stepRuns).set({ interruptAfterPosition: null }).where(eq(stepRuns.id, current.id));
-      await release(tx, current, out, this.refused);
-    }
-  }
-
-  private async interruptedInputFinished(tx: Tx, step: StepRow): Promise<boolean> {
-    if (step.interruptAfterPosition === null) return false;
-    if (step.harness?.kind === "codex") return true;
-    const [newer] = await tx
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), sql`${messages.position} > ${step.interruptAfterPosition}`))
-      .limit(1);
-    return !newer;
+  /** Stops the reported turn, without ending its Job or treating a pending question as approved (`Chats.interruptChat`). */
+  interruptChat(runId: string, turnId: string): Promise<{ outcome: InterruptOutcome }> {
+    return this.chats.interruptChat(runId, turnId);
   }
 
   /** Fails every open step of the run, and the run, in `tx`; returns the steps, whose sessions end once it commits (`endSessions`). */
@@ -961,43 +833,17 @@ export class Engine {
     for (const step of rows) this.keep(this.resume(step));
   }
 
+  /** A cloud session's next turn takes its place once an approval releases its slot (`Chats.claimCloudTurn`). */
+  claimCloudTurn(sessionId: string): Promise<boolean> {
+    return this.chats.claimCloudTurn(sessionId);
+  }
+
   /**
    * A step handed a slot does what it waited to do (`pending_action`): its start goes as its run
    * advances; its waiting answers and messages go, or its lost session resumes. Cleared as it goes:
    * the rows it sends stay undelivered until they reach the session, and every reconcile of a
    * step holding a slot sends those again.
    */
-  /** Cloud input may already be delivered when an approval releases its slot. Its next turn still waits its place. */
-  async claimCloudTurn(sessionId: string): Promise<boolean> {
-    const [step] = await this.db
-      .select()
-      .from(stepRuns)
-      .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
-    if (!step?.harnessId) return false;
-    const out: Out[] = [];
-    const working = await this.db.transaction(async (tx) => {
-      const rootGoes = await rootGoingLocked(tx, step.runId, this.refused);
-      const [current] = await tx
-        .select()
-        .from(stepRuns)
-        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
-        .for("update");
-      if (!current || !ACTIVE_STEP.includes(current.status)) return false;
-      // Decided under the step's lock, and the hold marks what was decided.
-      const budget = await budgetHolds(tx, step.id);
-      if (!rootGoes || budget) {
-        // Held at a budget, its turn hasn't begun: the slot a message took goes back with it.
-        if (budget) await release(tx, current, out, this.refused);
-        await this.budgets.hold(tx, step.id, { kind: "deliver" }, out, { decided: budget });
-        return false;
-      }
-      const got = await this.chats.takeChatSlot(tx, current, out);
-      return got === "working";
-    });
-    this.publish(out);
-    return working;
-  }
-
   private async handOver(stepId: string) {
     const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, stepId));
     if (!step?.working || !step.pendingAction) return;
@@ -3292,7 +3138,7 @@ export class Engine {
         return null;
       }
       case "interrupt-result":
-        if (event.outcome === "requested" && event.turnId === step.turnId) await this.withdrawTurn(tx, step, event.turnId, out);
+        if (event.outcome === "requested" && event.turnId === step.turnId) await this.chats.withdrawTurn(tx, step, event.turnId, out);
         return null;
       case "cli-session":
         await tx.update(stepRuns).set({ cliSessionId: event.cliSessionId }).where(eq(stepRuns.id, step.id));
@@ -3448,7 +3294,7 @@ export class Engine {
     // A Codex chat gives its slot back between inputs. So does a personal worker after its one turn, as its grant
     // ends: what is owed waits for the next worker (`personalTakes`), which `wake` starts.
     if (step.start?.interactive && (step.harness?.kind === "codex" || step.placement?.kind === "personal")) {
-      if (step.turnId && step.interruptAfterPosition !== null) await this.withdrawTurn(tx, step, step.turnId, out);
+      if (step.turnId && step.interruptAfterPosition !== null) await this.chats.withdrawTurn(tx, step, step.turnId, out);
       else await release(tx, step, out, this.refused);
       await tx.update(stepRuns).set({ codexInputId: null, turnId: null }).where(eq(stepRuns.id, step.id));
       return "wake";
@@ -3456,7 +3302,7 @@ export class Engine {
     // The durable boundary also covers a crash after the harness stopped but before its acknowledgment.
     // A chat that holds no slot (its turn waited on a question) may still owe it a steer: `wake` takes one to send it.
     if (step.turnId && step.interruptAfterPosition !== null) {
-      await this.withdrawTurn(tx, step, step.turnId, out);
+      await this.chats.withdrawTurn(tx, step, step.turnId, out);
       return !step.working && (await undeliveredMessages(tx, step.id)).length ? "wake" : null;
     }
     // A chat between turns waits for the owner's next message: it holds no slot meanwhile. A

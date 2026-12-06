@@ -49,7 +49,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "forwarded",
     "narrowing goes out through the hub's send (the CLI adapter), which a process sharing the database wraps to reach the runner's holder, or through the cloud runner's entries",
   ],
-  "engine.ts#Engine.interruptChat": ["forwarded", "an interrupt's waiter lives with the holder: the entry runs there"],
+  "chats.ts#Chats.interruptChat": ["forwarded", "an interrupt's waiter lives with the holder: the entry runs there"],
   "engine.ts#Engine.stopSession": [
     "forwarded",
     "a stop goes out through the hub's send (the CLI adapter), wrapped as narrowing is, or through the cloud runner's entries",

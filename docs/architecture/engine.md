@@ -666,10 +666,13 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   restart left running (`failInterruptedTools`). `Chats` (`chats.ts`) sends the owner's message to
   the run's chat (`chatInput`), or queues it while the chat is busy, sends the queue's oldest once
   the chat is idle (`drainQueue`), steers a queued one into the turn under way, edits or takes one
-  back, and takes the slot a chat's next turn needs (`takeChatSlot`). A part calls back into the
-  engine only through the functions its constructor hands it (`publish`, `stopIn`, `wake`,
-  `advance`, `questionChanged`, `ask`, `resume`, `stopSession`, `complete`, `fail`, `failNow`,
-  `runTx`, and another part's `hold`), which look the method
+  back, and takes the slot a chat's next turn needs (`takeChatSlot`, and `claimCloudTurn` for a
+  cloud session's); it also interrupts a chat's turn through the engine's harness adapter
+  (`interruptChat`), withdraws the turn interrupted (`withdrawTurn`), and completes a chat quiet
+  long enough (`settleIdleChats`). A part calls back into the engine only through the functions
+  its constructor hands it (`publish`, `stopIn`, `wake`, `advance`, `questionChanged`, `ask`,
+  `resume`, `stopSession`, `complete`, `fail`, `failNow`, `finishRun`, `endSessions`, `expire`,
+  `syncWaiting`, `runTx`, and another part's `hold`), which look the method
   up when called, so a test's spy on it still sees the call. A part that sends work on a step's
   place holds the engine's gate and asks it with its own `admits` (`admitted`, `places.ts`), and
   one that starts work it doesn't await hands it to the engine's `keep`, so `stop()` waits for it. The engine's public methods
