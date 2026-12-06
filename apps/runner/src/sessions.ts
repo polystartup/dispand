@@ -298,12 +298,13 @@ export class Sessions {
   /** For a runner that is stopping: no session starts, every live CLI is aborted silently; settles once they have exited. */
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    // Starts still preparing finish first: they see the shutdown, clean up, and launch nothing; a file fetch ends at once.
     this.closing.abort();
-    await Promise.allSettled([...this.inFlight]);
+    // The live CLIs first: a start still preparing reads the shutdown right before it would go live, so it never adds
+    // one after this, and whatever it waits on (a file, a plugin, a worker) never holds them past the shutdown's window.
     const all = [...this.live.values()];
     for (const session of all) session.abort();
-    await Promise.allSettled(all.map((s) => s.done));
+    // Then the starts still preparing: they see the shutdown, clean up, and launch nothing; a file fetch ends at once.
+    await Promise.allSettled([...this.inFlight, ...all.map((s) => s.done)]);
     // Then what ended sessions leave to remove (their memory files, their skills).
     await Promise.allSettled([...this.ending]);
   }
