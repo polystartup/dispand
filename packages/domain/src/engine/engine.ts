@@ -69,7 +69,7 @@ import { loopOf, nodesOf, type WorkflowDef, type WorkflowNode } from "../workflo
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { CLOUD_SOURCE, type Harness, type HarnessAdapter, type InterruptOutcome, isCloud, type Renumber, type StartParams } from "./harness.ts";
 import type { HeldSession } from "../runners/hub.ts";
-import type { PlaceGate, PlaceWork } from "./places.ts";
+import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling } from "./tooling.ts";
 import { runnerGrantCurrent } from "../platform/exposed.ts";
@@ -82,7 +82,7 @@ import type { SecretBox } from "../secrets.ts";
 import { consultOutputs, jobDef, jobSystemPrompt } from "./job-def.ts";
 import { closeStemJob, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { agentName, consultEnd, consultProblem, deliveryProblem, failed, lockConsults } from "./consults.ts";
-import { nextActions, outputsFor, toolValues, valuesFor } from "./next-actions.ts";
+import { nextActions, outputsFor, valuesFor } from "./next-actions.ts";
 import { consultRights, type ConsultEntry } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
@@ -90,6 +90,7 @@ import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import { PersonalGrants } from "./personal-grants.ts";
+import { ToolCalls } from "./tool-calls.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction, recordInteractions } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
@@ -116,7 +117,7 @@ import {
 } from "./views.ts";
 import { answerText, earlierConversation, resumePrompt } from "./answers.ts";
 import { othersValues, renderPrompt } from "./prompt-data.ts";
-import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand, TOOL_RESTARTED } from "./errors.ts";
+import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
 import { runIssues, startProblem } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
@@ -352,8 +353,6 @@ export class Engine {
    * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged.
    */
   readonly questionChanges = new EventPublisher<Record<string | typeof ANY_WORKSPACE, true>>({ maxBufferedEvents: 1 });
-  /** Tool calls under way (`tool:`): never two at once. */
-  private readonly inFlight = new Set<string>();
   /** Per step, its sender's passes under way (`deliver`, `ask`): one at a time, and one asked for meanwhile runs after. */
   private readonly senders = new Map<string, Sender>();
   /**
@@ -368,14 +367,14 @@ export class Engine {
   private readonly background = new Set<Promise<void>>();
   /** Aborted by `stop()`: tool calls under way are cut, and their steps left for `recover` to fail. */
   private readonly stopping = new AbortController();
-  /** The Tool step calls under way, by step id: `stopRun` cuts its run's. */
-  private readonly toolCalls = new Map<string, AbortController>();
   /** A root's checkpoints: the Approvals `createJob` asks, and the answers to them. */
   private readonly checkpoints: Checkpoints;
   /** What budgets and limits per Job hold, and their release. */
   private readonly budgets: BudgetHolds;
   /** A personal action's grants: its pauses, its checks before an input or an answer, and its subscriber's consents. */
   private readonly personal: PersonalGrants;
+  /** A run's Tool step calls under way. */
+  private readonly tools: ToolCalls;
   /**
    * By step, the whole text of its message streaming here, with the latest part this engine added:
    * the message's live events carry its whole text without reading its parts back. A copy whose part
@@ -398,7 +397,7 @@ export class Engine {
     /** Where data steps publish the rows they write (`rows.stream`). */
     private readonly dataEvents?: DataEvents,
     /** Runs Tool steps (`connectorToolExecutor`); without one, they fail. */
-    private readonly toolSteps: ToolExecutor = noToolSteps,
+    toolSteps: ToolExecutor = noToolSteps,
     /** Seals each Job's token; without one, Jobs get no token (and no Job endpoint). */
     private readonly secrets?: SecretBox,
     /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
@@ -416,16 +415,26 @@ export class Engine {
       publish: (out) => this.publish(out),
       ask: (stepId) => this.ask(stepId),
     });
+    const keep = (work: Promise<void>) => this.keep(work);
+    this.tools = new ToolCalls(
+      { db, gate, toolSteps, stopping: this.stopping.signal, keep },
+      {
+        advance: (runId) => this.advance(runId),
+        complete: (tx, step, outputs, out) => this.complete(tx, step, outputs, out),
+        fail: (tx, step, error, out) => this.fail(tx, step, error, out),
+        failNow: (step, error) => this.failNow(step, error),
+        runTx: (runId, work) => this.runTx(runId, work),
+        publish: (out) => this.publish(out),
+      },
+    );
   }
 
   /**
    * Whether the gate admits `work` on the step's place, counting a refusal. Called only when there
    * is a gate (`this.gate && ...`): without one, no path awaits anything more than before.
    */
-  private async admits(work: PlaceWork, step: { id: string; sessionId: string | null }): Promise<boolean> {
-    if (await this.gate!.admits(work, { stepId: step.id, sessionId: step.sessionId })) return true;
-    counts.counter("dispand.engine.gate_refusals").add(1, { "dispand.gate.work": work });
-    return false;
+  private admits(work: PlaceWork, step: { id: string; sessionId: string | null }): Promise<boolean> {
+    return admitted(this.gate!, work, step);
   }
 
   /** Whether the install refuses an organization now, counted (`organizationRefusal`); null when it refuses none. */
@@ -891,7 +900,7 @@ export class Engine {
   private endSessions(sessions: StepRow[]) {
     for (const step of sessions) {
       // A Tool step's call under way is cut: it must not act after the stop.
-      this.toolCalls.get(step.id)?.abort();
+      this.tools.cut(step.id);
       if (ACTIVE_STEP.includes(step.status)) this.stopSessionsOf(step);
     }
   }
@@ -2463,7 +2472,7 @@ export class Engine {
     const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, stepId));
     if (!step) return false;
     if (!OPEN_STEP.includes(step.status)) {
-      this.toolCalls.get(step.id)?.abort();
+      this.tools.cut(step.id);
       // A step that succeeded ends its session itself: a stop now would cut its last turn, and its usage.
       if (step.status !== "succeeded") this.stopSessionsOf(step);
       return false;
@@ -2534,7 +2543,7 @@ export class Engine {
     // Each run's work in its own scope (`inRunScope`).
     for (const { id } of active) {
       await inRunScope(this.db, id, async () => {
-        await this.failInterruptedTools(id);
+        await this.tools.failInterruptedTools(id);
         await this.advance(id);
       });
     }
@@ -2543,7 +2552,7 @@ export class Engine {
     const ended = await this.db.selectDistinct({ id: runs.id }).from(runs).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(sessionlessEnded);
     for (const { id } of ended)
       await inRunScope(this.db, id, async () => {
-        await this.failInterruptedTools(id);
+        await this.tools.failInterruptedTools(id);
         const out: Out[] = [];
         await this.runTx(id, (tx) => this.closeEnded(tx, id, out));
         this.publish(out);
@@ -3896,7 +3905,7 @@ export class Engine {
           if (ran === "failed") return;
           changed = ran === "succeeded" || changed;
           continue;
-        } else if (action.type === "tool") await this.startTool(run, def, steps, step, out);
+        } else if (action.type === "tool") await this.tools.startTool(run, def, steps, step, out);
         else if (action.type === "fail") {
           // The run fails with the step: nothing else of it starts.
           await this.runTx(runId, (tx) => this.fail(tx, step, action.error, out));
@@ -3943,65 +3952,6 @@ export class Engine {
     if ("error" in result) return "failed";
     if (result.changed) this.dataEvents?.publish({ type: "rows", ...result.changed });
     return "succeeded";
-  }
-
-  /**
-   * Starts a ready Tool step: claimed (pending → running, so a retried or concurrent advance calls
-   * nothing), then its call goes out without being awaited, so nothing that advances the run waits
-   * on a tool. Once it settles the step completes (and the run goes on) or fails with the run. A
-   * call cut by `stop()` writes nothing: the next start's `recover` fails the step.
-   */
-  private async startTool(run: RunRow, def: WorkflowDef, steps: StepRow[], step: StepRow, out: Out[]) {
-    const node = def.steps.find((s) => s.id === step.nodeId);
-    if (node?.type !== "tool") return;
-    // Asked before the claim, so the process that calls the tool is the one the gate admitted.
-    if (this.gate && !(await this.admits("tool", step))) return;
-    const [claimed] = await this.db
-      .update(stepRuns)
-      .set({ status: "running", startedAt: new Date(), pendingAction: null })
-      .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
-      .returning();
-    if (!claimed) return;
-    out.push({ type: "step", step: stepView(claimed) });
-    const values = toolValues(def, steps, step.nodeId, step.iteration);
-    // Cut by `stop()` (the process ends) or by `stopRun` (this run only).
-    const cut = new AbortController();
-    this.toolCalls.set(claimed.id, cut);
-    const signal = AbortSignal.any([this.stopping.signal, cut.signal]);
-    const call = this.track(`tool:${claimed.id}`, async () => {
-      const result = await this.toolSteps.run(run.workspaceId, node, values, signal).catch((err: unknown) => {
-        logError("tool step failed", err, { ref: claimed.id });
-        return { ok: false as const, error: stored("engine.fail.toolFailed") };
-      });
-      if (signal.aborted) return;
-      const settled: Out[] = [];
-      await this.runTx(run.id, async (tx) => {
-        if (result.ok) await this.complete(tx, claimed, result.outputs, settled);
-        else await this.fail(tx, claimed, result.error, settled);
-      });
-      this.publish(settled);
-      if (result.ok) await this.advance(run.id);
-    })
-      .catch((err: unknown) => logError("tool step failed", err, { ref: claimed.id }))
-      .finally(() => this.toolCalls.delete(claimed.id));
-    this.keep(call);
-  }
-
-  /** The run's Tool steps left running with no call under way in this process (nor, with a gate, elsewhere): each fails (with the run). */
-  private async failInterruptedTools(runId: string) {
-    const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
-    if (!run) return;
-    const def = await defOf(run, this.db);
-    const running = await this.db
-      .select()
-      .from(stepRuns)
-      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.status, "running")));
-    for (const step of running) {
-      if (def.steps.find((s) => s.id === step.nodeId)?.type !== "tool" || this.inFlight.has(`tool:${step.id}`)) continue;
-      // Its call may still be under way in another process: the gate admits only those whose caller is gone.
-      if (this.gate && !(await this.admits("failTool", step))) continue;
-      await this.failNow(step, TOOL_RESTARTED);
-    }
   }
 
   /** A step's session, started in its own span (inside the Job's, for a Job). */
@@ -4589,17 +4539,6 @@ export class Engine {
   private keep(work: Promise<void>): void {
     this.background.add(work);
     void work.finally(() => this.background.delete(work));
-  }
-
-  /** Runs `work` unless the same delivery is already under way. */
-  private async track(key: string, work: () => Promise<void>): Promise<void> {
-    if (this.inFlight.has(key)) return;
-    this.inFlight.add(key);
-    try {
-      await work();
-    } finally {
-      this.inFlight.delete(key);
-    }
   }
 
   /** Completes the step; its questions still pending (orphaned ones included) expire. */

@@ -105,6 +105,18 @@ test("native removals default selected and use reviewed revisions before workspa
   expect(fake.runners.workspacePlugin.mock.invocationCallOrder.at(-1)!).toBeLessThan(fake.plugins.uninstall.mock.invocationCallOrder[0]!);
 });
 
+test("native removals followed by a refused uninstall read the runners' plugin inventories again, once", async () => {
+  await mount(preview, true);
+  fake.plugins.uninstall.mockRejectedValue(new Error("refused"));
+  const read = fake.runners.plugins.mock.calls.length;
+  await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
+  await waitFor(() => expect(fake.runners.plugins.mock.calls.length).toBeGreaterThan(read));
+  // Both targets removed, then one read per runner: never one between the two removals.
+  expect(fake.runners.workspacePlugin).toHaveBeenCalledTimes(4);
+  expect(fake.runners.plugins.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(fake.runners.workspacePlugin.mock.invocationCallOrder.at(-1)!);
+  expect(fake.runners.plugins.mock.calls.length).toBe(read + 1);
+});
+
 test("a partial native failure retains the workspace and retries without repeating successful removals", async () => {
   const close = await mount(preview, true);
   fake.runners.plugins.mockResolvedValue({

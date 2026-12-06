@@ -45,6 +45,7 @@ type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
  */
 const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/engine.ts", "Engine.keep", "class _ { private keep(work: Promise<void>): void {} }", 1, "no database work"],
+  ["engine/engine.ts", "Engine.constructor", "const keep = (work: Promise<void>) => this.keep(work);", 1, "inherits"],
   // A step's sender runs each pass in its run's scope, read under SYSTEM (`pass`), whoever asked for it; so does
   // the pass it asks for again once what it waited for settles (`later`).
   ["engine/engine.ts", "Engine.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
@@ -55,7 +56,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     1,
     "re-scoped",
   ],
-  ["engine/engine.ts", "Engine.startTool", "this.keep(call);", 1, "inherits"],
+  ["engine/tool-calls.ts", "ToolCalls.startTool", "this.keep(call);", 1, "inherits"],
   // A resume an event (or a message sent from one) asks for, enqueued in its session's write turn as its caller
   // returns: of that caller's run. It never rejects (`resume` logs its failure).
   ["engine/engine.ts", "Engine.chatInput", "this.keep(this.resume(chat));", 1, "inherits"],

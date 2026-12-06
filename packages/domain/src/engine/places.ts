@@ -1,5 +1,8 @@
 import type { MessageFile } from "../db/schema.ts";
+import { meter } from "../telemetry/index.ts";
 import type { InterruptOutcome } from "./harness.ts";
+
+const counts = meter("engine");
 
 /**
  * What the engine is about to do on a step's place: start or resume its session (`launch`,
@@ -42,4 +45,11 @@ export interface PlaceGate {
     steer(sessionId: string, turnId: string, requestId: string, text: string, files: MessageFile[]): Promise<boolean>;
     stop(sessionId: string): Promise<boolean>;
   };
+}
+
+/** Whether `gate` admits `work` on the step's place, counting a refusal: the engine's and its parts' `admits`. */
+export async function admitted(gate: PlaceGate, work: PlaceWork, step: { id: string; sessionId: string | null }): Promise<boolean> {
+  if (await gate.admits(work, { stepId: step.id, sessionId: step.sessionId })) return true;
+  counts.counter("dispand.engine.gate_refusals").add(1, { "dispand.gate.work": work });
+  return false;
 }
