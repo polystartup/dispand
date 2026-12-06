@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
-import { afterEach, expect, test, vi } from "vitest";
+import { attachmentPath, type HarnessEvent, type SessionStart } from "@dispand/runner-protocol";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { Connection } from "./connection.ts";
 import { Sessions } from "./sessions.ts";
 import { shutdown } from "./shutdown.ts";
@@ -136,4 +138,63 @@ test("shutdown waits for a start still preparing its folder, which then cleans u
   // Right as shutdown returns: the start has finished, cleaned up, and launched nothing.
   expect(launched).toBe(0);
   await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
+});
+
+test("shutdown ends a start's stalled file fetch, then aborts the live CLIs, within its window", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "shutdown-")));
+  made.push(base);
+  // A Dispand that never answers for a file: each fetch would wait for its whole timeout.
+  let asked = 0;
+  const server = createServer(() => void asked++);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  onTestFinished(
+    () =>
+      new Promise<void>((r) => {
+        server.closeAllConnections();
+        server.close(() => r());
+      }),
+  );
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  let launched = 0;
+  let aborted = 0;
+  // A CLI that keeps working until aborted.
+  const working = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    launched++;
+    async function* script(): AsyncGenerator<SDKMessage> {
+      await prompt[Symbol.asyncIterator]().next();
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      await new Promise((_resolve, reject) =>
+        options!.abortController!.signal.addEventListener("abort", () => {
+          aborted++;
+          reject(new Error("aborted"));
+        }),
+      );
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
+  }) as unknown as typeof query;
+  const conn = new Connection({
+    server: "http://127.0.0.1:1",
+    token: "t",
+    seqPath: join(base, "state.json"),
+    hello: () => ({ type: "hello", runnerVersion: "0", clis: {}, tools: [], sessions: [] }),
+    onMessage: () => {},
+  });
+  const sessions = new Sessions({ server: url, roots: [join(base, "root")], allowBypass: false }, (sessionId, event) => conn.emit(sessionId, event), {
+    claude: { query: working },
+    resumeMap: join(base, "sessions.json"),
+    claudeVersion: "2.1.311",
+    skills: { server: url, token: "rt_1", stateDir: join(base, "state") },
+  });
+  await sessions.handle({ type: "session.start", start: start("ses_live", "run_live") });
+  await vi.waitFor(() => expect(launched).toBe(1));
+  // Another session's resume, its file being fetched when the runner is told to stop.
+  const files = [{ attachmentId: "att_1", path: attachmentPath("att_1", "a.png") }];
+  void sessions.handle({ type: "session.start", start: { ...start("ses_files", "run_files"), files } });
+  await vi.waitFor(() => expect(asked).toBe(1));
+  const began = Date.now();
+  await shutdown(sessions, conn, 5000);
+  // Within the window, not at the window's end: the fetch was ended, the start launched nothing, the live CLI was aborted.
+  expect(Date.now() - began).toBeLessThan(4000);
+  expect(launched).toBe(1);
+  expect(aborted).toBe(1);
 });

@@ -182,6 +182,10 @@ export class Sessions {
   private readonly stopping = new Set<string>();
   /** Starts a stop came for while they prepared (`handle`): none of them launches its CLI. */
   private readonly stoppedStarts = new WeakSet<SessionStart>();
+  /** Each preparing start's own abort, for the file fetch in flight when its stop comes (`startFiles`). */
+  private readonly startAborts = new WeakMap<SessionStart, AbortController>();
+  /** Aborted as the runner shuts down: a start's file fetch in flight ends then, not at its timeout. */
+  private readonly closing = new AbortController();
   // No parameter properties: `node src/main.ts` runs this file with type stripping only.
   private readonly config: RunnerConfig;
   private readonly emit: Emit;
@@ -294,7 +298,8 @@ export class Sessions {
   /** For a runner that is stopping: no session starts, every live CLI is aborted silently; settles once they have exited. */
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    // Starts still preparing finish first: they see the shutdown, clean up, and launch nothing.
+    // Starts still preparing finish first: they see the shutdown, clean up, and launch nothing; a file fetch ends at once.
+    this.closing.abort();
     await Promise.allSettled([...this.inFlight]);
     const all = [...this.live.values()];
     for (const session of all) session.abort();
@@ -364,7 +369,10 @@ export class Sessions {
     // A start still preparing (fetching its files, say) never launches once stopped; the stop, queued behind it, then says the session ended.
     if (msg.type === "session.stop") {
       const preparing = this.starting.get(id);
-      if (preparing) this.stoppedStarts.add(preparing);
+      if (preparing) {
+        this.stoppedStarts.add(preparing);
+        this.startAborts.get(preparing)?.abort();
+      }
     }
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
     if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
@@ -404,6 +412,17 @@ export class Sessions {
   private async dropStopped(start: SessionStart, worker: Worker | undefined, cleanUp: () => Promise<void>): Promise<void> {
     if (worker) await removed(worker, `stopped start ${start.sessionId} of run ${start.cwd.runKey}`);
     await cleanUp();
+  }
+
+  /**
+   * A start's files, copied into its run folder (`copyAttachments`). Its stop or the runner's shutdown ends the
+   * copy, the fetch in flight too, rather than after each file's timeout: a shutdown waits for starts still preparing.
+   */
+  private startFiles(start: SessionStart, cwd: string): Promise<string | undefined> {
+    const own = new AbortController();
+    this.startAborts.set(start, own);
+    if (this.stoppedStarts.has(start)) own.abort();
+    return copyAttachments(cwd, start.files!, this.options.skills, () => false, AbortSignal.any([own.signal, this.closing.signal]));
   }
 
   /** `at`: the `disconnects` count when `msg` arrived. */
@@ -670,7 +689,7 @@ export class Sessions {
         this.grants.set(relay.grantId, { relay, sessionId: start.sessionId, runKey: start.cwd.runKey, retire: () => void (retired = true) });
       }
       // A resume's files, before the CLI reads the prompt naming them (a failed copy is said there); after the relay, which renews a grant meanwhile.
-      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills, () => this.stoppedStarts.has(start)) : undefined;
+      const failed = start.files?.length ? await this.startFiles(start, cwd) : undefined;
       start.prompt = failed ? `${resolve(start.prompt)}\n\n${failed}` : resolve(start.prompt);
       // Its native plugins (the image only: the bare install keeps Skillshare), each checked against the digest its start named.
       const stored =
