@@ -623,6 +623,47 @@ test("interrupting an approval queues the cloud continuation behind an occupied 
   await stepWhen(engine, runId, trigger.id, (s) => !s.working && s.turnStatus === "idle" && s.queuedAt === null);
 });
 
+test("a steer sent while a cloud turn waits on an approval goes as the next message once that turn is stopped", async () => {
+  let ask!: () => void;
+  const first = new Promise<void>((resolve) => (ask = resolve));
+  const model = fakeModel(
+    async () => {
+      await first;
+      return { toolCalls: [{ id: "blocked", name: "GitHub_create_repo", args: { name: "x" } }] };
+    },
+    say("Steered response"),
+    say("Next response"),
+  );
+  const { context, engine, agent } = await setup(chat, { client: model.client, tools: fakeTools().tools });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "Chat", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+  const { queuedId } = await engine.sendChat(runId, "Steer this");
+  expect(queuedId).toBeDefined();
+  ask();
+  await pendingQuestion(engine, runId);
+  // Waiting on its approval, the turn gave its slot back; "Send now", then Stop.
+  const waiting = await stepOf(engine, runId, trigger.id);
+  expect(waiting.working).toBe(false);
+  await engine.steerQueued(runId, queuedId!);
+  expect(await engine.interruptChat(runId, waiting.turnId!)).toEqual({ outcome: "requested" });
+  await whenRun(
+    engine,
+    runId,
+    async () => model.inputs.some((input) => input.items.some((item) => item.role === "user" && item.text === "Steer this")) || undefined,
+  );
+  await vi.waitFor(async () =>
+    expect((await context.db.select().from(chatQueue).where(eq(chatQueue.id, queuedId!)))[0]).toMatchObject({ state: "dispatched" }),
+  );
+  // The queue drained: the next message isn't held behind it.
+  await stepWhen(engine, runId, trigger.id, (s) => s.turnStatus === "idle");
+  expect((await engine.sendChat(runId, "Next")).queuedId).toBeUndefined();
+});
+
 test("submit_outputs in a chat asks confirm-outputs, then emits outputs-accepted", async () => {
   const model = fakeModel(say("What shall we build?"), use("submit_outputs", { idea: "a chat app" }), say("The plan."));
   const { engine, workflow } = await setup(chat, { client: model.client });

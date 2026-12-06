@@ -3838,7 +3838,8 @@ export class Engine {
 
   /**
    * Applies one new event inside its transaction. "advance": a step completed (the run may go
-   * on); "resume": the runner lost its session; "wake": a native chat turn released its slot;
+   * on); "resume": the runner lost its session; "wake": a native chat turn released its slot, or a chat that holds
+   * none ended a turn and may still owe input;
    * "limits": a CLI session's limits are asked once it commits (`enforceCli`); "stop": a held CLI
    * session's turn ended (`heldTurnEnded`).
    */
@@ -4039,14 +4040,17 @@ export class Engine {
           return "wake";
         }
         // The durable boundary also covers a crash after the harness stopped but before its acknowledgment.
+        // A chat that holds no slot (a turn waiting on a question gave it back) may still owe what was sent to that
+        // turn, a steer included: it takes one to send it as its next message (`wake`).
         if (step.turnId && step.interruptAfterPosition !== null) {
           await this.withdrawTurn(tx, step, step.turnId, out);
-          return null;
+          return step.working ? null : "wake";
         }
         // A chat between turns waits for the owner's next message: it holds no slot meanwhile. A
         // message sent before this was applied (the last of the transcript) started its next turn
         // on the slot it holds: that turn's end gives it back.
-        if (!step.start?.interactive || !step.working) return null;
+        if (!step.start?.interactive) return null;
+        if (!step.working) return "wake";
         const [last] = await tx.select({ role: messages.role }).from(messages).where(eq(messages.stepRunId, step.id)).orderBy(desc(messages.position)).limit(1);
         // A message held by a paused root (`hold`) started no turn: the slot goes back too.
         if (last?.role !== "user" || !(await rootGoing(tx, step.runId, this.refused, step.id))) await release(tx, step, out, this.refused);
