@@ -78,12 +78,11 @@ function Editor({ workflow }: { workflow: Workflow }) {
 
   // Autosave: 800 ms after the last change, one save at a time, through one queue per workflow
   // shared by every mount of its editor; what is pending is saved when leaving.
-  const [cache] = useState(() => (saved: Workflow) => {
-    queryClient.setQueryData(getKey, saved);
-    void queryClient.invalidateQueries({ queryKey: orpc.workflows.list.key() });
-  });
+  const [cache] = useState(() => (saved: Workflow) => queryClient.setQueryData(getKey, saved));
+  // The saver outlives this mount, and so does a mutation it started: the list is read again once each save lands.
+  const update = useMutation(orpc.workflows.update.mutationOptions());
   const [saver] = useState(() =>
-    saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>((input) => api.workflows.update(input), { state: () => {}, saved: cache })),
+    saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>((input) => update.mutateAsync(input), { state: () => {}, saved: cache })),
   );
   // This editor hears the queue's state while mounted (a save left running by a previous mount included).
   useEffect(() => saver.listen({ state: setState, saved: cache }), [saver, cache]);

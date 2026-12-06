@@ -1,10 +1,10 @@
 import { knownTimezone } from "@dispand/domain/workflows/schedule";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, orpc } from "../../lib/api.ts";
+import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { FormField } from "../settings/parts.tsx";
 import { Choice } from "./Choice.tsx";
@@ -36,16 +36,6 @@ function ZoneInput({
   );
 }
 
-/** Reads the workspace's spending and its checkpoint again once a write is done. */
-function useSaved() {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: orpc.spending.key() }),
-      queryClient.invalidateQueries({ queryKey: orpc.workspace.checkpoint.key() }),
-    ]);
-}
-
 /** A checkpoint: a whole number of Jobs, from 1 to 100,000. */
 const CHECKPOINT_MAX = 100_000;
 
@@ -53,8 +43,7 @@ const CHECKPOINT_MAX = 100_000;
 export function TimeZoneAsk() {
   const { t } = useTranslation("spending");
   const [zone, setZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const saved = useSaved();
-  const save = useMutation({ mutationFn: () => api.spending.setTimeZone({ timeZone: zone.trim() }), onSuccess: saved });
+  const save = useMutation(orpc.spending.setTimeZone.mutationOptions());
   const known = knownTimezone(zone.trim());
   return (
     <section aria-labelledby="spending-zone-ask" className="rounded-2xl bg-surface px-5 py-4 shadow-card">
@@ -66,7 +55,7 @@ export function TimeZoneAsk() {
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (known) save.mutate();
+          if (known) save.mutate({ timeZone: zone.trim() });
         }}
       >
         <FormField label={t("workspace.timeZone")} htmlFor="spending-zone-asked" error={known ? undefined : t("workspace.unknownZone")}>
@@ -185,18 +174,21 @@ function LimitsForm({
   // Lowered to what was spent this month or below: said before it is saved, as its work pauses at once (reached is spent ≥ limit).
   const lowered = newBudget !== null && newBudget * 10_000 <= spending.month.spentMicros && newBudget < (spending.budget?.cents ?? Infinity);
 
-  const saved = useSaved();
+  const writeBudget = useMutation(orpc.spending.setBudget.mutationOptions());
+  const writeJobLimit = useMutation(orpc.spending.setJobLimit.mutationOptions());
+  const writeZone = useMutation(orpc.spending.setTimeZone.mutationOptions());
+  const writeCheckpoint = useMutation(orpc.workspace.setCheckpoint.mutationOptions());
   const save = useMutation({
     // Sent together, in one tick: each call names the workspace the tab is in as it is saved
     // (`lib/api.ts` reads it per call), never one the tab switched to while an earlier call ran.
     // Each settles before the form reads them again, a refused one too.
     mutationFn: async () => {
       const results = await Promise.allSettled([
-        changed.budget && api.spending.setBudget({ scope: "workspace", cents: newBudget }),
-        changed.jobLimit && api.spending.setJobLimit({ scope: "workspace", cents: cents.jobLimit! }),
-        changed.stem && api.spending.setBudget({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
-        changed.zone && api.spending.setTimeZone({ timeZone: zone.trim() }),
-        changed.checkpoint && api.workspace.setCheckpoint({ checkpoint: n }),
+        changed.budget && writeBudget.mutateAsync({ scope: "workspace", cents: newBudget }),
+        changed.jobLimit && writeJobLimit.mutateAsync({ scope: "workspace", cents: cents.jobLimit! }),
+        changed.stem && writeBudget.mutateAsync({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
+        changed.zone && writeZone.mutateAsync({ timeZone: zone.trim() }),
+        changed.checkpoint && writeCheckpoint.mutateAsync({ checkpoint: n }),
       ]);
       const refused = results.find((r) => r.status === "rejected");
       if (refused) throw refused.reason;
@@ -204,7 +196,6 @@ function LimitsForm({
     onMutate: () => onOutcome(null),
     onSuccess: () => onOutcome({ saved: true }),
     onError: (error) => onOutcome({ error: error.message }),
-    onSettled: saved,
   });
 
   return (

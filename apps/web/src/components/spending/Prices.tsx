@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -123,15 +123,8 @@ function PriceEditor({ harness, price, onDone, onClosed }: { harness: Harness; p
   const { t, i18n } = useTranslation(["spending", "harnesses"]);
   const [choice, setChoice] = useState<PriceChoice>(() => choiceOf(price, i18n.language));
   const [attempted, setAttempted] = useState(false);
-  const queryClient = useQueryClient();
   const priced = priceInput(choice);
-  const save = useMutation({
-    mutationFn: (sent: NonNullable<typeof priced> | null) => api.spending.setPrice({ harnessId: harness.id, model: price.model, price: sent }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: orpc.spending.key() });
-      onDone();
-    },
-  });
+  const save = useMutation(orpc.spending.setPrice.mutationOptions({ onSuccess: onDone }));
   const kinds = [
     { kind: "list", label: price.set ? t("prices.reset") : t("harnesses:cloud.priceList") },
     { kind: "rates", label: t("harnesses:cloud.priceRates") },
@@ -152,7 +145,7 @@ function PriceEditor({ harness, price, onDone, onClosed }: { harness: Harness; p
         onSubmit={(e) => {
           e.preventDefault();
           setAttempted(true);
-          if (priced !== undefined) save.mutate(priced);
+          if (priced !== undefined) save.mutate({ harnessId: harness.id, model: price.model, price: priced });
         }}
       >
         <RadioGroup.Root

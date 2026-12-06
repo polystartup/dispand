@@ -1,5 +1,5 @@
 import type { WorkflowDef } from "@dispand/domain/workflows/model";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Play } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -99,15 +99,11 @@ export function StartButton({
   disabled?: boolean;
 }) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
-  const queryClient = useQueryClient();
   const stored = useStored();
   const run = useRun(runId);
   const starting = useMutation({
     mutationFn: start,
-    onSuccess: ({ runId }) => {
-      onRunStarted(runId);
-      void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
-    },
+    onSuccess: ({ runId }) => onRunStarted(runId),
   });
   const status = run?.run.status;
   return (

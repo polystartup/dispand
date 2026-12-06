@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -31,18 +31,13 @@ export function TriggerList({ agentId }: { agentId: string }) {
     if (!tr.enabled) return t("triggers.summary.schedulePaused");
     return tr.nextFireAt ? t("triggers.summary.scheduleNext", { when: at(tr.nextFireAt, c.timezone), timezone: c.timezone }) : t("triggers.summary.schedule");
   }
-  const queryClient = useQueryClient();
   const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
   const home = useQuery(orpc.pages.home.queryOptions());
   const addToHome = useMutation(orpc.widgets.create.mutationOptions());
   const navigate = useNavigate();
-  const start = useMutation({
-    mutationFn: (triggerId: string) => api.jobs.start({ triggerId, timezone: localTimezone() }),
-    onSuccess: ({ runId }) => {
-      void queryClient.invalidateQueries({ queryKey: orpc.triggers.key() });
-      void navigate({ to: "/settings/workflows/runs/$runId", params: { runId } });
-    },
-  });
+  const start = useMutation(
+    orpc.jobs.start.mutationOptions({ onSuccess: ({ runId }) => void navigate({ to: "/settings/workflows/runs/$runId", params: { runId } }) }),
+  );
   // undefined: closed; null: a new trigger.
   const [open, setOpen] = useState<Trigger | null | undefined>(undefined);
   const onHome = (id: string) => home.data?.widgets.some((w) => w.type === "trigger-form" && w.triggerId === id) ?? false;
@@ -93,7 +88,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
                       size="sm"
                       aria-label={t("triggers.startLabel", { name: tr.name })}
                       disabled={!tr.enabled || start.isPending}
-                      onClick={() => start.mutate(tr.id)}
+                      onClick={() => start.mutate({ triggerId: tr.id, timezone: localTimezone() })}
                     >
                       {t("triggers.start")}
                     </Button>

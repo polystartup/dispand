@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -195,7 +195,6 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
   const id = idOf(subject);
   const { t, i18n } = useTranslation(["agents", "spending"]);
   const format = useFormat();
-  const client = useQueryClient();
   const resetDate = useResetDate();
   const inheritedText = useInheritedText();
   const text = (cents: number) => amountText(cents, i18n.language);
@@ -207,25 +206,25 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
   const [limit, setLimit] = useState(text(jobLimit?.cents ?? jobLimit?.agentCents ?? jobLimit?.workspaceCents ?? 500));
   const cents = { budget: parseCents(budget), limit: parseCents(limit) };
   const valid = (period === "none" || cents.budget !== null) && (!own || (cents.limit !== null && cents.limit > 0));
+  const setBudgetNow = useMutation(orpc.spending.setBudget.mutationOptions());
+  const setJobLimitNow = useMutation(orpc.spending.setJobLimit.mutationOptions());
   const save = useMutation({
     // Only what was changed, one after the other: each write lets held work go on with what it changed.
     mutationFn: async () => {
       const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
       const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
       if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore))
-        await api.spending.setBudget(
+        await setBudgetNow.mutateAsync(
           subject.scope === "agent" ? { scope: "agent", agentId: id, budget: budgetNow } : { scope: "trigger", triggerId: id, budget: budgetNow },
         );
       const limitNow = own ? cents.limit! : null;
       if (jobLimit && limitNow !== jobLimit.cents)
-        await api.spending.setJobLimit(
+        await setJobLimitNow.mutateAsync(
           subject.scope === "agent" ? { scope: "agent", agentId: id, cents: limitNow } : { scope: "trigger", triggerId: id, cents: limitNow },
         );
     },
     onMutate: () => onSaved(false),
     onSuccess: () => onSaved(true),
-    // Its limits, and the trigger list's "Waiting for a budget".
-    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: orpc.spending.key() }), client.invalidateQueries({ queryKey: orpc.triggers.key() })]),
   });
   // Lowered below what it spent this period: its work pauses as soon as it is saved, and no item goes out.
   const spent = read.budget ? read.budget.spend.estimatedMicros + read.budget.spend.subscriptionMicros : 0;
