@@ -1708,7 +1708,7 @@ test("an answer read before a cloud resume whose prompt would owe it as words re
     answeredBy: null,
   });
   const text = "x".repeat(TEXT - header.length - 1);
-  const checking = stallFirst(engine, "checkedAnswer");
+  const checking = stallFirst((engine as unknown as { delivery: object }).delivery, "checkedAnswer");
   const answering = engine.answer(q.id, { kind: "choice", answers: { "Which stack?": text } });
   await checking.reached;
   const step = await stepOf(engine, runId, "n_note");
@@ -1760,8 +1760,8 @@ test("on boot, a reopened chat's resume still being decided when the cloud sessi
   const live = await cloud.recover();
   expect(live).not.toContain(sessionId);
   // The reconcile of what it listed decides on the new session in that turn, behind the resume.
-  const turns = engine as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const inTurn = turns.inTurn!.bind(engine);
+  const turns = (engine as unknown as { delivery: Record<string, (...args: unknown[]) => unknown> }).delivery;
+  const inTurn = turns.inTurn!.bind(turns);
   let queued!: () => void;
   const deciding = new Promise<void>((resolve) => (queued = resolve));
   vi.spyOn(turns, "inTurn").mockImplementation((...args: unknown[]) => {

@@ -24,7 +24,7 @@ export class RoutingAdapter implements HarnessAdapter {
     private readonly cloud: HarnessAdapter<CloudHarness>,
   ) {}
 
-  // Called at once, not after a read: the engine calls it in its session's write turn (`Engine.inTurn`).
+  // Called at once, not after a read: the engine calls it in its session's write turn (`Delivery.inTurn`).
   start(harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean | null> {
     return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant, renumber);
   }

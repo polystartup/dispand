@@ -358,10 +358,14 @@ test.each(["codex", "claude-code"] as const)(
     const starts = adapter.starts.length;
     // A pass already in the session's write turn when that turn ends (the start's own follow-up, late under real
     // concurrency): it writes once the turn's end gave the slot back and `wake` took one for the owed message.
-    const internals = engine as unknown as {
-      inTurn(sessionId: string, write: () => Promise<unknown>): Promise<unknown>;
-      writeMessage(step: StepRow, message: MessageRow): Promise<boolean>;
-    };
+    const internals = (
+      engine as unknown as {
+        delivery: {
+          inTurn(sessionId: string, write: () => Promise<unknown>): Promise<unknown>;
+          writeMessage(step: StepRow, message: MessageRow): Promise<boolean>;
+        };
+      }
+    ).delivery;
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
     const stale = internals.inTurn(sessionId, async () => {

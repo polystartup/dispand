@@ -67,13 +67,13 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "public code never calls it; a process sharing the database calls it for steps whose place it holds: only its own calls run its head (holderWork)",
   ],
   "engine.ts#Engine.holderWork": ["holder", "deliver's head, run only for deliver's own calls; its input section after it asks the gate per kind (inputs)"],
-  "engine.ts#Engine.inputs": ["gated", "answer or message, per kind owed, before its hold and its rows' writes"],
-  "engine.ts#Engine.later": [
+  "delivery.ts#Delivery.inputs": ["gated", "answer or message, per kind owed, before its hold and its rows' writes"],
+  "delivery.ts#Delivery.later": [
     "local",
     "what the session's inputs wait for on this process's own connection of its runner (its catch-up), asked through the adapter",
   ],
-  "engine.ts#Engine.writeAnswer": ["holder", "runs in inputs, in the session's write turn, past its gate"],
-  "engine.ts#Engine.writeMessage": ["holder", "runs in inputs, in the session's write turn, past its gate"],
+  "delivery.ts#Delivery.writeAnswer": ["holder", "runs in inputs, in the session's write turn, past its gate"],
+  "delivery.ts#Delivery.writeMessage": ["holder", "runs in inputs, in the session's write turn, past its gate"],
   "engine.ts#Engine.carried.interrupt": [
     "holder",
     "public code never calls it; a process sharing the database calls it for a cloud session it drives, for an interrupt carried to it",
@@ -110,8 +110,8 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.launch": ["gated", "launch, before its decision in the session's write turn and the grant"],
   "engine.ts#Engine.launchHere": ["holder", "runs in the session's write turn, for launch, reconcile and resumeHere, past their gates"],
   "engine.ts#Engine.dispatch": ["holder", "launchHere's, in the session's write turn, past its gated caller's gate"],
-  "engine.ts#Engine.delivered": ["holder", "marks what a delivery or a resume past the gate wrote to a cloud session"],
-  "engine.ts#Engine.admitCodexInput": ["holder", "a delivery's write, past the gate"],
+  "delivery.ts#Delivery.delivered": ["holder", "marks what a delivery or a resume past the gate wrote to a cloud session"],
+  "delivery.ts#Delivery.admitCodexInput": ["holder", "a delivery's write, past the gate"],
   "step-lifecycle.ts#NO_TURN": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#NEW_SESSION": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#replacement": ["row", "a new session's rows: its start goes through resume (gated)"],
@@ -128,12 +128,18 @@ const ASKED: Record<string, string[]> = {
   wake: ["engine.ts#Engine.wake"],
   flush: ["question-flow.ts#QuestionFlow.answer"],
   // Once per kind per pass, before the rows.
-  answer: ["engine.ts#Engine.inputs"],
-  message: ["engine.ts#Engine.inputs"],
+  answer: ["delivery.ts#Delivery.inputs"],
+  message: ["delivery.ts#Delivery.inputs"],
   reconcile: ["engine.ts#Engine.followMoved", "engine.ts#Engine.reconcile"],
   tool: ["tool-calls.ts#ToolCalls.startTool"],
   failTool: ["tool-calls.ts#ToolCalls.failInterruptedTools"],
 };
+
+/**
+ * A part's file, and the engine's field holding that part: a holder of the part is called from another class
+ * as `this.<field>.<holder>(` (`this.delivery.delivered(`), found so in every file read.
+ */
+const PARTS: Record<string, string> = { "delivery.ts": "delivery" };
 
 type Site = { file: string; at: ts.Node; what: string };
 type Call = { call: ts.CallExpression | ts.NewExpression; self: ts.Node; names: string[] };
@@ -171,7 +177,8 @@ const kinds = (kind: Kind) =>
  * `this.adapter.send(`, `this.cloud?.close?.(`, and calls only the tree shows, such as
  * `(this.adapter as A).send(`), each delivery field (`deliveredAt:` as a property, a type's member,
  * a parameter or a ternary's branch, as the old regex matched it; and a shorthand `{ deliveredAt }`),
- * and each call of a holder in its file (`this.retired(`).
+ * each call of a holder in its file (`this.retired(`), and each call of a part's holder through its field in any file
+ * (`this.delivery.delivered(`).
  */
 function sites(unclaimed: string[]): Site[] {
   return SOURCES.flatMap(({ file, source }) => {
@@ -197,13 +204,29 @@ function sites(unclaimed: string[]): Site[] {
           unclaimed,
         ).map((c) => ({ file, at: c.self, what: `calls ${member}` }));
       });
-    return [...callee, ...fields, ...holderCalls];
+    // Any `this.<part>.<holder>(` of a part's holder, through the field that holds the part, in this file.
+    const partCalls = kinds("holder").flatMap((h) => {
+      const part = PARTS[h.split("#")[0]!];
+      if (!part) return [];
+      const member = h.split(".").at(-1)!;
+      return callsOf(
+        file,
+        (c) => c.names.length === 2 && c.names[0] === part && c.names[1] === member,
+        ["this", DOT, named(part), optional("!"), DOT, named(member), optional("!"), optional("?."), "("],
+        unclaimed,
+      ).map((c) => ({ file, at: c.self, what: `calls ${part}.${member}` }));
+    });
+    return [...callee, ...fields, ...holderCalls, ...partCalls];
   });
 }
 
 test("every adapter and cloud runner call site is classified", () => {
+  // A part's holders are called from other classes through the field that holds the part: each such file has one.
+  expect([...new Set(kinds("holder").map((h) => h.split("#")[0]!))].filter((f) => f !== "engine.ts" && !PARTS[f])).toEqual([]);
   const unclaimed: string[] = [];
   const all = sites(unclaimed);
+  // Each part's field is the one Engine calls through: a stale name would find no call and check nothing.
+  expect(Object.values(PARTS).filter((p) => !all.some((s) => s.what.startsWith(`calls ${p}.`)))).toEqual([]);
   // A run of tokens the old line regexes matched that the tree shows as no such call: nothing to place it by.
   expect(unclaimed).toEqual([]);
   // Every function with a site, or calling a holder, is listed; nothing listed has neither.

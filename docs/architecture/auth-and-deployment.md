@@ -52,7 +52,7 @@
       resume or deliver to a session holds the step as for a paused root (`hold`: its slot given
       back, its `pending_action` kept), a reconcile holds what it would deliver to a live
       session, and every answer or chat message is checked at its one send (its step's sender,
-      `Engine.inputs`, held once). The scope check that fails a Job (`lostScope`) doesn't ask the gate.
+      `Delivery.inputs`, held once). The scope check that fails a Job (`lostScope`) doesn't ask the gate.
     - A workflow's Tool and Data steps, which run in the engine with no slot, are held the same
       way (`pending_action` start), and a consult a Job asks stays pending, its consulted Job
       not made, as for a paused root (`openConsult`).

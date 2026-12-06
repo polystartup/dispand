@@ -5,8 +5,8 @@ import { expect, test } from "vitest";
 import { match, named, onThis, optional, owner, parse, shape, statement, statementOf, tokens, unwrap, where } from "../test-support-source.ts";
 
 // An answer or a chat message goes to a session once per decision, and that decision is made at
-// use: only the step's sender writes it (`Engine.inputs`), one row at a time in the session's write
-// turn (`Engine.inTurn`), and each row's writer reads it anew there and hands the write the row as it
+// use: only the step's sender writes it (`Delivery.inputs`), one row at a time in the session's write
+// turn (`Delivery.inTurn`), and each row's writer reads it anew there and hands the write the row as it
 // is then, never one read earlier. A runner's adapter numbers what it writes (protocol 43): a number
 // already on the runner's connection is written once. A row is delivered only once it reached the
 // session: when the cloud runner took it, or at its receipt.
@@ -15,6 +15,8 @@ import { match, named, onThis, optional, owner, parse, shape, statement, stateme
 
 const SRC = join(import.meta.dirname, "..");
 const ENGINE = "engine/engine.ts";
+// The step's sender (`Delivery`): the only writer of a session's inputs.
+const SENDER = "engine/delivery.ts";
 const DOT = [".", "?."];
 
 function files(dir: string): string[] {
@@ -59,9 +61,9 @@ test("every write of an answer, a chat message or a steer to a session is its se
     adapterWrites(source(), unclaimed).map((w) => ({ file, ...w })),
   );
   expect(unclaimed).toEqual([]);
-  const engine = writes.filter((w) => w.file === ENGINE);
-  expect(engine.length).toBeGreaterThan(0);
-  const source = SOURCES.find((s) => s.file === ENGINE)!.source();
+  const sender = writes.filter((w) => w.file === SENDER);
+  expect(sender.length).toBeGreaterThan(0);
+  const source = SOURCES.find((s) => s.file === SENDER)!.source();
   // Each comes after its row is read anew (`this.owedAnswer(`, `this.owedMessage(`) in its own function: the same
   // declaration, not one of the same name.
   const reads = match(source, ["this", ".", ["owedAnswer", "owedMessage"], "("]).map(([self]) => self!);
@@ -69,10 +71,10 @@ test("every write of an answer, a chat message or a steer to a session is its se
     const fn = owner(w.self)?.node;
     return !!fn && reads.some((r) => owner(r)?.node === fn && r.getStart() < w.self.getStart());
   };
-  expect(engine.filter((w) => !read(w)).map((w) => `${owner(w.self)?.path}: this.${w.what} at ${where(w.self)}`)).toEqual([]);
+  expect(sender.filter((w) => !read(w)).map((w) => `${owner(w.self)?.path}: this.${w.what} at ${where(w.self)}`)).toEqual([]);
   // Those functions are called only by the sender's input section, each inside the arguments of its session's
   // write turn (`this.inTurn(`), so one row of a session is decided and written at a time.
-  const writers = [...new Set(engine.map((w) => owner(w.self)!.path.split(".").at(-1)!))].sort();
+  const writers = [...new Set(sender.map((w) => owner(w.self)!.path.split(".").at(-1)!))].sort();
   expect(writers).toEqual(["writeAnswer", "writeMessage"]);
   const inTurn = (node: ts.Node) =>
     !!ts.findAncestor(
@@ -81,14 +83,14 @@ test("every write of an answer, a chat message or a steer to a session is its se
     );
   const calls = match(source, ["this", ".", writers, "("]).map(([self]) => ({ self: self!, path: owner(self!)?.path, inTurn: inTurn(self!) }));
   expect(calls.map(({ self, path, inTurn }) => [path, self.parent.getText().split("(")[0], inTurn])).toEqual([
-    ["Engine.inputs", "this.writeAnswer", true],
-    ["Engine.inputs", "this.writeMessage", true],
+    ["Delivery.inputs", "this.writeAnswer", true],
+    ["Delivery.inputs", "this.writeMessage", true],
   ]);
   // Nowhere else in the package does an engine's adapter get them.
-  expect([...new Set(writes.filter((w) => w.file !== ENGINE).map((w) => w.file))]).toEqual([]);
+  expect([...new Set(writes.filter((w) => w.file !== SENDER).map((w) => w.file))]).toEqual([]);
 });
 
-// Named so their entries below fit on one line. `Engine.delivered` marks only an unnumbered (cloud) session's rows at
+// Named so their entries below fit on one line. `Delivery.delivered` marks only an unnumbered (cloud) session's rows at
 // the write; `Engine.heldInputsBack` owes again what a held session may not have read.
 const DELIVERED_ANSWER =
   "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));";
@@ -105,8 +107,8 @@ const HELD_CODEX_ANSWER =
 const WRITES: [string, string, string, number, string][] = [
   // What reached a session whose adapter numbers nothing (the cloud runner's, which took it): delivered.
   // A session its runner's adapter numbered (protocol 43) waits for its receipt.
-  [ENGINE, "Engine.delivered", DELIVERED_ANSWER, 1, "a cloud session's answer"],
-  [ENGINE, "Engine.delivered", DELIVERED_MESSAGE, 1, "a cloud session's chat message, keeping its first write"],
+  [SENDER, "Delivery.delivered", DELIVERED_ANSWER, 1, "a cloud session's answer"],
+  [SENDER, "Delivery.delivered", DELIVERED_MESSAGE, 1, "a cloud session's chat message, keeping its first write"],
   // A session found lost: what was written to it since its start proves nothing, and goes again.
   [
     ENGINE,
