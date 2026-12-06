@@ -302,8 +302,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   [
-    "engine/engine.ts",
-    "Engine.auditPersonal",
+    "engine/personal-grants.ts",
+    "PersonalGrants.auditPersonal",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: by ?? { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action, resource: questionId ? { type: "question", id: questionId } : { type: "job", id: run.id }, details });',
     1,
     "identity",

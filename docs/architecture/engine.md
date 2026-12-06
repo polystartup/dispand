@@ -657,9 +657,13 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room (`hold`),
   reserves a cloud session's model call at its gate or holds its step (`reserveCall`), and lets
   what they held go on once none holds it (`releaseBudgets`, at once after a budget's change:
-  `budgetChanged`). A part calls back into the engine only through the functions its constructor
-  hands it (`publish`, `stopIn`, `wake`, `advance`, `questionChanged`), which look the engine's
-  method up when called, so a test's spy on it still sees the call. The engine's public methods
+  `budgetChanged`). `PersonalGrants` (`personal-grants.ts`) pauses a personal action that can't
+  spend its subscription now (`pausePersonal`), checks it again before it takes an input or an
+  answer (`personalUse`, `personalAnswer`), keeps another person's answer waiting for its
+  subscriber's consent (`consent`), and writes its Audit rows (`auditPersonal`). A part calls back
+  into the engine only through the functions its constructor hands it (`publish`, `stopIn`,
+  `wake`, `advance`, `questionChanged`, `ask`, and another part's `hold`), which look the method up
+  when called, so a test's spy on it still sees the call. The engine's public methods
   stay on it and call the part. Code moved into a part keeps its telemetry exactly as it was (the
   `engine` tracer and meter, the same span events, metrics and logs), and a part records nothing
   of its own: splitting the engine changes nothing it records.

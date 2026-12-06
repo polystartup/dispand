@@ -145,7 +145,7 @@ export function queuedView(q: QueuedRow) {
 }
 /**
  * `step`: its step's row, when the reader has it. `recovery`: its answer is recorded but its personal
- * action paused before taking it (`Engine.personalAnswer`), so it waits for that action's recovery.
+ * action paused before taking it (`PersonalGrants.personalAnswer`), so it waits for that action's recovery.
  * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
  * `ended` once its step ended before they consented, so nothing continues with it.
  */
