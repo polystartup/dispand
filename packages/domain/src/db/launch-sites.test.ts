@@ -127,6 +127,13 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ],
   [
     "runners/hub.ts",
+    "RunnerHub.attach",
+    'conn.pings = setInterval(detached(() => { if (socket.bytesRead === read) { emitLog("runners", "warn", "runner connection silent past a ping, ended", { "dispand.runner.id": conn.runnerId }); return this.retire(conn, 1011, "no pong"); } read = socket.bytesRead; ws.ping(); }), PING_MS);',
+    1,
+    "detached",
+  ],
+  [
+    "runners/hub.ts",
     "RunnerHub.retire",
     "setTimeout(() => { if (conn.ws.readyState !== WebSocket.CLOSED) conn.ws.terminate(); }, 1000).unref();",
     1,

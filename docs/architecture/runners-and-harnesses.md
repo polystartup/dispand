@@ -48,7 +48,11 @@
   handled events up to it, it calls the caught-up handler (`Engine.reconcile`), which resends
   what the runner lacks and decides each session (`decide`); meanwhile an input of a session the
   runner doesn't hold there waits for that session's decision (`decided`); if the handler fails
-  the connection is dropped and the next `hello` retries. Revoking a runner (Settings › Harnesses › Runners) clears its token and
+  the connection is dropped and the next `hello` retries. A connection says `hello` once: a second
+  ends it (1002), so its catch-up runs once. The hub also ends a connection a write to it waits on
+  past 30 s (a runner not reading), or that sent nothing, not even a pong, from one of the hub's
+  pings (every 30 s) to the next: a stuck runner holds up only its own sessions, and catches up
+  once it connects again. Revoking a runner (Settings › Harnesses › Runners) clears its token and
   closes its socket; it is refused while a harness uses the runner. A manager first moves the
   runner's harnesses to another runner of the workspace (`runners.move`, the runner's card): one
   transaction locks both runner rows, refuses a target that never connected or can't run a moved

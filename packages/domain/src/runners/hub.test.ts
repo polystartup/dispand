@@ -1516,7 +1516,15 @@ async function subscriberRunner() {
     on.send({ type: "subscription.enroll", askId: `ask_${++ask}`, harness: "codex", identity, challenge });
     return on.next();
   };
-  return { ...paired, runner, mia, confirm };
+  /** A new connection of the runner, which replaces the last, saying `said` as its hello. */
+  const reconnect = async (said: RunnerToServer) => {
+    const again = fakeRunner(paired.url, paired.token);
+    await again.opened;
+    again.send(said);
+    // Online again once its hello is handled: the last connection was replaced as this one opened.
+    await vi.waitFor(() => expect(paired.context.hub.isOnline(paired.runnerId)).toBe(true));
+  };
+  return { ...paired, runner, mia, confirm, reconnect };
 }
 
 test("enrollment binds only with both proofs: the subscriber's challenge, confirmed on the signed-in runner", async () => {
@@ -1572,13 +1580,13 @@ test("a challenge replayed, expired or confirmed on another runner binds nothing
 });
 
 test("a changed provider identity invalidates the binding", async () => {
-  const { context, runner, mia, runnerId, confirm } = await subscriberRunner();
+  const { context, mia, runnerId, confirm, reconnect } = await subscriberRunner();
   const { challenge } = await call(router.runners.startEnrollment, { runnerId }, { context: mia });
   expect(await confirm(challenge)).toMatchObject({ enrollmentId: expect.any(String) });
   // A reconnect with the same sign-in keeps it.
-  runner.send(signedIn(identityA));
+  await reconnect(signedIn(identityA));
   await vi.waitFor(async () => expect(await context.db.select().from(subscriptionEnrollments)).toHaveLength(1));
-  runner.send(signedIn(identityB));
+  await reconnect(signedIn(identityB));
   await vi.waitFor(async () => expect(await context.db.select().from(subscriptionEnrollments)).toEqual([]));
   const [row] = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.subscriptionEnded"));
   expect(row?.details).toEqual({ runnerId, userId: "mia", reason: "identity-changed" });
@@ -1646,11 +1654,11 @@ test("the provider identity digest never reaches runners.list or the stored CLI 
 });
 
 test("a sign-in the runner reports as needed shows to the subscriber and to managers, never the digest, and to no other member", async () => {
-  const { context, runner, mia, runnerId, confirm } = await subscriberRunner();
+  const { context, mia, runnerId, confirm, reconnect } = await subscriberRunner();
   const ava = await personContext(context, "ava", "member");
   const { challenge } = await call(router.runners.startEnrollment, { runnerId }, { context: mia });
   const { enrollmentId } = (await confirm(challenge)) as { enrollmentId: string };
-  runner.send({
+  await reconnect({
     ...hello,
     clis: { codex: { version: "0.50.0", signedIn: true }, subscriptions: [{ harness: "codex", identity: identityA, signInNeeded: true }] },
   });
@@ -1666,7 +1674,7 @@ test("a sign-in the runner reports as needed shows to the subscriber and to mana
     expect(JSON.stringify(await call(router.runners.list, undefined, { context: as }))).not.toContain("a".repeat(64));
   }
   // Signed in again: it clears, and the enrollment holds.
-  runner.send(signedIn(identityA));
+  await reconnect(signedIn(identityA));
   await vi.waitFor(async () => expect((await listed(mia))[0]).toMatchObject({ id: enrollmentId, signInNeeded: false }));
 });
 
@@ -1764,4 +1772,44 @@ test("an upgrade admitted before a hand-off doesn't attach after it, and its nex
   again.send(event(7));
   expect(await again.next()).toEqual({ type: "ack", seq: 7 });
   expect(handled).toEqual([]);
+});
+
+test("a runner silent from one server ping to the next is disconnected, and one that answers stays", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const runner = fakeRunner(url, token);
+    await runner.opened;
+    runner.send(hello);
+    await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+    const conn = (context.hub as unknown as { connections: Map<string, { ws: WebSocket }> }).connections.get(runnerId)!;
+    // Its pongs keep it: each reaches the hub before the next ping.
+    for (let i = 0; i < 3; i++) {
+      const ponged = new Promise((resolve) => conn.ws.once("pong", resolve));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await ponged;
+    }
+    expect(context.hub.isOnline(runnerId)).toBe(true);
+    // It stops reading: the next ping goes unanswered, and the one after ends it.
+    (runner.ws as unknown as { _socket: { pause(): void } })._socket.pause();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(context.hub.isOnline(runnerId)).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(context.hub.isOnline(runnerId)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a second hello on the same connection ends it, and its catch-up runs once", async () => {
+  const { context, token, url } = await pairedRunner();
+  let catchUps = 0;
+  context.hub.onCaughtUp(async () => void catchUps++);
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(catchUps).toBe(1));
+  runner.send(hello);
+  expect(await runner.closed).toBe(1002);
+  expect(catchUps).toBe(1);
 });

@@ -1,5 +1,6 @@
 import { RunnerUpdates, type UpdateStates } from "./updates.ts";
 import type { IncomingMessage } from "node:http";
+import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -52,6 +53,9 @@ const MAX_PENDING_BYTES = 8 * 1024 * 1024;
 // And on how long a frame written to it may wait to leave: a runner that stops reading never lets it, so past this its
 // connection ends, and the write fails as on a closed one. Nothing that awaits a write (a start, a catch-up) waits longer.
 const WRITE_DEADLINE_MS = 30_000;
+// And on how long it may stay silent: the hub pings it this often, and ends a connection that read nothing (not even
+// the pong) from one ping to the next. A runner stuck, or not reading, answers no ping.
+const PING_MS = 30_000;
 
 /** The runner's last event handled, written after each one. */
 const handled = prepared("runners.handled", (db) =>
@@ -119,6 +123,8 @@ type Connection = {
   written: Map<string, number>;
   /** Ended (see `retire`): whatever else arrives is dropped. */
   retired: boolean;
+  /** Its pings (`PING_MS`), until it ends. */
+  pings?: NodeJS.Timeout;
   /** Set once its catch-up handler has returned or thrown, or it ended: no session waits for its catch-up any more. */
   caughtUp: boolean;
   /** The sessions its catch-up has decided (`decide`). */
@@ -513,11 +519,11 @@ export class RunnerHub {
       runner.lastSeq = now.lastSeq;
     }
     connected("accepted");
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, runner, handoff));
+    this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, socket as Socket, runner, handoff));
   }
 
   /** `handoff`: the runner's hand-offs when it was admitted (`admission`); one since refuses it. */
-  private attach(ws: WebSocket, runner: { id: string; lastSeq: number; scope: Scope }, handoff?: number) {
+  private attach(ws: WebSocket, socket: Socket, runner: { id: string; lastSeq: number; scope: Scope }, handoff?: number) {
     const conn: Connection = {
       id: newId("conn"),
       ws,
@@ -560,6 +566,20 @@ export class RunnerHub {
     const replaced = this.connections.get(runner.id);
     if (replaced) this.retire(replaced, 4000, "replaced by a new connection");
     this.connections.set(runner.id, conn);
+    // Any byte read counts: a big frame still arriving on a slow link holds the pong up behind it.
+    let read = -1;
+    conn.pings = setInterval(
+      detached(() => {
+        if (socket.bytesRead === read) {
+          emitLog("runners", "warn", "runner connection silent past a ping, ended", { "dispand.runner.id": conn.runnerId });
+          return this.retire(conn, 1011, "no pong");
+        }
+        read = socket.bytesRead;
+        ws.ping();
+      }),
+      PING_MS,
+    );
+    conn.pings.unref();
     ws.on(
       "message",
       detached((data: WebSocket.RawData) => {
@@ -604,6 +624,7 @@ export class RunnerHub {
   private retire(conn: Connection, code?: number, reason?: string) {
     if (!conn.retired) {
       conn.retired = true;
+      clearInterval(conn.pings);
       this.caughtUp(conn);
       counts.counter("dispand.runner.disconnects").add(1);
       if (this.connections.get(conn.runnerId) === conn) {
@@ -666,6 +687,11 @@ export class RunnerHub {
   }
 
   private async handle(conn: Connection, state: RunnerState, msg: RunnerToServer) {
+    // One hello, so one catch-up, per connection: another would decide its sessions, and stop those it lacks, again.
+    if (msg.type === "hello" && (conn.ready || conn.catchUp)) {
+      emitLog("runners", "warn", "runner hello repeated on its connection, ended", { "dispand.runner.id": conn.runnerId });
+      return this.retire(conn, 1002, "hello repeated");
+    }
     if (msg.type === "hello") await this.hello(conn, msg);
     else if (msg.type === "subscription.enroll") await this.enroll(conn, msg);
     else if (msg.type === "grant.check") await (personalSwitch.on ? this.checkGrant(conn, msg) : this.refusePersonal(conn, msg));
@@ -708,10 +734,7 @@ export class RunnerHub {
       .where(eq(runners.id, conn.runnerId));
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
     conn.catchUp = { lastSeq: msg.lastSeq, sessions: msg.sessions };
-    // What this hello lists, and nothing a former hello of the connection did: its catch-up decides anew.
     conn.inputs = new Map(msg.sessions.map((held) => [held.id, held.received]));
-    conn.caughtUp = false;
-    conn.decided = new Set();
   }
 
   /**
