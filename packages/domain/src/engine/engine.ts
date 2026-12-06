@@ -7,7 +7,6 @@ import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull,
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
 import {
   ACTIVE_RUN,
   activeRun,
@@ -17,7 +16,6 @@ import {
   heldWork,
   idleChat,
   lapsedEscalation,
-  limitHeldStep,
   pendingChat,
   queuedStep,
   queuedWithRoom,
@@ -89,7 +87,8 @@ import { nextActions, outputsFor, toolValues, valuesFor } from "./next-actions.t
 import { consultRights, type ConsultEntry } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import { next, take, type Refused } from "./slots.ts";
+import { next, refusedOf, take, type Refused } from "./slots.ts";
+import { BudgetHolds } from "./budget-holds.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction, recordInteractions } from "./interactions.ts";
@@ -160,22 +159,11 @@ import {
 } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, messageText, StreamedCopies, wholeText } from "./message-parts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
-import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
+import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
 import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
-import {
-  byOf,
-  type HeldBy,
-  recordJobLimitReached,
-  sameBy,
-  subjectKey,
-  recordPaused,
-  recordReached,
-  recordResumed,
-  type ResumedWhy,
-} from "../spending/audit.ts";
-import { closeRelieved } from "../spending/items.ts";
-import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
-import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
+import { recordReached, type ResumedWhy } from "../spending/audit.ts";
+import type { Gate, HeldCall } from "../spending/reservations.ts";
+import type { Applying } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -385,6 +373,8 @@ export class Engine {
   private readonly toolCalls = new Map<string, AbortController>();
   /** A root's checkpoints: the Approvals `createJob` asks, and the answers to them. */
   private readonly checkpoints: Checkpoints;
+  /** What budgets and limits per Job hold, and their release. */
+  private readonly budgets: BudgetHolds;
   /**
    * By step, the whole text of its message streaming here, with the latest part this engine added:
    * the message's live events carry its whole text without reading its parts back. A copy whose part
@@ -414,6 +404,12 @@ export class Engine {
     private readonly gate?: PlaceGate,
   ) {
     this.checkpoints = new Checkpoints(db, { publish: (out) => this.publish(out), stopIn: (tx, runId, out, reason) => this.stopIn(tx, runId, out, reason) });
+    this.budgets = new BudgetHolds(db, {
+      publish: (out) => this.publish(out),
+      wake: (step) => this.wake(step),
+      advance: (runId) => this.advance(runId),
+      questionChanged: (workspaceId) => this.questionChanged(workspaceId),
+    });
   }
 
   /**
@@ -428,7 +424,7 @@ export class Engine {
 
   /** Whether the install refuses an organization now, counted (`organizationRefusal`); null when it refuses none. */
   private get refused(): Refused {
-    return refuses(this.db) ? (organizationId) => !!organizationRefusal(this.db, organizationId, "work") : null;
+    return refusedOf(this.db);
   }
 
   /** Revoke grants in every live session of this agent, including workflow steps. */
@@ -1050,7 +1046,7 @@ export class Engine {
       // Codex followups stay in the database until the current turn gives its slot back.
       if (chat.harness?.kind === "codex" && (chat.turnStatus !== "idle" || chat.codexInputId)) return { row: row!, working: false, chat };
       if (!going) {
-        await this.hold(tx, chat.id, { kind: "deliver" }, out);
+        await this.budgets.hold(tx, chat.id, { kind: "deliver" }, out);
         return { row: row!, working: false, chat };
       }
       if (!chat.harnessId) return { row: row!, working: true, chat };
@@ -1083,7 +1079,7 @@ export class Engine {
     const late: Out[] = [];
     const going = await this.db.transaction(async (tx) => {
       if (!(await rootGoing(tx, runId, this.refused, now.id))) {
-        await this.hold(tx, now.id, { kind: "deliver" }, late);
+        await this.budgets.hold(tx, now.id, { kind: "deliver" }, late);
         return false;
       }
       return (await this.takeChatSlot(tx, now, late)) === "working";
@@ -1297,7 +1293,7 @@ export class Engine {
       if (!rootGoes || budget) {
         // Held at a budget, its turn hasn't begun: the slot a message took goes back with it.
         if (budget) await release(tx, current, out, this.refused);
-        await this.hold(tx, step.id, { kind: "deliver" }, out, budget);
+        await this.budgets.hold(tx, step.id, { kind: "deliver" }, out, { decided: budget });
         return false;
       }
       const got = await this.takeChatSlot(tx, current, out);
@@ -1687,7 +1683,7 @@ export class Engine {
     if (step?.status !== "running" || !step.sessionId) return null;
     // Its root paused at a checkpoint: the answer is kept, and goes once the root goes on.
     if (!(await rootGoing(tx, step.runId, this.refused, step.id))) {
-      await this.hold(tx, step.id, { kind: "deliver" }, out);
+      await this.budgets.hold(tx, step.id, { kind: "deliver" }, out);
       return null;
     }
     if (step.harnessId && (await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, { kind: "deliver" })) === "queued") {
@@ -2199,221 +2195,19 @@ export class Engine {
     if (got === "working") await this.handOver(step.id);
   }
 
-  /**
-   * Before a cloud session's model call (`CloudRunner`), priced at the gate (`decide`): its worst
-   * case reserved for the runner's `connection` (`spending/reservations.ts`); "wait" while only
-   * other calls' reservations take the room; or "held": a limit has no room for it, and its step is
-   * held as at any other check (`hold`), its slot given back mid-turn, marked with what the call
-   * needs and sends (`call`). Its turn goes on where it stopped once the limit lets it (`releaseBudgets`).
-   */
-  async reserveCall(sessionId: string, call: HeldCall, connection: string): Promise<Gate> {
-    const [step] = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId })
-      .from(stepRuns)
-      .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, CLOUD_SOURCE)));
-    if (!step) return { kind: "go", ids: [], at: new Date() };
-    const first = await this.db.transaction((tx) => decide(tx, step.id, call, connection));
-    if (first.kind !== "held") return first;
-    const out: Out[] = [];
-    const gate = await this.db.transaction(async (tx): Promise<Gate> => {
-      await lockRun(tx, step.runId);
-      const [current] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
-      // Ended meanwhile: no call goes.
-      if (!current || !OPEN_STEP.includes(current.status)) return first;
-      // Decided again under the step's lock, and the hold marks what was decided: a limit raised meanwhile lets the call go.
-      // Read before any spending row is locked: the slot it gives back takes its harness's lock.
-      // Priced again now: the hold names the worst case at the price it has under the step's lock.
-      const held = await callHeld(tx, step.id, await callCost(tx, step.id, call));
-      if (!held) {
-        const decided = await decide(tx, step.id, call, connection);
-        // Held only once its budget's row was locked (a call settled meanwhile): asked again from the start.
-        return decided.kind === "held" ? { kind: "wait" } : decided;
-      }
-      await release(tx, current, out, this.refused);
-      await this.hold(tx, step.id, { kind: "deliver" }, out, held.hold, { need: held.need, call, ...(held.by ? { by: held.by } : {}) });
-      return { kind: "held", ...held };
-    });
-    this.publish(out);
-    return gate;
+  /** Before a cloud session's model call: its worst case reserved, or its step held (`BudgetHolds.reserveCall`). */
+  reserveCall(sessionId: string, call: HeldCall, connection: string): Promise<Gate> {
+    return this.budgets.reserveCall(sessionId, call, connection);
   }
 
-  /**
-   * What budgets held goes on once none holds it (`spending/holds.ts`, read again for each step): at
-   * a period's reset, from the scheduler's tick in every workspace with held work, or at once after a
-   * budget was raised, removed or topped up (`budgetChanged`). Each step takes a slot or queues; one
-   * not started yet starts as its run advances. Idempotent: what still waits is marked until it goes.
-   */
-  async releaseBudgets(workspaceId?: string, why: ResumedWhy = "reset"): Promise<number> {
-    const held = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, workspaceId: runs.workspaceId, mark: stepRuns.pendingAction })
-      .from(stepRuns)
-      .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(workspaceId ? eq(runs.workspaceId, workspaceId) : undefined, limitHeldStep));
-    let resumed = 0;
-    const advanced = new Set<string>();
-    // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
-    const going = new Map<string, { ws: string; by: HeldBy; runIds: Set<string> }>();
-    for (const { id, runId, sessionId, workspaceId: ws, mark } of held) {
-      const holds = await heldBy(this.db, id);
-      if (holds) {
-        await this.remark({ stepId: id, runId, workspaceId: ws }, mark, holds);
-        continue;
-      }
-      resumed++;
-      // A Job's agent; a workflow run's step names none, as its run is its person's.
-      const job = mark?.paused === "jobLimit" ? await stepOf(this.db, id) : undefined;
-      const agentId = job?.source === "agent" ? job.agentId : null;
-      const by: HeldBy =
-        mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
-      const key = subjectKey(ws, by);
-      if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
-      going.get(key)!.runIds.add(runId);
-      await inRunScope(this.db, runId, async () => {
-        if (sessionId) {
-          const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, id));
-          if (step) await this.wake(step);
-        } else if (!advanced.has(runId)) {
-          advanced.add(runId);
-          await this.advance(runId);
-        }
-      });
-    }
-    for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
-    return resumed;
+  /** What budgets held goes on once none holds it (`BudgetHolds.releaseBudgets`). */
+  releaseBudgets(workspaceId?: string, why?: ResumedWhy): Promise<number> {
+    return this.budgets.releaseBudgets(workspaceId, why);
   }
 
-  /**
-   * A step a limit still holds, but another than its mark names (its limit per Job raised while a
-   * budget has no room, or another budget now the first): the mark follows what holds it, and a
-   * budget newly holding it is told reached, so the counts and the words read what holds it now; one
-   * still holding it in a period it was not yet told reached in (its reset came and went) is told then.
-   */
-  private async remark({ stepId, runId, workspaceId }: { stepId: string; runId: string; workspaceId: string }, mark: PendingAction | null, holds: Held) {
-    const first = holds.hold === "budget" ? holds.by[0]! : null;
-    const by = first
-      ? {
-          ...byOf(first),
-          ...(await agentNameOf(this.db, first)),
-          ...(exceeds(first, holds.hold === "budget" ? holds.need : 0) ? { never: true as const } : {}),
-        }
-      : undefined;
-    if (mark?.paused === holds.hold && sameBy(mark.by, by)) {
-      // Its mark is right; a period that holds it but was never told reached (it began since) is told now.
-      if (holds.hold === "budget" && first && !holds.by[0]!.state.reachedAt)
-        this.publish([{ type: "reached", runId, workspaceId, budgets: [first], ...(holds.need ? { need: holds.need } : {}) }]);
-      return;
-    }
-    const [step] = await this.db
-      .update(stepRuns)
-      .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
-      .where(and(eq(stepRuns.id, stepId), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
-      .returning();
-    if (!step) return;
-    this.publish([
-      { type: "step", step: stepView(step) },
-      ...(holds.hold === "budget"
-        ? [
-            {
-              type: "reached" as const,
-              runId: step.runId,
-              workspaceId,
-              budgets: holds.by.slice(0, 1),
-              // What its next call costs now (its model repriced since, maybe): what the reach's room is read against.
-              ...(holds.need ? { need: holds.need } : {}),
-            },
-          ]
-        : []),
-    ]);
-  }
-
-  /**
-   * A budget of `workspaceId` changed in `tx` (set, raised, removed, topped up: `why`, for its
-   * Audit row): the one way such a write releases work. Returns what to run once `tx` commits: the
-   * work no budget holds any more goes on.
-   */
-  async budgetChanged(_tx: Tx, workspaceId: string, why: Exclude<ResumedWhy, "reset"> = "raise"): Promise<() => Promise<void>> {
-    return async () => {
-      // Schedules a budget held come due at once: each fires for its latest time, or waits on as it did (`Scheduler.claim`).
-      const now = new Date();
-      const ofWorkspace = this.db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
-      const due = and(eq(triggers.kind, "schedule"), eq(triggers.enabled, true), gt(triggers.nextFireAt, now), inArray(triggers.agentId, ofWorkspace));
-      // Several triggers, so locked by id (`lockTriggers`), in the update's own statement: one a tick moves meanwhile is read as it is then.
-      await this.db
-        .update(triggers)
-        .set({ nextFireAt: now })
-        .where(inArray(triggers.id, lockTriggers(this.db, due, "no key update")));
-      // The items of the budgets raised or removed close first, so what they still hold is told reached again (`spending/items.ts`).
-      if (await closeRelieved(this.db, workspaceId, now)) this.questionChanged(workspaceId);
-      await this.releaseBudgets(workspaceId, why);
-    };
-  }
-
-  /**
-   * The root's paused, or a budget holds the step: what the step would do now waits, holding no
-   * slot (given back, or out of the queue), in `pending_action`, done once the root goes on
-   * (`goOn`) or the budget lets it (`releaseBudgets`). A resume already waiting stays: it carries
-   * the rest. A limit that holds it marks why (`paused`), told once, as it newly holds it, what its
-   * next call needs and sends (`need`, `call`, from `reserveCall`) and whose budget holds it (`by`:
-   * the one the gate found, else the first `heldBy` finds), kept while the same limit holds it.
-   */
-  private async hold(
-    tx: Tx,
-    stepId: string,
-    action: PendingAction,
-    out: Out[],
-    decided?: Hold | null,
-    { need, call, by }: { need?: number; call?: HeldCall; by?: Applying } = {},
-  ) {
-    const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
-    if (!step || !OPEN_STEP.includes(step.status)) return;
-    // A chat message arriving during a turn: the turn goes on with its slot, given back at its end
-    // (`turn-end`). A slot just handed for what the step waited to do (`pending_action` set) is no turn.
-    const turning = action.kind === "deliver" && step.working && step.status === "running" && !!step.startDeliveredAt && !step.pendingAction;
-    const budget = decided !== undefined ? decided : await budgetHolds(tx, stepId);
-    const same = budget && step.pendingAction?.paused === budget;
-    const needs = need ?? (same ? step.pendingAction?.need : undefined);
-    const sends = call ?? (same ? step.pendingAction?.call : undefined);
-    // Every budget holding it, when it is newly held at one: each is told reached.
-    const found = budget === "budget" && !same ? await heldBy(tx, stepId) : null;
-    const holders = by ? [by] : found?.hold === "budget" ? found.by : [];
-    const whose =
-      budget === "budget"
-        ? same
-          ? step.pendingAction?.by
-          : holders[0]
-            ? { ...byOf(holders[0]), ...(await agentNameOf(tx, holders[0])), ...(exceeds(holders[0], needs ?? 0) ? { never: true as const } : {}) }
-            : undefined
-        : undefined;
-    // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
-    if (!turning || budget) await release(tx, step, out, this.refused);
-    const [held] = await tx
-      .update(stepRuns)
-      .set({
-        pendingAction: {
-          kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind,
-          ...(budget
-            ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}), ...(sends ? { call: sends } : {}), ...(whose ? { by: whose } : {}) }
-            : {}),
-        },
-      })
-      .where(eq(stepRuns.id, stepId))
-      .returning();
-    spanEvent("engine.slot", { "dispand.slot.action": "hold", "dispand.step.id": stepId });
-    if (!budget || step.pendingAction?.paused === budget) return;
-    out.push({ type: "step", step: stepView(held!) });
-    if (budget === "jobLimit") {
-      const job = await jobLimitOf(tx, stepId);
-      await recordPaused(tx, stepId, budget, job ?? undefined);
-      if (job) await recordJobLimitReached(tx, stepId, job, needs ?? 0);
-      return;
-    }
-    await recordPaused(tx, stepId, budget, undefined, whose?.scope);
-    // Told reached once this commits, in a transaction of its own: a spending row locked here would
-    // come before the step and harness locks the caller may still take (`publish`).
-    const workspaceId = (await tx.select({ id: runs.workspaceId }).from(runs).where(eq(runs.id, step.runId)))[0]!.id;
-    // The budget its mark names is told reached: the one its words and counts read.
-    if (holders.length > 0)
-      out.push({ type: "reached", runId: step.runId, workspaceId, budgets: holders.slice(0, 1), ...(needs !== undefined ? { need: needs } : {}) });
+  /** A budget of `workspaceId` changed in `tx`: returns what releases its work once `tx` commits (`BudgetHolds.budgetChanged`). */
+  budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
+    return this.budgets.budgetChanged(tx, workspaceId, why);
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */
@@ -3102,7 +2896,7 @@ export class Engine {
     }
     // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`).
     if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
-      await this.db.transaction((tx) => this.hold(tx, step.id, { kind: "resume" }, out));
+      await this.db.transaction((tx) => this.budgets.hold(tx, step.id, { kind: "resume" }, out));
       return this.publish(out);
     }
     // A resume is a turn: it takes a slot first, or queues and resumes once handed one.
@@ -3640,7 +3434,7 @@ export class Engine {
    * turn when the limit lets it: the step waits to resume after that session (`retired`, `resume`).
    */
   private async holdCli(tx: Tx, step: StepRow, { hold, by }: { hold: Hold; by?: Applying }, out: Out[]) {
-    await this.hold(tx, step.id, { kind: "resume" }, out, hold, { need: 1, ...(by ? { by } : {}) });
+    await this.budgets.hold(tx, step.id, { kind: "resume" }, out, { decided: hold, need: 1, ...(by ? { by } : {}) });
     await tx
       .update(stepRuns)
       .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
@@ -4253,7 +4047,7 @@ export class Engine {
       if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
       // Its root paused at a checkpoint: it starts once the root goes on (`goOn`).
       if (!(await rootGoing(tx, run.id, this.refused, step.id))) {
-        await this.hold(tx, step.id, { kind: "start" }, held);
+        await this.budgets.hold(tx, step.id, { kind: "start" }, held);
         return [];
       }
       const life = {
@@ -4409,7 +4203,7 @@ export class Engine {
       const token = issueJobToken(this.secrets, step.runId);
       await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
     }
-    await this.hold(tx, stepId, action, out);
+    await this.budgets.hold(tx, stepId, action, out);
     // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
     const [held] = await tx
       .update(stepRuns)
@@ -5006,7 +4800,7 @@ export class Engine {
   /** `hold` in a transaction of its own, then its events. */
   private async holdNow(stepId: string, action: PendingAction) {
     const out: Out[] = [];
-    await this.db.transaction((tx) => this.hold(tx, stepId, action, out));
+    await this.db.transaction((tx) => this.budgets.hold(tx, stepId, action, out));
     this.publish(out);
   }
 

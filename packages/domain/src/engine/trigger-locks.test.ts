@@ -141,12 +141,14 @@ const LISTED: Record<string, string[]> = {
   "agents/tool-ask.ts": ["insert agentSkillToolPermissions", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
+  // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.
+  "engine/budget-holds.ts": ["lockTriggers", "update triggers"],
   // A checkpoint's decline (`settleRoot`): the helpers' calls, its root's runs, then their deferred fires, and the
   // write of those fires after their lock.
   "engine/checkpoints.ts": ["lockFires", "lockRuns", "update eventFires"],
   // The helpers' calls: an agent's deletion (the agents, their triggers and any other deleted with them, their runs,
   // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), an answer that
-  // remembers (its agent before its run), a budget's release of schedules, stops and consults. The rest: a Job's start
+  // remembers (its agent before its run), stops and consults. The rest: a Job's start
   // takes its agent, then reads its trigger once (`createJob`), the writes after these locks, one run's own row after
   // its `lockRun`, its run's insert under its agent's share (a workflow's names none), and messages and questions (an
   // asked one names no agent yet).
@@ -167,7 +169,6 @@ const LISTED: Record<string, string[]> = {
     "lockRuns",
     "lockRuns",
     "lockTriggers",
-    "lockTriggers",
     "update runs",
     "update runs",
     "update runs",
@@ -175,7 +176,6 @@ const LISTED: Record<string, string[]> = {
     "update runs",
     "update runs",
     "update runs",
-    "update triggers",
   ],
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
