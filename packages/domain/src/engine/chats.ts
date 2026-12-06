@@ -351,6 +351,8 @@ export class Chats {
         .values({ id: id ?? newId("msg"), ownerId: sender, runId, stepRunId: chat.id, role: "user", text, ...(files.length ? { files } : {}) })
         .returning();
       out.push({ type: "message", message: messageView(row!) });
+      // Her new input: a personal chat starts a worker again, whatever its last one left owed (`workerSpent`).
+      if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
       if (chat.resumeAfterSession) return { row: row!, working: false, chat };
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
@@ -506,6 +508,7 @@ export class Chats {
         })
         .returning();
       out.push({ type: "message", message: messageView(row!) });
+      if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
       spanEvent("engine.queue", { "dispand.queue.action": "steer", "dispand.step.id": chat.id });
       return chat;
     });

@@ -180,6 +180,8 @@ export class Sessions {
   /** The skill packages each live session got as files (`writeSkills`), not through a native installation. */
   private readonly staged = new Map<string, SkillPackage[]>();
   private readonly stopping = new Set<string>();
+  /** Starts a stop came for while they prepared (`handle`): none of them launches its CLI. */
+  private readonly stoppedStarts = new WeakSet<SessionStart>();
   // No parameter properties: `node src/main.ts` runs this file with type stripping only.
   private readonly config: RunnerConfig;
   private readonly emit: Emit;
@@ -359,6 +361,11 @@ export class Sessions {
       }
     }
     const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
+    // A start still preparing (fetching its files, say) never launches once stopped; the stop, queued behind it, then says the session ended.
+    if (msg.type === "session.stop") {
+      const preparing = this.starting.get(id);
+      if (preparing) this.stoppedStarts.add(preparing);
+    }
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
     if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
       return this.dispatch(msg, at);
@@ -388,6 +395,15 @@ export class Sessions {
     const session = this.live.get(sessionId);
     if (!session?.commands) throw new Error("Session unavailable");
     return session.commands();
+  }
+
+  /**
+   * A start stopped while it prepared (`handle`) never launches. Its stop, queued behind it, says the session ended once
+   * the runtime confirms its worker gone, then the rest goes (its plugin servers' workers), as a live session's end does.
+   */
+  private async dropStopped(start: SessionStart, worker: Worker | undefined, cleanUp: () => Promise<void>): Promise<void> {
+    if (worker) await removed(worker, `stopped start ${start.sessionId} of run ${start.cwd.runKey}`);
+    await cleanUp();
   }
 
   /** `at`: the `disconnects` count when `msg` arrived. */
@@ -432,9 +448,10 @@ export class Sessions {
     } else if (msg.type === "session.send") {
       // Its files are in place before the text that names them reaches the CLI (this session's messages wait meanwhile).
       const cwd = this.folders.get(msg.sessionId);
-      const failed = msg.files?.length && cwd ? await copyAttachments(cwd, msg.files, this.options.skills) : undefined;
+      const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+      const failed = msg.files?.length && cwd ? await copyAttachments(cwd, msg.files, this.options.skills, gone) : undefined;
       // Stopped while its files were fetched: the message goes nowhere.
-      if (this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId)) return;
+      if (gone()) return;
       const text = failed ? `${msg.text}\n\n${failed}` : msg.text;
       if (!msg.steer) return session.send(text);
       const { turnId, requestId } = msg.steer;
@@ -634,7 +651,6 @@ export class Sessions {
       const aliases = nativeSkillAliases(packages, start.harness, native);
       // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
       const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
-      start.prompt = resolve(start.prompt);
       // Written before the worker exists: it mounts this folder read-only, at the same path, and nothing else of the state dir.
       const pluginRoots = pluginsDir ? await writeSkills(pluginsDir, fallback) : [];
       // Its worker mounts the run folder and the conversation's CLI home, next to the runs.
@@ -653,6 +669,9 @@ export class Sessions {
         });
         this.grants.set(relay.grantId, { relay, sessionId: start.sessionId, runKey: start.cwd.runKey, retire: () => void (retired = true) });
       }
+      // A resume's files, before the CLI reads the prompt naming them (a failed copy is said there); after the relay, which renews a grant meanwhile.
+      const failed = start.files?.length ? await copyAttachments(cwd, start.files, this.options.skills, () => this.stoppedStarts.has(start)) : undefined;
+      start.prompt = failed ? `${resolve(start.prompt)}\n\n${failed}` : resolve(start.prompt);
       // Its native plugins (the image only: the bare install keeps Skillshare), each checked against the digest its start named.
       const stored =
         sandbox && skills && !start.restricted && start.nativePlugins?.length
@@ -681,15 +700,12 @@ export class Sessions {
         memoryIn = cwd;
         await writeMemoryFiles(cwd, start.memory ?? []);
       }
-      // Checked again right before launching: shutdown or stopAll may have run, or the backlog filled, meanwhile.
+      // Checked again right before launching: a stop (`dropStopped`, also before its tools connect), shutdown or stopAll may have come, or the backlog filled, meanwhile.
+      if (this.stoppedStarts.has(start)) return await this.dropStopped(start, worker, cleanUp);
       if (this.shuttingDown) return cleanUp();
-      if (this.stops !== stops) {
+      if (this.stops !== stops || (this.options.accepting && !this.options.accepting())) {
         void cleanUp();
-        return emit({ type: "error", message: this.stopMessage });
-      }
-      if (this.options.accepting && !this.options.accepting()) {
-        void cleanUp();
-        return emit({ type: "error", message: refusal });
+        return emit({ type: "error", message: this.stops !== stops ? this.stopMessage : refusal });
       }
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();
@@ -712,6 +728,7 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
+      if (this.stoppedStarts.has(start)) return await this.dropStopped(start, worker, cleanUp); // Nothing is awaited from here until it is live.
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       const session =

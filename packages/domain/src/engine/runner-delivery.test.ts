@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TEXT } from "@dispand/runner-protocol";
+import { type HarnessEvent, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { messages, questions, roots, runners, runs, stepRuns } from "../db/schema.ts";
+import { attachments, messages, questions, roots, runners, runs, stepRuns } from "../db/schema.ts";
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { answerText, RESUME_PROMPT } from "./answers.ts";
@@ -82,6 +82,74 @@ test("a resume's start cut before the runner reads it goes again under its numbe
   expect(again.start).toMatchObject({ resumeCliSessionId: "cli-1" });
   expect(again.start.prompt).toContain("The owner allowed Bash");
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+});
+
+test("a lost chat's resume carries its message's files in its start (protocol 44), and goes again with them under its number", async () => {
+  const s = await startedJob({ chat: true });
+  await s.context.db
+    .insert(attachments)
+    .values({ id: "att_1", workspaceId: s.context.workspaceId, ownerId: s.context.ownerId, name: "a.png", mime: "image/png", size: 10, image: true });
+  await s.context.engine.sendChat(s.runId, "Look", undefined, ["att_1"]);
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
+  const path = ".dispand/attachments/att_1/file.png";
+  const file = [{ attachmentId: "att_1", path }];
+  expect(s.machine.took.at(-1)).toMatchObject({ type: "session.send", n: 2, files: file });
+  // The runner restarted, and the resume's start is cut on the wire: it holds the message, its words and its file.
+  const runner = await s.reconnect([], (r) => (r.cut = { type: "session.start", at: "before" }));
+  await runner.closed;
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.map((m) => m.type)).toEqual(["session.start", "session.send", "session.start"]));
+  await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+  const frames = s.machine.seen.filter((f): f is Extract<Numbered, { type: "session.start" }> => f.type === "session.start" && f.n === 3);
+  // Both the cut frame and the one sent again under its number carry it.
+  expect(frames).toHaveLength(2);
+  for (const resumed of frames) {
+    expect(resumed.start.files).toEqual(file);
+    expect(resumed.start.prompt).toContain(`The owner wrote: Look\n\nFiles attached to this message`);
+    expect(resumed.start.prompt).toContain(`- ${path} (attached as “a.png”)`);
+  }
+  // Nothing follows it as a message.
+  expect(s.machine.took.filter((m) => m.type === "session.send")).toHaveLength(1);
+});
+
+test("a personal Codex worker records the owed input its numbered start carries, never one that follows it", async () => {
+  const s = await startedJob({ kind: "codex", chat: true, personal: true });
+  expect(await s.row()).toMatchObject({ placement: { kind: "personal" } });
+  const event = (e: HarnessEvent) => s.runner().emit(s.sessionId, e);
+  const starts = () => s.machine.took.filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
+  const message = async (text: string) =>
+    (
+      await s.context.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.runId, s.runId), eq(messages.text, text)))
+    )[0]!;
+  // Its first worker's turn ends, and its grant with it.
+  event({ type: "turn-start", turnId: "t0", interruptible: true });
+  event({ type: "turn-end", turnId: "t0" });
+  await waitFor(async () => expect(await s.row()).toMatchObject({ turnStatus: "idle", working: false }));
+  // Her message starts a fresh worker, whose start carries it: recorded in the transaction that numbers that start.
+  await s.context.engine.sendChat(s.runId, "First");
+  await waitFor(() => expect(starts()).toHaveLength(2));
+  expect(starts()[1]!.start.prompt).toContain("First");
+  const first = await message("First");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ workerStartedFor: first.id, codexInputId: first.id }));
+  // Her next one comes before that worker's turn starts: Codex takes one input, so it stays owed.
+  await s.context.engine.sendChat(s.runId, "Second");
+  event({ type: "turn-start", turnId: "w1", interruptible: true });
+  await waitFor(async () => expect((await message("First")).deliveredAt).not.toBeNull());
+  // That worker is lost mid-turn: its resume carries the first again, taken already, and the second follows it.
+  await s.reconnect([]);
+  await waitFor(() => expect(starts()).toHaveLength(3));
+  expect(starts()[2]!.start.prompt).toContain("First");
+  expect(starts()[2]!.start.prompt).not.toContain("Second");
+  await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+  expect((await s.row()).workerStartedFor).toBeNull();
+  // Its turn ends with the second still owed, which no worker was started for: a fresh worker's start carries it.
+  event({ type: "turn-start", turnId: "w2", interruptible: true });
+  event({ type: "turn-end", turnId: "w2" });
+  await waitFor(() => expect(starts()).toHaveLength(4));
+  expect(starts()[3]!.start.prompt).toContain("Second");
 });
 
 test("a session from before protocol 43, with an answered Approval, resumes from its CLI session carrying the answer once its runner restarts", async () => {

@@ -42,6 +42,8 @@ const NEW_SESSION = {
   inputsReceived: 0,
   startInput: null,
   carryFrom: null,
+  // A new session's workers start for what it owes, never against what a former one's left owed.
+  workerStartedFor: null,
   working: false,
   queuedAt: null,
   queueClass: null,

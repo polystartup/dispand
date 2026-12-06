@@ -989,6 +989,10 @@ export const stepRuns = pgTable(
     // Input accepted after this boundary keeps its slot when the interrupted turn ends.
     interruptAfterPosition: integer("interrupt_after_position"),
     codexInputId: text("codex_input_id"),
+    // A personal chat: the owed input its last worker's start carried (the oldest owed when it carried nothing). While
+    // that worker's turn has ended and it is the oldest still owed, no other worker starts for it (`Engine.workerSpent`);
+    // her new message clears it.
+    workerStartedFor: text("worker_started_for"),
     // Waiting for a slot since then, served by class, then oldest first; null when not queued.
     queuedAt: timestamp("queued_at", { withTimezone: true }),
     queueClass: text("queue_class", { enum: QUEUE_CLASSES }),

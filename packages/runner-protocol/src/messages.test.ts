@@ -658,6 +658,19 @@ test("a start's memory files are a scope's index or entry paths a CLI never load
   expect(withMemory(Array.from({ length: 10_001 }, () => file("agent", "MEMORY.md")[0]))).toThrow(ProtocolError);
 });
 
+test("a start carries a chat message's files as a send does: attachment paths only, at most 20", () => {
+  const withFiles = (files: unknown) => () => parseServerMessage(JSON.stringify({ type: "session.start", n: 1, start: { ...start, files } }));
+  const file = (i: number) => ({ attachmentId: `att_${i}`, path: `.dispand/attachments/att_${i}/file.png` });
+  expect(withFiles([file(1)])()).toMatchObject({ start: { files: [file(1)] } });
+  expect(withFiles(Array.from({ length: 20 }, (_, i) => file(i)))).not.toThrow();
+  for (const bad of [
+    [{ attachmentId: "att_1", path: ".claude/settings.json" }],
+    [{ attachmentId: "../x", path: file(1).path }],
+    Array.from({ length: 21 }, (_, i) => file(i)),
+  ])
+    expect(withFiles(bad)).toThrow(ProtocolError);
+});
+
 test("permission updates carry bounded server-local action names", () => {
   const update = { type: "session.permissions", sessionId: "session_1", servers: [{ name: "mail", unasked: ["draft_email"] }] };
   expect(parseServerMessage(JSON.stringify(update))).toEqual(update);

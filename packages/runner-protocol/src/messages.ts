@@ -38,12 +38,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
  * change a runner of the previous version can't parse or honor; the hub turns older runners away.
  */
-export const PROTOCOL_VERSION = 43;
+export const PROTOCOL_VERSION = 44;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:e9d6aafa67a1585a1687a69142b0c7fae15ec338d9abb06bce8fd45016dc20eb";
+export const PROTOCOL_DIGEST = "sha256:26270c6fe47684efad180c02eb33cb8fb976ee1e4c7a831856e00f380cb155e7";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -157,6 +157,13 @@ export const MemoryFile = z.object({
 });
 export type MemoryFile = z.infer<typeof MemoryFile>;
 
+/** A chat attachment the runner copies into the run folder: never a path a CLI reads as configuration. */
+export const SessionFile = z.object({
+  attachmentId: id().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  path: id().refine(isAttachmentPath, "not an attachment path"),
+});
+export type SessionFile = z.infer<typeof SessionFile>;
+
 /** What every session start carries, whatever its CLI. */
 const StartFields = {
   sessionId: id().min(1),
@@ -242,6 +249,11 @@ const StartFields = {
   restricted: z.literal(true).optional(),
   /** A personal action on its subscriber's own CLI subscription (`subscriptions.ts`); absent for every other session. */
   grant: Grant.optional(),
+  /**
+   * The files of the chat messages a resume's prompt carries (protocol 44), as `session.send` carries a
+   * message's: the runner copies them into the run folder before the CLI starts, and the prompt names their paths.
+   */
+  files: z.array(SessionFile).max(MAX_RESULT_FILES).optional(),
 };
 
 export const ClaudePermissionMode = z.enum(["default", "acceptEdits", "plan", "bypassPermissions"]);
@@ -259,13 +271,6 @@ export const SessionStart = z
   .refine((start) => !start.rules || !!start.jobToken, "native rules require a Job token");
 export type SessionStart = z.infer<typeof SessionStart>;
 export type ClaudeSessionStart = Extract<SessionStart, { harness: "claude-code" }>;
-
-/** A chat attachment the runner copies into the run folder: never a path a CLI reads as configuration. */
-export const SessionFile = z.object({
-  attachmentId: id().regex(/^[A-Za-z0-9_-]{1,64}$/),
-  path: id().refine(isAttachmentPath, "not an attachment path"),
-});
-export type SessionFile = z.infer<typeof SessionFile>;
 
 /** A live session update can remove grants and add denials, never restore a removed server. */
 export const SessionToolPermissions = z.object({
