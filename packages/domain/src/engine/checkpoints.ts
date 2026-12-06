@@ -22,7 +22,7 @@ type Host = {
 /**
  * A root's checkpoints: the Approval `createJob` asks once its Jobs reach the workspace's checkpoint
  * (`note`), published once its transaction committed (`announceCheckpoints`), and a person's answer
- * to it (`settleRoot`, from `Engine.answer`).
+ * to it (`settleRoot`, from `QuestionFlow.answer`).
  */
 export class Checkpoints {
   /** Checkpoint Approvals asked in transactions not known to have committed, with when: `announceCheckpoints` publishes those that did. */

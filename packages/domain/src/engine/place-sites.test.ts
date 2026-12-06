@@ -126,7 +126,7 @@ const ASKED: Record<string, string[]> = {
   resume: ["engine.ts#Engine.resume"],
   handOver: ["engine.ts#Engine.handOver"],
   wake: ["engine.ts#Engine.wake"],
-  flush: ["engine.ts#Engine.answer"],
+  flush: ["question-flow.ts#QuestionFlow.answer"],
   // Once per kind per pass, before the rows.
   answer: ["engine.ts#Engine.inputs"],
   message: ["engine.ts#Engine.inputs"],

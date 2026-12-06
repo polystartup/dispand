@@ -1,8 +1,8 @@
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent } from "../messages/record-result.ts";
-import { offerForQuestion, remember, toolAnswerPermission } from "../agents/remember.ts";
+import { offerForQuestion, toolAnswerPermission } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
+import { type Answer, type AskTarget, type Grant, GRANT_ENDED, type HarnessEvent, type QuestionPayload, TEXT } from "@dispand/runner-protocol";
 import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -15,7 +15,6 @@ import {
   heldStep,
   heldWork,
   idleChat,
-  lapsedEscalation,
   pendingChat,
   queuedStep,
   queuedWithRoom,
@@ -46,8 +45,6 @@ import {
   workspaces,
   type AgentSnapshot,
   type AnsweredBy,
-  type Route,
-  type EventActor,
   type JobCause,
   type QueueClass,
   type RootKind,
@@ -72,12 +69,12 @@ import { sessionTooling } from "./tooling.ts";
 import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
-import { attachProposal, settleProposal, withdrawProposal } from "../platform/proposals.ts";
+import { attachProposal, withdrawProposal } from "../platform/proposals.ts";
 import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { consultOutputs, jobDef, jobSystemPrompt } from "./job-def.ts";
-import { closeStemJob, PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { closeStemJob } from "../plugins/resolve.ts";
 import { agentName, consultEnd, consultProblem, deliveryProblem, failed, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor, valuesFor } from "./next-actions.ts";
 import { consultRights, type ConsultEntry } from "../agents/consults.ts";
@@ -86,6 +83,7 @@ import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
 import { Chats } from "./chats.ts";
+import { QuestionFlow } from "./question-flow.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import { PersonalGrants } from "./personal-grants.ts";
 import { ToolCalls } from "./tool-calls.ts";
@@ -141,10 +139,9 @@ import {
 import { lostScope, withMemory } from "./job-reads.ts";
 import { runnerForRun, sessionHarness, sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
-import { answerBy, firstHop, nextMove, qualifies, REFUSED_TEXT } from "./routing.ts";
+import { answerBy, firstHop, REFUSED_TEXT } from "./routing.ts";
 import { ACTIVE_STEP, endStep, followHarness, followUnseen, movedRunner, OPEN_STEP, startUnseen, transcriptGone } from "./step-lifecycle.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, wholeText } from "./message-parts.ts";
-import { answerWithoutWords } from "../retention/words.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
 import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
 import { recordReached, type ResumedWhy } from "../spending/audit.ts";
@@ -350,6 +347,8 @@ export class Engine {
   private readonly tools: ToolCalls;
   /** A run's chat: the owner's messages, sent or queued while it is busy, its queue's dispatch, and its turns. */
   private readonly chats: Chats;
+  /** A run's questions: escalations checked at use and moved on, and answers recorded and sent. */
+  private readonly questions: QuestionFlow;
   /**
    * By step, the whole text of its message streaming here, with the latest part this engine added:
    * the message's live events carry its whole text without reading its parts back. A copy whose part
@@ -416,6 +415,21 @@ export class Engine {
         endSessions: (sessions) => this.endSessions(sessions),
         expire: (tx, where, out, stop) => this.expire(tx, where, out, stop),
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
+      },
+    );
+    this.questions = new QuestionFlow(
+      { db, gate },
+      {
+        publish: (out) => this.publish(out),
+        settled: (out) => this.settled(out),
+        runTx: (runId, work) => this.runTx(runId, work),
+        ask: (stepId) => this.ask(stepId),
+        endSessions: (sessions) => this.endSessions(sessions),
+        goOn: (rootId) => this.goOn(rootId),
+        narrowSessions: (agentId, db, runId) => this.narrowSessions(agentId, db, runId),
+        syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
+        hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
+        settleRoot: (tx, q, answer, actor) => this.checkpoints.settleRoot(tx, q, answer, actor),
       },
     );
   }
@@ -891,307 +905,19 @@ export class Engine {
     }
   }
 
-  /**
-   * Check at use (`engine/routing.ts`), in its own transaction: whether a pending escalation may
-   * still go to its addressee. When not, it moves to its next hop (`question.rerouted`), or, with
-   * escalation now disabled or no hop left, it is settled with a text in each question's slot
-   * (`question.unanswered`) and the Job goes on. Gives the addressee it has now: null once it no
-   * longer waits. Every use of an escalation (listing, answering, notifying) calls it first.
-   */
-  async checkEscalation(questionId: string, actor: AuditActor): Promise<string | null> {
-    const out: Out[] = [];
-    const addressee = await this.db.transaction(async (tx) => {
-      await this.lockAsker(tx, questionId);
-      const [q] = await tx
-        .select()
-        .from(questions)
-        .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
-        .for("update");
-      return q ? this.checkLocked(tx, runBound(q), actor, out) : null;
-    });
-    this.settled(out);
-    return addressee;
+  /** An escalation checked at use: its addressee now, or null once it no longer waits (`QuestionFlow.checkEscalation`). */
+  checkEscalation(questionId: string, actor: AuditActor): Promise<string | null> {
+    return this.questions.checkEscalation(questionId, actor);
   }
 
-  /**
-   * The deadline sweep (a use, as listing, answering and notifying are): every routed question
-   * whose hop lapsed by `now` moves on past its addressee (`moveOn`, `left: "timeout"`), each in
-   * its own run's scope and transaction, read again once locked, so a question answered or moved
-   * meanwhile is left as it is and a lapsed hop moves once. Called by the scheduler in each
-   * workspace with one due (`escalationScopes`).
-   */
-  async sweepEscalations(now: Date): Promise<number> {
-    let moved = 0;
-    const due = (await this.db.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(lapsedEscalation(now))).filter(
-      isRunBound,
-    );
-    for (const { id, runId } of due) {
-      await inRunScope(this.db, runId, async () => {
-        const out: Out[] = [];
-        await this.runTx(runId, async (tx) => {
-          const [row] = await tx
-            .select()
-            .from(questions)
-            .where(and(eq(questions.id, id), lapsedEscalation(now)))
-            .for("update");
-          if (!row) return;
-          const q = runBound(row);
-          const lapsed = q.answerBy !== null && q.answerBy <= now;
-          if (q.route) await this.moveOn(tx, { ...q, route: q.route }, { type: "scheduler" }, lapsed ? "timeout" : "notAllowed", out, now);
-          // Its addressee was deleted or archived: to whom the Job's questions go now, if anyone is left.
-          else if (!(await this.readdress(tx, q, out))) return;
-          moved++;
-        });
-        this.settled(out);
-      });
-    }
-    return moved;
+  /** The deadline sweep: every routed question whose hop lapsed by `now` moves on (`QuestionFlow.sweepEscalations`). */
+  sweepEscalations(now: Date): Promise<number> {
+    return this.questions.sweepEscalations(now);
   }
 
-  /** A pending question with no route whose addressee was deleted, locked in `tx`: to whom its run's questions go (`addresseeOf`). */
-  private async readdress(tx: Tx, q: QuestionRow, out: Out[]): Promise<boolean> {
-    // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
-    const to = await addresseeOf(tx, q.runId).catch((err: unknown) => void logError("question.readdress failed", err, { ref: q.id }));
-    if (!to) return false;
-    const [moved] = await tx.update(questions).set({ ownerId: to, addresseeId: to }).where(eq(questions.id, q.id)).returning();
-    await recordAudit(tx, {
-      ownerId: to,
-      actor: { type: "scheduler" },
-      jobId: q.runId,
-      action: "question.rerouted",
-      resource: { type: "question", id: q.id },
-      details: { to, reason: "not_allowed" },
-    });
-    counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "not_allowed" });
-    out.push({ type: "question", question: questionView(runBound(moved!)) });
-    return true;
-  }
-
-  /** `checkEscalation` on a pending question already locked in `tx`: its addressee now, or null once it no longer waits. */
-  private async checkLocked(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
-    if (!q.route || (await qualifies(tx, q))) return q.addresseeId;
-    return this.moveOn(tx, { ...q, route: q.route }, actor, "notAllowed", out);
-  }
-
-  /**
-   * A routed question locked in `tx` whose addressee is passed (`left`: no longer allowed, or no
-   * answer in 72 h): to its next hop (`question.rerouted`, a new 72 h), or, with escalation now
-   * disabled or no hop left, settled with a text in each question's slot, answered by nobody
-   * (`question.unanswered`), and the Job goes on. Gives the addressee it has now: null once settled.
-   */
-  private async moveOn(
-    tx: Tx,
-    q: QuestionRow & { route: Route },
-    actor: AuditActor,
-    left: NonNullable<Route["left"]>,
-    out: Out[],
-    now = new Date(),
-  ): Promise<string | null> {
-    const move = await nextMove(tx, q);
-    const details = { ...(q.addresseeId ? { from: q.addresseeId } : {}), hop: q.route.hop, reason: left === "timeout" ? "timeout" : "not_allowed" };
-    if ("addresseeId" in move) {
-      const route: Route = { ...move.route, left };
-      const [moved] = await tx
-        .update(questions)
-        .set({ ownerId: move.addresseeId, addresseeId: move.addresseeId, route, answerBy: answerBy(route.hop, now) })
-        .where(eq(questions.id, q.id))
-        .returning();
-      await recordAudit(tx, {
-        ownerId: moved!.ownerId,
-        actor,
-        jobId: q.runId,
-        action: "question.rerouted",
-        resource: { type: "question", id: q.id },
-        details: { ...details, to: move.addresseeId },
-      });
-      counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": details.reason });
-      out.push({ type: "question", question: questionView(runBound(moved!)) });
-      return move.addresseeId;
-    }
-    if (q.payload.kind !== "choice") return null;
-    const answer: Answer = { kind: "choice", answers: Object.fromEntries(q.payload.questions.map((x) => [x.question, move.settle])) };
-    const [settled] = await tx
-      .update(questions)
-      .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" }, answerBy: null })
-      .where(eq(questions.id, q.id))
-      .returning();
-    await recordAudit(tx, {
-      ownerId: settled!.ownerId,
-      actor,
-      jobId: q.runId,
-      action: "question.unanswered",
-      resource: { type: "question", id: q.id },
-      result: "failed",
-      details: { ...details, hops: q.route.tried.length },
-    });
-    counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "unanswered" });
-    const step = await this.toSession(tx, runBound(settled!), out);
-    if (step) {
-      await tx
-        .update(stepRuns)
-        .set({ pendingAction: { kind: "deliver" } })
-        .where(eq(stepRuns.id, step.id));
-      out.push({ type: "slot", runId: step.runId, stepId: step.id });
-    }
-    return null;
-  }
-
-  /** Records the owner's answer (once) and sends it to the session. */
-  async answer(questionId: string, answer: Answer, by?: AnsweredBy): Promise<void> {
-    await this.answerable(questionId, answer, by);
-    const out: Out[] = [];
-    const settled = await this.db.transaction(async (tx) => {
-      // Its run before the question: the order a stop takes them in (`lockRun`).
-      await this.lockAsker(tx, questionId, answer.kind === "permission" && !!answer.remember);
-      // Check at use, in the transaction that records the answer: a person answers an escalation
-      // only while it is theirs and they may still be asked; otherwise it moves on, and the answer is refused.
-      if (by?.type === "user") {
-        const [locked] = await tx
-          .select()
-          .from(questions)
-          .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
-          .for("update");
-        if (locked?.route && (await this.checkLocked(tx, runBound(locked), { type: "user", userId: by.userId }, out)) !== by.userId)
-          return { refused: true as const };
-      }
-      const recorded = await this.recordAnswer(tx, questionId, answer, by);
-      if (!recorded) return undefined;
-      const { q, actor } = recorded;
-      // A checkpoint's Approval: no session waits on it, its root does.
-      if (q.rootId) {
-        out.push({ type: "question", question: questionView(q) });
-        return { q, step: null, root: await this.checkpoints.settleRoot(tx, q, answer, actor) };
-      }
-      await this.grantFromAnswer(tx, q, answer, by);
-      return { q, step: await this.toSession(tx, q, out) };
-    });
-    if (settled && "refused" in settled) {
-      this.settled(out);
-      throw new EngineError("NOT_FOUND", message("questions.notFound"));
-    }
-    const { q, step } = settled ?? {};
-    const root = settled && "root" in settled ? settled.root : undefined;
-    if (!q) throw new EngineError("NOT_PENDING", message("questions.answer.notPending"));
-    await this.answered(q);
-    this.publish(out);
-    if (step && (!this.gate || (await this.admits("flush", step)))) this.ask(step.id);
-    if (root?.stopped) {
-      for (const events of root.stopped.outs.values()) this.publish(events);
-      this.endSessions(root.stopped.sessions);
-    }
-    if (root?.goOn) await this.goOn(root.goOn);
-  }
-
-  /** What `answer` refuses before its transaction; the question as it was read, if any. */
-  private async answerable(questionId: string, answer: Answer, by?: AnsweredBy) {
-    // Any answer may have to go as words (its session lost and resumed): those must fit a message.
-    const [asked] = await this.db
-      .select({ payload: questions.payload, kind: questions.kind, ownerId: questions.ownerId, runId: questions.runId })
-      .from(questions)
-      .where(eq(questions.id, questionId));
-    // Nothing answers in a consulted agent's place: only its Job does (`answerConsult`). A notice is
-    // no run's: it is acknowledged, never answered here (`spending/items.ts`).
-    if (asked?.kind === "consult" || (asked && !isRunBound(asked))) throw new EngineError("NOT_FOUND", message("questions.notFound"));
-    // A plugin update's Approval is answered item by item (`plugins.resolveConflict`), never whole.
-    if (asked?.payload.kind === "permission" && asked.payload.toolName === PLUGIN_UPDATE)
-      throw new EngineError("INVALID", message("questions.answer.itemByItem"));
-    if (asked) {
-      const words = answerText({ payload: asked.payload, answer, answeredBy: by ?? null });
-      if (words.length > TEXT || !storable(words)) throw new EngineError("INVALID", message("questions.answer.tooLong", { max: TEXT - 100 }));
-    }
-    return asked;
-  }
-
-  /** In `tx`, the question locked: the answer recorded once, with what it remembers; undefined when it is no longer pending. */
-  private async recordAnswer(tx: Tx, questionId: string, answer: Answer, by?: AnsweredBy) {
-    const [row] = await tx
-      .select()
-      .from(questions)
-      .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
-      .for("update");
-    if (!row) return undefined;
-    const pending = runBound(row);
-    // Its run's content retention removed (a checkpoint's Approval outlives its run): its decision, no words.
-    const [run] = await tx.select({ removed: runs.contentRemovedAt }).from(runs).where(eq(runs.id, pending.runId));
-    if (run?.removed) answer = answerWithoutWords(answer);
-    if (
-      answer.kind === "permission" &&
-      answer.decision === "allow-always" &&
-      (pending.remember || (pending.payload.kind === "permission" && pending.payload.toolName.startsWith("mcp__")))
-    )
-      throw new EngineError("INVALID", message("questions.answer.chooseScope"));
-    if (answer.kind === "permission" && answer.remember) {
-      if (answer.decision === "allow-always" || !by || !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by })))
-        throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
-    }
-    const [answered] = await tx
-      .update(questions)
-      .set({
-        status: "answered",
-        answer,
-        answeredAt: new Date(),
-        answeredBy: by ?? null,
-        ...(answer.kind === "permission" && answer.remember && answer.decision === "allow" ? { consumedAt: new Date() } : {}),
-      })
-      .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
-      .returning();
-    if (!answered) return undefined;
-    const q = runBound(answered);
-    // An agent's answer is its Job's write; one given for a deleted addressee, too.
-    const actor: Exclude<EventActor, { type: "step" }> =
-      by?.type === "agent"
-        ? { type: "job", runId: by.runId }
-        : by?.type === "user"
-          ? by
-          : q.ownerId
-            ? { type: "user", userId: q.ownerId }
-            : { type: "job", runId: q.runId };
-    await recordInteraction(tx, q, "answered", actor);
-    return { q, actor };
-  }
-
-  /** What a session's answer grants, in `tx`, before it goes to the session: a proposal's items. */
-  private async grantFromAnswer(tx: Tx, q: QuestionRow, answer: Answer, by?: AnsweredBy) {
-    // The Approval of a proposal: a person's yes approves its items, a no declines it, once.
-    if (q.proposalId && answer.kind === "permission" && (answer.decision === "deny" || by?.type === "user")) {
-      await settleProposal(tx, q.id, answer.decision !== "deny");
-    }
-  }
-
-  /** Once an answer committed: its metrics, and the sessions a remembered denial narrows. */
-  private async answered(q: QuestionRow) {
-    const decision = q.answer?.kind === "permission" ? q.answer.decision : (q.answer?.kind ?? "none");
-    counts
-      .counter("dispand.questions.answered")
-      .add(1, { "dispand.question.kind": q.kind, "dispand.answer.decision": decision, "dispand.answer.by": q.answeredBy?.type ?? "user" });
-    counts
-      .histogram("dispand.question.wait", { unit: "ms", description: "From a question to its answer" })
-      .record(q.answeredAt!.getTime() - q.createdAt.getTime(), { "dispand.question.kind": q.kind });
-    if (q.remember?.subject.kind === "tool" && q.answer?.kind === "permission" && q.answer.remember && q.answer.decision === "deny")
-      await this.narrowSessions(q.remember.subject.agentId, this.db, q.answer.remember === "run" ? q.runId : undefined);
-  }
-
-  /**
-   * An answer was recorded, in `tx`: the step stops waiting when nothing else of it is pending, and
-   * its session goes back to work once it holds a slot. Until then, and while another question is
-   * pending, the answers given stay undelivered. Returns the step when it holds one now: its
-   * answers go once `tx` commits.
-   */
-  private async toSession(tx: Tx, q: QuestionRow, out: Out[]): Promise<StepRow | null> {
-    out.push({ type: "question", question: questionView(q) });
-    await this.syncWaiting(tx, q.stepRunId!, q.runId, out);
-    const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, q.stepRunId!));
-    if (step?.status !== "running" || !step.sessionId) return null;
-    // Its root paused at a checkpoint: the answer is kept, and goes once the root goes on.
-    if (!(await rootGoing(tx, step.runId, this.refused, step.id))) {
-      await this.budgets.hold(tx, step.id, { kind: "deliver" }, out);
-      return null;
-    }
-    if (step.harnessId && (await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, { kind: "deliver" })) === "queued") {
-      await pushStep(tx, step.id, out);
-      return null;
-    }
-    return step;
+  /** Records the owner's answer (once) and sends it to the session (`QuestionFlow.answer`). */
+  answer(questionId: string, answer: Answer, by?: AnsweredBy): Promise<void> {
+    return this.questions.answer(questionId, answer, by);
   }
 
   /**
@@ -1231,7 +957,7 @@ export class Engine {
       result: "refused",
       details: { reason: "escalation_disabled" },
     });
-    const step = await this.toSession(tx, q, out);
+    const step = await this.questions.toSession(tx, q, out);
     // It holds a slot: its answer goes once `tx` commits, as a refused consult's does (`settleConsult`).
     if (step) {
       await tx
@@ -1362,7 +1088,7 @@ export class Engine {
     if (!settled) return false;
     const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
-    const step = await this.toSession(tx, q, out);
+    const step = await this.questions.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
     if (step) {
       await tx
@@ -4039,24 +3765,6 @@ export class Engine {
   /** `work` in a transaction that locks the run first (`lockRun`); nothing to do once the run is gone. */
   private runTx<T>(runId: string, work: (tx: Tx) => Promise<T>): Promise<T | undefined> {
     return this.db.transaction(async (tx) => ((await lockRun(tx, runId)) ? work(tx) : undefined));
-  }
-
-  /**
-   * Locks the run a question is asked in (`lockRun`), before the question: the order a stop takes
-   * them in. An answer that `remembers` locks its subject's agent before the run (`lockAgents`, the
-   * order an agent's delete takes them in): a CLI rule is written on the agent (`agents/remember.ts`),
-   * a tool's on its entries (`agents/tool-ask.ts`).
-   */
-  private async lockAsker(tx: Tx, questionId: string, remembers = false) {
-    const [asked] = await tx
-      .select({ runId: questions.runId, rootId: questions.rootId, remember: questions.remember })
-      .from(questions)
-      .where(eq(questions.id, questionId));
-    // A checkpoint's Approval is its root's: only `settleRoot` writes its runs, all locked at once (`lockRuns`). An item with no run has none to lock.
-    if (!asked?.runId || asked.rootId) return;
-    if (remembers && asked.remember)
-      await lockAgents(tx, eq(agents.id, asked.remember.subject.agentId), asked.remember.subject.kind === "cli" ? "update" : "share");
-    await lockRun(tx, asked.runId);
   }
 
   /** `fail` in a transaction of its own, then its events. */

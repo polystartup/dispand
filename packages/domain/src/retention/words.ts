@@ -2,7 +2,7 @@ import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 
 // What a question of a run whose content retention removed keeps (`docs/architecture/retention.md`):
 // its kind, and the names and decisions that make it a record, never anyone's words. One definition
-// for the sweep and for an answer given after it (`Engine.recordAnswer`).
+// for the sweep and for an answer given after it (`QuestionFlow.recordAnswer`).
 
 /** A payload's kind, a permission's tool and whether it could be always allowed, a consult's agent. */
 export function payloadWithoutWords(p: QuestionPayload): QuestionPayload {

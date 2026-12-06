@@ -248,8 +248,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   [
-    "engine/engine.ts",
-    "Engine.recordAnswer",
+    "engine/question-flow.ts",
+    "QuestionFlow.recordAnswer",
     'const actor: Exclude<EventActor, { type: "step" }> = by?.type === "agent" ? { type: "job", runId: by.runId } : by?.type === "user" ? by : q.ownerId ? { type: "user", userId: q.ownerId } : { type: "job", runId: q.runId };',
     1,
     "identity",
