@@ -325,7 +325,7 @@
     },
     {
       "files": ["apps/web/src/components/settings/HarnessSheet.tsx"],
-      "rules": { "max-lines-per-function": ["error", { "max": 173, "skipBlankLines": true, "skipComments": true }] }
+      "rules": { "max-lines-per-function": ["error", { "max": 156, "skipBlankLines": true, "skipComments": true }] }
     },
     {
       "files": ["apps/web/src/components/settings/PluginInstallSheet.tsx"],
