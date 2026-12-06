@@ -1,17 +1,22 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { effectiveTools } from "@dispand/domain/agents/tools";
+import { StorableText } from "@dispand/domain/workflows/model";
+import { revalidateLogic, useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HarnessModelPicker } from "./HarnessModelPicker.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
+import { fieldErrors } from "../../lib/field-errors.ts";
 import { useFormat } from "../../lib/format.ts";
+import { messageText } from "../../lib/message.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { ConsultList, type ConsultEntry, type ConsultMode } from "./ConsultList.tsx";
 import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
@@ -37,6 +42,35 @@ const toolLabel = (tool: { name: string; plugin: { name: string } | null } | und
 /** Why the server refused the change, when it says so for a person to read; else `fallback`. */
 const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["FORBIDDEN", "BAD_REQUEST"]);
 
+/** The text fields as `agents.create` and `agents.update` check them; a blank name or no harness keeps the save disabled instead. */
+const Texts = z.object({ name: StorableText(100), description: StorableText(2000), systemPrompt: StorableText(100_000) });
+
+/** The form's values: the agent's, or a new agent's on `defaultHarnessId`. */
+function initialValues(agent: Agent | undefined, defaultHarnessId: string | undefined) {
+  const consultMode: ConsultMode = agent?.consultMode ?? "disabled";
+  const consults: ConsultEntry[] = agent?.consults.map(({ agentId }) => ({ agentId })) ?? [];
+  const escalateMode: ConsultMode = agent?.escalateMode ?? "disabled";
+  const escalations: EscalationEntry[] = agent?.escalations ?? [];
+  const rights: Rights = { bundles: agent?.bundles ?? [], dataTables: agent?.dataTables ?? "all" };
+  return {
+    name: agent?.name ?? "",
+    description: agent?.description ?? "",
+    harnessId: agent?.harnessId ?? defaultHarnessId ?? "",
+    model: agent?.model ?? "",
+    systemPrompt: agent?.systemPrompt ?? "",
+    skillPackageIds: agent?.skills.map((s) => s.packageId) ?? [],
+    // Explicit tools only: the ones the skills require come with them.
+    toolIds: agent?.tools.filter((t) => t.explicit).map((t) => t.toolId) ?? [],
+    consultMode,
+    consults,
+    escalateMode,
+    escalations,
+    preferAgents: agent?.preferAgents ?? false,
+    rights,
+    selfLearning: agent?.selfLearning ?? [],
+  };
+}
+
 /** Create (no `agent`) or edit an agent. A new agent goes back to the list; both offer the next step. */
 export function AgentEditor({
   agent,
@@ -47,7 +81,7 @@ export function AgentEditor({
   defaultHarnessId?: string;
   /** A field went back to its plugin's value: the form is stale. */ onReset?: () => void;
 }) {
-  const { t } = useTranslation("agents");
+  const { t, i18n } = useTranslation("agents");
   const { t: tm } = useTranslation("messages");
   const { t: tc } = useTranslation();
   const assistantName = tm("agent.assistant.name");
@@ -70,13 +104,33 @@ export function AgentEditor({
   const setPermission = useMutation(orpc.agents.setToolPermission.mutationOptions());
   const cliRules = useQuery({ ...orpc.agents.cliRules.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
   const removeCliRule = useMutation(orpc.agents.removeCliRule.mutationOptions());
-  const [name, setName] = useState(agent?.name ?? "");
-  const [harnessId, setHarnessId] = useState(agent?.harnessId ?? defaultHarnessId ?? "");
-  const [systemPrompt, setSystemPrompt] = useState(agent?.systemPrompt ?? "");
-  const [model, setModel] = useState(agent?.model ?? "");
-  const [skillPackageIds, setSkillPackageIds] = useState(agent?.skills.map((s) => s.packageId) ?? []);
-  // Explicit tools only: the ones the skills require come with them.
-  const [toolIds, setToolIds] = useState(agent?.tools.filter((t) => t.explicit).map((t) => t.toolId) ?? []);
+  // Read once, as the editor mounts: a read of the agent again doesn't change what is being edited (the page remounts it when it must).
+  const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const labels = { name: t("editor.name"), description: t("editor.description"), systemPrompt: t("editor.systemPrompt") };
+  const form = useForm({
+    defaultValues,
+    // Checked on the first save, then as the fields change, so an error goes as its field is put right.
+    validationLogic: revalidateLogic(),
+    validators: {
+      onDynamic: ({ value }) => ({
+        fields: fieldErrors(Texts.safeParse(value).error, (field, issue) => {
+          const label = labels[field as keyof typeof labels];
+          // The server's own messages for these rules.
+          return messageText(
+            i18n,
+            issue.code === "too_big"
+              ? { key: "validation.too_big.string", values: { field: label, count: Number(issue.maximum) } }
+              : { key: "validation.unstorable", values: { field: label } },
+          );
+        }),
+      }),
+    },
+    onSubmit: ({ value }) => save(value),
+  });
+  const values = useStore(form.store, (s) => s.values);
+  const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
   const chosen = (packages.data ?? []).filter((p) => skillPackageIds.includes(p.packageId));
   const agentTools = effectiveTools(
     toolIds,
@@ -90,17 +144,7 @@ export function AgentEditor({
   const addable = (tools.data ?? []).filter((t) => !agentTools.some((a) => a.toolId === t.id));
   const tables = useQuery(orpc.tables.list.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
-  const [description, setDescription] = useState(agent?.description ?? "");
-  const [consults, setConsults] = useState<ConsultEntry[]>(agent?.consults.map(({ agentId }) => ({ agentId })) ?? []);
-  const [consultMode, setConsultMode] = useState<ConsultMode>(agent?.consultMode ?? "disabled");
   const people = useQuery(orpc.agents.people.queryOptions());
-  const [escalations, setEscalations] = useState<EscalationEntry[]>(agent?.escalations ?? []);
-  const [escalateMode, setEscalateMode] = useState<ConsultMode>(agent?.escalateMode ?? "disabled");
-  const [preferAgents, setPreferAgents] = useState(agent?.preferAgents ?? false);
-  const [rights, setRights] = useState<Rights>({ bundles: agent?.bundles ?? [], dataTables: agent?.dataTables ?? "all" });
-  const [selfLearning, setSelfLearning] = useState(agent?.selfLearning ?? []);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const assistant = agent?.builtIn === "assistant";
   const busy = create.isPending || update.isPending;
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
@@ -117,23 +161,13 @@ export function AgentEditor({
     );
   }
 
-  async function save() {
+  async function save({ rights, escalations, model, ...value }: typeof defaultValues) {
     setError(null);
     setSaved(false);
     try {
       const fields = {
-        name,
-        description,
-        harnessId,
-        systemPrompt,
-        skillPackageIds,
-        toolIds,
-        consultMode,
-        consults,
-        escalateMode,
+        ...value,
         escalations: escalations.map(({ userId }) => ({ userId })),
-        preferAgents,
-        selfLearning,
         ...rights,
         ...(model ? { model } : {}),
       };
@@ -158,7 +192,7 @@ export function AgentEditor({
         className="space-y-5 rounded-2xl bg-surface p-6 shadow-card"
         onSubmit={(e) => {
           e.preventDefault();
-          void save();
+          void form.handleSubmit();
         }}
       >
         {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: assistantName })}</p>}
@@ -179,28 +213,36 @@ export function AgentEditor({
             {reason(reset.error, t("editor.resetFailed"))}
           </p>
         )}
-        <FormField label={t("editor.name")} htmlFor="agent-name">
-          {/* The built-in agent shows its label; its stored name never changes here. */}
-          <Input
-            id="agent-name"
-            value={assistant ? assistantName : name}
-            readOnly={assistant}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={100}
-            required
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
-            autoFocus={!agent}
-          />
-        </FormField>
-        <FormField label={t("editor.description")} htmlFor="agent-description" hint={t("editor.descriptionHint")}>
-          <Textarea id="agent-description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={2} />
-        </FormField>
+        <form.Field name="name">
+          {(field) => (
+            <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
+              {/* The built-in agent shows its label; its stored name never changes here. */}
+              <Input
+                id="agent-name"
+                value={assistant ? assistantName : field.state.value}
+                readOnly={assistant}
+                onChange={(e) => field.handleChange(e.target.value)}
+                maxLength={100}
+                required
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
+                autoFocus={!agent}
+              />
+            </FormField>
+          )}
+        </form.Field>
+        <form.Field name="description">
+          {(field) => (
+            <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
+              <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
+            </FormField>
+          )}
+        </form.Field>
         <HarnessModelPicker
-          harnessId={harnessId}
-          model={model}
+          harnessId={values.harnessId}
+          model={values.model}
           onChange={(id, next) => {
-            setHarnessId(id);
-            setModel(next);
+            form.setFieldValue("harnessId", id);
+            form.setFieldValue("model", next);
           }}
         />
         <section aria-labelledby="agent-skills" className="space-y-2">
@@ -222,7 +264,10 @@ export function AgentEditor({
                       checked={skillPackageIds.includes(p.packageId)}
                       disabled={assistant && p.builtIn}
                       onChange={(e) =>
-                        setSkillPackageIds(e.target.checked ? [...skillPackageIds, p.packageId] : skillPackageIds.filter((id) => id !== p.packageId))
+                        form.setFieldValue(
+                          "skillPackageIds",
+                          e.target.checked ? [...skillPackageIds, p.packageId] : skillPackageIds.filter((id) => id !== p.packageId),
+                        )
                       }
                     />
                     <span className="min-w-0">
@@ -271,7 +316,7 @@ export function AgentEditor({
                         type="button"
                         aria-label={t("editor.removeTool", { name: tool.name })}
                         className="-my-2 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
-                        onClick={() => setToolIds(toolIds.filter((id) => id !== tool.toolId))}
+                        onClick={() => form.setFieldValue("toolIds", toolIds.filter((id) => id !== tool.toolId))}
                       >
                         <X className="size-3.5" />
                       </button>
@@ -292,7 +337,7 @@ export function AgentEditor({
             </ul>
           )}
           {addable.length > 0 && (
-            <Select value="" onValueChange={(id) => setToolIds([...toolIds, id])}>
+            <Select value="" onValueChange={(id) => form.setFieldValue("toolIds", [...toolIds, id])}>
               <SelectTrigger aria-label={t("editor.addTool")} className="w-full">
                 <SelectValue placeholder={t("editor.addTool")} />
               </SelectTrigger>
@@ -341,21 +386,27 @@ export function AgentEditor({
         <JobRights
           rights={rights}
           tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name) }))}
-          onChange={setRights}
+          onChange={(next) => form.setFieldValue("rights", next)}
           {...(assistant ? { locked: t("editor.rightsLocked", { assistant: assistantName }) } : {})}
         />
         {agent && <AgentSpending agentId={agent.id} name={assistant ? assistantName : agent.name} />}
-        <SelfLearning targets={selfLearning} onChange={setSelfLearning} />
+        <SelfLearning targets={values.selfLearning} onChange={(next) => form.setFieldValue("selfLearning", next)} />
         <ConsultList
           {...(agent ? { agentId: agent.id } : {})}
           bundles={rights.bundles}
           mode={consultMode}
-          entries={consults}
+          entries={values.consults}
           agents={agents.data ?? []}
-          onModeChange={setConsultMode}
-          onChange={setConsults}
+          onModeChange={(next) => form.setFieldValue("consultMode", next)}
+          onChange={(next) => form.setFieldValue("consults", next)}
         />
-        <EscalationList mode={escalateMode} entries={escalations} members={people.data ?? []} onModeChange={setEscalateMode} onChange={setEscalations} />
+        <EscalationList
+          mode={escalateMode}
+          entries={values.escalations}
+          members={people.data ?? []}
+          onModeChange={(next) => form.setFieldValue("escalateMode", next)}
+          onChange={(next) => form.setFieldValue("escalations", next)}
+        />
         {/* Shown only when it may ask both; hidden, it keeps its value. */}
         {consultMode !== "disabled" && escalateMode !== "disabled" && (
           <label className="flex items-start justify-between gap-3 text-[14px]">
@@ -365,22 +416,26 @@ export function AgentEditor({
             </span>
             <Switch
               aria-label={t("preferAgents.label")}
-              checked={preferAgents}
-              onChange={(e) => setPreferAgents(e.target.checked)}
+              checked={values.preferAgents}
+              onChange={(e) => form.setFieldValue("preferAgents", e.target.checked)}
               className="mt-1 size-4 accent-[var(--color-accent)]"
             />
           </label>
         )}
-        <FormField label={t("editor.systemPrompt")} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")}>
-          <Textarea
-            id="agent-prompt"
-            value={systemPrompt}
-            onChange={(e) => setSystemPrompt(e.target.value)}
-            maxLength={100_000}
-            rows={10}
-            className="min-h-48 rounded-xl font-mono text-[13px]"
-          />
-        </FormField>
+        <form.Field name="systemPrompt">
+          {(field) => (
+            <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
+              <Textarea
+                id="agent-prompt"
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+                maxLength={100_000}
+                rows={10}
+                className="min-h-48 rounded-xl font-mono text-[13px]"
+              />
+            </FormField>
+          )}
+        </form.Field>
         {leftOut &&
           LEFT_OUT_KINDS.map(
             (kind) =>
@@ -396,7 +451,7 @@ export function AgentEditor({
           </p>
         )}
         <div className="flex gap-2">
-          <Button type="submit" disabled={busy || !name.trim() || !harnessId}>
+          <Button type="submit" disabled={busy || !values.name.trim() || !values.harnessId}>
             {agent ? t("editor.save") : t("editor.create")}
           </Button>
           <Button asChild variant="ghost">
