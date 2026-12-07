@@ -127,13 +127,23 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     if (subject.agentId !== tooling.agentId) return false;
     const current = [...tooling.runnerTools, ...tooling.httpTools].find((t) => t.id === subject.toolId);
     if (!current?.actions.some((a) => a.name === subject.action)) return false;
+    // An allow the asking runner session takes as it gets the answer: what it last had (`narrowed`) gets it too.
+    const runner = tooling.runnerTools.find((t) => t.id === subject.toolId);
+    const kept = async () => {
+      if (input.decision === "allow" && runner) await allowNarrowed(tx, q.sessionId!, runnerServerName(runner), subject.action);
+      return true;
+    };
     if (input.scope === "always") {
       if (run.source !== "agent" || !run.agentId) return false;
       // Under strict permissions, only for what was asked about: not an older configuration's Job, nor a tool listed anew meanwhile.
       const reviewed = await reviewedTarget(tx, run.workspaceId, run.agentId, tool);
       if (reviewed !== undefined && (!subject.strictTarget || reviewed !== subject.strictTarget)) return false;
       const to = { agentId: run.agentId, toolId: subject.toolId, action: subject.action };
-      return input.decision === "allow" ? rememberAllowedAction(tx, run.workspaceId, to) : setPermission(tx, run.workspaceId, { ...to, permission: "off" });
+      const saved =
+        input.decision === "allow"
+          ? await rememberAllowedAction(tx, run.workspaceId, to)
+          : await setPermission(tx, run.workspaceId, { ...to, permission: "off" });
+      return saved && kept();
     }
     const state = {
       allow: run.remembered.allow.filter((s) => !same(s, subject)),
@@ -141,8 +151,21 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     };
     state[input.decision].push(subject);
     await tx.update(runs).set({ remembered: state }).where(eq(runs.id, run.id));
-    return true;
+    return kept();
   });
+}
+
+/**
+ * A remembered allow of the session's: the runner lets the action run unasked in that session from then on, so its
+ * stored permissions do too, or the next update, narrowed against them, would take it back. Only on a server they
+ * still have and for an action they don't deny; the step locked, as every write of them.
+ */
+async function allowNarrowed(tx: Tx, sessionId: string, server: string, action: string) {
+  const [step] = await tx.select({ id: stepRuns.id, narrowed: stepRuns.narrowed }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
+  const had = step?.narrowed?.find((s) => s.name === server);
+  if (!had || had.denied?.includes(action) || had.unasked.includes(action)) return;
+  const narrowed = step!.narrowed!.map((s) => (s === had ? { ...s, unasked: [...s.unasked, action] } : s));
+  await tx.update(stepRuns).set({ narrowed }).where(eq(stepRuns.id, step!.id));
 }
 
 /** Resolve an offer from the active session's identities, never the runner's display label. */

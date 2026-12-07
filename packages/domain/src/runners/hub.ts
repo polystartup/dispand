@@ -39,9 +39,10 @@ export type NumberedInput = Extract<ServerToRunner, { n: number }>;
 /**
  * What became of a numbered input (`sendInput`): written now; already on the connection (`carried`:
  * written on it, or taken before its `hello`); refused as a gap; not written while the connection's
- * catch-up hasn't decided its session (`undecided`, see `decided`); or not written (`offline`).
+ * catch-up hasn't decided its session (`undecided`, see `decided`); not written because it was built for
+ * another connection (`moved`); or not written (`offline`).
  */
-export type InputWrite = "written" | "carried" | "gap" | "undecided" | "offline";
+export type InputWrite = "written" | "carried" | "gap" | "undecided" | "moved" | "offline";
 
 // Bounds on what one runner can make the server hold, over all its connections: a larger frame
 // closes its connection (1009), and so does sending faster than its events are handled, past these
@@ -210,11 +211,12 @@ export class RunnerHub {
 
   /**
    * Writes to the runner's ready connection: once written, the id of that connection; false if it
-   * has none or the write fails. A numbered input goes through `sendInput` instead.
+   * has none, the write fails, or it was built for another connection (`on`, as `sendInput` pins one).
+   * A numbered input goes through `sendInput` instead.
    */
-  async send(runnerId: string, msg: Exclude<ServerToRunner, { n: number }>): Promise<string | false> {
+  async send(runnerId: string, msg: Exclude<ServerToRunner, { n: number }>, on?: string): Promise<string | false> {
     const conn = this.connections.get(runnerId);
-    if (!conn?.ready) return false;
+    if (!conn?.ready || (on !== undefined && conn.id !== on)) return false;
     try {
       await this.write(conn.ws, msg);
       return conn.id;
@@ -231,17 +233,32 @@ export class RunnerHub {
    * before it). While the connection's catch-up hasn't decided a session, its inputs wait (`undecided`):
    * the runner may have lost it, or its permissions may not be narrowed again yet. Then an input of a
    * session the runner doesn't hold is written as is: its "not running" reply makes the server resume
-   * the session. Counted by outcome.
+   * the session. `on`: the connection it was built for (`readyConnection`), when it is pinned to one: it
+   * goes on no other (`moved`). Counted by outcome.
    */
-  async sendInput(runnerId: string, msg: NumberedInput): Promise<InputWrite> {
-    const result = await this.writeInput(runnerId, msg);
+  async sendInput(runnerId: string, msg: NumberedInput, on?: string): Promise<InputWrite> {
+    const result = await this.writeInput(runnerId, msg, on);
     counts.counter("dispand.runner.inputs").add(1, { "dispand.result": result });
     return result;
   }
 
-  private async writeInput(runnerId: string, msg: NumberedInput): Promise<InputWrite> {
+  /** Whether the runner's ready connection holds the session: its `hello` listed it, or a start of it was written there. */
+  holds(runnerId: string, sessionId: string): boolean {
+    const conn = this.connections.get(runnerId);
+    return !!conn?.ready && conn.inputs.has(sessionId);
+  }
+
+  /** The id of the runner's ready connection, or null: what a frame built for it is pinned to (`sendInput`). */
+  readyConnection(runnerId: string): string | null {
+    const conn = this.connections.get(runnerId);
+    return conn?.ready ? conn.id : null;
+  }
+
+  private async writeInput(runnerId: string, msg: NumberedInput, on?: string): Promise<InputWrite> {
     const conn = this.connections.get(runnerId);
     if (!conn?.ready) return "offline";
+    // Read for another connection (one that ended since): nothing of it goes on this one, which it never counts as carried.
+    if (on !== undefined && conn.id !== on) return "moved";
     const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
     const held = conn.inputs.get(sessionId);
     if (held !== undefined && msg.n <= held) return "carried";

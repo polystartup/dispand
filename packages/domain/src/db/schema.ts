@@ -1,5 +1,5 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
-import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
+import type { Answer, QuestionPayload, SessionToolPermissions } from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
@@ -1004,6 +1004,9 @@ export const stepRuns = pgTable(
     placement: jsonb("placement").$type<Placement>(),
     // The native plugins its last start or resume named (`cli-harness.ts`), by id and their name then: ids and names only.
     nativePlugins: jsonb("native_plugins").$type<{ pluginId: string; name: string }[]>(),
+    // Its runner session's tool permissions as that session last had them (`CliHarnessAdapter.narrowPermissions`):
+    // its start's, narrowed by each update since. Server and action names only. Null: none stored yet.
+    narrowed: jsonb("narrowed").$type<SessionToolPermissions[]>(),
     // The tokens its cloud session's model calls used, summed as the provider counted them (`cloud/runner.ts`):
     // input includes the cached part, read from or written to the cache. Null: no call reported any (a runner session).
     inputTokens: bigint("input_tokens", { mode: "number" }),

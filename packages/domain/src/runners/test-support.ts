@@ -276,8 +276,9 @@ export async function approveAs(db: Db, proposalId: string, userId: string) {
 export function recordingHub(sent: ServerToRunner[], online = () => true): RunnerHub {
   // One connection that never ends: each session's highest number written on it.
   const written = new Map<string, number>();
-  const hub: Pick<RunnerHub, "isOnline" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
+  const hub: Pick<RunnerHub, "isOnline" | "readyConnection" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
     isOnline: () => online(),
+    readyConnection: () => (online() ? "conn_test" : null),
     send: async (_runnerId, msg) => (online() ? (sent.push(msg), "conn_test") : false),
     sendInput: async (_runnerId, msg) => {
       if (!online()) return "offline";

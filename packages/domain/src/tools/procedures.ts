@@ -514,7 +514,10 @@ const setActionEnabled = memberProcedure
         .returning();
       return updated!;
     });
-    if (!input.enabled) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
+    // Enabling revokes too: its new permission revision makes Run grants written for the old one ask (skill and
+    // run-remembered grants, and every one under strict permissions). Unchanged, it narrows again: a retry after a
+    // narrowing that failed.
+    await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
     return view(context.db, row);
   });
 

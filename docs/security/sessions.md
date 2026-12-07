@@ -248,7 +248,16 @@
   Claude's `disallowedTools`. Denials use each harness's native action names: raw on Codex,
   normalized on Claude. If two actions share a Claude alias, denying either blocks that alias.
   Live denials accumulate; a removed server is refused in full,
-  and no later update restores it or clears a denial in that session. A preparing session
+  and no later update restores it or clears a denial in that session. The server narrows each
+  update the same way, against what the session last had (`step_runs.narrowed`), and writes it in
+  the session's turn, after a start under way: an update read before a drop can't widen the
+  session either (a disable undone before its narrowing read the session narrows nothing:
+  `docs/security/agents.md`). A start carries its grants as they stand when it is numbered, its
+  step locked (`numberStart`). A session's start goes only on the runner connection it was built
+  for (`RunnerHub.readyConnection`): one built before a drop goes again under its number, built
+  anew, never wider than what is stored for it. What only a start carries
+  (native rules, the Job token, the HTTP tools' unasked list) applies from the session's next
+  start. A preparing session
   applies these restrictions before rebuilding native MCP configuration. Re-enabling applies
   on the next session; calls already executing are not cancelled.
   **Out of scope:** plugin hooks and other user-config files linking into a session's working

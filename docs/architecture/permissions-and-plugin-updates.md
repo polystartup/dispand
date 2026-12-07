@@ -1,6 +1,6 @@
 # Tool permissions and plugin updates
 
-Runner protocol 14 introduced runner-tool `unasked` actions and `session.permissions` updates. Both CLI harnesses derive MCP tool names locally. Updates can only remove grants; reconnect reconciliation sends current restrictions before further delivery. Owner action changes fan out to live Job and workflow sessions. Migration 0062 fills empty catalog runner-tool lists from the catalog defaults.
+Runner protocol 14 introduced runner-tool `unasked` actions and `session.permissions` updates. Both CLI harnesses derive MCP tool names locally. Updates can only remove grants, on the server too: each is narrowed against what the session last had (`step_runs.narrowed`, set by its start under a new number), so reconnect reconciliation sends current restrictions, within those, before further delivery. Owner action changes fan out to live Job and workflow sessions. Migration 0062 fills empty catalog runner-tool lists from the catalog defaults.
 
 Runner MCP aliases are hashes of the tool id, runner id and local server key. They survive renames and other tools’ removal, and change on retargeting. Pending persistent answers are checked against the current binding and permission before delivery; permission updates invalidate local caching of older approvals. Updates arriving during skill fetching narrow the start before CLI launch. Automatic runner calls share the poll path guard for protected machine and session configuration.
 
@@ -185,7 +185,8 @@ after restricting the tool set to current access and the Job snapshot. Denies ta
 a remembered allow applies only to a currently listed action. The tools endpoint and cloud
 caller use these permissions at each call; runner starts, updates and resumes receive the same
 restrictions. Live permission updates only narrow the current grant ceiling; a newly approved
-allow must be delivered through the owner-answer path. Workflow runner sessions receive run-only allows, while their per-agent Run
+allow must be delivered through the owner-answer path, and a remembered one joins the asking
+session's stored ceiling in the answer's transaction, as the runner adds it to that session. Workflow runner sessions receive run-only allows, while their per-agent Run
 settings retain their existing Job-only behavior. New owner answers populate run memory;
 legacy MCP Always is refused in favor of an explicit scope. A cloud offer is resolved through
 its persisted pending tool key, and a native offer through the session's server binding.

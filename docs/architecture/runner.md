@@ -113,8 +113,14 @@
     an input other than a start, of a session the runner doesn't hold there and the catch-up hasn't
     decided yet (`decide`), isn't written (`undecided`): the session may be lost, and its resume
     decides what follows. Once decided, or once the catch-up is over, such an input is written as
-    is, and its "not running" reply resumes the session (a lost idle chat comes back so). A receipt's
-    time from its write is measured (`dispand.runner.receipt.duration`).
+    is, and its "not running" reply resumes the session (a lost idle chat comes back so). A start is
+    built for the connection ready when it began (`readyConnection`) and goes on no other (`moved`):
+    one built before a drop goes again under its number at the next connection's catch-up, built
+    anew from rows, never wider than what is stored for it (its grants are checked when it is
+    numbered, its step locked). A permissions update (`session.permissions`) isn't numbered: it is written in
+    its session's turn, after a start under way, and narrowed against what the session last had
+    (`step_runs.narrowed`), so one read before a drop gives nothing back on the next connection. A
+    receipt's time from its write is measured (`dispand.runner.receipt.duration`).
   - **The server's side:** a message's or an answer's `delivered_at`, and a step's
     `start_delivered_at`, are written when the runner's receipt (or the number its `hello` lists)
     covers their number, and not before: a write into a connection that dies is never taken for a

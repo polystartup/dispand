@@ -1,3 +1,4 @@
+import { remember } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "./tooling.ts";
 import { call } from "@orpc/server";
@@ -10,7 +11,7 @@ import {
   SESSION_NOT_RUNNING,
   TEXT,
 } from "@dispand/runner-protocol";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
   attachments,
@@ -3178,7 +3179,11 @@ test.each([false, true])("workspace disabling narrows live Job and workflow sess
   for (const update of updates)
     expect(update.servers).toEqual([{ name: runnerServerName({ id: "tool_fetch", runnerId, tool: "fetch" }), unasked: [], denied: [action.name] }]);
   await call(router.tools.setActionEnabled, { toolId: "tool_fetch", action: action.name, enabled: true }, { context: { ...context, engine } });
-  expect(sent.filter((m) => m.type === "session.permissions")).toHaveLength(2);
+  // Enabling narrows too (its new permission revision can revoke), and gives back nothing the sessions were denied.
+  const again = sent.filter((m) => m.type === "session.permissions").slice(2);
+  expect(again).toHaveLength(2);
+  for (const update of again)
+    expect(update.servers).toEqual([{ name: runnerServerName({ id: "tool_fetch", runnerId, tool: "fetch" }), unasked: [], denied: [action.name] }]);
 });
 
 test("workspace disabling narrows the live sessions of another member's agent too", async () => {
@@ -3216,6 +3221,28 @@ test("run ceilings and denials are sent on Job and workflow permission updates a
   const job = await engine.startJob(trigger.id, context.ownerId);
   const run = await engine.startRun(workflow.id);
   await vi.waitFor(() => expect(starts()).toHaveLength(2));
+  // Each session asked to read, and its person allowed it for the run, remembered: the session lets it run from then on.
+  const sessions = await context.db
+    .select()
+    .from(stepRuns)
+    .where(and(or(eq(stepRuns.runId, job), eq(stepRuns.runId, run)), isNotNull(stepRuns.sessionId)));
+  for (const [i, step] of sessions.entries()) {
+    await context.db.insert(questions).values({
+      id: `q_read_${i}`,
+      ownerId: context.ownerId,
+      addresseeId: context.ownerId,
+      runId: step.runId,
+      stepRunId: step.id,
+      sessionId: step.sessionId,
+      placement: "notifications",
+      kind: "approval",
+      payload: { kind: "permission", toolName: "mcp__fetch__read", input: {}, canAlwaysAllow: false },
+      status: "pending",
+      remember: { scopes: ["run"], subject },
+    });
+    const by = { type: "user" as const, userId: context.ownerId };
+    expect(await remember(context.db, { questionId: `q_read_${i}`, decision: "allow", scope: "run", by })).toBe(true);
+  }
   await context.db
     .update(runs)
     .set({ remembered: { allow: [subject], deny: [{ ...subject, action: "send" }] } })

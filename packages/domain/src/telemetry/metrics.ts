@@ -109,9 +109,12 @@ export const METRICS = {
   "dispand.runner.tool_call.duration": ["dispand.result"],
   // A session's numbered input on a runner's connection (protocol 43, `RunnerHub.sendInput`): written, already
   // there (`carried`: written on it before, or received by its hello), refused as a gap, not written while the
-  // connection's catch-up hasn't decided its session (`undecided`), or offline; then its receipt's time from its
-  // write, and the receipts the engine recorded (`receipt`, `hello`).
+  // connection's catch-up hasn't decided its session (`undecided`), built for a connection that ended (`moved`), or
+  // offline; then its receipt's time from its write, and the receipts the engine recorded (`receipt`, `hello`).
   "dispand.runner.inputs": ["dispand.result"],
+  // A runner session's permissions narrowed (`CliHarnessAdapter.narrowPermissions`): sent, not sent (`offline`), only
+  // stored where the engine's gate refused the work (`stored`), or its step gone.
+  "dispand.sessions.narrowed": ["dispand.result"],
   "dispand.runner.receipt.duration": [],
   "dispand.engine.receipts": ["dispand.receipt.source", "dispand.result"],
   // A runner's "not running" reply to an input written before its session's current start (that start not received

@@ -36,14 +36,18 @@ class MemoryRunner {
   /** The current connection's catch-up (`reconnect`) while it runs: its id, the sessions it decided, and what waits for the others. */
   private catchUp: { connection: string; decided: Set<string>; waiting: Map<string, { done: Promise<void>; settle(): void }> } | undefined;
   private connections = 0;
+  /** The current connection's id, which a start is pinned to (`RunnerHub.readyConnection`). */
+  private connection = "conn_0";
   readonly lives: Life[] = [];
   private life: Life | undefined;
 
-  readonly hub: Pick<RunnerHub, "isOnline" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
+  readonly hub: Pick<RunnerHub, "isOnline" | "readyConnection" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
     isOnline: () => this.online,
+    readyConnection: () => (this.online ? this.connection : null),
     send: async () => (this.online ? "conn" : false),
-    sendInput: async (_runnerId, msg) => {
+    sendInput: async (_runnerId, msg, on) => {
       if (!this.online) return "offline";
+      if (on !== undefined && on !== this.connection) return "moved";
       const id = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
       const held = this.held.get(id);
       if (held !== undefined && msg.n <= held) return "carried";
@@ -135,8 +139,9 @@ class MemoryRunner {
     this.held = new Map(listed.map((s) => [s.id, s.received]));
     this.toldNotRunning.clear();
     this.online = true;
+    this.connection = `conn_${++this.connections}`;
     const catchUp = {
-      connection: `conn_${++this.connections}`,
+      connection: this.connection,
       decided: new Set<string>(),
       waiting: new Map<string, { done: Promise<void>; settle(): void }>(),
     };

@@ -1128,6 +1128,13 @@
       "when": 1796543912561,
       "tag": "0160_worker_started_for",
       "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1796569587548,
+      "tag": "0161_step_narrowed",
+      "breakpoints": true
     }
   ]
 }

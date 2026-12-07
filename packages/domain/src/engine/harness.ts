@@ -3,6 +3,7 @@ import type { Answer, ClaudeSessionStart, Grant, HoldReason, SessionStart } from
 import type { AnsweredBy, MessageFile } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import type { JobMemory } from "../memory/read.ts";
+import type { Tooling } from "./tooling.ts";
 
 export type AgentAnswerer = Extract<AnsweredBy, { type: "agent" }>;
 export type InterruptOutcome = "requested" | "stale" | "failed";
@@ -109,7 +110,14 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    * is its chat message's id: a runner's adapter numbers that row.
    */
   steer?(sessionId: string, turnId: string, requestId: string, text: string, files?: MessageFile[]): Promise<boolean>;
-  narrowPermissions?(sessionId: string, db?: Db): Promise<boolean>;
+  /**
+   * Narrows a runner session's tool permissions to its grants (`read`, else read now), never wider than what its
+   * session last had; stored, then sent unless `send` is false. True once sent. Sent only on the runner connection
+   * `on` names (`connectionFor`, asked before `read`), else on the one ready when it reads.
+   */
+  narrowPermissions?(sessionId: string, db?: Db, read?: Tooling, send?: boolean, on?: string | null): Promise<boolean>;
+  /** The runner connection a session's grants read now are for (`narrowPermissions`' `on`); null when none is ready. */
+  connectionFor?(sessionId: string): Promise<string | null>;
   /** `by`: the agent that gave it (`inbox`), which the session is told with the answer; none for a person's. */
   answer(sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow): Promise<boolean>;
   /**

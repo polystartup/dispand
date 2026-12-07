@@ -5,6 +5,7 @@ import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
 import type { Db } from "../db/client.ts";
 import type { MessageFile } from "../db/schema.ts";
 import type { AgentAnswerer, Harness, HarnessAdapter, InputRow, InterruptOutcome, Renumber, StartParams } from "./harness.ts";
+import type { Tooling } from "./tooling.ts";
 
 type Members = Required<HarnessAdapter>;
 /** The members the engine calls only on a harness that has them. */
@@ -18,7 +19,8 @@ type Written = {
   start: (harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber) => Promise<string | boolean | null>;
   send: (sessionId: string, text: string, files?: MessageFile[], input?: InputRow) => Promise<boolean>;
   steer: (sessionId: string, turnId: string, requestId: string, text: string, files?: MessageFile[]) => Promise<boolean>;
-  narrowPermissions: (sessionId: string, db?: Db) => Promise<boolean>;
+  narrowPermissions: (sessionId: string, db?: Db, read?: Tooling, send?: boolean, on?: string | null) => Promise<boolean>;
+  connectionFor: (sessionId: string) => Promise<string | null>;
   answer: (sessionId: string, questionId: string, answer: Answer, by?: AgentAnswerer, input?: InputRow) => Promise<boolean>;
   onItsWay: (sessionId: string, n: number) => Promise<boolean>;
   undecided: (source: string, sessionId: string) => Promise<void> | null;
@@ -37,6 +39,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   send: true,
   steer: true,
   narrowPermissions: true,
+  connectionFor: true,
   answer: true,
   interrupt: true,
   stop: true,
@@ -109,6 +112,7 @@ export class FakeAdapter implements HarnessAdapter {
   declare steer?: Members["steer"];
   declare interrupt?: Members["interrupt"];
   declare narrowPermissions?: Members["narrowPermissions"];
+  declare connectionFor?: Members["connectionFor"];
   declare holdSession?: Members["holdSession"];
   declare onItsWay?: Members["onItsWay"];
   declare undecided?: Members["undecided"];
@@ -127,6 +131,8 @@ export class FakeAdapter implements HarnessAdapter {
         return this.online ? this.interruptOutcome : "failed";
       },
       narrowPermissions: async () => this.online,
+      // This fake has one connection, always the same.
+      connectionFor: async () => (this.online ? "fake" : null),
       holdSession: async (sessionId, _source, reason) => {
         this.holds.push([sessionId, reason]);
         return this.online;
