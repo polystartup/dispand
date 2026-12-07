@@ -102,7 +102,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a start retried under its number carries no more than when it is numbered",
   "a revocation committed while a new session's start was built comes off that start before it goes, and what an old session was denied stays off it",
   "an action disabled again while a resume's start is built stays off it, though what the lost session was denied doesn't change",
-  "an action the owner allowed and remembered stays unasked in the session that asked, across a reconnect";
+  "an action the owner allowed and remembered stays unasked in the session that asked, across a reconnect",
+  "enabling another action of the tool revokes an allow remembered for the run, without strict permissions";
   [`strict-permissions.test.ts`](packages/domain/src/agents/strict-permissions.test.ts): "with strict permissions, enabling an action again makes the tool's Always ask, and narrows the sessions already running".
 - **A poll is never a way around action approvals or an agent's tools.**
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".

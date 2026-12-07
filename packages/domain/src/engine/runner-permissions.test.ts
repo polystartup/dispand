@@ -372,6 +372,26 @@ test("an action disabled, then enabled again, while the session's turn is held g
   await waitFor(() => expect(s.machine.permissions).toEqual([update, update]));
 });
 
+test("enabling another action of the tool revokes an allow remembered for the run, without strict permissions", async () => {
+  const s = await startedJob({ tool: { run: ["read"], ask: ["send", "draft"] } });
+  const enabled = (on: boolean) => call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "draft", enabled: on }, { context: s.context });
+  await enabled(false);
+  s.runner().emit(s.sessionId, {
+    type: "question",
+    questionId: "q-send",
+    payload: { kind: "permission", toolName: `mcp__${s.server}__send`, input: {}, canAlwaysAllow: false },
+  });
+  const q = await pendingQuestion(s.context.engine, s.runId);
+  await s.context.engine.answer(q.id, { kind: "permission", decision: "allow", remember: "run" }, { type: "user", userId: s.context.ownerId });
+  await waitFor(async () => expect(await stored(s)).toEqual([{ name: s.server, unasked: ["read", "send"], denied: ["draft"] }]));
+  // The allow holds for the tool's revision it was remembered under: enabling draft makes a new one, and send asks again.
+  const mark = s.machine.permissions.length;
+  await enabled(true);
+  const narrowed = [{ name: s.server, unasked: ["read"], denied: ["draft"] }];
+  await waitFor(() => expect(s.machine.permissions.slice(mark)).toEqual([{ type: "session.permissions", sessionId: s.sessionId, servers: narrowed }]));
+  expect(await stored(s)).toEqual(narrowed);
+});
+
 test("an action the owner allowed and remembered stays unasked in the session that asked, across a reconnect", async () => {
   const s = await startedJob({ tool: { run: ["read"], ask: ["send"] } });
   s.runner().emit(s.sessionId, {
