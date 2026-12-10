@@ -69,6 +69,12 @@ test("classifies by readership, opens only current chat targets, and reads the s
     });
   }
   await db.insert(runs).values({ ...run, id: "shared" });
+  await db.insert(stepRuns).values([
+    { id: "shared-chat", runId: "shared", nodeId: trigger.id, status: "succeeded" },
+    { id: "my-chat", runId: "my-stem", nodeId: mine.triggerId, status: "succeeded" },
+    { id: "peer-chat", runId: "peer-stem", nodeId: theirs.triggerId, status: "succeeded" },
+    { id: "other-chat", runId: "extra-stem", nodeId: secondTrigger.id, status: "succeeded" },
+  ]);
   await db.insert(workflows).values({ id: "workflow", ownerId: a.ownerId, workspaceId: a.workspaceId, currentVersion: 2, name: "Dispatch" });
   await db.insert(workflowVersions).values([
     { workflowId: "workflow", version: 1, def: shared.def },
@@ -106,6 +112,26 @@ test("classifies by readership, opens only current chat targets, and reads the s
   expect(await list(a, "Clerk")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "shared", canContinue: false, triggerId: null })]));
   await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, peer.ownerId));
   await expect(list(peer, "mail")).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a conversation only links to a writable chat when its step still accepts messages or can reopen", async () => {
+  const { db, shared, trigger, feed } = await setup();
+  const runId = "continue";
+  await db.insert(runs).values({ ...shared, id: runId, status: "running" });
+  const chat = { id: "chat", runId, nodeId: trigger.id };
+  const canContinue = async () => (await feed("Clerk"))[0]?.canContinue;
+  await db.insert(stepRuns).values({ ...chat, status: "running" });
+  expect(await canContinue()).toBe(true);
+  await db.update(stepRuns).set({ status: "succeeded" }).where(eq(stepRuns.id, chat.id));
+  expect(await canContinue()).toBe(false); // Downstream work is still running.
+  await db.update(runs).set({ status: "failed" }).where(eq(runs.id, runId));
+  expect(await canContinue()).toBe(false); // The run failed after its chat finished.
+  await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, chat.id));
+  expect(await canContinue()).toBe(true);
+  await db.insert(stepRuns).values({ id: "other", runId, nodeId: "downstream", status: "failed", startedAt: new Date() });
+  expect(await canContinue()).toBe(false); // Reopening cannot reset another step which already ran.
+  await db.update(stepRuns).set({ startedAt: null }).where(eq(stepRuns.id, "other"));
+  expect(await canContinue()).toBe(true);
 });
 
 test("one decision outranks another, meaningful activity outranks creation, and search includes omitted states", async () => {

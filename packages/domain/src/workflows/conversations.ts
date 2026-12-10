@@ -64,6 +64,7 @@ export const conversations = memberProcedure
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
             and agents.id = (${field})->>'agentId'
+            and (steps.chat_open or (steps.chat_ended_with_run and not steps.other_failure))
             and (agents.built_in is distinct from 'assistant' or triggers.id = (${firstChatTrigger(db, agents.id)})), false) as "canContinue",
           coalesce(nullif(trim(regexp_replace((select left(text, ${TITLE_LENGTH}) from messages
             where run_id = runs.id and role = 'user' order by position limit 1), '[[:space:]]+', ' ', 'g')), ''), (${field})->>'label') as title,
@@ -101,7 +102,10 @@ export const conversations = memberProcedure
             and (questions.addressee_id = ${actorId} or (${consent}))
         ) decisions
         cross join lateral (
-          select bool_or(status = 'running' and queued_at is null and pending_action->>'paused' is null and
+          select bool_or(node_id = runs.trigger_id and status in ('pending','running','waiting') and runs.status in ('running','waiting')) as chat_open,
+            bool_or(node_id = runs.trigger_id and status = runs.status and runs.status in ('failed','succeeded')) as chat_ended_with_run,
+            bool_or(node_id <> runs.trigger_id and status = 'failed' and started_at is not null) as other_failure,
+            bool_or(status = 'running' and queued_at is null and pending_action->>'paused' is null and
             (working or (pending_action is null and session_id is not null and runner_id <> ${CLOUD_SOURCE} and turn_status = 'running')
               or (session_id is null and started_at is not null and exists (
               select 1 from jsonb_array_elements(coalesce(runs.def, workflow_versions.def)->'steps') node
