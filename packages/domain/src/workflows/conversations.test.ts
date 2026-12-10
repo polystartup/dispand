@@ -1,0 +1,189 @@
+import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { messages, questions, runs, stepRuns, triggers, workflowVersions, workflows, workspaceMembers } from "../db/schema.ts";
+import { STOPPED } from "../engine/errors.ts";
+import { router } from "../rpc/router.ts";
+import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { defaultWorkflowDef, type WorkflowDef } from "./model.ts";
+
+async function setup() {
+  const owner = await ownerContext();
+  const { db, workspaceId, ownerId } = owner;
+  const { harnessId } = await harnessIn(db, workspaceId, ownerId);
+  const agent = await call(router.agents.create, { name: "Clerk", systemPrompt: "", harnessId }, { context: owner });
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Mail", instructions: "", agentId: agent.id, config: { kind: "manual", placement: "chat" } },
+    { context: owner },
+  );
+  const def: WorkflowDef = {
+    trigger: { type: "manual", field: { id: trigger.id, agentId: agent.id, type: "chat", label: "Mail", key: "trigger", prompt: "" } },
+    steps: [],
+    edges: [],
+  };
+  const shared = { source: "agent" as const, workspaceId, ownerId, version: 0, agentId: agent.id, triggerId: trigger.id, def };
+  const feed = (query?: string) => call(router.runs.conversations, { query }, { context: owner });
+  return { owner, db, harnessId, trigger, shared, feed };
+}
+
+test("classifies by readership, opens only current chat targets, and reads the saved workflow version", async () => {
+  const { owner, db, harnessId, trigger, shared } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  const { a, b } = await secondWorkspace(owner);
+  const mine = await call(router.agents.ensureAssistant, { harnessId }, { context: a });
+  const theirs = await call(router.agents.ensureAssistant, { harnessId }, { context: peer });
+  const run = { ...shared, status: "succeeded" as const };
+  for (const [id, person, target] of [
+    ["my-stem", a, mine],
+    ["peer-stem", peer, theirs],
+  ] as const) {
+    await db
+      .insert(runs)
+      .values({
+        ...run,
+        id,
+        ownerId: person.ownerId,
+        agentId: target.agentId,
+        triggerId: target.triggerId,
+        def: {
+          ...shared.def,
+          trigger: { type: "manual", field: { id: target.triggerId, type: "chat", agentId: target.agentId, prompt: "", key: "trigger", label: "Mail" } },
+        },
+      });
+  }
+  await db.insert(runs).values({ ...run, id: "shared" });
+  await db.insert(workflows).values({ id: "workflow", ownerId: a.ownerId, workspaceId: a.workspaceId, currentVersion: 2, name: "Dispatch" });
+  await db.insert(workflowVersions).values([
+    { workflowId: "workflow", version: 1, def: shared.def },
+    { workflowId: "workflow", version: 2, def: defaultWorkflowDef("button") },
+  ]);
+  await db
+    .insert(runs)
+    .values(
+      [1, 2].map((version) => ({
+        id: "legacy" + version,
+        workflowId: "workflow",
+        workspaceId: a.workspaceId,
+        ownerId: a.ownerId,
+        version,
+        status: "succeeded" as const,
+      })),
+    );
+  const list = (context: typeof a | typeof peer, query?: string) => call(router.runs.conversations, { query }, { context });
+  expect(await list(a)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "shared", scope: "workspace", canContinue: true, isStem: false }),
+      expect.objectContaining({ id: "my-stem", scope: "personal", canContinue: true, isStem: true }),
+      expect.objectContaining({ id: "legacy1", scope: "personal", canContinue: false, title: "Mail", agentName: "Clerk" }),
+    ]),
+  );
+  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["legacy1", "my-stem", "shared"]);
+  expect((await list(peer, "mail")).map((s) => [s.id, s.canContinue]).sort()).toEqual([
+    ["peer-stem", true],
+    ["shared", false],
+  ]);
+  expect(await list(b, "mail")).toEqual([]);
+  await db.delete(triggers).where(eq(triggers.id, trigger.id));
+  expect(await list(a, "Clerk")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "shared", canContinue: false, triggerId: null })]));
+  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, peer.ownerId));
+  await expect(list(peer, "mail")).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("one decision outranks another, meaningful activity outranks creation, and search includes omitted states", async () => {
+  const { db, owner, shared, feed } = await setup();
+  const past = new Date("2020-01-01T10:00:00Z");
+  const recent = new Date("2020-02-01T10:00:00Z");
+  await db
+    .insert(runs)
+    .values([
+      ...["approve", "ask", "busy", "paused", "idle", "queued"].map((id) => ({ ...shared, id, status: "running" as const, createdAt: past })),
+      { ...shared, id: "done", status: "succeeded", createdAt: recent },
+      { ...shared, id: "failed", status: "failed", createdAt: past },
+      { ...shared, id: "stopped", status: "failed", error: STOPPED, createdAt: past },
+    ]);
+  await db.insert(stepRuns).values(
+    ["approve", "ask", "busy", "paused", "idle", "queued", "done"].map((runId) => ({
+      id: "step-" + runId,
+      nodeId: shared.triggerId,
+      runId,
+      status: "running" as const,
+      working: ["approve", "ask", "busy"].includes(runId),
+      queuedAt: runId === "queued" ? past : null,
+      queueClass: runId === "queued" ? ("person" as const) : null,
+      lastActivityAt: runId === "done" ? new Date("2099-01-01") : null,
+    })),
+  );
+  await db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "budget" } })
+    .where(eq(stepRuns.runId, "paused"));
+  for (const [id, runId, kind] of [
+    ["approval", "approve", "approval"],
+    ["question1", "approve", "question"],
+    ["question2", "ask", "question"],
+  ] as const) {
+    await db
+      .insert(questions)
+      .values({
+        id,
+        runId,
+        stepRunId: "step-" + runId,
+        ownerId: owner.ownerId,
+        addresseeId: owner.ownerId,
+        placement: "notifications",
+        kind,
+        payload: { kind: "permission", toolName: "edit", input: { message: "private details" }, canAlwaysAllow: false },
+        status: "pending",
+      });
+  }
+  expect((await feed()).map((s) => [s.id, s.state])).toEqual([
+    ["approve", "approval"],
+    ["ask", "question"],
+    ["failed", "failed"],
+  ]);
+  expect(await feed("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
+  expect(await feed("queued")).toMatchObject([{ id: "queued", state: "queued" }]);
+  expect(await feed("stopped")).toMatchObject([{ id: "stopped", state: "stopped" }]);
+  expect(await feed("idle")).toMatchObject([{ id: "idle", state: "idle" }]);
+  expect(await feed("private details")).toEqual([]);
+  const peer = await personContext(owner, "pat", "member");
+  const others = await call(router.runs.conversations, { query: "approval" }, { context: peer });
+  expect(others).toEqual([]);
+  await db.update(questions).set({ status: "answered" });
+  await db.update(runs).set({ status: "succeeded" }).where(eq(runs.status, "running"));
+  await db
+    .insert(messages)
+    .values({
+      id: "new-turn",
+      runId: "busy",
+      stepRunId: "step-busy",
+      ownerId: owner.ownerId,
+      role: "user",
+      text: "   Revisit\n  dispatch",
+      createdAt: new Date("2031-01-01"),
+    });
+  expect((await feed()).map((s) => s.id).slice(0, 2)).toEqual(["failed", "busy"]);
+  expect(await feed("Revisit dispatch")).toMatchObject([{ id: "busy", title: "Revisit dispatch" }]);
+});
+
+test("an open idle chat with a delivered reply is complete until another turn or downstream work", async () => {
+  const { owner, db, trigger, feed } = await setup();
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: owner });
+  const [chat] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = chat!;
+  const turn = { ownerId: owner.ownerId, runId, stepRunId: step.id };
+  await db
+    .update(stepRuns)
+    .set({ working: false, turnStatus: "idle", idleSince: new Date(), pendingAction: null, queuedAt: null })
+    .where(eq(stepRuns.id, step.id));
+  await db.insert(messages).values({ ...turn, id: "reply", role: "assistant", text: "All done" });
+  expect(await feed()).toMatchObject([{ id: runId, state: "completed" }]);
+  await db.insert(stepRuns).values({ id: "downstream", runId, nodeId: "after", status: "pending" });
+  expect(await feed()).toEqual([]);
+  await db.delete(stepRuns).where(eq(stepRuns.id, "downstream"));
+  await db.insert(messages).values({ ...turn, id: "follow-up", role: "user", text: "Continue" });
+  expect(await feed()).toEqual([]);
+  await db.update(stepRuns).set({ working: true, turnStatus: "running", idleSince: null }).where(eq(stepRuns.id, step.id));
+  expect(await feed()).toMatchObject([{ id: runId, state: "working" }]);
+});

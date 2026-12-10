@@ -52,6 +52,7 @@ import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./mod
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { toolIdsOf } from "./tool-steps.ts";
+import { conversations, TITLE_LENGTH } from "./conversations.ts";
 
 /** A member procedure's caller, as the run checks (`readableRun`) take a reader: its person is the actor. */
 const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: string }): RunReader => ({
@@ -609,9 +610,6 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
 /** How many changes a run stream holds for a slow client before it resynchronizes it. */
 export const STREAM_BUFFER = 1000;
 
-/** How many characters of a conversation's first message name it in a list. */
-export const TITLE_LENGTH = 80;
-
 /** How many runs `runs.list` gives at a time. */
 export const RUNS_PAGE = 50;
 
@@ -776,6 +774,7 @@ export const runs = {
   get: getRun,
   stream,
   list: listRuns,
+  conversations,
   failures,
   acknowledge,
 };

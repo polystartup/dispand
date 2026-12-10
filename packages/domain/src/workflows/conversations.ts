@@ -1,0 +1,112 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { idleChat } from "../engine/discovery.ts";
+import { STOPPED } from "../engine/errors.ts";
+import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { awaitingPersonalConsent } from "../questions/consent.ts";
+import { memberProcedure, notJob } from "../rpc/context.ts";
+import { StorableText } from "../text.ts";
+import { readableRun } from "../workspace/access.ts";
+
+/** How much of the first user message names a conversation in history and search. */
+export const TITLE_LENGTH = 80;
+const states = ["approval", "question", "failed", "working", "completed", "paused", "queued", "stopped", "waiting", "idle"] as const;
+type Conversation = {
+  id: string;
+  scope: "personal" | "workspace";
+  state: (typeof states)[number];
+  title: string | null;
+  agentName: string | null;
+  agentId: string | null;
+  triggerId: string | null;
+  isStem: boolean;
+  canContinue: boolean;
+  activityAt: Date;
+};
+
+/** A person's readable conversations in the selected workspace. Filter and rank before applying each audience's limit. */
+export const conversations = memberProcedure
+  .use(notJob)
+  .input(z.object({ query: StorableText(120).trim().min(1).optional(), states: z.array(z.enum(states)).max(states.length).optional() }))
+  .handler(async ({ context, input }) => {
+    const { db, access, actorId } = context;
+    const readable = readableRun({ db, ownerId: actorId });
+    const field = sql`coalesce(runs.def, workflow_versions.def)->'trigger'->'field'`;
+    const consent = awaitingPersonalConsent(actorId);
+    const search = input.query;
+    const matches = search
+      ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0
+            or strpos(state, lower(${search})) > 0 ${
+              input.states?.length
+                ? sql`or state in (${sql.join(
+                    input.states.map((state) => sql`${state}`),
+                    sql`, `,
+                  )})`
+                : sql``
+            }`
+      : sql`priority < 6`;
+    const result = await db.execute(sql`
+      with summary as (
+        select runs.id,
+          case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
+          coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
+          coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
+          coalesce(runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
+            and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
+            and agents.id = (${field})->>'agentId', false) as "canContinue",
+          coalesce(nullif(trim(regexp_replace((select left(text, ${TITLE_LENGTH}) from messages
+            where run_id = runs.id and role = 'user' order by position limit 1), '[[:space:]]+', ' ', 'g')), ''), (${field})->>'label') as title,
+          greatest(runs.created_at, runs.finished_at, turns.latest, decisions.latest, steps.latest) as "activityAt",
+          case
+            when decisions.approval then 'approval'
+            when decisions.question then 'question'
+            when runs.status = 'failed' then case when runs.error = ${STOPPED} then 'stopped' else 'failed' end
+            when runs.status = 'succeeded' then 'completed'
+            when roots.state = 'paused' then 'paused'
+            when steps.working then 'working'
+            when steps.paused then 'paused'
+            when steps.queued then 'queued'
+            when runs.status = 'running' and turns.last_assistant > coalesce(turns.last_user, 0) and steps.done_reply then 'completed'
+            when runs.status = 'waiting' or steps.waiting then 'waiting'
+            else 'idle' end as state
+        from runs
+        left join workflow_versions on workflow_versions.workflow_id = runs.workflow_id and workflow_versions.version = runs.version
+        left join agents on agents.id = runs.agent_id
+        left join agents field_agent on runs.source = 'workflow' and field_agent.id = (${field})->>'agentId'
+          and field_agent.workspace_id = runs.workspace_id and (field_agent.built_in is null or field_agent.owner_id = ${actorId})
+        left join triggers on triggers.id = runs.trigger_id
+        left join roots on roots.id = runs.root_id
+        cross join lateral (
+          select max(created_at) as latest, max(position) filter (where role = 'assistant') as last_assistant,
+            max(position) filter (where role = 'user') as last_user
+          from messages where run_id = runs.id and role in ('assistant','user')
+        ) turns
+        cross join lateral (
+          select bool_or((questions.kind = 'approval' and questions.status = 'pending') or (${consent})) as approval,
+            bool_or(questions.kind = 'question' and questions.status = 'pending') as question,
+            greatest(max(questions.created_at),max(questions.answered_at)) as latest
+          from questions left join step_runs on step_runs.id = questions.step_run_id
+          where questions.run_id = runs.id and questions.kind in ('question','approval')
+            and (questions.addressee_id = ${actorId} or (${consent}))
+        ) decisions
+        cross join lateral (
+          select bool_or(status in ('running','waiting') and (working or turn_status = 'running')) as working,
+            bool_or(status in ('pending','running','waiting') and not working and queued_at is null and pending_action->>'paused' is not null) as paused,
+            bool_or(queued_at is not null) as queued, bool_or(status = 'waiting') as waiting,
+            bool_or(${idleChat}) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
+          from step_runs where step_runs.run_id = runs.id
+        ) steps
+        where runs.workspace_id = ${access.workspaceId} and ${readable} and (${field})->>'type' = 'chat'
+      ), prioritized as (
+        select summary.*, case state when 'approval' then 1 when 'question' then 2 when 'failed' then 3
+          when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary
+      ), ranked as (
+        select prioritized.*, row_number() over (partition by scope order by
+          ${search ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
+        from prioritized where ${matches}
+      )
+      select id, scope, state, title, "agentName", "agentId", "triggerId", "isStem", "canContinue", "activityAt"
+      from ranked where position <= ${search ? 10 : 3} order by scope, position
+    `);
+    return (result as unknown as { rows: Conversation[] }).rows.map((row) => ({ ...row, activityAt: new Date(row.activityAt) }));
+  });

@@ -25,6 +25,7 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { awaitingPersonalConsent } from "./consent.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
 /** Questions of the workspace's runs, and its items about spending, which hang on its spending rows instead (`spending/items.ts`). */
@@ -42,16 +43,7 @@ const inbox = (db: Db, userId: string, workspaceId: string) =>
  * Another person's answers to the caller's own personal actions, waiting for their consent
  * (`awaitsConsentOf`, the same rule as `Engine.consent`). Read on a query that joins each question's step.
  */
-const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) =>
-  and(
-    sql`${questionsTable.consent}->>'state' = 'awaiting'`,
-    isNull(questionsTable.deliveredAt),
-    inArray(stepRuns.status, ["pending", "running", "waiting"]),
-    sql`${stepRuns.placement}->>'kind' = 'personal'`,
-    sql`${stepRuns.placement}->>'actorId' = ${userId}`,
-    sql`${stepRuns.placement}->>'enrollmentId' = ${questionsTable.consent}->>'enrollmentId'`,
-    ofWorkspace(db, workspaceId),
-  );
+const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId));
 
 /**
  * Check at use for a listing: each pending escalation addressed to the caller is checked first
