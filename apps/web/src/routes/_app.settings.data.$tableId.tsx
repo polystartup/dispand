@@ -67,7 +67,7 @@ function TablePage() {
     rename.mutate({ id: tableId, name: next });
   };
 
-  const setQuery = (next: RowQuery) => void navigate({ to: ".", search: toDataSearch(next, row), replace: true });
+  const setQuery = (next: RowQuery) => void navigate({ to: ".", search: (prev) => toDataSearch(next, prev), replace: true });
   const openRow = useCallback((id: string | undefined) => void navigate({ to: ".", search: (prev) => ({ ...prev, row: id }) }), [navigate]);
 
   if (table.error)
@@ -144,7 +144,7 @@ function TablePage() {
             key={tableId}
             where={{ scope: "table", tableId }}
             selectedId={search.memory}
-            onSelect={(id) => void navigate({ search: (prev) => ({ ...prev, memory: id ?? undefined }) })}
+            onDismissLink={() => void navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
           />
         </TabsPrimitive.Content>
       </StateTabs>

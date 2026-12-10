@@ -36,7 +36,7 @@ export function parseDataSearch(search: unknown): { query: RowQuery; row?: strin
   return typeof s.row === "string" ? { query, row: s.row } : { query };
 }
 
-export function toDataSearch(query: RowQuery, row?: string): DataSearch {
+export function toDataSearch(query: RowQuery, previous: DataSearch = {}): DataSearch {
   const empty = query.filters.length === 0 && query.sort.length === 0;
-  return { ...(!empty && { q: JSON.stringify({ filters: query.filters, sort: query.sort }) }), ...(row && { row }) };
+  return { ...previous, q: empty ? undefined : JSON.stringify({ filters: query.filters, sort: query.sort }) };
 }

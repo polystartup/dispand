@@ -65,7 +65,7 @@ function EditAgent() {
                 key={agent.data.id}
                 where={{ scope: "agent", agentId: agent.data.id }}
                 selectedId={memory}
-                onSelect={(id) => void navigate({ search: (prev) => ({ ...prev, memory: id ?? undefined }) })}
+                onDismissLink={() => void navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
               />
             </TabsPrimitive.Content>
           </StateTabs>

@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import { cliSummary, RunnerSheet } from "../components/settings/RunnerSheet.tsx"
 import { useSubscriptions } from "../components/settings/Subscriptions.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { useResourceEditor } from "../lib/resource-editor.ts";
 import { orpc } from "../lib/api.ts";
 
 export const Route = createFileRoute("/_app/settings/harnesses/runners")({
@@ -24,16 +24,14 @@ function Runners() {
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
   const subscriptions = useSubscriptions();
-  const [opened, setSheet] = useState<{ runner?: Runner } | null>(null);
   const navigate = Route.useNavigate();
+  const { manual, open, close } = useResourceEditor<{ runner?: Runner }>(selectedId, () => {
+    void navigate({ search: (prev) => ({ ...prev, runner: undefined }), replace: true });
+  });
   const linked = runners.data?.find((row) => row.id === selectedId);
-  const sheet = linked ? { runner: linked } : opened;
-  const close = () => {
-    setSheet(null);
-    if (selectedId) void navigate({ search: (prev) => ({ ...prev, runner: undefined }), replace: true });
-  };
+  const sheet = manual !== undefined ? manual : linked ? { runner: linked } : null;
   const add = (
-    <Button onClick={() => setSheet({})}>
+    <Button onClick={() => open({})}>
       <Plus /> {t("runners.add")}
     </Button>
   );
@@ -65,7 +63,7 @@ function Runners() {
               <li key={r.id}>
                 <button
                   type="button"
-                  onClick={() => setSheet({ runner: r })}
+                  onClick={() => open({ runner: r })}
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-hover"
                 >
                   <span className="min-w-0">
