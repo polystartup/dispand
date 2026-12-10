@@ -55,8 +55,9 @@ function useConversationPicker(
   const queryClient = useQueryClient();
   const changeSelection = useMutation(
     orpc.runs.setChatSelection.mutationOptions({
-      onSuccess: async (_result, { runId }) => {
-        await Promise.all([refreshRun(runId), queryClient.invalidateQueries({ queryKey: orpc.assistantCommands.key({ input: { runId } }) })]);
+      onSuccess: (_result, { runId }) => {
+        void queryClient.invalidateQueries({ queryKey: orpc.assistantCommands.key({ input: { runId } }) });
+        return refreshRun(runId);
       },
     }),
   );
