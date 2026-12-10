@@ -8,6 +8,7 @@ import enQuestions from "../locales/en/questions.json";
 import enRuns from "../locales/en/runs.json";
 import enCommon from "../locales/en/common.json";
 import enShell from "../locales/en/shell.json";
+import enSearch from "../locales/en/search.json";
 import enAuth from "../locales/en/auth.json";
 import enSettings from "../locales/en/settings.json";
 import enAgents from "../locales/en/agents.json";
@@ -27,6 +28,7 @@ import frQuestions from "../locales/fr/questions.json";
 import frRuns from "../locales/fr/runs.json";
 import frCommon from "../locales/fr/common.json";
 import frShell from "../locales/fr/shell.json";
+import frSearch from "../locales/fr/search.json";
 import frAuth from "../locales/fr/auth.json";
 import frSettings from "../locales/fr/settings.json";
 import frAgents from "../locales/fr/agents.json";
@@ -71,6 +73,7 @@ export const resources = {
   en: {
     common: enCommon,
     shell: enShell,
+    search: enSearch,
     auth: enAuth,
     settings: enSettings,
     agents: enAgents,
@@ -93,6 +96,7 @@ export const resources = {
   fr: {
     common: frCommon,
     shell: frShell,
+    search: frSearch,
     auth: frAuth,
     settings: frSettings,
     agents: frAgents,
