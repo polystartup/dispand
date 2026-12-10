@@ -64,6 +64,9 @@ test("opens the memory named in the URL and clears the selection when dismissed"
   expect(within(await screen.findByRole("dialog")).getByText("Write to Jo.")).toBeTruthy();
   await userEvent.setup().keyboard("{Escape}");
   expect(select).toHaveBeenCalledOnce();
+  // Until the router has cleared the link, the modal prevents starting another draft.
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull();
 });
 
 test("adds an entry", async () => {
