@@ -231,7 +231,7 @@ test("the shared picker saves the selected model and can restore the harness def
   await user.click(await screen.findByRole("button", { name: "Sonnet" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "harness_1", model: "sonnet" }), expect.anything());
-  await user.click(screen.getByRole("button", { name: /CLI default\s*Default/ }));
+  await user.click(screen.getByRole("button", { name: "CLI default" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update.mock.calls.at(-1)![0]).not.toHaveProperty("model");
 });

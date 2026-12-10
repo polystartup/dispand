@@ -94,7 +94,6 @@ test("HarnessSheet › a CLI harness saves what the form holds, and Codex drops 
   const user = userEvent.setup();
   await user.clear(screen.getByLabelText("Name"));
   await user.type(screen.getByLabelText("Name"), "Reviewer");
-  await user.type(screen.getByLabelText("Default model (optional)"), " opus ");
   await user.click(screen.getByRole("combobox", { name: "CLI" }));
   await user.click(await screen.findByRole("option", { name: "Codex" }));
   await user.click(screen.getByRole("button", { name: "High" }));
@@ -102,13 +101,16 @@ test("HarnessSheet › a CLI harness saves what the form holds, and Codex drops 
   expect(screen.queryByRole("button", { name: "High" })).toBeNull();
   expect(screen.getByRole("button", { name: "Default" }).getAttribute("aria-pressed")).toBe("true");
   await user.click(screen.getByRole("button", { name: "Low" }));
+  const model = screen.getByLabelText("Default model (optional)");
+  await user.clear(model);
+  await user.type(model, " opus ");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(fake.harnesses.update.mock.calls[0]?.[0]).toEqual({
     type: "cli",
     name: "Reviewer",
     runnerId: "runner_1",
-    model: "fast",
+    model: "opus",
     effort: "low",
     kind: "codex",
     permissionMode: "default",
