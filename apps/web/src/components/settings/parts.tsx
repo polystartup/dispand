@@ -4,10 +4,10 @@ import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** The shared look of a settings list: one rounded card of rows. */
+/** Row padding and spacing group each settings list. */
 export function List({ children }: { children: ReactNode }) {
   return (
-    <ul data-focus-inset className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">
+    <ul data-focus-inset className="space-y-1">
       {children}
     </ul>
   );

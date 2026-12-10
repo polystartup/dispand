@@ -1,25 +1,25 @@
-/* Design tokens: Mineral light, charcoal dark, blue actions. Light by default, dark through
+/* Design tokens: Porcelain light, charcoal dark, blue actions. Light by default, dark through
    prefers-color-scheme, and `data-theme` (set from the user menu) overrides both. */
 :root {
   color-scheme: light;
-  --bg: #fbfdf8;
-  --surface: #fbfdf8;
+  --bg: #fafbfd;
+  --surface: #fafbfd;
   --soft: #edf0f5;
   --surface-hover: rgba(0, 0, 0, 0.05);
   --surface-active: rgba(0, 0, 0, 0.08);
-  --fg: #273e33;
-  --muted: #596b5e;
-  --faint: #596b5e;
-  --line: #ced8c8;
-  --input: #788872;
+  --fg: #292e36;
+  --muted: #5d6571;
+  --faint: #5d6571;
+  --line: #d6dae1;
+  --input: #78818d;
   --selected: #dce5f4;
   --accent: #3c518f;
   --spectrum: linear-gradient(90deg, #ba4555, #c87824, #c8ac35, #6d963e, #2e9792, #477ac1, #8056b1);
   --accent-fg: #ffffff;
   --danger: #d70015;
-  --success: #1d7d34;
-  /* Surfaces are flat: a card is edged by a hairline. Only what floats (`--shadow-pop`) casts a shadow. */
-  --shadow: 0 0 0 1px var(--line);
+  --success: #1d7934;
+  /* Content sits on the canvas. Only floating surfaces cast a shadow. */
+  --shadow: 0 0 transparent;
   --shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 40px rgba(0, 0, 0, 0.16);
   --font: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
