@@ -195,12 +195,19 @@ test.each([
   const numberStart = cli.numberStart!.bind(cli);
   // Once its retry is built: read is revoked.
   vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => (await revoke(s, step!.id), numberStart(...args)));
-  const mark = s.machine.seen.length;
+  const seenBeforeReconnect = s.machine.seen.length;
+  const takenBeforeReconnect = s.machine.took.length;
   await s.reconnect([{ id: s.sessionId, received: 1 }]);
   release.open();
-  await waitFor(async () => expect((await s.context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]!.startDeliveredAt).not.toBeNull());
+  const isRetriedStart = (m: Numbered) => m.type === "session.start" && m.start.sessionId === step!.sessionId && m.n === 1;
+  await waitFor(async () => {
+    expect(s.machine.seen.slice(seenBeforeReconnect).some(isRetriedStart), "runner saw the retried start").toBe(true);
+    expect(s.machine.took.slice(takenBeforeReconnect).some(isRetriedStart), "runner accepted the retried start").toBe(true);
+    const [row] = await s.context.db.select({ at: stepRuns.startDeliveredAt }).from(stepRuns).where(eq(stepRuns.id, step!.id));
+    expect(row?.at, "engine recorded the receipt for the retried start").toBeInstanceOf(Date);
+  });
   await s.context.engine.idle();
-  const starts = s.machine.seen.slice(mark).filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
+  const starts = s.machine.seen.slice(seenBeforeReconnect).filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
   expect(starts).toEqual([expect.objectContaining({ n: 1, start: expect.objectContaining({ sessionId: step!.sessionId }) })]);
   expect(starts[0]!.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: [] })]);
   expect(await stored(s, step!.sessionId!)).toEqual([{ name: s.server, unasked: [] }]);

@@ -1197,6 +1197,12 @@ test("a runner restart leaves an idle chat asleep until its next message", async
 
   await engine.sendChat(runId, "A followup");
   await vi.waitFor(() => expect(adapter.sent).toEqual([[sessionId, "A followup"]]));
+  // The fake records the send before the engine commits its delivery.
+  const [followup] = await engine.db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.runId, runId), eq(messages.text, "A followup")));
+  await delivered(engine, messages, followup!.id);
   await emit(sessionId, SESSION_NOT_RUNNING);
   // The resume is decided in the session's write turn, after the event is handled.
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
