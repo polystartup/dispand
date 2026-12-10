@@ -18,7 +18,7 @@ function WorkspaceMemory() {
       <MemoryPanel
         where={{ scope: "workspace" }}
         selectedId={memory}
-        onDismissLink={() => void navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
+        onDismissLink={() => navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
       />
     </>
   );

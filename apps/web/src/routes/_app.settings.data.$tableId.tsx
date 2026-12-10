@@ -144,7 +144,7 @@ function TablePage() {
             key={tableId}
             where={{ scope: "table", tableId }}
             selectedId={search.memory}
-            onDismissLink={() => void navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
+            onDismissLink={() => navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
           />
         </TabsPrimitive.Content>
       </StateTabs>
