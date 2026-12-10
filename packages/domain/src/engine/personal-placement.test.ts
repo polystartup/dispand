@@ -344,6 +344,23 @@ async function personalChat(kind: "codex" | "claude-code") {
   return { ...s, runId, chat, event };
 }
 
+test("a model change on a personal chat cannot switch to the workspace key after revocation", async () => {
+  const { context, mia, runnerId, harness, engine, adapter, runId, event, chat } = await personalChat("codex");
+  await event({ type: "turn-start", turnId: "first", interruptible: true });
+  await event({ type: "text", delta: "First answer" });
+  await event({ type: "turn-end", turnId: "first" });
+  const first = await chat();
+  await engine.setChatSelection(runId, { harnessId: harness.id, model: "another", effort: "high" }, mia.ownerId);
+  await context.db
+    .update(runners)
+    .set({ clis: { codex: { version: "0.169.0", signedIn: true }, modelKeys: ["openai"] } })
+    .where(eq(runners.id, runnerId));
+  await context.db.transaction((tx) => endEnrollments(tx, eq(subscriptionEnrollments.id, "enr_1"), "replaced", "mia"));
+  await engine.sendChat(runId, "Continue");
+  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, first.id)))[0]?.placement).toEqual(first.placement);
+  expect(adapter.starts).toHaveLength(1);
+});
+
 test.each(["codex", "claude-code"] as const)(
   "a message owed to her %s chat isn't written to the worker whose one turn ended: the next worker's start carries it",
   async (kind) => {

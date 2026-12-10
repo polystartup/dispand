@@ -474,18 +474,16 @@ export class Engine {
     // A loop's body gets its rows when each iteration opens.
     const top = nodesOf(def).filter((n) => n.loopId === undefined);
     const harnessOf = await agentHarnesses(tx, workflow.workspaceId, top);
-    await tx
-      .insert(stepRuns)
-      .values(
-        top.map((n) => ({
-          id: newId("step"),
-          runId,
-          nodeId: n.id,
-          harnessId: harnessOf(n),
-          ...(chatSelection && n.id === def.trigger.field.id ? { chatSelection, harnessId: chatSelection.harnessId } : {}),
-          status: "pending" as const,
-        })),
-      );
+    await tx.insert(stepRuns).values(
+      top.map((n) => ({
+        id: newId("step"),
+        runId,
+        nodeId: n.id,
+        harnessId: harnessOf(n),
+        ...(chatSelection && n.id === def.trigger.field.id ? { chatSelection, harnessId: chatSelection.harnessId } : {}),
+        status: "pending" as const,
+      })),
+    );
     return runId;
   }
 
@@ -591,7 +589,7 @@ export class Engine {
       revision: agent.revision,
     };
     const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem });
-    if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot.tools);
+    if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot);
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;
     // The Job's own span, in the trigger's or the request's trace: all its later work hangs under it (`inJobTrace`).
     // Under its own id: a consulted Job is made inside its asking Job's work.
@@ -648,18 +646,16 @@ export class Engine {
         },
       }),
     );
-    await tx
-      .insert(stepRuns)
-      .values(
-        nodesOf(def).map((n) => ({
-          id: newId("step"),
-          runId,
-          nodeId: n.id,
-          harnessId: n.agentId ? snapshot.harnessId : null,
-          ...(chatSelection ? { chatSelection } : {}),
-          status: "pending" as const,
-        })),
-      );
+    await tx.insert(stepRuns).values(
+      nodesOf(def).map((n) => ({
+        id: newId("step"),
+        runId,
+        nodeId: n.id,
+        harnessId: n.agentId ? snapshot.harnessId : null,
+        ...(chatSelection ? { chatSelection } : {}),
+        status: "pending" as const,
+      })),
+    );
     const jobs = root.jobs + 1;
     const [counted] = await tx
       .update(roots)

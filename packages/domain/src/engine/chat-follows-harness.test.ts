@@ -262,6 +262,25 @@ test.each([false, true])("switching harness, model and effort keeps the same con
   expect(c.adapter.starts.at(-1)?.harness).toMatchObject({ id: harnessId, model: "opus", effort: "low" });
 });
 
+test("an unanswered delivery from a retired session allows the conversation to change harness", async () => {
+  const c = await chat();
+  const step = await c.chatStep();
+  await c.context.db.insert(questions).values({
+    id: "q_retired",
+    runId: c.runId,
+    stepRunId: step.id,
+    sessionId: "ses_retired",
+    runnerQuestionId: "rq_1",
+    placement: "notifications",
+    kind: "question",
+    status: "answered",
+    payload: { kind: "confirm-outputs", values: {} },
+  });
+  const choice = { harnessId: step.harnessId!, model: "sonnet", effort: "high" } as const;
+  await c.engine.setChatSelection(c.runId, choice, c.context.ownerId);
+  expect((await c.chatStep()).chatSelection).toMatchObject(choice);
+});
+
 test("conversation selection refuses a missing harness and a running turn", async () => {
   const c = await chat();
   const context = { ...c.context, engine: c.engine };

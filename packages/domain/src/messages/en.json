@@ -538,6 +538,8 @@
     "approval_other": "{{agent}} needs your decision, and {{count}} items wait in all."
   },
   "engine": {
+    "selectionSkillUnavailable": "This runner cannot load the agent’s “{{skill}}” skill. Choose a harness on a runner with access to that skill.",
+    "selectionNativeUnavailable": "This runner cannot load a native plugin granted to this agent. Choose a harness on a runner with access to the plugin.",
     "selectionChatOnly": "Settings can be changed only for a chat.",
     "selectionWait": "Wait for the current turn or question to finish before changing conversation settings.",
     "stoppedAtCheckpoint": "Stopped at a checkpoint.",

@@ -65,6 +65,8 @@ export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissi
   jobMemory?: JobMemory;
   /** A Job limited to some tools of Dispand's (a Stem Job): it runs only where nothing else is offered, a cloud harness. */
   restricted?: true;
+  /** A fresh cloud chat seeds these earlier messages without starting a turn. */
+  initialContext?: string;
 };
 
 /**

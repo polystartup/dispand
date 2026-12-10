@@ -101,7 +101,7 @@ export class Chats {
         .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, def.trigger.field.id)))
         .for("update");
       if (!step || (run.source === "agent" && !run.agentId)) throw new EngineError("CLOSED", message("engine.chatOver"));
-      await checkChatSelection(tx, run.workspaceId, def, choice, run.snapshot?.tools);
+      await checkChatSelection(tx, run.workspaceId, def, choice, run.snapshot);
       if (step.chatSelection?.harnessId === choice.harnessId && step.chatSelection.model === choice.model && step.chatSelection.effort === choice.effort)
         return;
       if (
@@ -115,12 +115,19 @@ export class Chats {
           (await this.chatBusy(tx, step, true)))
       )
         throw new EngineError("CLOSED", message("engine.selectionWait"));
-      const [awaiting] = await tx
-        .select({ id: questions.id })
-        .from(questions)
-        .where(and(eq(questions.stepRunId, step.id), or(eq(questions.status, "pending"), and(eq(questions.status, "answered"), isNull(questions.deliveredAt)))))
-        .limit(1);
-      if (awaiting) throw new EngineError("CLOSED", message("engine.selectionWait"));
+      if (step.sessionId && OPEN_STEP.includes(step.status)) {
+        const [awaiting] = await tx
+          .select({ id: questions.id })
+          .from(questions)
+          .where(
+            and(
+              eq(questions.sessionId, step.sessionId),
+              or(eq(questions.status, "pending"), and(eq(questions.status, "answered"), isNull(questions.deliveredAt))),
+            ),
+          )
+          .limit(1);
+        if (awaiting) throw new EngineError("CLOSED", message("engine.selectionWait"));
+      }
       const [row] = await tx
         .update(stepRuns)
         .set({ chatSelection: { ...choice, pending: true } })

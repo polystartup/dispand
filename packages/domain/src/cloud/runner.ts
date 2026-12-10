@@ -315,7 +315,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
               .where(and(eq(cloudSessions.id, start.resumeCliSessionId), eq(cloudSessions.stepRunId, step.id)))
           : [];
         if (start.resumeCliSessionId && !previous) throw new Error("unknown cloud transcript");
-        const history: ChatItem[] = previous ? [...previous.items] : [];
+        const history: ChatItem[] = previous ? [...previous.items] : start.initialContext ? [{ role: "user", text: start.initialContext }] : [];
         // A completion may leave later calls in the same model batch unanswered. They belong
         // to the former turn: settle all of them before consuming the new owner's message.
         for (let call = nextCall(history); call; call = nextCall(history)) {
@@ -330,7 +330,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           start,
           // An empty prompt (a chat whose trigger has no instructions) is no turn: the owner's first
           // message is. Until it comes, the chat waits between turns (`send` wakes it).
-          items: previous ? history : idle ? [] : [{ role: "user", text: start.prompt }],
+          items: previous || idle ? history : [{ role: "user", text: start.prompt }],
           ...(previous ? { queued: [...previous.queued, start.prompt] } : {}),
           status: idle ? "idle" : "running",
         });

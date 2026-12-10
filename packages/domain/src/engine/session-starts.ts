@@ -30,7 +30,7 @@ import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
-import { deliveredTranscript, resumeOwned } from "./step-rows.ts";
+import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
 
@@ -142,13 +142,16 @@ export class SessionStarts {
     // A chat started again without its transcript (gone, or its harness changed) is told the
     // conversation so far: a session's own transcript is the only history it reads.
     const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), TEXT - prompt.length - 2) : "";
+    const initialPrompt = earlier ? [prompt, earlier].filter(Boolean).join("\n\n") : prompt;
+    const seedCloudChat = isCloud(harness) && step.chatSelection && step.startedAt && (await undeliveredMessages(this.db, step.id).limit(1)).length > 0;
     const start: StartParams = {
       sessionId: newId("ses"),
       // One folder per session: the run and the step (a resume reuses its own).
       runKey: step.startedAt ? `${run.id}-${step.id}-${newId("ses")}` : `${run.id}-${step.id}`,
       // A Job's memory joins it when the start is sent (`launch`).
       systemPrompt,
-      prompt: earlier ? [prompt, earlier].filter(Boolean).join("\n\n") : prompt,
+      prompt: seedCloudChat ? "" : initialPrompt,
+      ...(seedCloudChat && initialPrompt ? { initialContext: initialPrompt } : {}),
       expectedOutputs:
         deriveExpectedOutputs(
           def,

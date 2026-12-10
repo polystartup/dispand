@@ -209,7 +209,10 @@ export async function followHarness(
   if (selection && step.placement?.kind === "personal") await endStepGrants(tx, step.id, "ended");
   const [row] = await tx
     .update(stepRuns)
-    .set({ ...freshSession(runnerId), ...(selection ? { placement: null, nativePlugins: null } : {}) })
+    .set({
+      ...freshSession(runnerId),
+      ...(selection ? { placement: selection.harnessId === step.harness?.id ? step.placement : null, nativePlugins: null } : {}),
+    })
     .where(eq(stepRuns.id, step.id))
     .returning();
   out.push({ type: "step", step: stepView(row!) });
@@ -304,7 +307,8 @@ export async function reopen(
   if (continueChat || forceFresh) {
     const node = nodesOf(def).find((n) => n.id === step.nodeId)!;
     // The owner's new message authorizes it afresh: its credential is chosen again.
-    const current = await sessionHarness(tx, run, node, { ...step, placement: null });
+    const keepPlacement = forceFresh && step.chatSelection?.harnessId === step.harness?.id;
+    const current = await sessionHarness(tx, run, node, { ...step, placement: keepPlacement ? step.placement : null });
     if ("problem" in current) {
       const reason = storedText(current.problem);
       if ("key" in reason) throw new EngineError("CLOSED", message(reason.key, reason.values));

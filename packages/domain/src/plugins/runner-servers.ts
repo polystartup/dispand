@@ -112,6 +112,19 @@ export function pluginForRunner(
   });
 }
 
+/** Whether the runner may fetch this pinned revision under a current agent grant. */
+export async function runnerHasNativeRevision(db: Db, runnerId: string, pluginId: string, digest: string) {
+  const [granted] = await db
+    .select({ pluginId: plugins.id })
+    .from(agentNativePlugins)
+    .innerJoin(agents, eq(agents.id, agentNativePlugins.agentId))
+    .innerJoin(harnesses, and(eq(harnesses.id, agents.harnessId), eq(harnesses.workspaceId, agents.workspaceId)))
+    .innerJoin(plugins, and(eq(plugins.id, agentNativePlugins.pluginId), eq(plugins.workspaceId, agents.workspaceId)))
+    .where(and(eq(agentNativePlugins.pluginId, pluginId), eq(harnesses.runnerId, runnerId), eq(plugins.nativeDigest, digest)))
+    .limit(1);
+  return !!granted;
+}
+
 /**
  * `GET /runner/native-plugins/<plugin id>?digest=<digest>`: the plugin's files at that native
  * revision, for a runner one of whose agents (by its harness) holds a grant for it, in the
@@ -129,14 +142,7 @@ export function nativePluginForRunner(
     { attributes: { "dispand.runner.id": runnerId, "dispand.plugin.id": pluginId } },
     async (span) => {
       try {
-        const [granted] = await db
-          .select({ pluginId: plugins.id })
-          .from(agentNativePlugins)
-          .innerJoin(agents, eq(agents.id, agentNativePlugins.agentId))
-          .innerJoin(harnesses, and(eq(harnesses.id, agents.harnessId), eq(harnesses.workspaceId, agents.workspaceId)))
-          .innerJoin(plugins, and(eq(plugins.id, agentNativePlugins.pluginId), eq(plugins.workspaceId, agents.workspaceId)))
-          .where(and(eq(agentNativePlugins.pluginId, pluginId), eq(harnesses.runnerId, runnerId), eq(plugins.nativeDigest, digest)))
-          .limit(1);
+        const granted = await runnerHasNativeRevision(db, runnerId, pluginId, digest);
         if (!granted) {
           span.setAttribute("dispand.result", "not-found");
           counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "not-found" });
