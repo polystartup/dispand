@@ -54,7 +54,8 @@
   the ids and states the platform makes (`PLATFORM_VALUES`), so a polled item and its id, a row's
   values before and after, an agent's name, a consult's question and a plugin update's values; of a
   workflow, a Tool step's result and fields, a data step's rows, and a loop's item or results made
-  from those. A consulted agent's answer with its name, and the reason a consult got none, are in one
+  from those. When a fresh chat session replays its conversation, earlier assistant replies go in blocks
+  and the owner's messages stay outside them. A consulted agent's answer with its name, and the reason a consult got none, are in one
   too, however the asking session gets them (`consultAnswer`, on the server and the runner alike),
   and so is an agent's answer to a question when a session gets it as words. `engine/prompt-sites.test.ts` lists every place the engine
   or the cloud loop gives a session text, by where that text comes from, and fails on a new one.

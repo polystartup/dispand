@@ -137,6 +137,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "runs.editQueued",
     "runs.interruptChat",
     "runs.removeQueued",
+    "runs.setChatSelection",
     "runs.steerQueued",
     "spending.dropItems",
     "spending.setBudget",

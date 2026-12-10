@@ -144,7 +144,7 @@ const LISTED: Record<string, string[]> = {
   // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.
   "engine/budget-holds.ts": ["lockTriggers", "update triggers"],
   // A chat message (`chatInput`): its run's own row (a new root, a skill's snapshot), after its `lockRun`.
-  "engine/chats.ts": ["update runs", "update runs"],
+  "engine/chats.ts": ["update runs", "update runs", "update runs"],
   // A checkpoint's decline (`settleRoot`): the helpers' calls, its root's runs, then their deferred fires, and the
   // write of those fires after their lock.
   "engine/checkpoints.ts": ["lockFires", "lockRuns", "update eventFires"],

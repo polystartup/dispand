@@ -12,6 +12,14 @@ export type CloudKind = (typeof CLOUD_KINDS)[number];
 export { EFFORTS };
 export type Effort = (typeof EFFORTS)[number];
 
+/** The run owner's selection for a single conversation. Null uses the chosen harness's default. */
+export const ChatSelection = z.object({
+  harnessId: z.string().min(1).max(100),
+  model: StorableText(100).trim().min(1).nullable(),
+  effort: z.enum(EFFORTS).nullable(),
+});
+export type ChatSelection = z.infer<typeof ChatSelection>;
+
 export const Name = z.string().trim().min(1).max(100);
 
 // URL.canParse is newer than the browsers this runs in.

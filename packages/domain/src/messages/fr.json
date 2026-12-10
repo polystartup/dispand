@@ -538,6 +538,10 @@
     "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout."
   },
   "engine": {
+    "selectionSkillUnavailable": "Ce runner ne peut pas charger la compétence « {{skill}} » de cet agent. Choisissez un harnais sur un runner qui y a accès.",
+    "selectionNativeUnavailable": "Ce runner ne peut pas charger un plugin natif accordé à cet agent. Choisissez un harnais sur un runner qui y a accès.",
+    "selectionChatOnly": "Ces réglages concernent uniquement les conversations.",
+    "selectionWait": "Attendez la fin du tour ou de la question avant de modifier les réglages de la conversation.",
     "stoppedAtCheckpoint": "Arrêté à un point de contrôle.",
     "rootNotFound": "Cette cause racine n’existe pas.",
     "runOver": "Cette exécution est terminée.",

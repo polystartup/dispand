@@ -226,6 +226,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
+  // The run's owner chooses its chat settings, checked again under the run lock.
+  [
+    "engine/chats.ts",
+    "Chats.setChatSelection",
+    'if (!run || run.ownerId !== actorId || run.contentRemovedAt) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));',
+    1,
+    "identity",
+  ],
   [
     "engine/chats.ts",
     "Chats.chatInput",

@@ -29,6 +29,7 @@ import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 type ToolRow = typeof tools.$inferSelect;
 
 export type Tooling = {
+  invokedSkills?: string[];
   skills: { packageId: string; name: string }[];
   /**
    * Tools that run on a runner: `tool` is the name of the runner's own MCP server, or for a
@@ -177,6 +178,7 @@ export async function toolingOf(
         )
     : [];
   return {
+    ...(snapshot?.invokedSkills && { invokedSkills: snapshot.invokedSkills }),
     skills,
     runnerTools,
     httpTools: permitted.filter((t) => t.kind === "http"),

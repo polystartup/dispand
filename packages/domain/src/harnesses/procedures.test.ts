@@ -28,10 +28,13 @@ test("harness create, get, list, update, delete", async () => {
   expect(await call(router.harnesses.get, { id: created.id }, { context })).toEqual(created);
   expect(await call(router.harnesses.list, undefined, { context })).toEqual([created]);
 
-  const updated = await call(router.harnesses.update, { ...fields, id: created.id, runnerId, name: "Renamed", model: "opus" }, { context });
-  expect(updated).toMatchObject({ id: created.id, name: "Renamed", model: "opus" });
+  const updated = await call(router.harnesses.update, { ...fields, id: created.id, runnerId, name: "Renamed", model: "opus", effort: "high" }, { context });
+  expect(updated).toMatchObject({ id: created.id, name: "Renamed", model: "opus", effort: "high" });
   expect(updated).not.toHaveProperty("cwd");
   expect(await call(router.harnesses.get, { id: created.id }, { context })).toEqual(updated);
+
+  expect(await call(router.harnesses.update, { ...fields, id: created.id, runnerId }, { context })).toHaveProperty("effort", "high");
+  expect(await call(router.harnesses.update, { ...fields, id: created.id, runnerId, effort: null }, { context })).not.toHaveProperty("effort");
 
   await call(router.harnesses.delete, { id: created.id }, { context });
   expect(await call(router.harnesses.list, undefined, { context })).toEqual([]);

@@ -3,11 +3,8 @@ import type { Db } from "../db/client.ts";
 import { agents, agentSkills, harnesses, plugins, runners, skillFiles, skillPackages, runs, stepRuns, skillFileUpstream } from "../db/schema.ts";
 import { pluginNativeKey, workspaceNativeKey } from "./native.ts";
 
-/**
- * Whether an agent on `runnerId` uses the package, or its Assistant conversation invoked it: the rule a runner's fetch
- * is served by, and so the rule a start follows before it names a package to that runner.
- */
-export async function usedOnRunner(db: Db, runnerId: string, packageId: string): Promise<boolean> {
+/** Whether the package is assigned to an agent configured on this runner. */
+async function assignedOnRunner(db: Db, runnerId: string, packageId: string): Promise<boolean> {
   const [row] = await db
     .select({ agentId: agentSkills.agentId })
     .from(agentSkills)
@@ -16,7 +13,20 @@ export async function usedOnRunner(db: Db, runnerId: string, packageId: string):
     .innerJoin(runners, and(eq(runners.id, harnesses.runnerId), eq(runners.workspaceId, agents.workspaceId)))
     .where(and(eq(agentSkills.packageId, packageId), eq(harnesses.runnerId, runnerId)))
     .limit(1);
-  if (row) return true;
+  return !!row;
+}
+
+/** A session mounts configured packages and the ones explicitly invoked in its own conversation. */
+export async function canMountSkill(db: Db, runnerId: string, packageId: string, invokedSkills?: string[]) {
+  return invokedSkills?.includes(packageId) || assignedOnRunner(db, runnerId, packageId);
+}
+
+/**
+ * Whether an agent on `runnerId` uses the package, or its Assistant conversation invoked it: the rule a runner's fetch
+ * is served by. Session starts use canMountSkill to keep invocations private to their conversation.
+ */
+async function usedOnRunner(db: Db, runnerId: string, packageId: string): Promise<boolean> {
+  if (await assignedOnRunner(db, runnerId, packageId)) return true;
   const selected = await db
     .select({ snapshot: runs.snapshot })
     .from(runs)

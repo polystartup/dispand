@@ -23,7 +23,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { Harness, StartParams } from "../engine/harness.ts";
-import { CLOUD_KINDS, EFFORTS } from "../harnesses/model.ts";
+import { CLOUD_KINDS, EFFORTS, type ChatSelection } from "../harnesses/model.ts";
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
@@ -945,6 +945,8 @@ export const stepRuns = pgTable(
     iteration: integer("iteration").notNull().default(0),
     status: text("status", { enum: STEP_STATUSES }).notNull(),
     sessionId: text("session_id").unique(),
+    // A chat override belongs only to its step. A live session adopts a pending change on the next message.
+    chatSelection: jsonb("chat_selection").$type<ChatSelection & { pending?: true }>(),
     // The harness as it was when the session started, so an edit doesn't move a running session.
     harness: jsonb("harness").$type<Harness>(),
     runnerId: text("runner_id"),

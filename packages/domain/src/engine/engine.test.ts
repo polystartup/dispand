@@ -356,6 +356,16 @@ async function setup(def: (agentId: string) => WorkflowDef, toolSteps?: ToolExec
   return { context, runnerId, harness, agent, workflow, adapter, engine, emit };
 }
 
+test("a workflow's conversation override applies only to its chat node", async () => {
+  const s = await setup(chatThenStep);
+  const input = { harnessId: s.harness.id, model: "sonnet", effort: "low" } as const;
+  const { runId } = await call(router.runs.start, { workflowId: s.workflow.id, chatSelection: input }, { context: { ...s.context, engine: s.engine } });
+  expect(s.adapter.starts[0]?.harness).toMatchObject({ id: s.harness.id, model: "sonnet", effort: "low" });
+  const rows = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(rows.find((x) => x.nodeId === "n_chat")?.chatSelection).toEqual(input);
+  expect(rows.find((x) => x.nodeId === "n_plan")?.chatSelection).toBeNull();
+});
+
 const chatThenStep = (agentId: string): WorkflowDef => ({
   trigger: {
     type: "manual",
@@ -903,11 +913,14 @@ test.each(["requested", "stale", "failed"] as const)("native interruption awaits
   expect(await pending).toBe(outcome);
 });
 
-test("the agent's model overrides the harness's", async () => {
-  const { context, adapter, engine, agent, workflow } = await setup(buttonThenStep);
-  await call(router.agents.update, { ...agent, model: "claude-sonnet-4-5" }, { context });
+test("CLI sessions inherit harness effort and give agent model and effort overrides precedence", async () => {
+  const { context, adapter, engine, agent, workflow, harness } = await setup(buttonThenStep);
+  await call(router.harnesses.update, { ...harness, effort: "low" }, { context });
   await engine.startRun(workflow.id);
-  expect(adapter.starts[0]!.harness.model).toBe("claude-sonnet-4-5");
+  expect(adapter.starts[0]!.harness).toMatchObject({ model: "opus", effort: "low" });
+  await call(router.agents.update, { ...agent, model: "claude-sonnet-4-5", effort: "high" }, { context });
+  await engine.startRun(workflow.id);
+  expect(adapter.starts[1]!.harness).toMatchObject({ model: "claude-sonnet-4-5", effort: "high" });
 });
 
 test("chat run waits for outputs then starts the step with rendered prompt", async () => {

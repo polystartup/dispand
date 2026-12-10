@@ -14,7 +14,7 @@ export type CommandEntry = { name: string; description: string; source: "harness
 /** The native catalog plus skills installed in this workspace, without duplicate invocations. */
 export const assistantCommands = memberProcedure
   .use(notJob)
-  .input(z.object({ agentId: z.string(), runId: z.string().optional() }))
+  .input(z.object({ agentId: z.string(), runId: z.string().optional(), harnessId: z.string().max(100).optional() }))
   .handler(async ({ input, context }) => {
     // The caller's own Assistant, in this workspace.
     const [agent] = await context.db
@@ -32,7 +32,8 @@ export const assistantCommands = memberProcedure
     const [saved] = await context.db
       .select()
       .from(harnesses)
-      .where(and(eq(harnesses.id, agent.harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
+      .where(and(eq(harnesses.id, (!input.runId && input.harnessId) || agent.harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
+    if (!input.runId && input.harnessId && !saved) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
     let target = saved?.type === "cli" ? { runnerId: saved.runnerId!, kind: saved.kind as "codex" | "claude-code" } : null;
     let sessionId: string | undefined;
     if (input.runId) {
@@ -52,9 +53,10 @@ export const assistantCommands = memberProcedure
           )[0]
         : undefined;
       const h =
-        step?.harness ?? (historical?.type === "cli" ? { runnerId: historical.runnerId!, kind: historical.kind as "codex" | "claude-code" } : undefined);
+        (step?.chatSelection?.pending ? undefined : step?.harness) ??
+        (historical?.type === "cli" ? { runnerId: historical.runnerId!, kind: historical.kind as "codex" | "claude-code" } : undefined);
       target = h && !("type" in h && h.type === "cloud") && "runnerId" in h ? { runnerId: h.runnerId, kind: h.kind } : null;
-      sessionId = run.status === "running" || run.status === "waiting" ? (step?.sessionId ?? undefined) : undefined;
+      sessionId = !step?.chatSelection?.pending && (run.status === "running" || run.status === "waiting") ? (step?.sessionId ?? undefined) : undefined;
     }
     let native: HarnessCommand[] = [];
     let nativeUnavailable = false;

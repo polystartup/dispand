@@ -1,6 +1,6 @@
 {
-  "id": "2cbff075-a914-4c18-96ea-5452bee134d7",
-  "prevId": "bd30e478-120c-4de4-bbfb-421797d3a7e4",
+  "id": "d0d51223-dc90-4e2f-ba56-8b602f5eee50",
+  "prevId": "c6bd4f4a-fb39-4335-89da-ee066df96af4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -777,6 +777,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "bundles": {
           "name": "bundles",
           "type": "jsonb",
@@ -965,6 +971,10 @@
         "agents_built_in_check": {
           "name": "agents_built_in_check",
           "value": "\"agents\".\"built_in\" in ('assistant')"
+        },
+        "agents_effort_check": {
+          "name": "agents_effort_check",
+          "value": "\"agents\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
       "isRLSEnabled": false
@@ -1489,7 +1499,7 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
@@ -1729,6 +1739,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "start": {
           "name": "start",
           "type": "jsonb",
@@ -1852,6 +1868,10 @@
         "cloud_sessions_status_check": {
           "name": "cloud_sessions_status_check",
           "value": "\"cloud_sessions\".\"status\" in ('running', 'waiting', 'idle', 'done')"
+        },
+        "cloud_sessions_effort_check": {
+          "name": "cloud_sessions_effort_check",
+          "value": "\"cloud_sessions\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
       "isRLSEnabled": false
@@ -7799,6 +7819,12 @@
         "session_id": {
           "name": "session_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chat_selection": {
+          "name": "chat_selection",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

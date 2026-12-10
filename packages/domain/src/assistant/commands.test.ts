@@ -22,6 +22,15 @@ test("Assistant catalog supplements native commands, preserves namespaces and fa
       { name: "other:tidy", description: "Other tidy" },
     ],
   });
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Other", kind: "anthropic", model: "sonnet", apiKey: "local-test-key", systemPrompt: "" },
+    { context },
+  );
+  const draft = await call(router.assistantCommands, { agentId: assistant.agentId, harnessId: cloud.id }, { context });
+  expect(draft.entries.every((entry) => entry.source === "dispand")).toBe(true);
+  expect(discover).not.toHaveBeenCalled();
+  await expect(call(router.assistantCommands, { agentId: assistant.agentId, harnessId: "missing" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   const catalog = await call(router.assistantCommands, { agentId: assistant.agentId }, { context });
   expect(catalog.entries.filter((e) => e.name === "tidy:tidy")).toEqual([
     { name: "tidy:tidy", description: "Native tidy", source: "harness", skillId: expect.any(String) },

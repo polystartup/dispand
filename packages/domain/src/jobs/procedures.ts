@@ -1,3 +1,4 @@
+import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
@@ -28,6 +29,7 @@ const start = memberProcedure
   .input(
     z.object({
       triggerId: z.string(),
+      chatSelection: ChatSelection.optional(),
       timezone: z.string().refine(knownTimezone, "workflows.schedule.unknownTimezone").optional(),
       skillId: z.string().max(64).optional(),
     }),
@@ -47,8 +49,9 @@ const start = memberProcedure
     if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
+    if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
-    const runId = await context.engine.startJob(trigger.id, context.actorId, input.timezone, input.skillId).catch(engineError);
+    const runId = await context.engine.startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection).catch(engineError);
     if (trigger.config.placement !== "chat") return { runId };
     const [chat] = await context.db
       .select({ sessionId: stepRuns.sessionId })
