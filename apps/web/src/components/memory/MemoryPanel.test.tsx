@@ -69,6 +69,26 @@ test("opens the memory named in the URL and clears the selection when dismissed"
   expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull();
 });
 
+test("a successful save cannot write the memory a second time while its link is being cleared", async () => {
+  fake.memories.list.mockResolvedValue({ index: "", entries: [mine], removed: [] });
+  fake.memories.write.mockResolvedValue({ id: mine.id });
+  const dismiss = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryPanel where={{ scope: "workspace" }} selectedId={mine.id} onDismissLink={dismiss} />
+    </QueryClientProvider>,
+  );
+  const sheet = within(await screen.findByRole("dialog"));
+  await user.click(sheet.getByRole("button", { name: "Edit" }));
+  const save = sheet.getByRole("button", { name: "Save" });
+  await user.click(save);
+  await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
+  expect(save.matches(":disabled")).toBe(true);
+  await user.click(save);
+  expect(fake.memories.write).toHaveBeenCalledOnce();
+});
+
 test("adds an entry", async () => {
   show({ index: "", entries: [], removed: [] });
   fake.memories.write.mockResolvedValue({ id: "mem_3" });

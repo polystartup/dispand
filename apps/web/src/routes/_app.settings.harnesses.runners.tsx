@@ -25,7 +25,7 @@ function Runners() {
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
   const subscriptions = useSubscriptions();
   const navigate = Route.useNavigate();
-  const { manual, open, close } = useResourceEditor<{ runner?: Runner }>(selectedId, () => {
+  const { manual, open, close, closing } = useResourceEditor<{ runner?: Runner }>(selectedId, () => {
     void navigate({ search: (prev) => ({ ...prev, runner: undefined }), replace: true });
   });
   const linked = runners.data?.find((row) => row.id === selectedId);
@@ -89,6 +89,7 @@ function Runners() {
       {sheet && (
         <RunnerSheet
           key={sheet.runner?.id ?? "new"}
+          closing={closing}
           runner={sheet.runner ? (runners.data?.find((r) => r.id === sheet.runner?.id) ?? sheet.runner) : undefined}
           onClose={close}
         />

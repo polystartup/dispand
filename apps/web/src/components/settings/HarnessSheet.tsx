@@ -54,6 +54,7 @@ export function cliVersion(t: TFunction<"harnesses">, kind: CliHarness["kind"], 
 type Props = {
   /** The harness being edited; absent when creating. */
   harness?: Harness;
+  closing?: boolean;
   runners: Runner[];
   onClose: () => void;
   onSaved: (harness: Harness, created: boolean) => void;
@@ -62,7 +63,7 @@ type Props = {
 const TYPES = ["cloud", "cli"] as const;
 
 /** The "New harness" sheet (Cloud or CLI), or the editor of an existing harness. Mount it only while open. */
-export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
+export function HarnessSheet({ harness, runners, closing, onClose, onSaved }: Props) {
   const { t } = useTranslation("harnesses");
   const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? null);
   const [step, setStep] = useState<"form" | "runner">("form");
@@ -92,7 +93,7 @@ export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
           <SheetTitle className="text-[20px] tracking-tight">{title}</SheetTitle>
           <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
-        <div className="px-6 pb-6">
+        <fieldset disabled={closing} className="min-w-0 px-6 pb-6">
           {type === null ? (
             <div className="grid gap-3">
               {TYPES.map((value) => (
@@ -119,7 +120,7 @@ export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
               onSaved={onSaved}
             />
           )}
-        </div>
+        </fieldset>
       </SheetContent>
     </Sheet>
   );
