@@ -266,11 +266,12 @@ test("install a plugin with its definitions, override an agent, update, uninstal
   await expect(page.getByText("No plugin installed")).toBeVisible();
 
   await page.goto("/settings/agents");
-  await expect(page.getByRole("link", { name: /Drafting/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Matter upkeep/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /^Intake and research/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /law-firm/ })).toHaveCount(0);
-  await page.getByRole("link", { name: /Drafting/ }).click();
+  const agentList = page.getByRole("main");
+  await expect(agentList.getByRole("link", { name: /Drafting/ })).toBeVisible();
+  await expect(agentList.getByRole("link", { name: /Matter upkeep/ })).toHaveCount(0);
+  await expect(agentList.getByRole("link", { name: /^Intake and research/ })).toBeVisible();
+  await expect(agentList.getByRole("link", { name: /law-firm/ })).toHaveCount(0);
+  await agentList.getByRole("link", { name: /Drafting/ }).click();
   await expect(page.getByLabel("System prompt")).toHaveValue(mine);
   await expect(page.getByText("It is law-firm's.", { exact: false })).toHaveCount(0);
 

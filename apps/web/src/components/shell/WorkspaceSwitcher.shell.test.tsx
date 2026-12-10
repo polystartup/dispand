@@ -62,6 +62,30 @@ test("a failing shell switcher shows the public one", async () => {
   expect(screen.queryByText("Fixture switcher in Alpha")).toBeNull();
 });
 
+test("while creating a workspace the picker stays open and rejects another click, then allows dismissal after an error", async () => {
+  let rejectCreate!: (reason: unknown) => void;
+  create.mockReturnValue(
+    new Promise((_resolve, reject) => {
+      rejectCreate = reject;
+    }),
+  );
+  const changeOpen = vi.fn();
+  const user = userEvent.setup();
+  await renderWorkspaceRouter([workspaceA], "/", () => <WorkspacePickerDialog open onOpenChange={changeOpen} />);
+  const submit = await screen.findByRole("button", { name: "Create Gamma" });
+  await user.click(submit);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await user.click(submit);
+  expect(changeOpen).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledTimes(1);
+
+  await act(async () => rejectCreate(new ORPCError("CONFLICT", { data: { key: "already-exists" } })));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(changeOpen).toHaveBeenCalledWith(false);
+});
+
 test("a shell switcher that fails in a server render renders the public one instead of failing the page", async () => {
   failing.workspaceSwitcher = true;
   vi.spyOn(console, "error").mockImplementation(() => {});

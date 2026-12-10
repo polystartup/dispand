@@ -80,7 +80,9 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     await expect(picker.getByRole("button", { name: "Engineering" })).toHaveAttribute("aria-current", "true");
     expect((await new AxeBuilder({ page: kim }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
     await picker.getByRole("button", { name: "Finance" }).click();
-    await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId && ["/", "/assistant"].includes(url.pathname));
+    await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId && url.pathname === "/assistant");
+    // The newly created workspace opens the first-launch assistant after Home resolves.
+    await expect(kim.getByRole("button", { name: "Add a harness" })).toBeVisible();
     const financeMenu = await accountMenu(kim);
     await expect(financeMenu.getByRole("menuitem", { name: "Workspace Finance, switch workspace" })).toBeVisible();
     await expect(financeMenu.getByRole("menuitem", { name: "Audit", exact: true })).toBeVisible();

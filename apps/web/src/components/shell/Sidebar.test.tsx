@@ -29,7 +29,14 @@ afterEach(() => {
 
 test.each([
   { language: "en", home: "Home", inbox: "Inbox", add: "Add page", fresh: "New conversation", search: "Search workspace" },
-  { language: "fr", home: "Accueil", inbox: "Boîte de réception", add: "Ajouter une page", fresh: "Nouvelle conversation", search: "Rechercher" },
+  {
+    language: "fr",
+    home: "Accueil",
+    inbox: "Boîte de réception",
+    add: "Ajouter une page",
+    fresh: "Nouvelle conversation",
+    search: "Rechercher dans l’espace de travail",
+  },
 ] as const)("the $language sidebar puts custom pages after Inbox and opens search", async ({ language, home, inbox, add, fresh, search }) => {
   fake.pages.list.mockResolvedValue([{ id: "page_1", title: "Support", kind: "page" }] as never);
   fake.questions.count.mockResolvedValue({ count: 2 });
@@ -51,7 +58,7 @@ test.each([
   const nav = within(screen.getByRole("navigation"));
   await nav.findByRole("link", { name: "Support" });
   expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([fresh, home, inbox + "2", "Support", add]);
-  await user.click(screen.getByRole("button", { name: new RegExp(search) }));
+  await user.click(screen.getByRole("button", { name: search, exact: true }));
   expect(onSearch).toHaveBeenCalledOnce();
   await user.click(nav.getByRole("button", { name: fresh }));
   expect(onNavigate).toHaveBeenCalledOnce();

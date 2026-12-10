@@ -10,6 +10,7 @@ export async function openApp(page: Page) {
 
 /** The popup contains the personal controls and the current workspace's destinations. */
 export async function accountMenu(page: Page) {
+  await hydrated(page);
   await page.getByRole("button", { name: "Account menu" }).click();
   return page.getByRole("menu");
 }

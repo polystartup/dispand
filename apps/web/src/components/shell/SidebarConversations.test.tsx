@@ -22,7 +22,7 @@ vi.mock("@tanstack/react-router", () => ({
     children: React.ReactNode;
   }) => (
     <a
-      href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search) : "")}
+      href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}
       onClick={(event) => {
         event.preventDefault();
         onClick();

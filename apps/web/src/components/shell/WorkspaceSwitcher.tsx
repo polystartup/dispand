@@ -1,7 +1,7 @@
 import shell from "#web-shell";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, ChevronsUpDown, X } from "lucide-react";
-import { type ComponentType, useRef } from "react";
+import { type ComponentType, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -65,7 +65,11 @@ export const workspaceSwitcherSlot: { Component: ComponentType<WorkspaceSwitcher
  * workspace: the current page's ids belong to this one. A shell's switcher that fails shows the
  * public one.
  */
-export function WorkspaceSwitcherSlot({ inPicker, onNavigate }: { inPicker?: boolean; onNavigate?: () => void } = {}) {
+export function WorkspaceSwitcherSlot({
+  inPicker,
+  onNavigate,
+  onCreatingChange,
+}: { inPicker?: boolean; onNavigate?: () => void; onCreatingChange?: (pending: boolean) => void } = {}) {
   const { workspaces, current } = useWorkspaces();
   const navigate = useNavigate();
   const t = useShellText();
@@ -76,7 +80,14 @@ export function WorkspaceSwitcherSlot({ inPicker, onNavigate }: { inPicker?: boo
     void navigate({ to: "/", search: { w: workspaceId } });
   };
   // In `current`'s organization: the page's calls carry its headers.
-  const createWorkspace = async (name: string) => switchTo((await api.workspace.create({ name })).workspaceId);
+  const createWorkspace = async (name: string) => {
+    onCreatingChange?.(true);
+    try {
+      switchTo((await api.workspace.create({ name })).workspaceId);
+    } finally {
+      onCreatingChange?.(false);
+    }
+  };
   const props = { workspaces, current, switchTo, createWorkspace, t, inPicker };
   if (Component === WorkspaceSwitcher) return <WorkspaceSwitcher {...props} />;
   return (
@@ -105,8 +116,9 @@ export function WorkspacePickerDialog({
 }) {
   const { t } = useTranslation(["shell", "common"]);
   const switching = useRef(false);
+  const [creating, setCreating] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => !creating && onOpenChange(next)}>
       <DialogContent
         aria-describedby={undefined}
         onCloseAutoFocus={(event) => {
@@ -120,15 +132,19 @@ export function WorkspacePickerDialog({
         }}
       >
         <DialogTitle className="pr-10">{t("workspace.pickerTitle")}</DialogTitle>
-        <WorkspaceSwitcherSlot
-          inPicker
-          onNavigate={() => {
-            switching.current = true;
-            onOpenChange(false);
-            onNavigate?.();
-          }}
-        />
+        <fieldset disabled={creating} className="min-w-0">
+          <WorkspaceSwitcherSlot
+            inPicker
+            onCreatingChange={setCreating}
+            onNavigate={() => {
+              switching.current = true;
+              onOpenChange(false);
+              onNavigate?.();
+            }}
+          />
+        </fieldset>
         <DialogClose
+          disabled={creating}
           aria-label={t("common:actions.close")}
           className="absolute right-2 top-2 grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
         >
