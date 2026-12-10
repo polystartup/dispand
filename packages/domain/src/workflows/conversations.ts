@@ -1,13 +1,14 @@
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { firstChatTrigger } from "../agents/chat-trigger.ts";
-import { agents } from "../db/schema.ts";
+import { agents, questions, runs, workflowVersions } from "../db/schema.ts";
 import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { ASSISTANT_NAME } from "../engine/job-def.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { awaitingPersonalConsent } from "../questions/consent.ts";
+import { checkListedEscalations } from "../questions/procedures.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -36,6 +37,10 @@ export const conversations = memberProcedure
     const { db, access, actorId } = context;
     const readable = readableRun({ db, ownerId: actorId });
     const field = sql`coalesce(runs.def, workflow_versions.def)->'trigger'->'field'`;
+    const visibleChat = and(eq(runs.workspaceId, access.workspaceId), readable, sql`(${field})->>'type' = 'chat'`);
+    const savedVersion = and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version));
+    const visibleIds = db.select({ id: runs.id }).from(runs).leftJoin(workflowVersions, savedVersion).where(visibleChat);
+    await checkListedEscalations(context, inArray(questions.runId, visibleIds));
     const consent = awaitingPersonalConsent(actorId);
     const search = input.query;
     const matches = search
@@ -76,7 +81,7 @@ export const conversations = memberProcedure
             when runs.status = 'waiting' or steps.waiting then 'waiting'
             else 'idle' end as state
         from runs
-        left join workflow_versions on workflow_versions.workflow_id = runs.workflow_id and workflow_versions.version = runs.version
+        left join workflow_versions on ${savedVersion}
         left join agents on agents.id = runs.agent_id
         left join agents field_agent on runs.source = 'workflow' and field_agent.id = (${field})->>'agentId'
           and field_agent.workspace_id = runs.workspace_id and (field_agent.built_in is null or field_agent.owner_id = ${actorId})
@@ -107,7 +112,7 @@ export const conversations = memberProcedure
             bool_or(${idleChatTurn} and (runs.owner_id is distinct from ${actorId} or ${noQueuedChatInput})) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
           from step_runs where step_runs.run_id = runs.id
         ) steps
-        where runs.workspace_id = ${access.workspaceId} and ${readable} and (${field})->>'type' = 'chat'
+        where ${visibleChat}
       ), prioritized as (
         select summary.*, case state when 'approval' then 1 when 'question' then 2 when 'failed' then 3
           when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary

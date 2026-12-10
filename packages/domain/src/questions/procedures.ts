@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions as questionsTable, runs, spending, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
@@ -45,22 +45,24 @@ const inbox = (db: Db, userId: string, workspaceId: string) =>
  */
 const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId));
 
-/**
- * Check at use for a listing: each pending escalation addressed to the caller is checked first
- * (`Engine.checkEscalation`, each in its own transaction), so one its addressee may no longer be
- * asked has moved on before the list is read, and isn't in it.
- */
-async function checkListed(context: {
+type ListingContext = {
   db: Db;
   actorId: string;
   access: { workspaceId: string };
   engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
-}) {
+};
+
+/** Move pending escalations that the addressee may no longer answer before listing the affected items. */
+export async function checkListedEscalations(context: ListingContext, subset?: SQL) {
   const escalations = await context.db
     .select({ id: questionsTable.id })
     .from(questionsTable)
-    .where(and(inbox(context.db, context.actorId, context.access.workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route)));
+    .where(and(inbox(context.db, context.actorId, context.access.workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route), subset));
   for (const { id } of escalations) await context.engine.checkEscalation(id, { type: "user", userId: context.actorId });
+}
+
+async function checkListed(context: ListingContext) {
+  await checkListedEscalations(context);
   // The workspace's notices too: a reached budget's item closes once nothing holds it, and each goes to whoever it goes to now.
   const changed =
     (await closeRelieved(context.db, context.access.workspaceId)) +
