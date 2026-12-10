@@ -1166,8 +1166,10 @@ test("an answer that didn't reach the runner goes to the live session once it is
   expect(adapter.answers).toHaveLength(2);
 });
 
-test("a runner restart leaves an idle chat asleep until its next message", async () => {
-  const { context, adapter, engine, emit, agent, runnerId } = await setup(chatThenStep);
+/** A chat whose first turn has started, in its CLI session `cli_chat`. */
+async function chatting() {
+  const chat = await setup(chatThenStep);
+  const { context, adapter, engine, emit, agent } = chat;
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Chat", instructions: "Chat.", config: { kind: "manual", placement: "chat" } },
@@ -1178,6 +1180,11 @@ test("a runner restart leaves an idle chat asleep until its next message", async
   await startDelivered(engine, sessionId);
   await emit(sessionId, { type: "cli-session", cliSessionId: "cli_chat" });
   await emit(sessionId, { type: "turn-start", turnId: "first", interruptible: true });
+  return { ...chat, runId, sessionId };
+}
+
+test("a runner restart leaves an idle chat asleep until its next message", async () => {
+  const { adapter, engine, emit, runnerId, runId, sessionId } = await chatting();
   await emit(sessionId, { type: "text", delta: "Hello" });
   await emit(sessionId, { type: "turn-end", turnId: "first" });
   const chat = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!;
@@ -1197,17 +1204,7 @@ test("a runner restart leaves an idle chat asleep until its next message", async
 });
 
 test("a chat message whose session is lost before it is marked delivered is carried by the resume", async () => {
-  const { context, adapter, engine, emit, agent } = await setup(chatThenStep);
-  const trigger = await call(
-    router.triggers.create,
-    { agentId: agent.id, name: "Chat", instructions: "Chat.", config: { kind: "manual", placement: "chat" } },
-    { context },
-  );
-  const runId = await engine.startJob(trigger.id, context.ownerId);
-  const { sessionId } = adapter.starts[0]!.start;
-  await startDelivered(engine, sessionId);
-  await emit(sessionId, { type: "cli-session", cliSessionId: "cli_chat" });
-  await emit(sessionId, { type: "turn-start", turnId: "first", interruptible: true });
+  const { adapter, engine, emit, runId, sessionId } = await chatting();
   await emit(sessionId, { type: "turn-end", turnId: "first" });
   // The write settles only once the loss is handled, so its delivery mark comes after the loss cleared the session's.
   let release!: () => void;

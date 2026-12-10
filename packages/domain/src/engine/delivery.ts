@@ -405,7 +405,7 @@ export class Delivery {
         .select({ id: stepRuns.id })
         .from(stepRuns)
         .where(and(eq(stepRuns.sessionId, sessionId), isNull(stepRuns.startInput)))
-        .for("update");
+        .for("no key update");
       if (!locked.length || this.lostCount(sessionId) !== lost) return;
       const at = new Date();
       if (table === questions) {
@@ -543,6 +543,8 @@ export class Delivery {
 
   async unconfirm(tx: Tx, step: StepRow, out: Out[]) {
     await this.host.turn(tx, step, "unknown", out);
+    // An unnumbered session's step before its rows, as `delivered` takes them: a Job's step isn't locked by `turn`.
+    if (step.startInput === null) await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, step.id)).for("no key update");
     await this.dropSteers(tx, step);
     // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
     // again what its start carried and every input numbered after it (`toCarry`).
@@ -553,8 +555,7 @@ export class Delivery {
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.startInput, step.startInput)));
       return;
     }
-    // Counted once the step is locked (`delivered`): a Job's step isn't by `turn`.
-    await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
+    // Counted under the step's lock (`delivered`).
     this.losses.set(step.sessionId!, this.lostCount(step.sessionId!) + 1);
     // The new session of a reopened chat has not received any old transcript messages.
     if (step.resumeAfterSession && !step.startDeliveredAt) return;
