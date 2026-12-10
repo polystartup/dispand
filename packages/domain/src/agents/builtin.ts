@@ -1,4 +1,5 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { firstChatTrigger } from "./chat-trigger.ts";
+import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
@@ -45,12 +46,7 @@ const isChat = (config: TriggerConfig) => config.kind === "manual" && config.pla
 
 /** The Assistant's chat: its oldest chat trigger, which the guard keeps. */
 async function chatTriggerOf(db: Db | Tx, agentId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ id: triggers.id })
-    .from(triggers)
-    .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "manual"), sql`${triggers.config}->>'placement' = 'chat'`))
-    .orderBy(asc(triggers.createdAt), asc(triggers.id))
-    .limit(1);
+  const [row] = await firstChatTrigger(db, agentId);
   return row?.id ?? null;
 }
 

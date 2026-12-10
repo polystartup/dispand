@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { idleChat } from "../engine/discovery.ts";
+import { firstChatTrigger } from "../agents/chat-trigger.ts";
+import { agents } from "../db/schema.ts";
+import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { awaitingPersonalConsent } from "../questions/consent.ts";
@@ -51,9 +53,10 @@ export const conversations = memberProcedure
           case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
           coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
           coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
-          coalesce(runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
+          coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
-            and agents.id = (${field})->>'agentId', false) as "canContinue",
+            and agents.id = (${field})->>'agentId'
+            and (agents.built_in is distinct from 'assistant' or triggers.id = (${firstChatTrigger(db, agents.id)})), false) as "canContinue",
           coalesce(nullif(trim(regexp_replace((select left(text, ${TITLE_LENGTH}) from messages
             where run_id = runs.id and role = 'user' order by position limit 1), '[[:space:]]+', ' ', 'g')), ''), (${field})->>'label') as title,
           greatest(runs.created_at, runs.finished_at, turns.latest, decisions.latest, steps.latest) as "activityAt",
@@ -90,10 +93,14 @@ export const conversations = memberProcedure
             and (questions.addressee_id = ${actorId} or (${consent}))
         ) decisions
         cross join lateral (
-          select bool_or(status in ('running','waiting') and (working or turn_status = 'running')) as working,
+          select bool_or(status = 'running' and queued_at is null and pending_action->>'paused' is null and
+            (working or (session_id is null and started_at is not null and exists (
+              select 1 from jsonb_array_elements(coalesce(runs.def, workflow_versions.def)->'steps') node
+              where node->>'id' = step_runs.node_id and node->>'type' in ('data','tool')
+            )))) as working,
             bool_or(status in ('pending','running','waiting') and not working and queued_at is null and pending_action->>'paused' is not null) as paused,
             bool_or(queued_at is not null) as queued, bool_or(status = 'waiting') as waiting,
-            bool_or(${idleChat}) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
+            bool_or(${idleChatTurn} and (runs.owner_id is distinct from ${actorId} or ${noQueuedChatInput})) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
           from step_runs where step_runs.run_id = runs.id
         ) steps
         where runs.workspace_id = ${access.workspaceId} and ${readable} and (${field})->>'type' = 'chat'

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { messages, questions, runs, stepRuns, triggers, workflowVersions, workflows, workspaceMembers } from "../db/schema.ts";
+import { chatQueue, messages, questions, runs, stepRuns, triggers, workflowVersions, workflows, workspaceMembers } from "../db/schema.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
@@ -33,24 +33,28 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const { a, b } = await secondWorkspace(owner);
   const mine = await call(router.agents.ensureAssistant, { harnessId }, { context: a });
   const theirs = await call(router.agents.ensureAssistant, { harnessId }, { context: peer });
+  const secondTrigger = await call(
+    router.triggers.create,
+    { agentId: mine.agentId, name: "Other", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context: a },
+  );
   const run = { ...shared, status: "succeeded" as const };
   for (const [id, person, target] of [
     ["my-stem", a, mine],
     ["peer-stem", peer, theirs],
+    ["extra-stem", a, { agentId: mine.agentId, triggerId: secondTrigger.id }],
   ] as const) {
-    await db
-      .insert(runs)
-      .values({
-        ...run,
-        id,
-        ownerId: person.ownerId,
-        agentId: target.agentId,
-        triggerId: target.triggerId,
-        def: {
-          ...shared.def,
-          trigger: { type: "manual", field: { id: target.triggerId, type: "chat", agentId: target.agentId, prompt: "", key: "trigger", label: "Mail" } },
-        },
-      });
+    await db.insert(runs).values({
+      ...run,
+      id,
+      ownerId: person.ownerId,
+      agentId: target.agentId,
+      triggerId: target.triggerId,
+      def: {
+        ...shared.def,
+        trigger: { type: "manual", field: { id: target.triggerId, type: "chat", agentId: target.agentId, prompt: "", key: "trigger", label: "Mail" } },
+      },
+    });
   }
   await db.insert(runs).values({ ...run, id: "shared" });
   await db.insert(workflows).values({ id: "workflow", ownerId: a.ownerId, workspaceId: a.workspaceId, currentVersion: 2, name: "Dispatch" });
@@ -58,32 +62,33 @@ test("classifies by readership, opens only current chat targets, and reads the s
     { workflowId: "workflow", version: 1, def: shared.def },
     { workflowId: "workflow", version: 2, def: defaultWorkflowDef("button") },
   ]);
-  await db
-    .insert(runs)
-    .values(
-      [1, 2].map((version) => ({
-        id: "legacy" + version,
-        workflowId: "workflow",
-        workspaceId: a.workspaceId,
-        ownerId: a.ownerId,
-        version,
-        status: "succeeded" as const,
-      })),
-    );
+  await db.insert(runs).values(
+    [1, 2].map((version) => ({
+      id: "legacy" + version,
+      workflowId: "workflow",
+      workspaceId: a.workspaceId,
+      ownerId: a.ownerId,
+      version,
+      status: "succeeded" as const,
+    })),
+  );
   const list = (context: typeof a | typeof peer, query?: string) => call(router.runs.conversations, { query }, { context });
   expect(await list(a)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ id: "shared", scope: "workspace", canContinue: true, isStem: false }),
       expect.objectContaining({ id: "my-stem", scope: "personal", canContinue: true, isStem: true }),
+      expect.objectContaining({ id: "extra-stem", scope: "personal", canContinue: false }),
       expect.objectContaining({ id: "legacy1", scope: "personal", canContinue: false, title: "Mail", agentName: "Clerk" }),
     ]),
   );
-  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["legacy1", "my-stem", "shared"]);
+  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["extra-stem", "legacy1", "my-stem", "shared"]);
   expect((await list(peer, "mail")).map((s) => [s.id, s.canContinue]).sort()).toEqual([
     ["peer-stem", true],
     ["shared", false],
   ]);
   expect(await list(b, "mail")).toEqual([]);
+  await db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, "my-stem"));
+  expect(await list(a, "mail")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "my-stem", canContinue: false })]));
   await db.delete(triggers).where(eq(triggers.id, trigger.id));
   expect(await list(a, "Clerk")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "shared", canContinue: false, triggerId: null })]));
   await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, peer.ownerId));
@@ -123,19 +128,17 @@ test("one decision outranks another, meaningful activity outranks creation, and 
     ["question1", "approve", "question"],
     ["question2", "ask", "question"],
   ] as const) {
-    await db
-      .insert(questions)
-      .values({
-        id,
-        runId,
-        stepRunId: "step-" + runId,
-        ownerId: owner.ownerId,
-        addresseeId: owner.ownerId,
-        placement: "notifications",
-        kind,
-        payload: { kind: "permission", toolName: "edit", input: { message: "private details" }, canAlwaysAllow: false },
-        status: "pending",
-      });
+    await db.insert(questions).values({
+      id,
+      runId,
+      stepRunId: "step-" + runId,
+      ownerId: owner.ownerId,
+      addresseeId: owner.ownerId,
+      placement: "notifications",
+      kind,
+      payload: { kind: "permission", toolName: "edit", input: { message: "private details" }, canAlwaysAllow: false },
+      status: "pending",
+    });
   }
   expect((await feed()).map((s) => [s.id, s.state])).toEqual([
     ["approve", "approval"],
@@ -152,17 +155,15 @@ test("one decision outranks another, meaningful activity outranks creation, and 
   expect(others).toEqual([]);
   await db.update(questions).set({ status: "answered" });
   await db.update(runs).set({ status: "succeeded" }).where(eq(runs.status, "running"));
-  await db
-    .insert(messages)
-    .values({
-      id: "new-turn",
-      runId: "busy",
-      stepRunId: "step-busy",
-      ownerId: owner.ownerId,
-      role: "user",
-      text: "   Revisit\n  dispatch",
-      createdAt: new Date("2031-01-01"),
-    });
+  await db.insert(messages).values({
+    id: "new-turn",
+    runId: "busy",
+    stepRunId: "step-busy",
+    ownerId: owner.ownerId,
+    role: "user",
+    text: "   Revisit\n  dispatch",
+    createdAt: new Date("2031-01-01"),
+  });
   expect((await feed()).map((s) => s.id).slice(0, 2)).toEqual(["failed", "busy"]);
   expect(await feed("Revisit dispatch")).toMatchObject([{ id: "busy", title: "Revisit dispatch" }]);
 });
@@ -179,6 +180,16 @@ test("an open idle chat with a delivered reply is complete until another turn or
     .where(eq(stepRuns.id, step.id));
   await db.insert(messages).values({ ...turn, id: "reply", role: "assistant", text: "All done" });
   expect(await feed()).toMatchObject([{ id: runId, state: "completed" }]);
+  const peer = await personContext(owner, "pat", "member");
+  const peerFeed = (query?: string) => call(router.runs.conversations, { query }, { context: peer });
+  const visible = await peerFeed();
+  const searchHit = await peerFeed("completed");
+  await db.insert(chatQueue).values({ ...turn, id: "editable", text: "A private draft" });
+  expect(await feed()).toEqual([]);
+  expect(await peerFeed()).toEqual(visible);
+  expect(await peerFeed("completed")).toEqual(searchHit);
+  expect(await peerFeed("idle")).toEqual([]);
+  await db.delete(chatQueue).where(eq(chatQueue.id, "editable"));
   await db.insert(stepRuns).values({ id: "downstream", runId, nodeId: "after", status: "pending" });
   expect(await feed()).toEqual([]);
   await db.delete(stepRuns).where(eq(stepRuns.id, "downstream"));
@@ -186,4 +197,49 @@ test("an open idle chat with a delivered reply is complete until another turn or
   expect(await feed()).toEqual([]);
   await db.update(stepRuns).set({ working: true, turnStatus: "running", idleSince: null }).where(eq(stepRuns.id, step.id));
   expect(await feed()).toMatchObject([{ id: runId, state: "working" }]);
+});
+
+test("only executing work counts as Working, including a sessionless local tool step", async () => {
+  const { owner, db, shared, feed } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  await db.insert(runs).values([
+    { ...shared, id: "cloud", status: "waiting" },
+    { ...shared, id: "budget", status: "running" },
+    {
+      ...shared,
+      id: "local",
+      status: "running",
+      def: { ...shared.def, steps: [{ id: "send", key: "send", type: "tool", name: "Send", toolId: "mail", action: "send", inputs: [] }] },
+    },
+  ]);
+  await db.insert(stepRuns).values([
+    { id: "cloud-step", runId: "cloud", nodeId: shared.triggerId, status: "waiting", sessionId: "cloud-session", turnStatus: "running", working: false },
+    {
+      id: "paused-step",
+      runId: "budget",
+      nodeId: shared.triggerId,
+      status: "running",
+      sessionId: "held-session",
+      turnStatus: "running",
+      working: false,
+      pendingAction: { kind: "resume", paused: "budget" },
+    },
+    { id: "local-step", runId: "local", nodeId: "send", status: "running", startedAt: new Date() },
+  ]);
+  await db
+    .insert(questions)
+    .values({
+      id: "pending",
+      runId: "cloud",
+      stepRunId: "cloud-step",
+      ownerId: owner.ownerId,
+      addresseeId: peer.ownerId,
+      status: "pending",
+      kind: "question",
+      placement: "notifications",
+      payload: { kind: "choice", questions: [] },
+    });
+  expect((await feed()).map(({ id, state }) => [id, state])).toEqual([["local", "working"]]);
+  expect(await feed("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
+  expect(await feed("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
 });

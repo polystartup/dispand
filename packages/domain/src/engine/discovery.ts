@@ -60,8 +60,8 @@ export const pollItemWithin = (allowed: Allowed) => within(allowed, triggerWorks
 export const pendingChat = eq(chatQueue.state, "pending");
 export const queuedStep = isNotNull(stepRuns.queuedAt);
 export const activeRun = inArray(runs.status, ACTIVE_RUN);
-/** An idle chat with nothing to deliver, answer or run after it. Used only inside its workspace. */
-export const idleChat = and(
+/** Published turn, decision and execution state of an idle chat. Editable messages in the person's queue are private. */
+export const idleChatTurn = and(
   eq(stepRuns.status, "running"),
   eq(stepRuns.turnStatus, "idle"),
   isNotNull(stepRuns.idleSince),
@@ -74,10 +74,12 @@ export const idleChat = and(
   sql`not exists (select 1 from ${messages} where ${messages.stepRunId} = ${stepRuns.id} and ${messages.role} = 'user' and ${messages.deliveredAt} is null)`,
   sql`not exists (select 1 from ${questions} where ${questions.runId} = ${stepRuns.runId} and
     (${questions.status} = 'pending' or (${questions.status} = 'answered' and ${questions.sessionId} = ${stepRuns.sessionId} and ${questions.deliveredAt} is null)))`,
-  sql`not exists (select 1 from ${chatQueue} where ${chatQueue.stepRunId} = ${stepRuns.id} and
-    (${chatQueue.state} in ('pending', 'steering') or (${chatQueue.state} = 'dispatched' and ${chatQueue.ackedAt} is null)))`,
   sql`not exists (select 1 from ${stepRuns} other where other.run_id = ${stepRuns.runId} and other.id <> ${stepRuns.id} and other.status not in ('succeeded', 'skipped'))`,
 );
+export const noQueuedChatInput = sql`not exists (select 1 from ${chatQueue} where ${chatQueue.stepRunId} = ${stepRuns.id} and
+    (${chatQueue.state} in ('pending', 'steering') or (${chatQueue.state} = 'dispatched' and ${chatQueue.ackedAt} is null)))`;
+/** The engine settles a turn only once its private input queue is also clear. */
+export const idleChat = and(idleChatTurn, noQueuedChatInput);
 /** A step of a run that has ended, left running or waiting with no session to close it: a loop, or a Tool step a restart cut (`Engine.closeEnded`). */
 export const sessionlessEnded = and(not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
 /** Handed a slot to deliver answers and messages, or to resume. */
