@@ -170,7 +170,7 @@ test("a conversation override can use another runner only when it can fetch the 
   await engine.stopRun(bare);
   await context.db
     .update(runners)
-    .set({ clis: { claude: "2.1.248", sandboxed: true } })
+    .set({ clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
     .where(eq(runners.id, runnerId));
   await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionNativeUnavailable" } });
   await call(router.agents.setNativePlugins, { agentId: other.id, pluginIds: ["plugin_kept"] }, { context });
