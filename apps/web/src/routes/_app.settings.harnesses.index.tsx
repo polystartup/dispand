@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { FilesLimitSetting } from "../components/settings/FilesLimitSetting.tsx";
@@ -14,14 +15,25 @@ import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 
-export const Route = createFileRoute("/_app/settings/harnesses/")({ component: Harnesses });
+export const Route = createFileRoute("/_app/settings/harnesses/")({
+  component: Harnesses,
+  validateSearch: z.object({ harness: z.string().max(100).optional() }),
+});
 
 function Harnesses() {
   const { t } = useTranslation("harnesses");
+  const { harness: selectedId } = Route.useSearch();
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const harnesses = useQuery(orpc.harnesses.list.queryOptions({ refetchInterval: 5000 }));
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
-  const [sheet, setSheet] = useState<{ harness?: Harness } | null>(null);
+  const [opened, setSheet] = useState<{ harness?: Harness } | null>(null);
+  const navigate = Route.useNavigate();
+  const linked = harnesses.data?.find((row) => row.id === selectedId);
+  const sheet = linked && runners.data ? { harness: linked } : opened;
+  const close = () => {
+    setSheet(null);
+    if (selectedId) void navigate({ search: (prev) => ({ ...prev, harness: undefined }), replace: true });
+  };
   const [created, setCreated] = useState<Harness | null>(null);
 
   const loaded = harnesses.data && runners.data;
@@ -117,9 +129,9 @@ function Harnesses() {
           key={sheet.harness?.id ?? "new"}
           harness={sheet.harness}
           runners={runners.data ?? []}
-          onClose={() => setSheet(null)}
+          onClose={close}
           onSaved={(saved, isNew) => {
-            setSheet(null);
+            close();
             setCreated(isNew ? saved : null);
           }}
         />

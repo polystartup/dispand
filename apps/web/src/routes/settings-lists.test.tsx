@@ -12,7 +12,7 @@ vi.mock("../lib/workspace.tsx", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({ options, useSearch: () => ({}), useNavigate: () => vi.fn() }),
-  Link: ({ children }: { children: unknown }) => <a href="/">{children as string}</a>,
+  Link: ({ children, to }: { children: unknown; to: string }) => <a href={to}>{children as string}</a>,
   useNavigate: () => vi.fn(),
 }));
 const { createI18n } = await import("../lib/i18n.ts");
@@ -86,4 +86,20 @@ test("Harnesses no longer hold the checkpoint: it moved to Spending", async () =
   expect(await screen.findByText("At most at once")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Checkpoint" })).toBeNull();
   expect(screen.queryByLabelText("Ask every")).toBeNull();
+});
+
+test("the grouped sections link to the original plugin, tool, skill and memory routes", () => {
+  show(Tools);
+  for (const [label, url] of [
+    ["Découvrir", "/settings/plugins"],
+    ["Installés", "/settings/plugins/installed"],
+    ["Outils", "/settings/tools"],
+    ["Compétences", "/settings/skills"],
+  ]) {
+    expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe(url);
+  }
+  cleanup();
+  show(Data);
+  expect(screen.getByRole("link", { name: "Tables" }).getAttribute("href")).toBe("/settings/data");
+  expect(screen.getByRole("link", { name: "Mémoire" }).getAttribute("href")).toBe("/settings/memory");
 });

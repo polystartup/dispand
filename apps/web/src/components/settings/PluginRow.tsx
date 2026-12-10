@@ -8,6 +8,7 @@ import { useText } from "../../lib/message.ts";
 import { Button } from "@/components/ui/button";
 import { refusal } from "../../lib/refusal.ts";
 import { PluginRemoveSheet } from "./PluginRemoveSheet.tsx";
+import { focusOnMount } from "./parts.tsx";
 import { refreshPluginWork } from "./plugin-work.ts";
 import { PluginSetupSheet } from "./PluginSetupSheet.tsx";
 import { api, orpc } from "../../lib/api.ts";
@@ -18,7 +19,7 @@ import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
 type Plugin = Awaited<ReturnType<typeof api.plugins.list>>[number];
 
 /** Installed components are removed only through the explicit checklist; generated items stay. */
-export function PluginRow({ plugin: p }: { plugin: Plugin }) {
+export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: boolean }) {
   const { t } = useTranslation("plugins");
   const { list } = useFormat();
   const text = useText();
@@ -71,7 +72,12 @@ export function PluginRow({ plugin: p }: { plugin: Plugin }) {
   }
 
   return (
-    <li className="space-y-2 px-5 py-4" aria-label={p.name}>
+    <li
+      ref={selected ? focusOnMount : undefined}
+      tabIndex={selected ? -1 : undefined}
+      className="space-y-2 px-5 py-4 focus:outline-2 focus:-outline-offset-2 focus:outline-accent"
+      aria-label={p.name}
+    >
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-60">
           <p className="truncate text-[15px] font-medium">{p.name}</p>

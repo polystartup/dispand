@@ -53,6 +53,19 @@ function show(list: Memories, where: Where = { scope: "workspace" }) {
   );
 }
 
+test("opens the memory named in the URL and clears the selection when dismissed", async () => {
+  fake.memories.list.mockResolvedValue({ index: "", entries: [mine, agents], removed: [] });
+  const select = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryPanel where={{ scope: "workspace" }} selectedId={agents.id} onSelect={select} />
+    </QueryClientProvider>,
+  );
+  expect(within(await screen.findByRole("dialog")).getByText("Write to Jo.")).toBeTruthy();
+  await userEvent.setup().keyboard("{Escape}");
+  expect(select).toHaveBeenCalledWith(null);
+});
+
 test("adds an entry", async () => {
   show({ index: "", entries: [], removed: [] });
   fake.memories.write.mockResolvedValue({ id: "mem_3" });

@@ -2,9 +2,11 @@ import { useRouter } from "@tanstack/react-router";
 import { Globe } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 import { saveLanguage } from "../../lib/auth-call.ts";
 import type { Language } from "../../lib/i18n.ts";
+
+import { PreferenceMenu } from "./PreferenceMenu.tsx";
 
 const options = ["browser", "en", "fr"] as const;
 
@@ -14,8 +16,7 @@ export function LanguageChoice({ saved }: { saved: Language | null }) {
   const router = useRouter();
   const [error, setError] = useState(false);
   return (
-    <>
-      <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t("language.label")}</DropdownMenuLabel>
+    <PreferenceMenu label={t("language.label")} current={t(`language.${saved ?? "browser"}`)} Icon={Globe}>
       <DropdownMenuRadioGroup
         value={saved ?? "browser"}
         onValueChange={async (value) => {
@@ -41,6 +42,6 @@ export function LanguageChoice({ saved }: { saved: Language | null }) {
           {t("language.failed")}
         </p>
       )}
-    </>
+    </PreferenceMenu>
   );
 }

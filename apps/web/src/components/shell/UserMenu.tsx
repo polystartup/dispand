@@ -72,11 +72,11 @@ export function UserMenu({ user, workspace }: { user: { name: string; email: str
           <DropdownMenuItem onSelect={() => setProfile(true)}>
             <UserRound aria-hidden /> {t("account.profile")}
           </DropdownMenuItem>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <LanguageChoice saved={user.language} />
+          </div>
           <ShellEntries workspace={workspace} person={{ name: user.name, email: user.email }} />
-          <DropdownMenuSeparator />
-          <ThemeToggle />
-          <DropdownMenuSeparator />
-          <LanguageChoice saved={user.language} />
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={async (event) => {

@@ -27,6 +27,7 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await expect(page.getByText("No skill yet")).toBeVisible();
 
   await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: /^Theme/ }).click();
   await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload();

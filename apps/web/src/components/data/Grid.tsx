@@ -16,6 +16,7 @@ import { CellEditor, type CommitMove } from "./CellEditor.tsx";
 import { CellView } from "./CellView.tsx";
 import { FieldMenu } from "./FieldMenu.tsx";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
+import { focusOnMount } from "../settings/parts.tsx";
 import { NewFieldPopover } from "./NewFieldPopover.tsx";
 import { NewRowDialog } from "./NewRowDialog.tsx";
 import { patchListRows, rowWrites, setListCell } from "./row-writes.ts";
@@ -42,6 +43,7 @@ const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSO
 type Props = {
   tableId: string;
   fields: FieldSchema[];
+  selectedField?: string;
   onSchemaChanged: () => void;
   /** Sort and filter, from the URL. */
   query: RowQuery;
@@ -60,7 +62,7 @@ function SelectBox({ label, checked, onChange }: { label: string; checked: boole
   );
 }
 
-export function Grid({ tableId, fields, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
+export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
   const [adding, setAdding] = useState(false);
@@ -295,12 +297,16 @@ export function Grid({ tableId, fields, onSchemaChanged, query, onQueryChange, o
               <tr key={group.id}>
                 {group.headers.map((header, i) => {
                   const field = fields[i - 1];
+                  const selected = !!field && field.id === selectedField;
                   return (
                     <th
                       key={header.id}
+                      tabIndex={selected ? -1 : undefined}
+                      ref={selected ? focusOnMount : undefined}
                       scope="col"
                       className={cn(
                         "h-11 border-b border-line bg-surface px-2 text-left font-medium text-muted",
+                        selected && "bg-active",
                         i === 0 && "sticky left-0 z-10 w-[6.5rem]",
                         i === 1 && "sticky left-[6.5rem] z-10 border-r",
                       )}
