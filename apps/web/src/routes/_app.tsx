@@ -181,6 +181,7 @@ function Shell() {
           </SheetContent>
 
           <main
+            tabIndex={-1}
             className={assistant ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden md:h-dvh" : "mx-auto max-w-4xl px-5 py-8 md:px-12 md:py-14"}
           >
             <WhatWaitsHost navigations={router}>

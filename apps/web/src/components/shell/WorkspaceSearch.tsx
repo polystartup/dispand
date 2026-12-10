@@ -73,7 +73,16 @@ function useSearchResults({ workspace, canSwitch, person, onAccountAction }: Sea
   const { t } = useTranslation(["search", "shell"]);
   const shellText = useShellText();
   const agentName = useAgentName();
-  const navigate = useNavigate();
+  const navigateTo = useNavigate();
+  const navigate: typeof navigateTo = async (options) => {
+    await navigateTo(options);
+    // Editors and dialogs opened by a deep link manage their own focus.
+    requestAnimationFrame(() => {
+      if (!document.activeElement?.closest("main, [role=dialog][data-state=open], [role=menu][data-state=open]")) {
+        document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+      }
+    });
+  };
   const [term, setTerm] = useState("");
   const query = normalized.toLocaleLowerCase();
   const matches = (label: string) => !!query && label.toLocaleLowerCase().includes(query);
@@ -179,19 +188,20 @@ function useSearchResults({ workspace, canSwitch, person, onAccountAction }: Sea
     }
   }
   const loading = !!query && (!enabled || resources.isFetching || conversations.isFetching);
+  const paused = enabled && (resources.isPaused || conversations.isPaused);
   const failed = enabled && (resources.isError || conversations.isError);
   function retry() {
     if (resources.isError) void resources.refetch();
     if (conversations.isError) void conversations.refetch();
   }
-  return { groups, loading, failed, retry };
+  return { groups, loading, paused, failed, retry };
 }
 
 function SearchContents({ close, onSelectResult, opener, ...context }: SearchContext & Pick<Props, "onSelectResult" | "opener"> & { close: () => void }) {
   const { t } = useTranslation(["search", "common"]);
   const [input, setInput] = useState("");
   const normalized = input.trim();
-  const { groups, loading, failed, retry } = useSearchResults(context, normalized);
+  const { groups, loading, paused, failed, retry } = useSearchResults(context, normalized);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
@@ -305,6 +315,7 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
         </div>
         <div role="status" className="text-sm text-muted">
           {loading && <p className="px-3 py-3">{t("loading")}</p>}
+          {paused && <p className="px-3 py-3">{t("offline")}</p>}
           {failed && (
             <p className="px-3 py-3">
               {t("failed")}{" "}
@@ -313,7 +324,7 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
               </button>
             </p>
           )}
-          {normalized && !loading && !failed && !hits.length && <p className="px-3 py-5">{t("empty", { query: normalized })}</p>}
+          {normalized && !loading && !paused && !failed && !hits.length && <p className="px-3 py-5">{t("empty", { query: normalized })}</p>}
         </div>
       </div>
     </DialogContent>

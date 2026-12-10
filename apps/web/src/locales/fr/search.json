@@ -4,6 +4,7 @@
   "results": "Résultats de recherche",
   "empty": "Aucun résultat pour « {{query}} ».",
   "loading": "Recherche en cours…",
+  "offline": "La recherche reprendra à la reconnexion.",
   "failed": "Certains résultats n’ont pas pu être chargés.",
   "retry": "Réessayer",
   "switchWorkspace": "Changer d’espace de travail",

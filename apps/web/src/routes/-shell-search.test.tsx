@@ -130,6 +130,7 @@ test("mobile search from the drawer dismisses both on navigation and can focus S
   await user.type(await screen.findByRole("combobox"), "Help");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.keyboard("{Meta>}k{/Meta}");
   await user.type(await screen.findByRole("combobox"), "Sign out");

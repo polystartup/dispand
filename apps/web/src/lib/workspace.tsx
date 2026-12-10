@@ -47,10 +47,20 @@ export const useWorkspaces = () => useContext(Current);
 /**
  * Renders the page in the tab's workspace. With several workspaces the tab is pinned in `?w` first
  * (the remembered choice lives in the browser, so the server renders nothing until then), and
- * another tab's switch never moves this one. Each workspace gets its own query cache, remounted on
- * every change of `?w` (Back included), so no answer from one shows under another.
+ * another tab's switch never moves this one. Each person and workspace gets its own query cache,
+ * including when navigation discovers a different session in the same workspace.
  */
-export function WorkspaceScope({ workspaces, w, children }: { workspaces: Workspace[]; w: string | undefined; children: ReactNode }) {
+export function WorkspaceScope({
+  viewerId,
+  workspaces,
+  w,
+  children,
+}: {
+  viewerId?: string;
+  workspaces: Workspace[];
+  w: string | undefined;
+  children: ReactNode;
+}) {
   const navigate = useNavigate();
   const pinned = workspaces.length <= 1 || workspaces.some((x) => x.workspaceId === w);
   const current = pinned ? resolveWorkspace(w, workspaces, null) : undefined;
@@ -68,7 +78,7 @@ export function WorkspaceScope({ workspaces, w, children }: { workspaces: Worksp
   if (!pinned) return null;
   return (
     <Current.Provider value={{ workspaces, current }}>
-      <Queries key={currentId ?? ""}>{children}</Queries>
+      <Queries key={JSON.stringify([viewerId, currentId])}>{children}</Queries>
     </Current.Provider>
   );
 }

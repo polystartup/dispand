@@ -5,6 +5,8 @@ import { Link } from "@tanstack/react-router";
 import { act, cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { useState } from "react";
+import { WorkspaceScope } from "../lib/workspace.tsx";
 import { setWorkspace, workspaceHeaders } from "../lib/api.ts";
 import { renderWorkspaceRouter, workspaceA, workspaceB } from "../test/workspace-router.tsx";
 
@@ -94,4 +96,30 @@ test("workspace queries › a query the server refused isn't asked again, and on
   expect(refused).toHaveBeenCalledTimes(1);
   expect(failed).toHaveBeenCalledTimes(4);
   expect(offline).toHaveBeenCalledTimes(4);
+});
+
+test("an account change in the same workspace clears private workspace queries immediately", async () => {
+  function Preview({ person }: { person: string }) {
+    const { data } = useQuery({
+      queryKey: ["conversations"],
+      queryFn: () => (person === "first" ? Promise.resolve("Private title") : new Promise<string>(() => {})),
+    });
+    return <p>{data ?? "Loading"}</p>;
+  }
+  function Page() {
+    const [person, setPerson] = useState("first");
+    return (
+      <>
+        <button onClick={() => setPerson("second")}>Change account</button>
+        <WorkspaceScope viewerId={person} workspaces={[workspaceA]} w={workspaceA.workspaceId}>
+          <Preview person={person} />
+        </WorkspaceScope>
+      </>
+    );
+  }
+  await renderWorkspaceRouter([workspaceA], "/", Page);
+  expect(await screen.findByText("Private title")).toBeTruthy();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Change account" }));
+  expect(screen.queryByText("Private title")).toBeNull();
+  expect(screen.getByText("Loading")).toBeTruthy();
 });

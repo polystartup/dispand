@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -175,4 +175,18 @@ test("arrow-key selection stays on the same option when an earlier group arrives
   await act(async () => resolve({ ...empty, pages: [{ id: "p", name: "Sales" }] }));
   await screen.findByRole("option", { name: "Sales" });
   expect(screen.getByRole("option", { selected: true }).textContent).toBe(selected);
+});
+
+test("an uncached offline search waits for the connection before saying there are no matches", async () => {
+  onlineManager.setOnline(false);
+  try {
+    const { user, box } = open();
+    await user.type(box, "unlisted");
+    await screen.findByText("Search will resume when you’re back online.");
+    expect(screen.queryByText(/No matches/)).toBeNull();
+    onlineManager.setOnline(true);
+    await screen.findByText("No matches for “unlisted”.");
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });

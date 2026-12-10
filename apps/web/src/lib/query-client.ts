@@ -113,8 +113,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "spending.topUp": ["questions", "spending"],
   "questions.acknowledge": ["questions"],
   "questions.mute": ["questions"],
-  "questions.answer": ["questions", "runs.conversations"],
-  "questions.consent": ["questions", "runs.conversations"],
+  "questions.answer": ["runs.conversations"],
+  "questions.consent": ["runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
 };
