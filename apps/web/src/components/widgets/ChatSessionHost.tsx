@@ -210,6 +210,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         ...(attachmentIds.length ? { attachmentIds } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
+      void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
       setError(closedBy(err, runId) ? { closed: true } : reason);
