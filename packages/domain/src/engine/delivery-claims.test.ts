@@ -93,9 +93,9 @@ test("every write of an answer, a chat message or a steer to a session is its se
 // Named so their entries below fit on one line. `Delivery.delivered` marks only an unnumbered (cloud) session's rows at
 // the write; `Delivery.heldInputsBack` owes again what a held session may not have read.
 const DELIVERED_ANSWER =
-  "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));";
+  "await tx.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));";
 const DELIVERED_MESSAGE =
-  "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));";
+  "await tx.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));";
 const HELD_MESSAGES =
   "if (sent.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));";
 const HELD_CODEX_MESSAGE =

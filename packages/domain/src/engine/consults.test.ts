@@ -815,6 +815,8 @@ test.skipIf(!onPostgres)("stopping a chat that moved to a new root, while the Jo
   // The chat moves on to a new root while its consulted Job still runs in the first one.
   await s.engine().sendChat(chatRun, "And then?");
   expect((await s.run(chatRun)).rootId).not.toBe((await s.run(expertRun)).rootId);
+  // The message's delivery mark locks the step too: done before it is held, so only the stop and the consult wait.
+  await s.engine().idle();
   // The order that deadlocked: the stop holds the chat's run and waits for its step's row, held
   // here; the expert's consult holds its root, then waits for the chat's run (its asker); once the
   // row is let go, the stop reaches the expert's run through the chat's consult, and its root.

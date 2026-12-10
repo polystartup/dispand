@@ -525,10 +525,11 @@ export class SessionResumes {
       if (!now || !ACTIVE_STEP.includes(now.status)) return;
       if (await this.starts.refusedForScope(step)) return;
       await this.auditResume(step);
+      const lostBefore = this.delivery.lostCount(sessionId);
       const written = async () => {
         // A cloud session took what its prompt carries; a runner's start carries it until its receipt.
-        await this.delivery.delivered(questions, carriedAnswers, sessionId);
-        await this.delivery.delivered(messages, carriedMessages, sessionId);
+        await this.delivery.delivered(questions, carriedAnswers, sessionId, lostBefore);
+        await this.delivery.delivered(messages, carriedMessages, sessionId, lostBefore);
         // A session its adapter doesn't number (`carried` never runs): recorded once written. Never over a numbered
         // one's, which a message sent since the frame left may have cleared.
         await startedFor(this.db, and(eq(stepRuns.id, step.id), isNull(stepRuns.startInput)));
