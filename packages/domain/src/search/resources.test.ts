@@ -25,7 +25,7 @@ test("search only returns accessible records, including field-name and memory-bo
   expect(theirs.fields).toEqual([{ id: field.id, name: "Budget limit", tableId: table.id, tableName: "Expenses" }]);
   expect((await find(pat, "pat@example.com")).people).toEqual([]);
   expect((await find(owner, "pat@example.com")).people).toEqual([{ id: "pat", name: "pat" }]);
-  expect((await find(pat, "%")).tables).toEqual([]);
+  expect(await find(pat, "%")).toMatchObject({ tables: [], fields: [] });
   const { b } = await secondWorkspace(owner);
   expect(Object.values(await find(b, "budget")).flat()).toEqual([]);
   await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner });
