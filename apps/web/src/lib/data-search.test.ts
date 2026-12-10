@@ -10,8 +10,10 @@ const query = {
 };
 
 test("round-trips a query", () => {
-  const search = toDataSearch(query, "row_1");
+  const search = toDataSearch(query, { row: "row_1", field: "fld_a" });
   expect(typeof search.q).toBe("string");
+  expect(search.field).toBe("fld_a");
+  expect(toDataSearch({ filters: [], sort: [] }, search)).toEqual({ q: undefined, row: "row_1", field: "fld_a" });
   expect(parseDataSearch(search)).toEqual({ query, row: "row_1" });
   // The router may hand the JSON back already parsed.
   expect(parseDataSearch({ q: JSON.parse(search.q!), row: "row_1" })).toEqual({ query, row: "row_1" });

@@ -13,6 +13,7 @@ import { cliVersion, HarnessSheet, harnessTabs, type Harness } from "../componen
 import { Empty, List, NextStep, OutdatedRunners, StatusDot } from "../components/settings/parts.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { useResourceEditor } from "../lib/resource-editor.ts";
 import { orpc } from "../lib/api.ts";
 
 export const Route = createFileRoute("/_app/settings/harnesses/")({
@@ -26,14 +27,12 @@ function Harnesses() {
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const harnesses = useQuery(orpc.harnesses.list.queryOptions({ refetchInterval: 5000 }));
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
-  const [opened, setSheet] = useState<{ harness?: Harness } | null>(null);
   const navigate = Route.useNavigate();
+  const { manual, open, close } = useResourceEditor<{ harness?: Harness }>(selectedId, () => {
+    void navigate({ search: (prev) => ({ ...prev, harness: undefined }), replace: true });
+  });
   const linked = harnesses.data?.find((row) => row.id === selectedId);
-  const sheet = linked && runners.data ? { harness: linked } : opened;
-  const close = () => {
-    setSheet(null);
-    if (selectedId) void navigate({ search: (prev) => ({ ...prev, harness: undefined }), replace: true });
-  };
+  const sheet = manual !== undefined ? manual : linked && runners.data ? { harness: linked } : null;
   const [created, setCreated] = useState<Harness | null>(null);
 
   const loaded = harnesses.data && runners.data;
@@ -45,7 +44,7 @@ function Harnesses() {
       <div className="flex items-start justify-between gap-4">
         <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
         {loaded && harnesses.data.length > 0 && (
-          <Button onClick={() => setSheet({})}>
+          <Button onClick={() => open({})}>
             <Plus /> {t("list.new")}
           </Button>
         )}
@@ -69,7 +68,7 @@ function Harnesses() {
       <OutdatedRunners runners={runners.data ?? []} />
       {loaded && harnesses.data.length === 0 && (
         <Empty title={t("list.emptyTitle")} text={t("list.emptyText")}>
-          <Button onClick={() => setSheet({})}>
+          <Button onClick={() => open({})}>
             <Plus /> {t("list.new")}
           </Button>
         </Empty>
@@ -82,7 +81,7 @@ function Harnesses() {
                 <li key={h.id}>
                   <button
                     type="button"
-                    onClick={() => setSheet({ harness: h })}
+                    onClick={() => open({ harness: h })}
                     className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-hover"
                   >
                     <span className="min-w-0">
@@ -98,7 +97,7 @@ function Harnesses() {
               <li key={h.id}>
                 <button
                   type="button"
-                  onClick={() => setSheet({ harness: h })}
+                  onClick={() => open({ harness: h })}
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-hover"
                 >
                   <span className="min-w-0">
@@ -131,8 +130,7 @@ function Harnesses() {
           runners={runners.data ?? []}
           onClose={close}
           onSaved={(saved, isNew) => {
-            close();
-            setCreated(isNew ? saved : null);
+            if (close()) setCreated(isNew ? saved : null);
           }}
         />
       )}

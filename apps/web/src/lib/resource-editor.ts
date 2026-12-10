@@ -1,0 +1,34 @@
+import { useRouter } from "@tanstack/react-router";
+import { useLayoutEffect, useRef, useState } from "react";
+
+/** A search link selects an existing record. A subsequent choice in the list (including Create)
+ * wins over that link, even if a refetch later brings its record into the list. */
+export function useResourceEditor<T>(link: string | undefined, dismissLink?: () => void) {
+  type Choice = { link?: string; manual?: T | null };
+  const [choice, setChoice] = useState<Choice>({ link });
+  if (choice.link !== link) setChoice({ link });
+
+  const live = useRef<Choice | null>(null);
+  useLayoutEffect(() => {
+    live.current = choice;
+    return () => {
+      live.current = null;
+    };
+  }, [choice]);
+  const router = useRouter({ warn: false });
+  // Navigation can change the address while the destination is still loading.
+  const href = router?.state.location.href;
+
+  return {
+    manual: choice.manual,
+    open: (manual: T) => setChoice({ link, manual }),
+    close: () => {
+      // A save can finish after dismissal, a second editor, a workspace switch or a navigation.
+      if (live.current !== choice || (router && router.latestLocation.href !== href)) return false;
+      live.current = null;
+      setChoice({ link, manual: null });
+      if (link) dismissLink?.();
+      return true;
+    },
+  };
+}

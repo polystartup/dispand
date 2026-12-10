@@ -14,6 +14,7 @@ vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({ options, useSearch: () => ({}), useNavigate: () => vi.fn() }),
   Link: ({ children, to }: { children: unknown; to: string }) => <a href={to}>{children as string}</a>,
   useNavigate: () => vi.fn(),
+  useRouter: () => null,
 }));
 const { createI18n } = await import("../lib/i18n.ts");
 const { Route: Data } = await import("./_app.settings.data.index.tsx");

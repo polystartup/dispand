@@ -58,12 +58,12 @@ test("opens the memory named in the URL and clears the selection when dismissed"
   const select = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryPanel where={{ scope: "workspace" }} selectedId={agents.id} onSelect={select} />
+      <MemoryPanel where={{ scope: "workspace" }} selectedId={agents.id} onDismissLink={select} />
     </QueryClientProvider>,
   );
   expect(within(await screen.findByRole("dialog")).getByText("Write to Jo.")).toBeTruthy();
   await userEvent.setup().keyboard("{Escape}");
-  expect(select).toHaveBeenCalledWith(null);
+  expect(select).toHaveBeenCalledOnce();
 });
 
 test("adds an entry", async () => {

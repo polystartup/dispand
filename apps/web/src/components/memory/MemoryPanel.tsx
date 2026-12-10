@@ -10,6 +10,7 @@ import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
 import { useAgentName } from "../../lib/agent-name.ts";
 import { useFormat } from "../../lib/format.ts";
+import { useResourceEditor } from "../../lib/resource-editor.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { Empty, FormField, List } from "../settings/parts.tsx";
@@ -41,20 +42,19 @@ const unread = (e: Pick<Entry, "author" | "acceptedAt" | "removedAt">) => e.auth
  * for an agent's entry (Accept only for one that agents that configure don't read); the removed
  * ones with Restore.
  */
-export function MemoryPanel({ where, selectedId, onSelect }: { where: MemoryScope; selectedId?: string; onSelect?: (id: string | null) => void }) {
+export function MemoryPanel({ where, selectedId, onDismissLink }: { where: MemoryScope; selectedId?: string; onDismissLink?: () => void }) {
   const { t } = useTranslation("memory");
   const listed = useQuery(orpc.memories.list.queryOptions({ input: where }));
-  // An entry's id, "new" to add one, or null.
-  const [localId, setLocalId] = useState<string | null>(null);
-  const open = onSelect ? selectedId : localId;
-  const setOpen = onSelect ?? setLocalId;
+  const { manual, open, close } = useResourceEditor<string>(selectedId, onDismissLink);
+  const showNew = manual === "new";
+  const entryId = manual !== undefined ? manual : selectedId;
   const add = (
-    <Button onClick={() => setOpen("new")}>
+    <Button onClick={() => open("new")}>
       <Plus /> {t("add")}
     </Button>
   );
   const data = listed.data;
-  const entry = data && open !== "new" ? [...data.entries, ...data.removed].find((e) => e.id === open) : undefined;
+  const entry = data && entryId ? [...data.entries, ...data.removed].find((e) => e.id === entryId) : undefined;
   return (
     <>
       {listed.error && !data && (
@@ -79,7 +79,7 @@ export function MemoryPanel({ where, selectedId, onSelect }: { where: MemoryScop
                 <h2 className="mb-2 px-1 text-[13px] font-medium text-muted">{label}</h2>
                 <List>
                   {group.map((e) => (
-                    <EntryRow key={e.id} entry={e} onOpen={() => setOpen(e.id)} />
+                    <EntryRow key={e.id} entry={e} onOpen={() => open(e.id)} />
                   ))}
                 </List>
               </section>
@@ -92,12 +92,12 @@ export function MemoryPanel({ where, selectedId, onSelect }: { where: MemoryScop
           <h2 className="mb-2 px-1 text-[13px] font-medium text-muted">{t("removed")}</h2>
           <List>
             {data.removed.map((e) => (
-              <EntryRow key={e.id} entry={e} onOpen={() => setOpen(e.id)} />
+              <EntryRow key={e.id} entry={e} onOpen={() => open(e.id)} />
             ))}
           </List>
         </section>
       )}
-      {open && (open === "new" || entry) && <EntrySheet key={open} where={where} entry={entry} onClose={() => setOpen(null)} />}
+      {(showNew || entry) && <EntrySheet key={entryId} where={where} entry={entry} onClose={close} />}
     </>
   );
 }
