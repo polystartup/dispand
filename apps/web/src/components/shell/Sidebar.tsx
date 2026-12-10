@@ -24,7 +24,7 @@ export function Sidebar({
 }: {
   user: { name: string; email: string; language: Language | null };
   onNavigate: () => void;
-  onSearch: () => void;
+  onSearch: (opener: HTMLElement) => void;
   accountAction?: AccountAction;
   clearAction: () => void;
 }) {
@@ -39,7 +39,7 @@ export function Sidebar({
         <span className="text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
         <button
           type="button"
-          onClick={onSearch}
+          onClick={(event) => onSearch(event.currentTarget)}
           aria-label={t("search:title")}
           title={t("search:title")}
           aria-haspopup="dialog"
@@ -79,7 +79,7 @@ export function Sidebar({
         <SidebarConversations onNavigate={onNavigate} />
       </nav>
       <div className="border-t border-line pt-2">
-        <UserMenu user={user} workspace={current} onNavigate={onNavigate} request={accountAction} clearRequest={clearAction} />
+        <UserMenu onSearch={onSearch} user={user} workspace={current} onNavigate={onNavigate} request={accountAction} clearRequest={clearAction} />
       </div>
     </div>
   );

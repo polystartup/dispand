@@ -159,6 +159,17 @@ test("a preference requested by tapping a search result opens from the mobile he
   expect(await screen.findByRole("menuitemradio", { name: "Français" })).toBeTruthy();
 });
 
+test("dismissing search opened from the account menu returns focus to its trigger", async () => {
+  const { user } = await open();
+  const opener = screen.getByRole("button", { name: /Account menu/ });
+  await user.click(opener);
+  await screen.findByRole("menu");
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("combobox");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
 test("the keyboard shortcut also navigates from an open account menu", async () => {
   const { user, router } = await open();
   await user.click(screen.getByRole("button", { name: /Account menu/ }));

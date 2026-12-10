@@ -85,12 +85,14 @@ export function UserMenu({
   onNavigate,
   request,
   clearRequest,
+  onSearch,
 }: {
   user: { name: string; email: string; language: Language | null };
   workspace?: ShellWorkspace;
   onNavigate?: () => void;
   request?: AccountAction;
   clearRequest?: () => void;
+  onSearch?: (opener: HTMLElement) => void;
 }) {
   const { t } = useTranslation("shell");
   const navigate = useNavigate();
@@ -128,10 +130,13 @@ export function UserMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent
           onKeyDownCapture={(event) => {
-            if (!isWorkspaceSearchShortcut(event.nativeEvent)) return;
+            if (!onSearch || !accountTrigger.current || !isWorkspaceSearchShortcut(event.nativeEvent)) return;
+            event.preventDefault();
+            event.stopPropagation();
             openingSearch.current = true;
             setMenu(false);
             clearRequest?.();
+            onSearch(accountTrigger.current);
           }}
           onCloseAutoFocus={(event) => {
             if (openingSearch.current) event.preventDefault();

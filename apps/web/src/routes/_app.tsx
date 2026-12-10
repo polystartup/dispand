@@ -80,11 +80,11 @@ function Shell() {
   const assistant = useRouterState({ select: (state) => state.location.pathname === "/assistant" });
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState(false);
+  const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
   const [account, setAccount] = useState<{ action: AccountAction; mobile: boolean } | null>(null);
-  const openSearch = () => {
+  const openSearch = (opener: HTMLElement) => {
     setAccount(null);
-    setSearch(true);
+    setSearch({ opener });
   };
   const clearAction = () => setAccount(null);
   useEffect(() => {
@@ -92,7 +92,7 @@ function Shell() {
       if (!isWorkspaceSearchShortcut(event)) return;
       event.preventDefault();
       setAccount(null);
-      setSearch(true);
+      setSearch({});
     };
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
@@ -102,7 +102,10 @@ function Shell() {
   // The sheet is a mobile-only dialog: close it when the viewport becomes desktop-sized.
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px)");
-    const onChange = () => desktop.matches && setOpen(false);
+    const onChange = () => {
+      if (desktop.matches) setOpen(false);
+      setAccount(null);
+    };
     desktop.addEventListener("change", onChange);
     return () => desktop.removeEventListener("change", onChange);
   }, []);
@@ -111,8 +114,9 @@ function Shell() {
   return (
     <ChatSessionsProvider key={user.email}>
       <WorkspaceSearch
-        open={search}
-        onOpenChange={setSearch}
+        open={!!search}
+        opener={search?.opener}
+        onOpenChange={(next) => !next && setSearch(null)}
         person={user}
         onSelectResult={() => setOpen(false)}
         onAccountAction={(action) => {
@@ -138,7 +142,7 @@ function Shell() {
             <span className="flex-1 text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
             <button
               type="button"
-              onClick={openSearch}
+              onClick={(event) => openSearch(event.currentTarget)}
               aria-label={t("search:title")}
               aria-haspopup="dialog"
               className="grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"

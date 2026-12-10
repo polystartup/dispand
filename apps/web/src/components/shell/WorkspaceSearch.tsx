@@ -23,6 +23,7 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   person: ShellPerson;
+  opener?: HTMLElement | null;
   onSelectResult?: () => void;
   onAccountAction: (action: AccountAction) => void;
 };
@@ -46,12 +47,13 @@ const groupOrder = [
 ] as const;
 type Group = (typeof groupOrder)[number];
 
-export function WorkspaceSearch({ open, onOpenChange, person, onAccountAction, onSelectResult }: Props) {
+export function WorkspaceSearch({ open, onOpenChange, person, onAccountAction, onSelectResult, opener }: Props) {
   const { current, workspaces } = useWorkspaces();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && current && (
         <SearchContents
+          opener={opener}
           key={current.workspaceId}
           workspace={current}
           canSwitch={hasWorkspacePicker(workspaces.length)}
@@ -185,7 +187,7 @@ function useSearchResults({ workspace, canSwitch, person, onAccountAction }: Sea
   return { groups, loading, failed, retry };
 }
 
-function SearchContents({ close, onSelectResult, ...context }: SearchContext & Pick<Props, "onSelectResult"> & { close: () => void }) {
+function SearchContents({ close, onSelectResult, opener, ...context }: SearchContext & Pick<Props, "onSelectResult" | "opener"> & { close: () => void }) {
   const { t } = useTranslation(["search", "common"]);
   const [input, setInput] = useState("");
   const normalized = input.trim();
@@ -222,7 +224,7 @@ function SearchContents({ close, onSelectResult, ...context }: SearchContext & P
       className="top-[min(22dvh,9rem)] flex max-h-[72dvh] max-w-xl translate-y-0 flex-col gap-0 overflow-hidden rounded-xl border border-line p-0"
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        returnTo.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         inputRef.current?.focus();
       }}
       onCloseAutoFocus={(event) => {
