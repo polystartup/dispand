@@ -1,3 +1,5 @@
+import type { ChatSelection } from "@dispand/domain/harnesses/model";
+import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -41,17 +43,44 @@ function takesMessages(run: RunSnapshot | null, runId: string | null | undefined
   return !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
 }
 
-/** Mounted until sign-out: background operations remain attached to their original composer. */
-export function ChatSessionHost({ session }: { session: ChatSession }) {
-  const sessions = useChatSessions();
-  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId } = useSyncExternalStore(
-    session.subscribe,
-    session.getOptions,
-    session.getOptions,
+/** Keeps unsent choices with the draft; established conversations read their saved step settings. */
+function useConversationPicker(
+  runId: string | null,
+  chatStep: Step | undefined,
+  pickerAgentId: string | undefined,
+  onPickAgent: ((id?: string) => void) | undefined,
+  disabled: boolean,
+) {
+  const [draftSelection, setDraftSelection] = useState<ChatSelection>();
+  const changeSelection = useMutation(
+    orpc.runs.setChatSelection.mutationOptions({
+      onSuccess: (_result, { runId }) => refreshRun(runId),
+    }),
   );
-  const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
-  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
-  const version = run?.run.version;
+  const picker = pickerAgentId && onPickAgent && (
+    <AssistantSettings
+      agentId={pickerAgentId}
+      onPickAgent={onPickAgent}
+      selection={runId ? (chatStep?.chatSelection ?? draftSelection) : draftSelection}
+      disabled={
+        disabled ||
+        !!(
+          runId &&
+          (!chatStep || (chatStep.status === "running" && chatStep.turnStatus !== "idle") || chatStep.status === "pending" || chatStep.status === "waiting")
+        )
+      }
+      saving={changeSelection.isPending}
+      error={changeSelection.error?.message}
+      onChange={(next) => {
+        if (runId) changeSelection.mutate({ runId, chatSelection: next });
+        else setDraftSelection(next);
+      }}
+    />
+  );
+  return { draftSelection, picker, saving: changeSelection.isPending };
+}
+
+function useChatDefinition(workflowId: string | undefined, runId: string | null, version: number | undefined) {
   const versionDef = useQuery({
     ...orpc.workflows.get.queryOptions({ input: { id: workflowId ?? "", version: version ?? 0 } }),
     enabled: !!workflowId && version !== undefined,
@@ -59,10 +88,20 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   }).data?.def;
   const jobDef = useQuery({
     ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }),
-    enabled: active && !workflowId && !!runId,
+    enabled: !workflowId && !!runId,
     staleTime: Infinity,
   }).data;
-  const runDef = workflowId ? versionDef : jobDef;
+  return workflowId ? versionDef : jobDef;
+}
+
+/** Mounted until sign-out: background operations remain attached to their original composer. */
+export function ChatSessionHost({ session }: { session: ChatSession }) {
+  const sessions = useChatSessions();
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+    useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
+  const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
+  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
+  const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | { closed: true } | null>(null);
   const [sending, setSending] = useState(false);
@@ -104,7 +143,14 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
   const canSteer = !pending.some((q) => q.proposalId) && !(waiting && steering?.interruptsTools);
-  const canSend = active && (!runId || !!run) && open && !waiting && !deciding;
+  const { draftSelection, picker, saving } = useConversationPicker(
+    runId,
+    chatStep,
+    pickerAgentId,
+    onPickAgent,
+    !open || sending || stopping || deciding || !!waiting,
+  );
+  const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
   const canStop =
     active && open && chatStep?.turnStatus === "running" && ["running", "waiting"].includes(chatStep.status) && chatStep.interruptible && !!chatStep.turnId;
 
@@ -134,7 +180,11 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     try {
       let id = runId;
       if (!id) {
-        id = (await (start ? start(skillId) : api.runs.start({ workflowId: workflowId ?? "" }))).runId;
+        id = (
+          await (start
+            ? start(skillId, draftSelection)
+            : api.runs.start({ workflowId: workflowId ?? "", ...(draftSelection ? { chatSelection: draftSelection } : {}) }))
+        ).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
         sessions.started(session, id);
         if (session.active) onRunStarted(id);
@@ -235,17 +285,19 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onAttach={hold}
         welcome={welcome}
         starterPrompts={!!assistantAgentId}
-        centeredWelcome={!!composerTools}
+        centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
             runId={runId}
             assistantAgentId={assistantAgentId}
-            tools={composerTools}
+            draftHarnessId={draftSelection?.harnessId}
+            tools={composerTools ?? picker}
             open={open}
             waiting={waiting}
             busy={sending || stopping || deciding}
             error={typeof error === "string" ? error : error && !open ? t("over") : null}
             queued={<QueuedMessages queued={new Map((run?.queue ?? []).map((q) => [q.id, q]))} onEdit={editQueued} steering={canSteer ? steering : null} />}
+            showNewConversation={!!picker}
             onNewConversation={
               onNewConversation
                 ? () => {

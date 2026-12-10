@@ -93,6 +93,9 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await expect(sheet.getByRole("button", { name: "Create harness" })).toBeDisabled();
   await sheet.getByLabel("CLI", { exact: true }).click();
   await page.getByRole("option", { name: "Claude Code" }).click();
+  await sheet.getByRole("button", { name: "Medium", exact: true }).click();
+  await sheet.getByRole("button", { name: "Medium", exact: true }).scrollIntoViewIfNeeded();
+  await sheet.screenshot({ path: test.info().outputPath("harness-settings-picker.png"), animations: "disabled" });
   await sheet.getByRole("button", { name: "Create harness" }).click();
 
   const row = page.getByRole("button", { name: /Claude on Workstation/ });
@@ -211,9 +214,8 @@ test("a cloud harness lists its provider's models, and its key is never shown ag
     await sheet.getByLabel("Base URL").fill(`http://127.0.0.1:${port}/v1`);
     await sheet.getByLabel("API key (optional)").fill(key);
     await sheet.getByLabel("Name").click();
-    // Leaving the key field asks for the list; Model is a text field until it arrives.
-    await sheet.getByRole("combobox", { name: "Model" }).click();
-    await page.getByRole("option", { name: "local-model" }).click();
+    // Leaving the key field asks for the provider catalog.
+    await sheet.getByRole("button", { name: "local-model", exact: true }).click();
     await sheet.getByRole("button", { name: "Create harness" }).click();
 
     const row = page.getByRole("button", { name: /Local LLM/ });

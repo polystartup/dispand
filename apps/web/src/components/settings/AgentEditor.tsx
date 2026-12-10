@@ -162,11 +162,11 @@ export function AgentEditor({
     );
   }
 
-  async function save({ rights, escalations, model, ...value }: typeof defaultValues) {
+  async function save({ rights, escalations, model, effort, ...value }: typeof defaultValues) {
     try {
       const fields = {
         ...value,
-        effort: harnesses.data?.find((h) => h.id === value.harnessId)?.kind === "openai-compatible" ? null : value.effort,
+        ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
         escalations: escalations.map(({ userId }) => ({ userId })),
         ...rights,
         ...(model ? { model } : {}),
@@ -245,9 +245,10 @@ export function AgentEditor({
           model={values.model}
           effort={values.effort}
           onEffortChange={(level) => form.setFieldValue("effort", level)}
-          onChange={(id, next) => {
+          onChange={(id, next, level) => {
             form.setFieldValue("harnessId", id);
             form.setFieldValue("model", next);
+            form.setFieldValue("effort", level);
           }}
         />
         <section aria-labelledby="agent-skills" className="space-y-2">

@@ -114,8 +114,7 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
   await page.getByRole("option", { name: "OpenAI-compatible" }).click();
   await sheet.getByLabel("Base URL").fill(model.baseUrl);
   await sheet.getByLabel("Name").click();
-  await sheet.getByRole("combobox", { name: "Model", exact: true }).click();
-  await page.getByRole("option", { name: "scripted-model" }).click();
+  await sheet.getByRole("button", { name: "scripted-model", exact: true }).click();
   await sheet.getByRole("button", { name: "Create harness" }).click();
   await expect(sheet).toHaveCount(0);
   await page.getByRole("button", { name: "Start Stem" }).click();
@@ -485,7 +484,7 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   await expect(page.getByRole("dialog").getByText(/^Needs sign-in: enter its Personal access token/)).toBeVisible();
 });
 
-test("Assistant settings selects the next conversation's harness and model; chat fills desktop and mobile", async ({ page }, testInfo) => {
+test("the chat picker selects its conversation's harness and model; chat fills desktop and mobile", async ({ page }, testInfo) => {
   await signIn(page);
   await page.goto("/assistant?run=new");
   const created = await rpc<{ pairingCode: string; runnerId: string }>(page, "runners/create", { name: "Assistant settings runner" });
@@ -494,9 +493,9 @@ test("Assistant settings selects the next conversation's harness and model; chat
     await rpc(page, "harnesses/create", { name: "Assistant settings CLI", runnerId: created.runnerId, kind: "claude-code", permissionMode: "default" });
     await page.getByRole("button", { name: "Stem settings" }).click();
     const sheet = page.getByRole("dialog");
-    await sheet.getByRole("button", { name: /^Assistant settings CLI ·/ }).click();
-    await sheet.getByRole("group", { name: "Assistant settings CLI", exact: true }).getByRole("button", { name: "Sonnet", exact: true }).click();
-    await sheet.getByRole("button", { name: "Save settings" }).click();
+    await sheet.getByRole("button", { name: /Assistant settings CLI/ }).click();
+    await sheet.getByRole("button", { name: "Sonnet", exact: true }).click();
+    await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     const chat = page.getByRole("region", { name: "Stem", exact: true });
     await chat.getByRole("button", { name: "Set up an agent", exact: true }).click();
@@ -618,16 +617,12 @@ test("Assistant settings selects the next conversation's harness and model; chat
     expect(continued.run).toMatchObject({ id: runId, status: "running" });
     expect(continued.steps[0]?.turnStatus).toBe("idle");
     await page.reload();
-    await page.getByRole("button", { name: "Stem settings" }).click();
-    await expect(sheet.getByLabel("Model", { exact: true })).toHaveValue("sonnet");
-    await sheet.getByLabel("Model", { exact: true }).fill("");
-    await sheet.getByRole("button", { name: "Save settings" }).click();
-    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Stem · sonnet/ })).toBeVisible();
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     await expect(chat.getByRole("button", { name: "Set up an agent", exact: true })).toBeVisible();
-    await chat.getByLabel("Message", { exact: true }).fill("Use the default model.");
-    await chat.getByRole("button", { name: "Send", exact: true }).click();
-    expect((await settingsRunner.waitFor("session.start", WAIT_MS)).start.model).toBeUndefined();
+    const defaults = await rpc<{ harnessId: string; model?: string }>(page, "agents/get", { id: ids.assistant });
+    expect(defaults.harnessId).toBe(ids.cloud);
+    await expect(chat.getByRole("button", { name: /Stem settings/ })).not.toContainText("sonnet");
   } finally {
     settingsRunner.close();
   }

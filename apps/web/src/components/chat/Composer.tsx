@@ -10,6 +10,7 @@ import { ChatInput, ComposerQuote } from "./Thread.tsx";
 type Props = {
   runId: string | null;
   assistantAgentId?: string;
+  draftHarnessId?: string;
   tools?: ReactNode;
   open: boolean;
   waiting?: "question" | "proposal";
@@ -17,13 +18,26 @@ type Props = {
   error: string | null;
   /** The messages queued while the agent works (`QueuedMessages`). */
   queued?: ReactNode;
+  showNewConversation?: boolean;
   onNewConversation?: () => void;
 };
 
 // At module level, so the list's memo keeps it from one render to the next.
 const composerAttachment = () => <ComposerAttachment />;
 
-export function ChatComposer({ runId, assistantAgentId, tools, open, waiting, busy, error, queued, onNewConversation }: Props) {
+export function ChatComposer({
+  runId,
+  assistantAgentId,
+  draftHarnessId,
+  tools,
+  open,
+  waiting,
+  busy,
+  error,
+  queued,
+  showNewConversation,
+  onNewConversation,
+}: Props) {
   const { t } = useTranslation("chat");
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
@@ -82,6 +96,7 @@ export function ChatComposer({ runId, assistantAgentId, tools, open, waiting, bu
           {assistantAgentId ? (
             <AssistantInput
               agentId={assistantAgentId}
+              draftHarnessId={draftHarnessId}
               runId={runId}
               onTextChange={(value) => aui.composer.setText(value)}
               onSkillChange={chooseSkill}
@@ -91,7 +106,7 @@ export function ChatComposer({ runId, assistantAgentId, tools, open, waiting, bu
             input
           )}
           <div className={`ml-auto flex max-w-full flex-wrap items-center justify-end ${tools ? "w-full gap-2" : "gap-1"}`}>
-            {runId && !tools && onNewConversation && (
+            {runId && (showNewConversation || !tools) && onNewConversation && (
               <Button
                 type="button"
                 variant="ghost"

@@ -17,7 +17,6 @@ import { ChatPanel } from "../widgets/ChatPanel.tsx";
 // This page always shows a chat: its code arrives with the page, not one request after it.
 import "../widgets/ChatSessionHost.tsx";
 import { ReviewSwitch } from "./ReviewSwitch.tsx";
-import { AssistantSettings } from "./AssistantSettings.tsx";
 
 /** The URL's `run` for a conversation that hasn't started: no run id looks like it. */
 export const NEW_CONVERSATION = "new";
@@ -29,7 +28,7 @@ type Props = {
   trigger?: string;
   onTarget?: (agent?: string, trigger?: string) => void;
   /** Opens a conversation (absent: the latest), by putting it in the URL. */
-  onOpen: (run: string | undefined, options?: { replace?: boolean }) => void;
+  onOpen: (run: string | undefined, options?: { replace?: boolean; trigger?: string }) => void;
 };
 
 /** Chat targets come from the same workspace-scoped lists used in the agent editor. */
@@ -62,22 +61,22 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
           ))}
       </select>
       {agents.isError && <span role="alert">{t("agentsFailed")}</span>}
-      {selected && chats && (chats.length > 1 || (!chat && chats.length > 0)) && (
-        <select
-          aria-label={t("chatTrigger")}
-          className="min-w-0 max-w-full rounded bg-surface py-1"
-          value={chat?.id ?? ""}
-          onChange={(e) => onTarget?.(agent, e.target.value)}
-        >
-          {!chat && <option value="">{t("chatTrigger")}</option>}
-          {chats.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      )}
     </div>
+  );
+  const triggerPicker = selected && chats && (chats.length > 1 || (!chat && chats.length > 0)) && (
+    <select
+      aria-label={t("chatTrigger")}
+      className="min-w-0 max-w-full rounded bg-surface py-1"
+      value={chat?.id ?? ""}
+      onChange={(e) => onTarget?.(agent, e.target.value)}
+    >
+      {!chat && <option value="">{t("chatTrigger")}</option>}
+      {chats.map((item) => (
+        <option key={item.id} value={item.id}>
+          {item.name}
+        </option>
+      ))}
+    </select>
   );
   if (agent && selected && chat)
     return (
@@ -87,17 +86,29 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         triggerId={chat.id}
         assistantName={nameOf(selected)}
         agentPicker={agentPicker}
+        triggerPicker={triggerPicker}
+        onPickAgent={onTarget}
         run={run}
-        onOpen={onOpen}
+        onOpen={(id, options) => onOpen(id, { ...options, trigger: chat.id })}
       />
     );
   if (!agent && assistant.data)
     return (
-      <Conversation key={assistant.data.triggerId} {...assistant.data} stem assistantName={assistantName} agentPicker={agentPicker} run={run} onOpen={onOpen} />
+      <Conversation
+        key={assistant.data.triggerId}
+        {...assistant.data}
+        stem
+        assistantName={assistantName}
+        agentPicker={agentPicker}
+        onPickAgent={onTarget}
+        run={run}
+        onOpen={onOpen}
+      />
     );
   return (
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
+      {triggerPicker}
       {(agent ? agents.error || triggers.error : assistant.error) ? (
         <p role="alert">{t("loadFailed", { assistant: selected ? nameOf(selected) : assistantName })}</p>
       ) : !agent && assistant.data === null ? (
@@ -125,6 +136,8 @@ function Conversation({
   stem,
   assistantName,
   agentPicker,
+  triggerPicker,
+  onPickAgent,
   run,
   onOpen,
 }: {
@@ -134,9 +147,10 @@ function Conversation({
   stem?: boolean;
   assistantName: string;
   agentPicker: ReactNode;
+  triggerPicker?: ReactNode;
+  onPickAgent?: (id?: string) => void;
 } & Pick<Props, "run" | "onOpen">) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const format = useFormat();
   const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat" } }));
   const surfaceKey = `assistant:${triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
@@ -163,7 +177,13 @@ function Conversation({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [expanded]);
-  if (jobs.error && !jobs.data) return <p role="alert">{t("conversationsFailed", { assistant: assistantName })}</p>;
+  if (jobs.error && !jobs.data)
+    return (
+      <div>
+        {agentPicker}
+        <p role="alert">{t("conversationsFailed", { assistant: assistantName })}</p>
+      </div>
+    );
   if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
   if (!matches)
     return (
@@ -189,7 +209,8 @@ function Conversation({
           <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
             {title}
           </h1>
-          {agentPicker}
+          <span className="text-[13px] text-muted">{t(stem ? "privateChat" : "sharedChat")}</span>
+          {triggerPicker}
         </div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={() => open(NEW_CONVERSATION)}>
           <MessageSquarePlus aria-hidden />
@@ -209,37 +230,7 @@ function Conversation({
           {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
         </Button>
       </header>
-      {history && (
-        <Sheet open onOpenChange={setHistory}>
-          <SheetContent side="left" className="bg-surface">
-            <SheetHeader>
-              <SheetTitle>{t("conversations")}</SheetTitle>
-              <SheetDescription>{t("conversationsText", { assistant: assistantName })}</SheetDescription>
-            </SheetHeader>
-            <nav aria-label={t("conversations")} className="min-h-0 flex-1 overflow-y-auto p-3">
-              <Button variant="ghost" onClick={() => open(NEW_CONVERSATION)}>
-                <MessageSquarePlus aria-hidden />
-                {t("newConversation")}
-              </Button>
-              <ul className="space-y-1">
-                {jobs.data.map((job) => (
-                  <li key={job.id}>
-                    <button
-                      type="button"
-                      aria-current={job.id === runId ? "true" : undefined}
-                      onClick={() => open(job.id)}
-                      className="w-full rounded-lg px-3 py-2 text-left hover:bg-hover"
-                    >
-                      <span className="block truncate text-sm">{job.title ?? t("noMessage")}</span>
-                      <span className="text-xs text-muted">{format.dateTimeSeconds(job.createdAt)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          </SheetContent>
-        </Sheet>
-      )}
+      {history && <ConversationHistory jobs={jobs.data} runId={runId} name={assistantName} onOpen={open} onClose={() => setHistory(false)} />}
       {settings && (
         <Sheet open onOpenChange={setSettings}>
           <SheetContent className="bg-surface">
@@ -255,18 +246,68 @@ function Conversation({
         <ChatPanel
           surfaceKey={surfaceKey}
           assistantAgentId={stem ? agentId : undefined}
-          start={(skillId) => api.jobs.start({ triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}) })}
+          pickerAgentId={agentId}
+          onPickAgent={onPickAgent}
+          start={(skillId, chatSelection) =>
+            api.jobs.start({ triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
+          }
           runId={runId}
           onRunStarted={(id) => {
             setStartedHere(id);
             onOpen(id, { replace: true });
           }}
-          onNewConversation={() => onOpen(NEW_CONVERSATION)}
           welcome={stem ? t("welcome") : undefined}
-          composerTools={<AssistantSettings agentId={agentId} agentName={assistantName} />}
         />
       </section>
     </div>
+  );
+}
+
+function ConversationHistory({
+  jobs,
+  runId,
+  name,
+  onOpen,
+  onClose,
+}: {
+  jobs: { id: string; title: string | null; createdAt: Date }[];
+  runId: string | null;
+  name: string;
+  onOpen: (id: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("assistant");
+  const format = useFormat();
+  return (
+    <Sheet open onOpenChange={(isOpen) => !isOpen && onClose()}>
+      <SheetContent side="left" className="bg-surface">
+        <SheetHeader>
+          <SheetTitle>{t("conversations")}</SheetTitle>
+          <SheetDescription>{t("conversationsText", { assistant: name })}</SheetDescription>
+        </SheetHeader>
+        <nav aria-label={t("conversations")} className="min-h-0 flex-1 overflow-y-auto p-3">
+          <Button variant="ghost" onClick={() => onOpen(NEW_CONVERSATION)}>
+            <MessageSquarePlus aria-hidden />
+            {t("newConversation")}
+          </Button>
+          <ul className="space-y-1">
+            {jobs.map((job) => (
+              <li key={job.id}>
+                <button
+                  type="button"
+                  aria-current={job.id === runId ? "true" : undefined}
+                  onClick={() => onOpen(job.id)}
+                  className="w-full rounded-lg px-3 py-2 text-left hover:bg-hover"
+                >
+                  <span className="block truncate text-sm">{job.title ?? t("noMessage")}</span>
+                  <span className="text-xs text-muted">{format.dateTimeSeconds(job.createdAt)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </SheetContent>
+    </Sheet>
   );
 }
 

@@ -1,3 +1,4 @@
+import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
 import { useChatSessions } from "../../lib/chat-sessions-context.ts";
@@ -8,7 +9,7 @@ export type ChatPanelOptions = {
   /** The workflow whose Chat field this is; absent for an agent's chat trigger, whose Job has its own definition. */
   workflowId?: string;
   /** Starts the conversation's run (default: a run of `workflowId`). */
-  start?: (skillId?: string) => Promise<{ runId: string }>;
+  start?: (skillId?: string, selection?: ChatSelection) => Promise<{ runId: string }>;
   /** The conversation shown; null: a new one starts with the first message. */
   runId: string | null;
   onRunStarted: (runId: string) => void;
@@ -18,6 +19,8 @@ export type ChatPanelOptions = {
   welcome?: string;
   composerTools?: ReactNode;
   assistantAgentId?: string;
+  pickerAgentId?: string;
+  onPickAgent?: (id: string | undefined) => void;
 };
 
 export type ChatSessionView = ReactNode;
@@ -31,18 +34,33 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     () => 0,
   );
   const [session, setSession] = useState<ChatSession | null>(null);
-  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId } = options;
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId, pickerAgentId, onPickAgent } = options;
   useLayoutEffect(() => {
-    const next = sessions.get(surfaceKey, { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId });
+    const options = { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId, pickerAgentId, onPickAgent };
+    const next = sessions.get(surfaceKey, options);
     next.setActive(true);
-    next.update({ workflowId, start, runId: runId ?? next.options.runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId });
+    next.update({ ...options, runId: runId ?? next.options.runId });
     // The surface attaches to its session in the store, and detaches in the cleanup.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSession(next);
     return () => {
       sessions.deactivate(next);
     };
-  }, [sessions, surfaceKey, generation, workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId]);
+  }, [
+    sessions,
+    surfaceKey,
+    generation,
+    workflowId,
+    start,
+    runId,
+    onRunStarted,
+    onNewConversation,
+    welcome,
+    composerTools,
+    assistantAgentId,
+    pickerAgentId,
+    onPickAgent,
+  ]);
   return session ? <SessionView key={session.id} session={session} /> : null;
 }
 

@@ -236,9 +236,9 @@ An agent’s runner-tool action permissions appear with its other tool permissio
 
 The Assistant uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker; weekly review lives under Assistant options. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
 
-In chat, the agent selector in the header switches between Stem and workspace agents. Each agent uses its own enabled manual chat trigger and conversation history. If an agent has several chat triggers, the user can choose which one to start.
+Stem and dashboard chat widgets open a combined picker from the composer. It shows the agent, named harness, model and reasoning effort; a cloud or terminal icon identifies where the conversation runs. Clicking a column heading searches its options. Plugin agents are grouped under their plugin, and agent search matches qualified names.
 
-The composer and agent editor share a model picker. Its harness rail distinguishes cloud providers from runner CLIs, and the model list searches the selected harness’s catalog. Custom model IDs and CLI aliases can be entered directly. Agents can inherit their harness’s reasoning effort or choose a supported level. Changes to these defaults apply to new conversations. The composer floats over the scrolling conversation using assistant-ui’s viewport footer.
+Choosing another agent opens that agent’s manual chat and its history. A dashboard widget keeps its configured trigger or workflow. Model and effort selections apply to this conversation; a new conversation starts from its agent’s defaults. Agent settings use the harness, model and reasoning columns to save defaults. Cloud and CLI harness settings use the model and reasoning columns, with custom model IDs and CLI aliases available when a catalog cannot be loaded.
 
 
 In the Assistant, type `/` to find commands and skills from its harness, supplemented with

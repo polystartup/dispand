@@ -8,9 +8,11 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream } = await import("../../test/fake-api.ts");
-const { buttonDef, chatDef, runRow, workflowView } = await import("../../test/fixtures.ts");
+const { agentRow, buttonDef, chatDef, cloudHarness, runRow, workflowView } = await import("../../test/fixtures.ts");
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigate,
   Link: ({ children }: { children: unknown }) => children,
 }));
 const { WorkflowFormWidget } = await import("./WorkflowFormWidget.tsx");
@@ -55,6 +57,36 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
   );
   expect(await screen.findByLabelText("Message")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Go|Run/ })).toBeNull();
+});
+
+test("the workflow chat picker applies the model to its bound workflow, and other recipients open separate chats", async () => {
+  fake.workflows.get.mockResolvedValue(workflowView({ def: chat }));
+  fake.runs.list.mockResolvedValue([]);
+  fake.runs.start.mockResolvedValue({ runId: "custom-run" });
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.runs.stream.mockImplementation(idleStream);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "a", name: "Writer", harnessId: "h" }), agentRow({ id: "other", name: "Clerk" })]);
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h", name: "Work cloud", model: "gpt" })]);
+  fake.harnesses.models.mockResolvedValue([{ id: "precise", label: "Precise" }]);
+  const widget = { id: "wc", pageId: "p", type: "workflow-form", title: "Intake", workflowId: "wf_c", layout: {} } as never;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <WorkflowFormWidget widget={widget} editing={false} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /Writer settings/ }));
+  await user.click(await screen.findByRole("button", { name: "Precise" }));
+  await user.click(await screen.findByRole("button", { name: "Clerk" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { agent: "other" } });
+  expect(fake.jobs.start).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  await user.type(screen.getByLabelText("Message"), "Work on this{Enter}");
+  await waitFor(() =>
+    expect(fake.runs.start.mock.calls[0]?.[0]).toEqual({ workflowId: "wf_c", chatSelection: { harnessId: "h", model: "precise", effort: null } }),
+  );
 });
 
 test("a button workflow follows the latest run after navigation and releases selection when it becomes a chat", async () => {

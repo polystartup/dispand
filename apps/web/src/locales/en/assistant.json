@@ -1,4 +1,9 @@
 {
+  "conversationPicker": "Conversation settings",
+  "privateChat": "Private chat",
+  "sharedChat": "Workspace chat",
+  "agentDefault": "Agent default",
+  "thisConversation": "This conversation",
   "agentsFailed": "Could not load agents.",
   "noChatTrigger": "Enable a chat trigger to talk to {{agent}}.",
   "chooseAgent": "Choose agent",
@@ -13,8 +18,6 @@
   "conversationsText": "Your chats with {{assistant}}.",
   "chat": "{{assistant}}",
   "settings": "{{assistant}} settings",
-  "settingsFailed": "Could not load {{assistant}}'s settings.",
-  "saveFailed": "Could not save {{assistant}}'s settings. Try again.",
   "newChat": "New chat",
   "history": "Conversation history",
   "newConversation": "New conversation",
@@ -26,7 +29,7 @@
   "chooseTitle": "Choose where {{assistant}} runs",
   "chooseText": "It runs on a harness: a cloud provider's API with your key, or Claude Code or Codex on one of your machines, through a runner.",
   "addHarness": "Add a harness",
-  "pickText": "Pick the harness {{assistant}} runs on. You can change its harness and model later in {{assistant}} settings.",
+  "pickText": "Pick the harness {{assistant}} runs on. You can change its defaults later in agent settings.",
   "harness": "Harness",
   "pickHarness": "Pick a harness",
   "startFailed": "Could not start {{assistant}}. Try again.",
@@ -37,10 +40,6 @@
   "commandsLabel": "Commands and skills",
   "sourceHarness": "Harness",
   "commandsNone": "No matching commands or skills.",
-  "chooseModel": "Choose model",
-  "harnessAndModel": "Harness and model",
-  "harnessAndModelText": "Applies to new conversations. Existing conversations keep their settings.",
-  "saveSettings": "Save settings",
   "review": "Weekly review",
   "reviewText": "Every Monday, {{assistant}} looks for what could be better and asks for each change in your Inbox."
 }

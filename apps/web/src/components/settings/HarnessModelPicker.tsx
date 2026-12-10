@@ -1,13 +1,19 @@
 import { EFFORTS, type Effort } from "@dispand/domain/harnesses/model";
 import { useQuery } from "@tanstack/react-query";
-import { Aperture, Asterisk, Blocks, Check, Cloud, Search, Terminal } from "lucide-react";
-import { useState } from "react";
+import { Aperture, Asterisk, Blocks, Check, ChevronDown, Cloud, Search, Terminal, X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import type { Harness } from "./HarnessSheet.tsx";
 
-const row = "flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-hover aria-pressed:bg-hover";
+type Model = { id: string; label: string; efforts?: readonly Effort[] };
+type PickerAgent = { id: string; name: string; plugin?: { name: string } | null };
+export type AgentPickerOptions = { agents: readonly PickerAgent[]; selectedId: string; onSelect: (id: string) => void };
+type Column = "agents" | "harnesses" | "models" | "reasoning";
+type Filter = { column: Column; query: string } | null;
+const row = "flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover aria-pressed:bg-hover disabled:opacity-60";
+const match = (text: string, query: string) => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 
 function HarnessIcon({ harness }: { harness: Harness }) {
   const Mark = harness.kind === "claude-code" || harness.kind === "anthropic" ? Asterisk : harness.kind === "openai-compatible" ? Blocks : Aperture;
@@ -20,157 +26,428 @@ function HarnessIcon({ harness }: { harness: Harness }) {
   );
 }
 
-export function HarnessModelPicker({
-  harnessId,
-  model,
-  effort,
-  disabled = false,
-  focusSearch = false,
-  onChange,
-  onEffortChange,
+function PickerColumn({
+  column,
+  filter,
+  setFilter,
+  children,
+  className = "",
 }: {
-  harnessId: string;
+  column: Column;
+  filter: Filter;
+  setFilter: (filter: Filter) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const { t } = useTranslation(["agents", "common"]);
+  const heading = useRef<HTMLButtonElement>(null);
+  const container = useRef<HTMLElement>(null);
+  const searching = filter?.column === column;
+  const label = t(`picker.search.${column}`);
+  function closeSearch() {
+    setFilter(null);
+    requestAnimationFrame(() => heading.current?.focus());
+  }
+  // Radix dismisses at document capture. Consume Escape in the active search before its sheet or popover.
+  useEffect(() => {
+    if (!searching) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !(event.target instanceof Node) || !container.current?.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFilter(null);
+      requestAnimationFrame(() => heading.current?.focus());
+    }
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [searching, setFilter]);
+  return (
+    <section ref={container} aria-label={t(`picker.columns.${column}`)} className={`min-w-0 p-1.5 ${className}`}>
+      <div className="mb-1 flex h-9 items-center border-b border-line">
+        {searching ? (
+          <>
+            <input
+              aria-label={label}
+              placeholder={label}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the heading was activated to search this column
+              autoFocus
+              value={filter.query}
+              onChange={(e) => setFilter({ column, query: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                }
+              }}
+              className="h-full min-w-0 flex-1 bg-transparent px-1 text-sm outline-none focus-visible:border-b focus-visible:border-accent"
+            />
+            <button
+              type="button"
+              aria-label={t("common:actions.close")}
+              onClick={closeSearch}
+              className="grid size-7 shrink-0 place-items-center rounded hover:bg-hover"
+            >
+              <X aria-hidden className="size-3.5" />
+            </button>
+          </>
+        ) : (
+          <h3 className="h-full w-full">
+            <button
+              type="button"
+              ref={heading}
+              aria-label={label}
+              title={label}
+              onClick={() => setFilter({ column, query: "" })}
+              className="flex h-full w-full items-center justify-between gap-1 rounded px-1 text-left text-[13px] font-medium text-muted hover:bg-hover hover:text-fg"
+            >
+              {t(`picker.columns.${column}`)}
+              <Search aria-hidden className="size-3.5 shrink-0" />
+            </button>
+          </h3>
+        )}
+      </div>
+      <div className="max-h-64 overflow-y-auto">{children}</div>
+    </section>
+  );
+}
+
+function Choice({
+  selected,
+  onClick,
+  children,
+  disabled,
+  label,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+  label?: string;
+}) {
+  return (
+    <button type="button" className={row} disabled={disabled} aria-label={label} aria-pressed={selected} onClick={onClick}>
+      {children}
+      {selected && <Check aria-hidden className="ml-auto size-3.5 shrink-0" />}
+    </button>
+  );
+}
+
+function AgentChoices({ picker, query }: { picker: AgentPickerOptions; query: string }) {
+  const { t } = useTranslation("agents");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const shown = picker.agents.filter((agent) => match(agent.plugin ? agent.plugin.name + "/" + agent.name : agent.name, query));
+  const plugins = new Map<string | null, PickerAgent[]>();
+  for (const agent of shown) {
+    const key = agent.plugin?.name ?? null;
+    const group = plugins.get(key);
+    if (group) group.push(agent);
+    else plugins.set(key, [agent]);
+  }
+  const choice = (agent: PickerAgent) => (
+    <Choice key={agent.id} selected={agent.id === picker.selectedId} onClick={() => picker.onSelect(agent.id)}>
+      <span className="min-w-0 break-words">{agent.name}</span>
+    </Choice>
+  );
+  return (
+    <>
+      {plugins.get(null)?.map(choice)}
+      {Array.from(plugins, ([plugin, agents]) => {
+        if (plugin === null) return null;
+        const expanded = !!query || !collapsed.has(plugin);
+        return (
+          <div key={plugin} className="border-t border-line">
+            <button
+              type="button"
+              aria-expanded={expanded}
+              disabled={!!query}
+              className="flex min-h-8 w-full items-center gap-1 px-1 text-left text-xs font-medium text-muted"
+              onClick={() =>
+                setCollapsed((previous) => {
+                  const next = new Set(previous);
+                  if (expanded) next.add(plugin);
+                  else next.delete(plugin);
+                  return next;
+                })
+              }
+            >
+              <ChevronDown aria-hidden className={`size-3.5 shrink-0 ${expanded ? "" : "-rotate-90"}`} />
+              <span className="min-w-0 break-words">{plugin}</span>
+              <span className="ml-auto">{agents.length}</span>
+            </button>
+            {expanded && (
+              <div role="group" aria-label={plugin} className="ml-2 border-l border-line pl-1">
+                {agents.map(choice)}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {!shown.length && (
+        <p role="status" className="p-2 text-sm text-muted">
+          {t("picker.empty")}
+        </p>
+      )}
+    </>
+  );
+}
+
+type ModelProps = {
+  models: readonly Model[];
   model: string;
   effort: Effort | null;
-  disabled?: boolean;
-  focusSearch?: boolean;
-  onChange: (harnessId: string, model: string) => void;
+  showEffort: boolean;
+  onModelChange: (model: string, effort: Effort | null) => void;
   onEffortChange: (effort: Effort | null) => void;
+  defaultModelLabel?: string;
+  inheritedEffort?: Effort | null;
+  defaultModelId?: string;
+  modelInputLabel?: string;
+  modelInputProps?: Pick<InputHTMLAttributes<HTMLInputElement>, "id" | "aria-required" | "aria-invalid" | "aria-describedby" | "maxLength">;
+  disabled?: boolean;
+};
+type HarnessChoices = { disabled?: boolean; harnesses: readonly Harness[]; selectedId: string; onSelect: (id: string) => void };
+
+function CustomModelField({
+  value,
+  label,
+  placeholder,
+  inputProps,
+  disabled,
+  onChange,
+  onApply,
+}: {
+  value: string;
+  label: string;
+  placeholder?: string;
+  inputProps?: ModelProps["modelInputProps"];
+  disabled?: boolean;
+  onChange: (model: string) => void;
+  onApply?: () => void;
 }) {
-  const { t } = useTranslation(["agents", "harnesses", "common"]);
-  const [search, setSearch] = useState("");
-  const harnesses = useQuery(orpc.harnesses.list.queryOptions());
-  const harness = harnesses.data?.find((h) => h.id === harnessId);
-  const models = useQuery({ ...orpc.harnesses.models.queryOptions({ input: { harnessId } }), enabled: !!harness, retry: false, staleTime: 60_000 });
-  const choices = [{ id: "", label: harness?.model ?? t("model.cliDefault") }, ...(models.data ?? []).filter((m) => m.id !== harness?.model || m.id === model)];
-  if (model && !choices.some((m) => m.id === model)) choices.push({ id: model, label: model });
-  const shown = choices.filter((m) => (m.label + " " + m.id).toLowerCase().includes(search.trim().toLowerCase()));
-  const levelsFor = (id: string) => models.data?.find((m) => m.id === (id || harness?.model))?.efforts ?? EFFORTS;
-  const levels = levelsFor(model);
-  const showEffort = harness && harness.kind !== "openai-compatible" && (levels.length > 0 || effort !== null);
-  function chooseModel(id: string) {
-    onChange(harnessId, id);
-    if (effort && !levelsFor(id).includes(effort)) onEffortChange(null);
-  }
-  const inherited = harness?.type === "cloud" && harness.effort;
+  const { t } = useTranslation("agents");
   return (
-    <fieldset disabled={disabled} className="@container min-w-0 overflow-hidden rounded-xl border border-line bg-surface">
-      <div className={`grid grid-cols-[3rem_minmax(0,1fr)] ${showEffort ? "@min-[29rem]:grid-cols-[3rem_minmax(0,1fr)_10rem]" : ""}`}>
-        <div
-          role="group"
-          aria-label={t("model.harness")}
-          className="row-span-2 flex max-h-80 flex-col items-center gap-1 overflow-y-auto border-r border-line py-1"
-        >
-          {harnesses.data?.map((h) => {
-            const label = h.name + " · " + t(`harnesses:sheet.type.${h.type}.label`);
-            return (
-              <button
+    <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
+      <label className="flex min-w-0 flex-1 items-center gap-2">
+        <span>{label}</span>
+        <Input
+          {...inputProps}
+          aria-label={label}
+          disabled={disabled}
+          value={value}
+          placeholder={placeholder}
+          maxLength={inputProps?.maxLength ?? 100}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (onApply && e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              onApply();
+            }
+          }}
+          className="h-8 min-h-8 min-w-0 flex-1"
+        />
+      </label>
+      {onApply && (
+        <button type="button" disabled={disabled} className="rounded px-2 py-1 font-medium text-fg hover:bg-hover" onClick={onApply}>
+          {t("picker.apply")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ModelEffortPicker({
+  models,
+  model,
+  effort,
+  showEffort,
+  onModelChange,
+  onEffortChange,
+  defaultModelLabel,
+  defaultModelId,
+  inheritedEffort,
+  modelInputLabel,
+  modelInputProps,
+  disabled,
+  agentPicker,
+  harnessPicker,
+  status,
+}: ModelProps & { agentPicker?: AgentPickerOptions; harnessPicker?: HarnessChoices; status?: ReactNode }) {
+  const { t } = useTranslation(["agents", "harnesses"]);
+  const [filter, setFilter] = useState<Filter>(null);
+  const [custom, setCustom] = useState<string | null>(null);
+  const query = (column: Column) => (filter?.column === column ? filter.query : "");
+  const levelsFor = (id: string) => models.find((m) => m.id === (id || defaultModelId))?.efforts ?? EFFORTS;
+  const levels = levelsFor(model);
+  const reasoning = showEffort && (levels.length > 0 || effort !== null);
+  const selectModel = (id: string) => onModelChange(id, effort && levelsFor(id).includes(effort) ? effort : null);
+  const choices: Model[] = defaultModelLabel
+    ? [{ id: "", label: defaultModelLabel }, ...models.filter((m) => m.id !== defaultModelId || m.id === model)]
+    : [...models];
+  if (model && !choices.some((m) => m.id === model)) choices.push({ id: model, label: model });
+  const shown = choices.filter((m) => match(m.label + " " + m.id, query("models")));
+  const harnesses = harnessPicker?.harnesses.filter((h) => match(h.name + " " + h.kind + " " + h.type, query("harnesses")));
+  const effortLabel = (e: Effort | null) =>
+    e ? t(`harnesses:cloud.${e}`) : inheritedEffort ? t("model.inheritedEffort", { effort: t(`harnesses:cloud.${inheritedEffort}`) }) : t("model.default");
+  const efforts = ([null, ...levels] as const).filter((e) => match(effortLabel(e), query("reasoning")));
+  const columns = [agentPicker && "minmax(0,1.1fr)", harnessPicker && "minmax(0,1fr)", "minmax(0,1.65fr)", reasoning && "minmax(0,.95fr)"]
+    .filter(Boolean)
+    .join(" ");
+  const empty = (
+    <p role="status" className="p-2 text-sm text-muted">
+      {t("picker.empty")}
+    </p>
+  );
+  const header = { filter, setFilter };
+  return (
+    <div className="@container min-w-0 overflow-hidden rounded-xl border border-line bg-surface">
+      <div
+        style={{ "--picker-columns": columns } as CSSProperties}
+        className={`grid ${reasoning ? "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : "grid-cols-1"} @min-[32rem]:grid-cols-[var(--picker-columns)]`}
+      >
+        {agentPicker && (
+          <PickerColumn
+            {...header}
+            column="agents"
+            className="col-span-full border-b border-line @min-[32rem]:col-span-1 @min-[32rem]:border-b-0 @min-[32rem]:border-r"
+          >
+            <AgentChoices picker={agentPicker} query={query("agents")} />
+          </PickerColumn>
+        )}
+        {harnessPicker && (
+          <PickerColumn
+            {...header}
+            column="harnesses"
+            className="col-span-full border-b border-line @min-[32rem]:col-span-1 @min-[32rem]:border-b-0 @min-[32rem]:border-r"
+          >
+            {harnesses?.map((h) => (
+              <Choice
                 key={h.id}
-                type="button"
-                aria-label={label}
-                title={label}
-                aria-pressed={harnessId === h.id}
-                className="grid size-10 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover aria-pressed:bg-hover aria-pressed:text-fg"
+                selected={h.id === harnessPicker.selectedId}
+                disabled={harnessPicker.disabled}
+                label={h.name + " · " + t(`harnesses:sheet.type.${h.type}.label`)}
                 onClick={() => {
-                  if (harnessId !== h.id) {
-                    onChange(h.id, "");
-                    onEffortChange(null);
-                    setSearch("");
+                  if (h.id !== harnessPicker.selectedId) {
+                    setCustom(null);
+                    harnessPicker.onSelect(h.id);
                   }
                 }}
               >
                 <HarnessIcon harness={h} />
-              </button>
-            );
-          })}
-        </div>
-        <div className="min-w-0 p-2">
-          <label className="flex items-center gap-2 border-b border-line px-2 focus-within:border-accent">
-            <Search aria-hidden className="size-4 shrink-0 text-muted" />
-            <input
-              // eslint-disable-next-line jsx-a11y/no-autofocus -- focus the search when the user opens the picker
-              autoFocus={focusSearch}
-              aria-label={t("model.find")}
-              placeholder={t("model.findPlaceholder")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
-            />
-          </label>
-          {!harness && (
-            <p className="p-2 text-sm text-muted">
-              {harnesses.isError ? t("model.harnessesFailed") : harnesses.isPending ? t("common:loading") : t("model.pickHarness")}
-            </p>
+                <span className="min-w-0 break-words">{h.name}</span>
+              </Choice>
+            ))}
+            {!harnesses?.length && filter?.column === "harnesses" && empty}
+          </PickerColumn>
+        )}
+        <PickerColumn {...header} column="models">
+          {shown.map((m) => (
+            <Choice
+              key={m.id}
+              selected={model === m.id}
+              disabled={disabled}
+              onClick={() => {
+                setCustom(null);
+                selectModel(m.id);
+              }}
+            >
+              <span className="min-w-0 break-words">{m.label}</span>
+              {!m.id && defaultModelId && <span className="text-xs text-muted">{t("model.default")}</span>}
+            </Choice>
+          ))}
+          {status}
+          {!shown.length && !status && empty}
+          {agentPicker && custom === null && (
+            <button type="button" disabled={disabled} className={row + " text-muted"} onClick={() => setCustom(model)}>
+              {t("picker.custom")}
+            </button>
           )}
-          {harness && (
-            <div role="group" aria-label={harness.name} className="max-h-60 space-y-0.5 overflow-y-auto pt-2">
-              {shown.map((m) => (
-                <button type="button" key={m.id} aria-pressed={model === m.id} className={row} onClick={() => chooseModel(m.id)}>
-                  <span className="min-w-0 flex-1 break-words">{m.label}</span>
-                  {!m.id && <span className="text-xs text-muted">{t("model.default")}</span>}
-                  {model === m.id && <Check aria-hidden className="size-4 shrink-0" />}
-                </button>
-              ))}
-              {models.isPending && (
-                <p role="status" className="p-2 text-xs text-muted">
-                  {t("common:loading")}
-                </p>
-              )}
-              {models.isError && (
-                <p role="status" className="p-2 text-xs text-muted">
-                  {t("model.listFailed")}
-                </p>
-              )}
-              {!shown.length && models.isSuccess && (
-                <p role="status" className="p-2 text-sm text-muted">
-                  {t("model.none")}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-        {showEffort && (
-          <div role="group" aria-label={t("harnesses:cloud.effort")} className="border-t border-line p-2 @min-[29rem]:border-l @min-[29rem]:border-t-0">
-            <p className="px-2.5 py-2 text-sm text-muted">{t("harnesses:cloud.effort")}</p>
-            <div className="flex flex-wrap @min-[29rem]:block">
-              {([null, ...levels] as const).map((level) => (
-                <button
-                  key={level ?? "default"}
-                  type="button"
-                  aria-pressed={effort === level}
-                  className={row + " w-auto @min-[29rem]:w-full"}
-                  onClick={() => onEffortChange(level)}
-                >
-                  <span className="flex-1">
-                    {level
-                      ? t(`harnesses:cloud.${level}`)
-                      : inherited
-                        ? t("model.inheritedEffort", { effort: t(`harnesses:cloud.${inherited}`) })
-                        : t("model.default")}
-                  </span>
-                  {effort === level && <Check aria-hidden className="size-4 shrink-0" />}
-                </button>
-              ))}
-            </div>
-          </div>
+        </PickerColumn>
+        {reasoning && (
+          <PickerColumn {...header} column="reasoning" className="border-l border-line">
+            {efforts.map((e) => (
+              <Choice key={e ?? "default"} selected={e === effort} disabled={disabled} onClick={() => onEffortChange(e)}>
+                {effortLabel(e)}
+              </Choice>
+            ))}
+            {!efforts.length && empty}
+          </PickerColumn>
         )}
       </div>
-      {harness && (
-        <label className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 text-xs text-muted">
-          <span>{t("model.model")}</span>
-          <Input
-            aria-label={t("model.model")}
-            value={model}
-            placeholder={harness.model ?? t("model.cliDefault")}
-            onChange={(e) => chooseModel(e.target.value)}
-            maxLength={100}
-            className="h-8 min-w-24 flex-1"
-          />
-          <span className="max-w-full truncate" title={harness.name}>
-            {harness.name}
-          </span>
-        </label>
+      {(!agentPicker || custom !== null) && (
+        <CustomModelField
+          label={modelInputLabel ?? t("model.model")}
+          placeholder={defaultModelLabel}
+          inputProps={modelInputProps}
+          value={custom ?? model}
+          disabled={disabled}
+          onChange={agentPicker ? setCustom : selectModel}
+          onApply={
+            agentPicker
+              ? () => {
+                  selectModel((custom ?? "").trim());
+                  setCustom(null);
+                }
+              : undefined
+          }
+        />
       )}
-    </fieldset>
+    </div>
+  );
+}
+
+export function HarnessModelPicker({
+  harnessId,
+  model,
+  effort,
+  disabledModelSelection,
+  onChange,
+  onEffortChange,
+  agentPicker,
+}: {
+  harnessId: string;
+  model: string;
+  effort: Effort | null;
+  disabledModelSelection?: boolean;
+  onChange: (harnessId: string, model: string, effort: Effort | null) => void;
+  onEffortChange: (effort: Effort | null) => void;
+  agentPicker?: AgentPickerOptions;
+}) {
+  const { t } = useTranslation(["agents", "common"]);
+  const harnesses = useQuery(orpc.harnesses.list.queryOptions());
+  const harness = harnesses.data?.find((h) => h.id === harnessId);
+  const models = useQuery({ ...orpc.harnesses.models.queryOptions({ input: { harnessId } }), enabled: !!harness, retry: false, staleTime: 60_000 });
+  const status = harnesses.isError
+    ? t("model.harnessesFailed")
+    : !harness
+      ? harnesses.isPending
+        ? t("common:loading")
+        : t("model.pickHarness")
+      : models.isError
+        ? t("model.listFailed")
+        : models.isPending
+          ? t("common:loading")
+          : null;
+  return (
+    <ModelEffortPicker
+      key={harnessId}
+      models={models.data ?? []}
+      model={model}
+      effort={effort}
+      disabled={disabledModelSelection || !harness}
+      showEffort={!!harness && harness.kind !== "openai-compatible"}
+      onModelChange={(id, level) => onChange(harnessId, id, level)}
+      onEffortChange={onEffortChange}
+      defaultModelLabel={harness ? (harness.model ?? t("model.cliDefault")) : undefined}
+      defaultModelId={harness?.model}
+      inheritedEffort={harness?.effort}
+      agentPicker={agentPicker}
+      harnessPicker={{ disabled: disabledModelSelection, harnesses: harnesses.data ?? [], selectedId: harnessId, onSelect: (id) => onChange(id, "", null) }}
+      status={
+        status ? (
+          <p role="status" className="p-2 text-xs text-muted">
+            {status}
+          </p>
+        ) : undefined
+      }
+    />
   );
 }

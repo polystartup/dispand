@@ -11,6 +11,7 @@ const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
 const { attachment, buttonDef, chatDef, runRow, triggerRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => vi.fn(),
   Link: ({ children }: { children: unknown }) => children,
 }));
 const { TriggerWidget } = await import("./TriggerWidget.tsx");
