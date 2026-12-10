@@ -1,0 +1,104 @@
+import { and, asc, eq, exists, isNull, or, sql, type SQLWrapper } from "drizzle-orm";
+import { z } from "zod";
+import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user } from "../db/schema.ts";
+import { memberProcedure, notJob } from "../rpc/context.ts";
+import { StorableText } from "../text.ts";
+import { workspacePeopleRows } from "../workspace/people.ts";
+
+const LIMIT = 10;
+
+/** Search display fields in the current workspace. Configuration, credentials, data rows and memory bodies never enter result payloads. */
+export const searchResources = memberProcedure
+  .use(notJob)
+  .input(z.object({ query: StorableText(120).trim().min(1) }))
+  .handler(async ({ context, input }) => {
+    const { db, access, actorId } = context;
+    const { workspaceId } = access;
+    // A literal substring, including SQL wildcard characters typed by the user.
+    const matches = (...columns: SQLWrapper[]) => or(...columns.map((column) => sql`strpos(lower(${column}), lower(${input.query})) > 0`));
+    const readableAgent = and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId)));
+    const catalog = (table: typeof plugins | typeof harnesses | typeof tools | typeof skillPackages, ...extra: SQLWrapper[]) =>
+      db
+        .select({ id: table.id, name: table.name })
+        .from(table)
+        .where(and(eq(table.workspaceId, workspaceId), matches(table.name, ...extra)))
+        .orderBy(asc(table.name), asc(table.id))
+        .limit(LIMIT);
+    const [pageHits, agentHits, memoryHits, pluginHits, harnessHits, runnerHits, toolHits, skillHits, peopleHits, tableHits] = await Promise.all([
+      db
+        .select({ id: pages.id, name: pages.title })
+        .from(pages)
+        .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, actorId), eq(pages.kind, "page"), matches(pages.title)))
+        .orderBy(asc(pages.title), asc(pages.id))
+        .limit(LIMIT),
+      db
+        .select({ id: agents.id, name: agents.name, builtIn: agents.builtIn })
+        .from(agents)
+        .where(and(readableAgent, matches(agents.name, agents.description)))
+        .orderBy(asc(agents.name), asc(agents.id))
+        .limit(LIMIT),
+      db
+        .select({ id: memories.id, name: memories.name, scope: memories.scope, tableId: memories.tableId, agentId: memories.agentId })
+        .from(memories)
+        .where(
+          and(
+            eq(memories.workspaceId, workspaceId),
+            isNull(memories.removedAt),
+            or(
+              isNull(memories.agentId),
+              exists(
+                db
+                  .select({ id: agents.id })
+                  .from(agents)
+                  .where(and(eq(agents.id, memories.agentId), readableAgent)),
+              ),
+            ),
+            matches(memories.name, memories.path, memories.description, memories.body),
+          ),
+        )
+        .orderBy(asc(memories.name), asc(memories.id))
+        .limit(LIMIT),
+      catalog(plugins, plugins.description),
+      catalog(harnesses, harnesses.kind),
+      db
+        .select({ id: runners.id, name: runners.name })
+        .from(runners)
+        .where(and(eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt), matches(runners.name)))
+        .orderBy(asc(runners.name), asc(runners.id))
+        .limit(LIMIT),
+      catalog(tools),
+      catalog(skillPackages, skillPackages.description),
+      access.role === "owner" || access.role === "manager" ? workspacePeopleRows(db, access, matches(user.name, user.email)).limit(LIMIT) : [],
+      db
+        .select({ id: tables.id, name: tables.name })
+        .from(tables)
+        .where(
+          and(
+            eq(tables.workspaceId, workspaceId),
+            or(
+              matches(tables.name),
+              exists(
+                db
+                  .select({ id: fields.id })
+                  .from(fields)
+                  .where(and(eq(fields.tableId, tables.id), matches(fields.name))),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(tables.name), asc(tables.id))
+        .limit(LIMIT),
+    ]);
+    return {
+      pages: pageHits,
+      agents: agentHits,
+      memories: memoryHits,
+      plugins: pluginHits,
+      harnesses: harnessHits,
+      runners: runnerHits,
+      tools: toolHits,
+      skills: skillHits,
+      people: peopleHits.map(({ userId: id, name }) => ({ id, name })),
+      tables: tableHits,
+    };
+  });

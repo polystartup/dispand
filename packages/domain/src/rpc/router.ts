@@ -26,6 +26,7 @@ import { system } from "../workspace/system.ts";
 import { pages, widgets } from "../pages/procedures.ts";
 import { push } from "../push/procedures.ts";
 import { questions } from "../questions/procedures.ts";
+import { searchResources } from "../search/resources.ts";
 import { runners } from "../runners/procedures.ts";
 import { marketplaces } from "../plugins/marketplace-procedures.ts";
 import { plugins } from "../plugins/procedures.ts";
@@ -135,6 +136,7 @@ const me = signedInProcedure.handler(async ({ context }) => ({ ownerId: context.
 
 export const router = {
   assistantCommands,
+  search: { resources: searchResources },
   auth: { setup, status, me },
   runners,
   harnesses,

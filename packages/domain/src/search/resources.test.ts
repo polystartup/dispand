@@ -1,0 +1,30 @@
+import { call } from "@orpc/server";
+import { expect, test } from "vitest";
+import { router } from "../rpc/router.ts";
+import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+
+test("search only returns accessible records, including field-name and memory-body matches", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "member");
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const { agentId } = await call(router.agents.ensureAssistant, { harnessId }, { context: owner });
+  const page = await call(router.pages.create, { title: "Budget %" }, { context: owner });
+  const table = await call(router.tables.create, { name: "Expenses" }, { context: owner });
+  await call(router.fields.create, { tableId: table.id, name: "Budget limit", type: "text" }, { context: owner });
+  const entry = { path: "budget.md", type: "fact" as const, name: "Policy", description: "Purchasing", body: "budget data" };
+  const shared = await call(router.memories.write, { where: { scope: "workspace" }, entry }, { context: owner });
+  const personal = await call(router.memories.write, { where: { scope: "agent", agentId }, entry }, { context: owner });
+  const find = (context: typeof owner | typeof pat, query: string) => call(router.search.resources, { query }, { context });
+  const mine = await find(owner, "BUDGET");
+  expect(mine.pages).toEqual([{ id: page.id, name: "Budget %" }]);
+  expect(mine.memories.map((r) => r.id).sort()).toEqual([shared.id, personal.id].sort());
+  const theirs = await find(pat, "budget");
+  expect(theirs.pages).toEqual([]);
+  expect(theirs.memories).toEqual([{ id: shared.id, name: "Policy", scope: "workspace", tableId: null, agentId: null }]);
+  expect(theirs.tables).toEqual([{ id: table.id, name: "Expenses" }]);
+  expect((await find(pat, "pat@example.com")).people).toEqual([]);
+  expect((await find(owner, "pat@example.com")).people).toEqual([{ id: "pat", name: "pat" }]);
+  expect((await find(pat, "%")).tables).toEqual([]);
+  const { b } = await secondWorkspace(owner);
+  expect(Object.values(await find(b, "budget")).flat()).toEqual([]);
+});

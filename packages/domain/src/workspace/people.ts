@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNotNull, or, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, type SQL, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -81,25 +81,32 @@ export const contacts = signedInProcedure.use(notJob).handler(async ({ context }
   );
 });
 
+/** Members available in the workspace people directory. Callers must authorize its manager before reading it. */
+export function workspacePeopleRows(db: Db, scope: z.infer<typeof Scope>, filter?: SQL) {
+  return db
+    .select({
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      organizationRole: organizationMembers.role,
+      workspaceRole: workspaceMembers.role,
+    })
+    .from(organizationMembers)
+    .innerJoin(user, eq(organizationMembers.userId, user.id))
+    .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, scope.workspaceId), eq(workspaceMembers.userId, user.id)))
+    .where(
+      and(eq(organizationMembers.organizationId, scope.organizationId), or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)), filter),
+    )
+    .orderBy(asc(user.name), asc(user.id));
+}
+
 export const people = signedInProcedure
   .use(notJob)
   .input(Scope)
   .handler(({ context, input }) =>
     asManager(context.db, context.ownerId, input, async () => {
       const db = context.db;
-      const rows = await db
-        .select({
-          userId: user.id,
-          name: user.name,
-          email: user.email,
-          organizationRole: organizationMembers.role,
-          workspaceRole: workspaceMembers.role,
-        })
-        .from(organizationMembers)
-        .innerJoin(user, eq(organizationMembers.userId, user.id))
-        .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, input.workspaceId), eq(workspaceMembers.userId, user.id)))
-        .where(and(eq(organizationMembers.organizationId, input.organizationId), or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId))))
-        .orderBy(asc(user.name), asc(user.id));
+      const rows = await workspacePeopleRows(db, input);
       if (!rows.length) throw missing(); // An authorized caller is always in the directory.
       return rows.map(({ organizationRole, workspaceRole, ...person }) => ({
         ...person,
