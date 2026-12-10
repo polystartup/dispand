@@ -44,7 +44,7 @@ export function JobList({ agentId }: { agentId: string }) {
           <Link
             to="/settings/workflows/runs/$runId"
             params={{ runId: r.id }}
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-4 transition hover:bg-hover"
           >
             <span className="flex min-w-0 items-center gap-3">
               <RunPaused paused={r.finishedAt ? null : r.paused}>
