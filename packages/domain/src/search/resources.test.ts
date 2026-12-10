@@ -10,7 +10,7 @@ test("search only returns accessible records, including field-name and memory-bo
   const { agentId } = await call(router.agents.ensureAssistant, { harnessId }, { context: owner });
   const page = await call(router.pages.create, { title: "Budget %" }, { context: owner });
   const table = await call(router.tables.create, { name: "Expenses" }, { context: owner });
-  await call(router.fields.create, { tableId: table.id, name: "Budget limit", type: "text" }, { context: owner });
+  const field = await call(router.fields.create, { tableId: table.id, name: "Budget limit", type: "text" }, { context: owner });
   const entry = { path: "budget.md", type: "fact" as const, name: "Policy", description: "Purchasing", body: "budget data" };
   const shared = await call(router.memories.write, { where: { scope: "workspace" }, entry }, { context: owner });
   const personal = await call(router.memories.write, { where: { scope: "agent", agentId }, entry }, { context: owner });
@@ -21,10 +21,13 @@ test("search only returns accessible records, including field-name and memory-bo
   const theirs = await find(pat, "budget");
   expect(theirs.pages).toEqual([]);
   expect(theirs.memories).toEqual([{ id: shared.id, name: "Policy", scope: "workspace", tableId: null, agentId: null }]);
-  expect(theirs.tables).toEqual([{ id: table.id, name: "Expenses" }]);
+  expect(theirs.tables).toEqual([]);
+  expect(theirs.fields).toEqual([{ id: field.id, name: "Budget limit", tableId: table.id, tableName: "Expenses" }]);
   expect((await find(pat, "pat@example.com")).people).toEqual([]);
   expect((await find(owner, "pat@example.com")).people).toEqual([{ id: "pat", name: "pat" }]);
-  expect((await find(pat, "%")).tables).toEqual([]);
+  expect(await find(pat, "%")).toMatchObject({ tables: [], fields: [] });
   const { b } = await secondWorkspace(owner);
   expect(Object.values(await find(b, "budget")).flat()).toEqual([]);
+  await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner });
+  await expect(find(pat, "budget")).rejects.toMatchObject({ code: expect.stringMatching(/NOT_FOUND|FORBIDDEN/) });
 });
