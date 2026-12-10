@@ -490,7 +490,19 @@ test("the chat picker selects its conversation's harness and model; chat fills d
   const created = await rpc<{ pairingCode: string; runnerId: string }>(page, "runners/create", { name: "Assistant settings runner" });
   const settingsRunner = await FakeRunner.pair(page, created.pairingCode);
   try {
-    await rpc(page, "harnesses/create", { name: "Assistant settings CLI", runnerId: created.runnerId, kind: "claude-code", permissionMode: "default" });
+    const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+      name: "Assistant settings CLI",
+      runnerId: created.runnerId,
+      kind: "claude-code",
+      permissionMode: "default",
+    });
+    // The destination can mount Stem's skills when a configured agent on that runner already uses them.
+    await rpc(page, "agents/create", {
+      name: "CLI workspace helper",
+      harnessId: harness.id,
+      systemPrompt: "",
+      skillPackageIds: [ids.platformSkill],
+    });
     await page.getByRole("button", { name: "Stem settings" }).click();
     const sheet = page.getByRole("dialog");
     await sheet.getByRole("button", { name: /Assistant settings CLI/ }).click();
@@ -501,7 +513,10 @@ test("the chat picker selects its conversation's harness and model; chat fills d
     await chat.getByRole("button", { name: "Set up an agent", exact: true }).click();
     await expect(chat.getByLabel("Message", { exact: true })).toHaveValue("Help me set up an agent for a recurring task.");
     await chat.getByLabel("Message", { exact: true }).fill("Use the selected harness and model.");
+    const starting = page.waitForResponse("**/api/rpc/jobs/start");
     await chat.getByRole("button", { name: "Send", exact: true }).click();
+    const response = await starting;
+    expect(response.ok(), await response.text()).toBe(true);
     const { start } = await settingsRunner.waitFor("session.start", WAIT_MS);
     expect(start.harness).toBe("claude-code");
     expect(start.model).toBe("sonnet");
