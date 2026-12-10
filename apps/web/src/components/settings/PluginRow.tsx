@@ -18,6 +18,22 @@ import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
 
 type Plugin = Awaited<ReturnType<typeof api.plugins.list>>[number];
 
+function PluginHeading({ plugin: p }: { plugin: Plugin }) {
+  const { t } = useTranslation("plugins");
+  return (
+    <div className="min-w-0 flex-1 basis-60">
+      <p className="truncate text-[15px] font-medium">{p.name}</p>
+      <p className="text-[13px] text-muted">
+        {p.sha === null ? (
+          t("row.generated")
+        ) : (
+          <Trans t={t} i18nKey="row.from" values={{ marketplace: p.marketplace, sha: p.sha.slice(0, 7) }} components={[<span className="font-mono" />]} />
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** Installed components are removed only through the explicit checklist; generated items stay. */
 export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: boolean }) {
   const { t } = useTranslation("plugins");
@@ -79,16 +95,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
       aria-label={p.name}
     >
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-60">
-          <p className="truncate text-[15px] font-medium">{p.name}</p>
-          <p className="text-[13px] text-muted">
-            {p.sha === null ? (
-              t("row.generated")
-            ) : (
-              <Trans t={t} i18nKey="row.from" values={{ marketplace: p.marketplace, sha: p.sha.slice(0, 7) }} components={[<span className="font-mono" />]} />
-            )}
-          </p>
-        </div>
+        <PluginHeading plugin={p} />
         <div className="flex shrink-0 items-center gap-1">
           {(p.definitions.primitives.length > 0 ||
             p.definitions.agents.length > 0 ||
