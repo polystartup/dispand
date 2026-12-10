@@ -10,7 +10,9 @@ export function PreferenceMenu({ label, current, Icon, children }: { label: stri
         <Icon aria-hidden />
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
-        <DropdownMenuSubContent aria-label={label}>{children}</DropdownMenuSubContent>
+        <DropdownMenuSubContent aria-label={label} collisionPadding={8} className="min-w-0 max-w-(--radix-dropdown-menu-content-available-width)">
+          {children}
+        </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
   );
