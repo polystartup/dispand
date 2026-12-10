@@ -1,6 +1,6 @@
 import type { WorkflowDef } from "@dispand/domain/workflows/model";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useChatSelection } from "../../lib/chat-sessions.tsx";
@@ -20,6 +20,7 @@ type Props = { widget: FormWidget; editing: boolean };
 /** A manual workflow's form: its Button starts a run, its Chat holds the conversation. */
 export function WorkflowFormWidget({ widget, editing }: Props) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
+  const navigate = useNavigate();
   const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id: widget.workflowId } }));
   const runs = useQuery(orpc.runs.list.queryOptions({ input: { workflowId: widget.workflowId } }));
   // undefined: follow the latest run; null: a new conversation that hasn't started yet.
@@ -61,7 +62,15 @@ export function WorkflowFormWidget({ widget, editing }: Props) {
       ) : !def || !runs.data ? (
         <p className="px-5 pb-5 text-[14px] text-faint">{t("common:loading")}</p>
       ) : def.trigger.field.type === "chat" ? (
-        <ChatPanel surfaceKey={surfaceKey} workflowId={widget.workflowId} runId={runId} onRunStarted={setChosen} onNewConversation={() => setChosen(null)} />
+        <ChatPanel
+          pickerAgentId={def.trigger.field.agentId}
+          onPickAgent={(agent) => void navigate({ to: "/assistant", search: { agent } })}
+          surfaceKey={surfaceKey}
+          workflowId={widget.workflowId}
+          runId={runId}
+          onRunStarted={setChosen}
+          onNewConversation={() => setChosen(null)}
+        />
       ) : (
         <ButtonField workflowId={widget.workflowId} def={def} runId={runId} onRunStarted={setButtonRun} />
       )}

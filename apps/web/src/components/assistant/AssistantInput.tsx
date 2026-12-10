@@ -9,6 +9,7 @@ type Entry = { name: string; description: string; source: "harness" | "dispand";
 
 type Props = {
   agentId: string;
+  draftHarnessId?: string;
   runId: string | null;
   inputProps: ComponentProps<typeof ChatInput>;
   onTextChange: (text: string) => void;
@@ -39,11 +40,11 @@ function CommandInput({ empty, ...props }: ComponentProps<typeof ChatInput> & { 
 }
 
 /** The stock slash picker edits the draft and records skill identity, never submits it. */
-export function AssistantInput({ agentId, runId, inputProps, onTextChange, onSkillChange }: Props) {
+export function AssistantInput({ agentId, draftHarnessId, runId, inputProps, onTextChange, onSkillChange }: Props) {
   const { t } = useTranslation("assistant");
   const query = /^\/([^\s]*)$/.exec(String(inputProps.value ?? ""))?.[1];
   const catalog = useQuery({
-    ...orpc.assistantCommands.queryOptions({ input: { agentId, ...(runId ? { runId } : {}) } }),
+    ...orpc.assistantCommands.queryOptions({ input: { agentId, ...(runId ? { runId } : draftHarnessId ? { harnessId: draftHarnessId } : {}) } }),
     enabled: query !== undefined && !inputProps.disabled,
     retry: false,
   });

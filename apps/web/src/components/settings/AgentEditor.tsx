@@ -72,6 +72,7 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     description: agent?.description ?? "",
     harnessId: agent?.harnessId ?? defaultHarnessId ?? "",
     model: agent?.model ?? "",
+    effort: agent?.effort ?? null,
     systemPrompt: agent?.systemPrompt ?? "",
     skillPackageIds: agent?.skills.map((s) => s.packageId) ?? [],
     // Explicit tools only: the ones the skills require come with them.
@@ -161,10 +162,11 @@ export function AgentEditor({
     );
   }
 
-  async function save({ rights, escalations, model, ...value }: typeof defaultValues) {
+  async function save({ rights, escalations, model, effort, ...value }: typeof defaultValues) {
     try {
       const fields = {
         ...value,
+        ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
         escalations: escalations.map(({ userId }) => ({ userId })),
         ...rights,
         ...(model ? { model } : {}),
@@ -241,9 +243,12 @@ export function AgentEditor({
         <HarnessModelPicker
           harnessId={values.harnessId}
           model={values.model}
-          onChange={(id, next) => {
+          effort={values.effort}
+          onEffortChange={(level) => form.setFieldValue("effort", level)}
+          onChange={(id, next, level) => {
             form.setFieldValue("harnessId", id);
             form.setFieldValue("model", next);
+            form.setFieldValue("effort", level);
           }}
         />
         <section aria-labelledby="agent-skills" className="space-y-2">

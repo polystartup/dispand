@@ -1,6 +1,6 @@
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { cloudErrors, cloudInput, NO_EFFORT } from "./cloud-harness-input.ts";
 import { BudgetAsk, HarnessPrice, useSpendingAsks } from "./HarnessPrice.tsx";
 import type { Harness } from "./HarnessSheet.tsx";
+import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { FormField } from "./parts.tsx";
 
 type CloudHarness = Extract<Harness, { type: "cloud" }>;
@@ -24,7 +25,6 @@ type Probe = { kind: Kind; baseUrl: string; apiKey: string };
 const KINDS: Kind[] = ["anthropic", "openai", "openai-compatible"];
 
 const defaultModels: Record<Kind, string> = { anthropic: "claude-opus-5-5", openai: "", "openai-compatible": "" };
-const OTHER = "__other";
 
 type Props = {
   harness?: CloudHarness;
@@ -189,7 +189,19 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
       )}
 
       <form.Field name="model">
-        {(field) => <ModelField harness={harness} probe={probe} value={field.state.value} onChange={field.handleChange} error={field.state.meta.errors[0]} />}
+        {(field) => (
+          <ModelField
+            harness={harness}
+            probe={probe}
+            showEffort={kind !== "openai-compatible"}
+            effort={effort === NO_EFFORT ? null : effort}
+            onEffortChange={(next) => form.setFieldValue("effort", next ?? NO_EFFORT)}
+            disabled={busy}
+            value={field.state.value}
+            onChange={field.handleChange}
+            error={field.state.meta.errors[0]}
+          />
+        )}
       </form.Field>
 
       {kind === "openai-compatible" && model.trim() && <HarnessPrice model={model.trim()} asks={asks} attempted={attempted} />}
@@ -210,7 +222,7 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
         )}
       </form.Field>
 
-      {kind === "openai-compatible" ? (
+      {kind === "openai-compatible" && (
         <form.Field name="temperature">
           {(field) => (
             <FormField label={t("cloud.temperature")} htmlFor="harness-temperature" error={field.state.meta.errors[0]}>
@@ -218,20 +230,6 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
             </FormField>
           )}
         </form.Field>
-      ) : (
-        <FormField label={t("cloud.effort")} htmlFor="harness-effort">
-          <Select value={effort} onValueChange={(v) => form.setFieldValue("effort", v as Effort | typeof NO_EFFORT)}>
-            <SelectTrigger id="harness-effort" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_EFFORT}>{t("cloud.effortDefault")}</SelectItem>
-              <SelectItem value="low">{t("cloud.low")}</SelectItem>
-              <SelectItem value="medium">{t("cloud.medium")}</SelectItem>
-              <SelectItem value="high">{t("cloud.high")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </FormField>
       )}
 
       <BudgetAsk asks={asks} attempted={attempted} />
@@ -266,18 +264,26 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
 function ModelField({
   harness,
   probe,
+  showEffort,
+  effort,
+  onEffortChange,
+  disabled,
   value,
   onChange,
   error,
 }: {
   harness: CloudHarness | undefined;
   probe: Probe | null;
+  showEffort: boolean;
+  effort: Effort | null;
+  onEffortChange: (value: Effort | null) => void;
+  disabled: boolean;
   value: string;
   onChange: (model: string) => void;
   error?: string;
 }) {
   const { t } = useTranslation("harnesses");
-  const [otherModel, setOtherModel] = useState(false);
+  const id = useId();
   const savedTarget = harness && !probe?.apiKey && (probe ? probe.kind === harness.kind && probe.baseUrl === (harness.baseUrl ?? "") : true);
   const modelsInput =
     savedTarget && harness.apiKeySet
@@ -291,32 +297,38 @@ function ModelField({
     retry: false,
     staleTime: 60_000,
   });
-  const listed = models.data ?? [];
-  const picking = listed.length > 0 && !otherModel;
+  const hint = models.isError ? t("cloud.modelsFailed") : modelsInput ? undefined : t("cloud.enterKey");
   return (
-    <FormField
-      label={t("cloud.model")}
-      htmlFor="harness-model"
-      hint={models.isError ? t("cloud.modelsFailed") : modelsInput ? undefined : t("cloud.enterKey")}
-      error={error}
-    >
-      {picking ? (
-        <Select value={listed.some((m) => m.id === value) ? value : ""} onValueChange={(v) => (v === OTHER ? setOtherModel(true) : onChange(v))}>
-          <SelectTrigger id="harness-model" className="w-full">
-            <SelectValue placeholder={t("sheet.pickModel")} />
-          </SelectTrigger>
-          <SelectContent>
-            {listed.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.label}
-              </SelectItem>
-            ))}
-            <SelectItem value={OTHER}>{t("cloud.other")}</SelectItem>
-          </SelectContent>
-        </Select>
-      ) : (
-        <Input id="harness-model" value={value} onChange={(e) => onChange(e.target.value)} aria-required />
+    <div className="space-y-1">
+      <ModelEffortPicker
+        models={models.data ?? []}
+        model={value}
+        effort={effort}
+        showEffort={showEffort}
+        modelInputLabel={t("cloud.model")}
+        disabled={disabled}
+        modelInputProps={{
+          maxLength: 200,
+          "aria-required": true,
+          "aria-invalid": !!error,
+          "aria-describedby": [error && id + "-error", hint && id + "-hint"].filter(Boolean).join(" ") || undefined,
+        }}
+        onModelChange={(model, nextEffort) => {
+          onChange(model);
+          onEffortChange(nextEffort);
+        }}
+        onEffortChange={onEffortChange}
+      />
+      {error && (
+        <p id={id + "-error"} role="alert" className="text-[13px] text-danger">
+          {error}
+        </p>
       )}
-    </FormField>
+      {hint && (
+        <p id={id + "-hint"} className="text-xs text-muted">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }

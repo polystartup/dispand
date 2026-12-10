@@ -1,107 +1,104 @@
-import { HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import type { ChatSelection } from "@dispand/domain/harnesses/model";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, Cloud, Terminal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
-import { api, orpc } from "../../lib/api.ts";
-import type { Agent } from "../settings/AgentEditor.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { orpc } from "../../lib/api.ts";
+import { useAgentName } from "../../lib/agent-name.ts";
+import { HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
 
-export function AssistantSettings({ agentId }: { agentId: string }) {
-  const { t } = useTranslation(["assistant", "messages", "common"]);
-  const assistantName = t("messages:agent.assistant.name");
+export function AssistantSettings({
+  agentId,
+  selection,
+  onChange,
+  onPickAgent,
+  disabled,
+  saving,
+  error,
+}: {
+  agentId: string;
+  selection?: ChatSelection;
+  onChange: (selection: ChatSelection) => void;
+  onPickAgent: (id: string | undefined) => void;
+  disabled: boolean;
+  saving: boolean;
+  error?: string;
+}) {
+  const { t } = useTranslation(["assistant", "agents", "harnesses", "messages", "common"]);
+  const nameOf = useAgentName();
   const [open, setOpen] = useState(false);
-  const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
+  const agents = useQuery(orpc.agents.list.queryOptions());
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
-  const harness = harnesses.data?.find((h) => h.id === agent.data?.harnessId);
-  return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button type="button" variant="ghost" className="max-w-full gap-2 text-muted" onClick={() => setOpen(true)}>
-          <span className="truncate">{agent.data?.model ?? harness?.model ?? harness?.name ?? t("chooseModel")}</span>
-          <span className="sr-only">{t("settings", { assistant: assistantName })}</span>
-          <ChevronDown aria-hidden className="size-4" />
-        </Button>
-      </SheetTrigger>
-      {open && <SettingsSheet agentId={agentId} onClose={() => setOpen(false)} />}
-    </Sheet>
-  );
-}
-
-function SettingsSheet({ agentId, onClose }: { agentId: string; onClose: () => void }) {
-  const { t } = useTranslation(["assistant", "messages", "common"]);
-  const assistantName = t("messages:agent.assistant.name");
-  const agent = useQuery({ ...orpc.agents.get.queryOptions({ input: { id: agentId } }), refetchOnMount: "always" });
-  return (
-    <SheetContent side="bottom" className="mx-auto max-h-[90dvh] max-w-lg rounded-t-3xl bg-surface">
-      <SheetHeader className="px-6 pr-12">
-        <SheetTitle>{t("harnessAndModel")}</SheetTitle>
-        <SheetDescription>{t("harnessAndModelText")}</SheetDescription>
-      </SheetHeader>
-      {!agent.isFetchedAfterMount ? (
-        <p>{t("common:loading")}</p>
-      ) : agent.error ? (
-        <p role="alert">{t("settingsFailed", { assistant: assistantName })}</p>
-      ) : (
-        agent.data && <SettingsForm agent={agent.data} onSaved={onClose} />
-      )}
-    </SheetContent>
-  );
-}
-
-function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void }) {
-  const { t } = useTranslation(["assistant", "messages", "common"]);
-  const assistantName = t("messages:agent.assistant.name");
-  const [harnessId, setHarnessId] = useState(agent.harnessId);
-  const [model, setModel] = useState(agent.model ?? "");
-  const harnesses = useQuery(orpc.harnesses.list.queryOptions());
+  const agent = agents.data?.find((row) => row.id === agentId);
+  const harnessId = selection?.harnessId ?? agent?.harnessId ?? "";
   const harness = harnesses.data?.find((h) => h.id === harnessId);
-  const update = useMutation(orpc.agents.update.mutationOptions());
-  const save = useMutation({
-    mutationFn: async () => {
-      // The update procedure also takes these fields: read them fresh so a settings save keeps other edits.
-      const current = await api.agents.get({ id: agent.id });
-      return update.mutateAsync({
-        id: current.id,
-        name: current.name,
-        systemPrompt: current.systemPrompt,
-        skillPackageIds: current.skills.map((s) => s.packageId),
-        toolIds: current.tools.filter((t) => t.explicit).map((t) => t.toolId),
-        harnessId,
-        ...(model.trim() ? { model: model.trim() } : {}),
-      });
-    },
-    onSuccess: onSaved,
-  });
+  const name = agent ? nameOf(agent) : t("chooseAgent");
+  const model = selection ? selection.model : agent?.model;
+  const effort = selection ? selection.effort : agent?.effort;
+  const resolvedEffort = effort ?? harness?.effort ?? null;
+  const isDefault =
+    !selection ||
+    (harnessId === agent?.harnessId &&
+      (model ?? harness?.model) === (agent.model ?? harness?.model) &&
+      resolvedEffort === (agent.effort ?? harness?.effort ?? null));
+  const HarnessType = harness?.type === "cloud" ? Cloud : Terminal;
   return (
-    <form
-      className="min-h-0 space-y-4 overflow-y-auto px-6 pb-6"
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        save.mutate();
-      }}
-    >
-      <HarnessModelPicker
-        harnessId={harnessId}
-        model={model}
-        disabled={save.isPending}
-        onChange={(id, next) => {
-          setHarnessId(id);
-          setModel(next);
-        }}
-      />
-      {save.error && (
-        <p role="alert" className="text-[13px] text-danger">
-          {save.error instanceof Error && "code" in save.error && save.error.code === "BAD_REQUEST"
-            ? save.error.message
-            : t("saveFailed", { assistant: assistantName })}
-        </p>
-      )}
-      <Button type="submit" disabled={save.isPending || !harness}>
-        {t("saveSettings")}
-      </Button>
-    </form>
+    <Popover open={open} onOpenChange={setOpen}>
+      <div className="flex flex-wrap items-center gap-x-1">
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" className="max-w-full gap-1.5 px-2 text-muted">
+            {harness && <HarnessType aria-label={t(`harnesses:sheet.type.${harness.type}.label`)} className="size-4 shrink-0" />}
+            <span className="truncate">
+              {[
+                name,
+                model ?? harness?.model ?? (harness ? t("agents:model.cliDefault") : null),
+                harness && harness.kind !== "openai-compatible" ? (resolvedEffort ? t(`harnesses:cloud.${resolvedEffort}`) : t("agents:model.default")) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <span className="sr-only">{t("settings", { assistant: name })}</span>
+            <ChevronDown aria-hidden className="size-3 shrink-0" />
+          </Button>
+        </PopoverTrigger>
+        {agent && <span className="text-xs text-muted">{t(isDefault ? "agentDefault" : "thisConversation")}</span>}
+      </div>
+      <PopoverContent
+        side="top"
+        collisionPadding={8}
+        aria-label={t("conversationPicker")}
+        className="max-h-[var(--radix-popover-content-available-height)] w-[48rem] overflow-auto rounded-xl border border-line p-0"
+      >
+        {agents.isError && (
+          <p role="alert" className="p-3 text-sm text-danger">
+            {t("agentsFailed")}
+          </p>
+        )}
+        <HarnessModelPicker
+          agentPicker={{
+            agents: (agents.data ?? []).map((row) => (row.builtIn ? { ...row, name: nameOf(row) } : row)),
+            selectedId: agentId,
+            onSelect: (id) => {
+              if (id === agentId) return;
+              const next = agents.data?.find((item) => item.id === id);
+              if (next) onPickAgent(next.builtIn === "assistant" ? undefined : next.id);
+            },
+          }}
+          harnessId={harnessId}
+          model={model ?? ""}
+          effort={effort ?? null}
+          disabledModelSelection={!agent || disabled || saving}
+          onChange={(id, next, nextEffort) => onChange({ harnessId: id, model: next.trim() || null, effort: nextEffort })}
+          onEffortChange={(level) => onChange({ harnessId, model: model ?? null, effort: level })}
+        />
+        {error && (
+          <p role="alert" className="px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
