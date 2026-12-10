@@ -4,6 +4,8 @@ import { firstChatTrigger } from "../agents/chat-trigger.ts";
 import { agents } from "../db/schema.ts";
 import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { CLOUD_SOURCE } from "../engine/harness.ts";
+import { ASSISTANT_NAME } from "../engine/job-def.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { awaitingPersonalConsent } from "../questions/consent.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
@@ -52,7 +54,8 @@ export const conversations = memberProcedure
         select runs.id,
           case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
           coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
-          coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
+          case when coalesce(agents.built_in, field_agent.built_in) = 'assistant' then ${ASSISTANT_NAME}
+            else coalesce(${jobAgentNameSql}, field_agent.name) end as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
             and agents.id = (${field})->>'agentId'
@@ -94,7 +97,8 @@ export const conversations = memberProcedure
         ) decisions
         cross join lateral (
           select bool_or(status = 'running' and queued_at is null and pending_action->>'paused' is null and
-            (working or (session_id is null and started_at is not null and exists (
+            (working or (session_id is not null and runner_id <> ${CLOUD_SOURCE} and turn_status = 'running')
+              or (session_id is null and started_at is not null and exists (
               select 1 from jsonb_array_elements(coalesce(runs.def, workflow_versions.def)->'steps') node
               where node->>'id' = step_runs.node_id and node->>'type' in ('data','tool')
             )))) as working,

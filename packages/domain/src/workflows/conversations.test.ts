@@ -86,6 +86,7 @@ test("classifies by readership, opens only current chat targets, and reads the s
     ["peer-stem", true],
     ["shared", false],
   ]);
+  expect((await list(a, "Stem")).map((s) => s.id).sort()).toEqual(["extra-stem", "my-stem"]);
   expect(await list(b, "mail")).toEqual([]);
   await db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, "my-stem"));
   expect(await list(a, "mail")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "my-stem", canContinue: false })]));
@@ -103,6 +104,7 @@ test("one decision outranks another, meaningful activity outranks creation, and 
     .insert(runs)
     .values([
       ...["approve", "ask", "busy", "paused", "idle", "queued"].map((id) => ({ ...shared, id, status: "running" as const, createdAt: past })),
+      ...Array.from({ length: 60 }, (_, i) => ({ ...shared, id: `recent-${i}`, status: "succeeded" as const, createdAt: recent })),
       { ...shared, id: "done", status: "succeeded", createdAt: recent },
       { ...shared, id: "failed", status: "failed", createdAt: past },
       { ...shared, id: "stopped", status: "failed", error: STOPPED, createdAt: past },
@@ -145,6 +147,7 @@ test("one decision outranks another, meaningful activity outranks creation, and 
     ["ask", "question"],
     ["failed", "failed"],
   ]);
+  expect(await feed("Clerk")).toHaveLength(10);
   expect(await feed("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
   expect(await feed("queued")).toMatchObject([{ id: "queued", state: "queued" }]);
   expect(await feed("stopped")).toMatchObject([{ id: "stopped", state: "stopped" }]);
@@ -204,6 +207,7 @@ test("only executing work counts as Working, including a sessionless local tool 
   const peer = await personContext(owner, "pat", "member");
   await db.insert(runs).values([
     { ...shared, id: "cloud", status: "waiting" },
+    { ...shared, id: "native", status: "running" },
     { ...shared, id: "budget", status: "running" },
     {
       ...shared,
@@ -225,21 +229,33 @@ test("only executing work counts as Working, including a sessionless local tool 
       pendingAction: { kind: "resume", paused: "budget" },
     },
     { id: "local-step", runId: "local", nodeId: "send", status: "running", startedAt: new Date() },
+    // A native turn-start can expire the approval that released its slot, then resume execution without retaking that slot.
+    {
+      id: "native-step",
+      runId: "native",
+      nodeId: shared.triggerId,
+      status: "running",
+      sessionId: "cli-session",
+      runnerId: "native-runner",
+      turnStatus: "running",
+      working: false,
+    },
   ]);
-  await db
-    .insert(questions)
-    .values({
-      id: "pending",
-      runId: "cloud",
-      stepRunId: "cloud-step",
-      ownerId: owner.ownerId,
-      addresseeId: peer.ownerId,
-      status: "pending",
-      kind: "question",
-      placement: "notifications",
-      payload: { kind: "choice", questions: [] },
-    });
-  expect((await feed()).map(({ id, state }) => [id, state])).toEqual([["local", "working"]]);
+  await db.insert(questions).values({
+    id: "pending",
+    runId: "cloud",
+    stepRunId: "cloud-step",
+    ownerId: owner.ownerId,
+    addresseeId: peer.ownerId,
+    status: "pending",
+    kind: "question",
+    placement: "notifications",
+    payload: { kind: "choice", questions: [] },
+  });
+  expect((await feed()).map(({ id, state }) => [id, state]).sort()).toEqual([
+    ["local", "working"],
+    ["native", "working"],
+  ]);
   expect(await feed("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
   expect(await feed("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
 });
