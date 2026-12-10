@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, plugins, stepRuns, tools, workspaces } from "../db/schema.ts";
+import { audit, plugins, runners, stepRuns, tools, workspaces } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { stepView } from "../engine/views.ts";
@@ -141,7 +141,11 @@ test("a conversation override can use another runner only when it can fetch the 
   const { context, agent } = await setup();
   const { runnerId } = await runnerWithClis(context, "Other");
   const destination = await call(router.harnesses.create, { name: "Other", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
-  const { packageId } = await call(router.skills.create, { name: "research", description: "Research", instructions: "Research.", requiredToolIds: [] }, { context });
+  const { packageId } = await call(
+    router.skills.create,
+    { name: "research", description: "Research", instructions: "Research.", requiredToolIds: [] },
+    { context },
+  );
   await call(router.agents.update, { ...agent, skillPackageIds: [packageId] }, { context });
   await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: ["plugin_kept", "plugin_old"] }, { context });
   const trigger = await call(
@@ -162,9 +166,15 @@ test("a conversation override can use another runner only when it can fetch the 
   const start = () => engine.startJob(trigger.id, context.ownerId, undefined, undefined, { harnessId: destination.id, model: null, effort: null });
   await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionSkillUnavailable", values: { skill: "research" } } });
   const other = await call(router.agents.create, { name: "Other", harnessId: destination.id, systemPrompt: "", skillPackageIds: [packageId] }, { context });
+  const bare = await start(); // A bare runner uses its local plugins.
+  await engine.stopRun(bare);
+  await context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.248", sandboxed: true } })
+    .where(eq(runners.id, runnerId));
   await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionNativeUnavailable" } });
-  expect(sent.some((m) => m.type === "session.start")).toBe(false);
   await call(router.agents.setNativePlugins, { agentId: other.id, pluginIds: ["plugin_kept"] }, { context });
+  sent.length = 0;
   await start();
   await vi.waitFor(() =>
     expect(sent.find((m) => m.type === "session.start")).toMatchObject({

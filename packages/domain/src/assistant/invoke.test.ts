@@ -9,7 +9,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, runnerWithClis, ownerContext, recordingHub } from "../runners/test-support.ts";
+import { launchedStep, runnerWithClis, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 import { readSkill } from "../skills/cloud.ts";
 import { invokedSnapshot } from "./invoke.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
@@ -52,6 +52,39 @@ test("an explicit choice loads the package and its references only in this conve
   expect(run?.snapshot?.invokedSkills).toEqual([s.pkg.packageId]);
   await call(router.skills.delete, { packageId: s.pkg.packageId }, { context: s.context });
   expect((await sessionTooling(s.context.db, start.sessionId)).skills.some((p) => p.packageId === s.pkg.packageId)).toBe(false);
+});
+
+test("a private skill invocation follows its conversation and cannot authorize another conversation's harness choice", async () => {
+  const { context, engine, assistant, runnerId, skill, pkg, sent } = await setup();
+  const member = await personContext(context, "user_other", "member");
+  const privateRun = await engine.startJob(assistant.triggerId, member.ownerId, undefined, skill.id);
+  const old = await vi.waitFor(() => {
+    const start = sent.find((m) => m.type === "session.start");
+    expect(start).toBeDefined();
+    return start!.start.sessionId;
+  });
+  await engine.onHarnessEvent(old, { type: "turn-end" }, { runnerId, seq: 1 });
+  const nextRunner = await runnerWithClis(context, "Next");
+  const next = await call(
+    router.harnesses.create,
+    { name: "Next", kind: "claude-code", runnerId: nextRunner.runnerId, permissionMode: "default" },
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Research", harnessId: next.id, systemPrompt: "", skillPackageIds: [pkg.packageId] }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Ask", config: { kind: "manual", placement: "chat" }, instructions: "" },
+    { context },
+  );
+  const saved = await call(router.agents.get, { id: assistant.agentId }, { context });
+  const choice = { harnessId: saved.harnessId, model: null, effort: null };
+  await expect(engine.startJob(trigger.id, context.ownerId, undefined, undefined, choice)).rejects.toMatchObject({
+    data: { key: "engine.selectionSkillUnavailable" },
+  });
+  // Remove the independent assignment on the destination: the moving chat's own invocation is sufficient.
+  await call(router.agents.update, { ...agent, skillPackageIds: [] }, { context });
+  await engine.setChatSelection(privateRun, { ...choice, harnessId: next.id }, member.ownerId);
+  expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId)).toBeNull();
 });
 
 test("an idle conversation reloads with the selected package and keeps its original harness", async () => {
