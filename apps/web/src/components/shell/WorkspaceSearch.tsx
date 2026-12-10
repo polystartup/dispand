@@ -282,10 +282,10 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
           {groupOrder.map(
             (group) =>
               groups[group].length > 0 && (
-                <div key={group} role="group" aria-labelledby={`${listId}-${group}`}>
-                  <h2 id={`${listId}-${group}`} className="px-3 pb-1 pt-3 text-xs font-medium text-muted">
+                <div key={group} role="group" aria-label={t(`groups.${group}`)}>
+                  <div aria-hidden className="px-3 pb-1 pt-3 text-xs font-medium text-muted">
                     {t(`groups.${group}`)}
-                  </h2>
+                  </div>
                   {groups[group].map((hit, localIndex) => {
                     const i = hits.indexOf(groups[group][0]!) + localIndex;
                     return (

@@ -54,7 +54,7 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await rpc(page, "agents/update", { id: agentId, name: agent.name, harnessId: harness.id, systemPrompt: agent.systemPrompt, skillPackageIds, toolIds: [] });
 
   // The page read Stem's absence before it was started: a new load reads it.
-  await page.goto("/");
+  await openApp(page);
   const sidebar = page.getByRole("navigation", { name: "Main" });
   await sidebar.getByRole("button", { name: "New conversation", exact: true }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);

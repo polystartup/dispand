@@ -108,7 +108,7 @@ test("keeps French aliases and matching resource and conversation groups in menu
   ]);
   await user.type(box, "Outils");
   await screen.findByRole("group", { name: "Agents" });
-  expect(screen.getAllByRole("group").map((group) => within(group).getByRole("heading").textContent)).toEqual([
+  expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual([
     "Pages",
     "Agents",
     "Paramètres",
