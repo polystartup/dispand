@@ -91,8 +91,10 @@ function Shell() {
   const clearAction = () => setAccount(null);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!isWorkspaceSearchShortcut(event)) return;
+      if (event.defaultPrevented || !isWorkspaceSearchShortcut(event)) return;
       event.preventDefault();
+      // Search can open from the navigation drawer. Other dialogs keep the keyboard until dismissed.
+      if (document.querySelector('[role="dialog"][data-state="open"]:not([data-navigation-drawer]), [role="alertdialog"][data-state="open"]')) return;
       setAccount(null);
       setSearch({});
     };
@@ -170,6 +172,7 @@ function Shell() {
           </aside>
 
           <SheetContent
+            data-navigation-drawer=""
             onCloseAutoFocus={(event) => {
               if (leaveDrawerForResult.current) event.preventDefault();
               leaveDrawerForResult.current = false;

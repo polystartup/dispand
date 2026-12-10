@@ -126,6 +126,9 @@ test("mobile search from the drawer dismisses both on navigation and can focus S
   const { user, router } = await open(false);
   await user.click(screen.getByRole("button", { name: "Open menu" }));
   const drawer = await screen.findByRole("dialog", { name: "Menu" });
+  await user.keyboard("{Meta>}k{/Meta}");
+  await screen.findByRole("combobox");
+  await user.keyboard("{Escape}");
   await user.click(within(drawer).getByRole("button", { name: "Search workspace" }));
   await user.type(await screen.findByRole("combobox"), "Help");
   await user.keyboard("{Enter}");
@@ -150,6 +153,26 @@ test("Profile selected from search returns focus to the account trigger when dis
   expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
+test.each([
+  ["Your profile", "Your profile", "{Control>}k{/Control}"],
+  ["Workspace Alpha, switch workspace", "Switch workspace", "{Meta>}k{/Meta}"],
+])("the search shortcut leaves the open %s dialog and its focus intact", async (item, title, shortcut) => {
+  const { user, router } = await open();
+  fake.profile.get.mockResolvedValue({ description: "" });
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: item }));
+  const dialog = await screen.findByRole("dialog", { name: title });
+  await user.keyboard(shortcut);
+  expect(screen.queryByRole("dialog", { name: "Search workspace" })).toBeNull();
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  await user.keyboard("{Escape}");
+  await user.keyboard(shortcut);
+  await user.type(await screen.findByRole("combobox"), "Help");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("a preference requested by tapping a search result opens from the mobile header", async () => {
