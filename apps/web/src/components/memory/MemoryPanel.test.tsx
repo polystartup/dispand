@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -72,7 +72,13 @@ test("opens the memory named in the URL and clears the selection when dismissed"
 test("a successful save cannot write the memory a second time while its link is being cleared", async () => {
   fake.memories.list.mockResolvedValue({ index: "", entries: [mine], removed: [] });
   fake.memories.write.mockResolvedValue({ id: mine.id });
-  const dismiss = vi.fn();
+  let settle!: () => void;
+  const dismiss = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+  );
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -87,6 +93,11 @@ test("a successful save cannot write the memory a second time while its link is 
   expect(save.matches(":disabled")).toBe(true);
   await user.click(save);
   expect(fake.memories.write).toHaveBeenCalledOnce();
+  // If navigation is cancelled and this same entry remains, its controls work again.
+  await act(async () => {
+    settle();
+  });
+  expect(save.matches(":disabled")).toBe(false);
 });
 
 test("adds an entry", async () => {

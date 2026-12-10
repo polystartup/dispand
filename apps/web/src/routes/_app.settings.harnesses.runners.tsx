@@ -26,7 +26,7 @@ function Runners() {
   const subscriptions = useSubscriptions();
   const navigate = Route.useNavigate();
   const { manual, open, close, closing } = useResourceEditor<{ runner?: Runner }>(selectedId, () => {
-    void navigate({ search: (prev) => ({ ...prev, runner: undefined }), replace: true });
+    return navigate({ search: (prev) => ({ ...prev, runner: undefined }), replace: true });
   });
   const linked = runners.data?.find((row) => row.id === selectedId);
   const sheet = manual !== undefined ? manual : linked ? { runner: linked } : null;

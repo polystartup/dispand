@@ -29,7 +29,7 @@ function Harnesses() {
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
   const navigate = Route.useNavigate();
   const { manual, open, close, closing } = useResourceEditor<{ harness?: Harness }>(selectedId, () => {
-    void navigate({ search: (prev) => ({ ...prev, harness: undefined }), replace: true });
+    return navigate({ search: (prev) => ({ ...prev, harness: undefined }), replace: true });
   });
   const linked = harnesses.data?.find((row) => row.id === selectedId);
   const sheet = manual !== undefined ? manual : linked && runners.data ? { harness: linked } : null;
