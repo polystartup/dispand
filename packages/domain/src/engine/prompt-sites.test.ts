@@ -41,7 +41,11 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
     1,
     "`resumePrompt` again, for a resume's start that never reached its runner: what it carried, each answer checked again",
   ],
-  "engine/session-starts.ts#SessionStarts.openSession": ["rendered", 2, "the step's prompt via `renderPrompt`, then the owner's and the agent's earlier words"],
+  "engine/session-starts.ts#SessionStarts.openSession": [
+    "rendered",
+    3,
+    "the rendered step instructions and conversation history, sent as a prompt or as initial cloud context",
+  ],
   "engine/delivery.ts#Delivery.writeAnswer": ["answers", 1, "an orphaned answer as words (`answerText`)"],
   "engine/delivery.ts#Delivery.writeMessage": ["own", 2, "the person's own message"],
   "engine/job-def.ts#jobDef": [
@@ -60,7 +64,7 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "engine/routing-adapter.ts#RoutingAdapter.steer": ["carried", 2, "forwards what the engine sends"],
   "engine/problems.ts#startProblem": ["none", 2, "names the start's fields in a problem's message"],
   "engine/views.ts#stepView": ["none", 1, "the step's prompt as its session got it, shown to the owner"],
-  "cloud/runner.ts#CloudRunner.start": ["carried", 2, "the start's prompt and system prompt"],
+  "cloud/runner.ts#CloudRunner.start": ["carried", 3, "the start's prompt, system prompt and initial conversation context"],
   "cloud/runner.ts#CloudRunner.modelCall": [
     "carried",
     3,
@@ -70,9 +74,9 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
 
 type Site = { file: string; at: ts.Node; what: string };
 
-const PROMPTS = ["prompt", "systemPrompt"];
+const PROMPTS = ["prompt", "systemPrompt", "initialContext"];
 
-/** Each `prompt:` or `systemPrompt:` given an object, each `adapter.send(` or `.steer(`, and each `role: "user"`. */
+/** Each prompt, system prompt or initial context given an object, each `adapter.send(` or `.steer(`, and each `role: "user"`. */
 function sites(): Site[] {
   return SOURCES.flatMap(({ file, source }) => {
     const found: Site[] = [];
