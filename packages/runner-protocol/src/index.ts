@@ -32,11 +32,13 @@ export {
 } from "./harness.ts";
 export {
   HarnessModels,
+  type HarnessModel,
   HarnessCommands,
   type HarnessCommand,
   ClaudePermissionMode,
   type ClaudeSessionStart,
   CodexPermissionMode,
+  EFFORTS,
   MAX_LIVE_SESSIONS,
   MAX_MEMORY_FILES,
   MEMORY_INDEX,

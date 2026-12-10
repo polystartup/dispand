@@ -23,7 +23,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { Harness, StartParams } from "../engine/harness.ts";
-import { CLOUD_KINDS } from "../harnesses/model.ts";
+import { CLOUD_KINDS, EFFORTS } from "../harnesses/model.ts";
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
@@ -322,7 +322,6 @@ export const subscriptionChallenges = pgTable("subscription_challenges", {
 const HARNESS_TYPES = ["cli", "cloud"] as const;
 const HARNESS_KINDS = ["claude-code", "codex", ...CLOUD_KINDS] as const;
 const PERMISSION_MODES = ["default", "acceptEdits", "plan", "bypassPermissions"] as const;
-const EFFORTS = ["low", "medium", "high"] as const;
 // Harnesses: a CLI on a runner (`cli`), or a provider's API with a key (`cloud`).
 export const harnesses = pgTable(
   "harnesses",
@@ -379,8 +378,9 @@ export const agents = pgTable(
     systemPrompt: text("system_prompt").notNull(),
     // What it is for and when to consult it: other agents read it in their `ask` tool.
     description: text("description").notNull().default(""),
-    // Overrides the harness's model when set.
+    // Override the harness defaults when set.
     model: text("model"),
+    effort: text("effort", { enum: EFFORTS }),
     // What its Jobs may do through Dispand's own tools, and on which tables (`platform/`).
     bundles: jsonb("bundles").$type<Bundle[]>().notNull().default([]),
     // Every table of the workspace, or only those `agent_tables` lists.
@@ -413,6 +413,7 @@ export const agents = pgTable(
     oneOf(t.consultMode, ROUTING_MODES),
     oneOf(t.escalateMode, ROUTING_MODES),
     oneOf(t.builtIn, BUILT_IN_AGENTS),
+    oneOf(t.effort, EFFORTS),
   ],
 );
 
@@ -1183,8 +1184,9 @@ export const cloudSessions = pgTable(
       .notNull()
       .references(() => stepRuns.id, { onDelete: "cascade" }),
     harnessId: text("harness_id").notNull(),
-    // The agent's model, when it overrides the harness's.
+    // The agent overrides captured at session start.
     model: text("model"),
+    effort: text("effort", { enum: EFFORTS }),
     start: jsonb("start").$type<StartParams>().notNull(),
     // The conversation as the model sees it, append-only (assistant items keep the provider's raw content).
     items: jsonb("items").$type<ChatItem[]>().notNull().default([]),
@@ -1211,6 +1213,7 @@ export const cloudSessions = pgTable(
     // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
     index("cloud_sessions_step_idx").on(t.stepRunId),
     oneOf(t.status, CLOUD_SESSION_STATUSES),
+    oneOf(t.effort, EFFORTS),
   ],
 );
 

@@ -155,6 +155,9 @@
   carried. What doesn't fit the prompt or the start's files follows it as messages, as before. A
   personal chat's worker runs one turn, so what follows its start may reach no turn of it: carried
   in its start, the message is part of that turn. 44 turns older runners away.
+- **Reasoning effort (protocol 45)** is optional on a session start. Claude Code receives the
+  agent's effort as an SDK option and Codex as a thread configuration override, including on
+  resume. When the agent inherits its default, the runner leaves the CLI's settings in effect.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

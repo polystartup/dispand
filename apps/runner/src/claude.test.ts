@@ -448,7 +448,7 @@ test("passes the session's options and streams text", async () => {
     // Like the real CLI in streaming mode: it exits once its input is closed.
     await next();
   });
-  const { events, session } = run({ ...start, resumeCliSessionId: "cli-0", model: "sonnet" }, fake.query);
+  const { events, session } = run({ ...start, resumeCliSessionId: "cli-0", model: "sonnet", effort: "high" }, fake.query);
   await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
   session.close();
   await session.done;
@@ -459,6 +459,7 @@ test("passes the session's options and streams text", async () => {
     systemPrompt: { type: "preset", preset: "claude_code", append: "You write summaries." },
     resume: "cli-0",
     model: "sonnet",
+    effort: "high",
     permissionMode: "default",
     includePartialMessages: true,
   });

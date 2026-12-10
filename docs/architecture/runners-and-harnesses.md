@@ -271,8 +271,8 @@
   may show twice). A shutdown cuts the turns under way the same way (`Engine.stop` closes the
   runner): no session's loop writes after the database closes. Out of scope for now: an event the engine fails to store is logged and not
   retried (only the last one is replayed on boot), and a provider answer holding U+0000, which
-  JSONB can't store, ends the session with an internal error. The harness and its key are loaded at each model call, the agent's model
-  overriding the harness's; a provider error ends the step with a short reason
+  JSONB can't store, ends the session with an internal error. Each model call loads the current harness and key, then applies the agent's model and effort overrides
+  captured at session start. A provider error ends the step with a short reason
   (`providerError`), never the provider's body. A transient one (408, 409, 429, a 5xx, a
   connection lost or timed out, Anthropic's overload streamed after its 200, unless the
   provider's `x-should-retry` says otherwise) first makes the call again (a message queued

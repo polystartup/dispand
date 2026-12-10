@@ -326,6 +326,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           stepRunId: step.id,
           harnessId: harness.id,
           model: harness.model ?? null,
+          effort: harness.effort ?? null,
           start,
           // An empty prompt (a chat whose trigger has no instructions) is no turn: the owner's first
           // message is. Until it comes, the chat waits between turns (`send` wakes it).
@@ -705,7 +706,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     let harness: ClientHarness & { systemPrompt: string };
     try {
       const h = await loadCloudHarness(this.db, this.secrets, workspaceId ?? "", row.harnessId);
-      harness = { ...h, ...(row.model ? { model: row.model } : {}) };
+      harness = { ...h, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}) };
     } catch (err) {
       const message = err instanceof SecretError ? providerError(err, { kind: "openai-compatible" }) : stored("cloud.fail.harnessGone");
       await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message }));

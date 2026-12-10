@@ -7,7 +7,11 @@ import { isAttachmentPath, isMemoryPath } from "./paths.ts";
 import { MAX_CLI_RULE_LENGTH } from "./rules.ts";
 import { Grant, SubscriptionRunnerToServer, SubscriptionServerToRunner, SubscriptionStatus } from "./subscriptions.ts";
 
-export const HarnessModels = z.array(z.object({ id: string(100).min(1), label: short().min(1) })).max(500);
+export const EFFORTS = ["low", "medium", "high"] as const;
+export const HarnessModels = z
+  .array(z.object({ id: string(100).min(1), label: short().min(1), efforts: z.array(z.enum(EFFORTS)).max(EFFORTS.length).optional() }))
+  .max(500);
+export type HarnessModel = z.infer<typeof HarnessModels>[number];
 
 export const HarnessCommands = z
   .array(
@@ -38,12 +42,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
  * change a runner of the previous version can't parse or honor; the hub turns older runners away.
  */
-export const PROTOCOL_VERSION = 44;
+export const PROTOCOL_VERSION = 45;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:26270c6fe47684efad180c02eb33cb8fb976ee1e4c7a831856e00f380cb155e7";
+export const PROTOCOL_DIGEST = "sha256:abc86ef518b103252afc0964db8b359d03f81e0b64ba23ea68a849db1ae66b54";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -180,6 +184,7 @@ const StartFields = {
   interactive: z.boolean(),
   resumeCliSessionId: id().min(1).optional(),
   model: id().optional(),
+  effort: z.enum(EFFORTS).optional(),
   /** Skill packages the runner fetches from Dispand, by id; each name is one path segment. */
   skills: z.array(z.object({ packageId: id().min(1), name: id().regex(/^[a-zA-Z0-9_-]{1,64}$/) })).max(50),
   /**

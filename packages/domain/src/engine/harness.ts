@@ -2,6 +2,7 @@ import type { Db, Tx } from "../db/client.ts";
 import type { Answer, ClaudeSessionStart, Grant, HoldReason, SessionStart } from "@dispand/runner-protocol";
 import type { AnsweredBy, MessageFile } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
+import type { Effort } from "../harnesses/model.ts";
 import type { JobMemory } from "../memory/read.ts";
 import type { Tooling } from "./tooling.ts";
 
@@ -16,14 +17,15 @@ export type CliHarness = {
     kind: K;
     permissionMode: Extract<SessionStart, { harness: K }>["permissionMode"];
     model?: string;
+    effort?: NonNullable<SessionStart["effort"]>;
   };
 }[SessionStart["harness"]];
 
 /**
  * A cloud harness as a session needs it: no key (it is opened at each model call) and no
- * settings (read at each call too). `model` is the agent's own, when it overrides the harness's.
+ * settings (read at each call too). The model and effort are the agent's explicit overrides.
  */
-export type CloudHarness = { id: string; type: "cloud"; kind: CloudKind; model?: string };
+export type CloudHarness = { id: string; type: "cloud"; kind: CloudKind; model?: string; effort?: Effort };
 
 export type Harness = CliHarness | CloudHarness;
 
@@ -54,7 +56,7 @@ export function steering(h: Harness): Steering {
  * Skills and MCP servers aren't sent yet: every start carries none.
  */
 // No `grant`: a start's grant is issued for each launch (`runners/grants.ts`), never stored with the step.
-export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissionMode" | "model" | "skills" | "mcpServers" | "memory" | "grant"> & {
+export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissionMode" | "model" | "effort" | "skills" | "mcpServers" | "memory" | "grant"> & {
   runKey: string;
   /**
    * A Job's memory as read for this start, for a runner session only: the harness sends it as

@@ -16,6 +16,7 @@
     "assistant": {
       "name": "Stem"
     },
+    "effortUnavailable": "This harness does not support a reasoning effort setting.",
     "tablesFull": "This agent already works on {{max}} tables, the most it may have: ask the owner to take one away before you create another.",
     "notFound": "This agent doesn't exist.",
     "harnessNotFound": "This harness doesn't exist.",

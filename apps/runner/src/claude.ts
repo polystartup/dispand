@@ -677,6 +677,7 @@ export function claudeOptions(ctx: {
     systemPrompt: { type: "preset", preset: "claude_code", append: start.systemPrompt },
     ...(start.resumeCliSessionId ? { resume: start.resumeCliSessionId } : {}),
     ...(start.model ? { model: start.model } : {}),
+    ...(start.effort ? { effort: start.effort } : {}),
     // Native bypass skips managed MCP checks too: implement command/file bypass in the broker.
     permissionMode: start.permissionMode === "bypassPermissions" ? "default" : start.permissionMode,
     includePartialMessages: true,
