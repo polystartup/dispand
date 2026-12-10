@@ -115,6 +115,14 @@ export class ChatSessions {
     session.update({ ...session.options, runId });
     if (wasFresh && this.selection(session.surfaceKey) === null) this.select(session.surfaceKey, runId);
   }
+  newAssistantConversation() {
+    // The sidebar can start a fresh draft after the trigger's query has left the cache.
+    for (const host of this.hosts) {
+      if (host.options.assistantAgentId && this.conversations.get(JSON.stringify([host.surfaceKey, null])) === host) {
+        this.newConversation(host.surfaceKey);
+      }
+    }
+  }
   newConversation(surfaceKey: string) {
     const key = JSON.stringify([surfaceKey, null]);
     const previous = this.conversations.get(key);

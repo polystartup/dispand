@@ -22,7 +22,7 @@ export function ThemeToggle() {
 
   const { Icon, label } = options.find((option) => option.value === theme)!;
   return (
-    <PreferenceMenu label={t("theme.label")} current={t(label)} Icon={Icon}>
+    <PreferenceMenu action="theme" label={t("theme.label")} current={t(label)} Icon={Icon}>
       <DropdownMenuRadioGroup
         value={theme}
         onValueChange={(value) => {

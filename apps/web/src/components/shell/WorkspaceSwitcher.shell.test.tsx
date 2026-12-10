@@ -16,7 +16,7 @@ vi.mock("../../lib/api.ts", async (original) => ({
   api: (await import("../../test/fake-api.ts")).fake,
 }));
 const { create } = (await import("../../test/fake-api.ts")).fake.workspace;
-const { WorkspaceSwitcherSlot } = await import("./WorkspaceSwitcher.tsx");
+const { hasWorkspacePicker, WorkspacePickerDialog, workspaceSwitcherSlot, WorkspaceSwitcherSlot } = await import("./WorkspaceSwitcher.tsx");
 
 afterEach(() => {
   cleanup();
@@ -85,4 +85,23 @@ test("a shell switcher that fails in a server render renders the public one inst
   const html = await new Response(stream).text();
   expect(html).toContain("Workspace Alpha, switch workspace");
   expect(html).not.toContain("Fixture switcher");
+});
+
+test("the account picker renders the shell inside its dialog, including with one workspace", async () => {
+  const Standalone = workspaceSwitcherSlot.Component;
+  const mode = vi.fn();
+  workspaceSwitcherSlot.Component = (props) => {
+    mode(props.inPicker);
+    return <Standalone {...props} />;
+  };
+  try {
+    expect(hasWorkspacePicker(0)).toBe(false);
+    expect(hasWorkspacePicker(1)).toBe(true);
+    await renderWorkspaceRouter([workspaceA], "/", () => <WorkspacePickerDialog open onOpenChange={() => {}} />);
+    expect(await screen.findByRole("dialog", { name: "Switch workspace" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create Gamma" })).toBeTruthy();
+    expect(mode).toHaveBeenCalledWith(true);
+  } finally {
+    workspaceSwitcherSlot.Component = Standalone;
+  }
 });

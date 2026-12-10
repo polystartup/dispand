@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect, useRouter, useRouterState } from "@tanstack/react-router";
-import { Menu } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -7,6 +7,7 @@ import { usePendingQuestionsStream } from "../components/shell/NotificationsBell
 import { WhatWaitsHost } from "../components/spending/WhatWaits.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
 import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
+import { isWorkspaceSearchShortcut, WorkspaceSearch, type AccountAction } from "../components/shell/WorkspaceSearch.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
@@ -74,11 +75,28 @@ function Refused({ refusal }: { refusal: OrganizationRefusal }) {
 }
 
 function Shell() {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "search"]);
   const { user } = Route.useRouteContext();
   const assistant = useRouterState({ select: (state) => state.location.pathname === "/assistant" });
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState(false);
+  const [account, setAccount] = useState<{ action: AccountAction; mobile: boolean } | null>(null);
+  const openSearch = () => {
+    setAccount(null);
+    setSearch(true);
+  };
+  const clearAction = () => setAccount(null);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!isWorkspaceSearchShortcut(event)) return;
+      event.preventDefault();
+      setAccount(null);
+      setSearch(true);
+    };
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, []);
   usePendingQuestionsStream();
 
   // The sheet is a mobile-only dialog: close it when the viewport becomes desktop-sized.
@@ -92,7 +110,24 @@ function Shell() {
   // One Sheet around trigger and content, so Radix returns focus to the trigger on close.
   return (
     <ChatSessionsProvider key={user.email}>
-      <Sheet open={open} onOpenChange={setOpen}>
+      <WorkspaceSearch
+        open={search}
+        onOpenChange={setSearch}
+        person={user}
+        onSelectResult={() => setOpen(false)}
+        onAccountAction={(action) => {
+          const mobile = !window.matchMedia("(min-width: 768px)").matches;
+          if (mobile) setOpen(true);
+          setAccount({ action, mobile });
+        }}
+      />
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) clearAction();
+        }}
+      >
         <div className="min-h-dvh md:pl-64">
           <header className={`sticky top-0 z-20 flex h-12 items-center gap-2 bg-surface px-3 md:hidden ${open ? "" : "spectrum-header"}`}>
             <SheetTrigger asChild>
@@ -100,17 +135,45 @@ function Shell() {
                 <Menu size={20} aria-hidden />
               </button>
             </SheetTrigger>
-            <span className="text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
+            <span className="flex-1 text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
+            <button
+              type="button"
+              onClick={openSearch}
+              aria-label={t("search:title")}
+              aria-haspopup="dialog"
+              className="grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
+            >
+              <Search size={17} aria-hidden />
+            </button>
           </header>
 
           <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-surface md:block">
-            <Sidebar user={user} onNavigate={() => {}} />
+            <Sidebar
+              user={user}
+              onNavigate={() => {}}
+              onSearch={openSearch}
+              accountAction={account?.mobile === false ? account.action : undefined}
+              clearAction={clearAction}
+            />
           </aside>
 
-          <SheetContent side="left" showCloseButton={false} className="w-64 max-w-[85vw] gap-0 border-0 p-0 md:hidden">
+          <SheetContent
+            onOpenAutoFocus={(event) => {
+              if (account?.mobile) event.preventDefault();
+            }}
+            side="left"
+            showCloseButton={false}
+            className="w-64 max-w-[85vw] gap-0 border-0 p-0 md:hidden"
+          >
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
             <SheetDescription className="sr-only">{t("navigation")}</SheetDescription>
-            <Sidebar user={user} onNavigate={() => setOpen(false)} />
+            <Sidebar
+              user={user}
+              onNavigate={() => setOpen(false)}
+              onSearch={openSearch}
+              accountAction={account?.mobile ? account.action : undefined}
+              clearAction={clearAction}
+            />
           </SheetContent>
 
           <main
