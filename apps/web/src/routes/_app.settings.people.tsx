@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { z } from "zod";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -9,17 +10,14 @@ import { DataRetention } from "../components/settings/DataRetention.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
 import { OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
 import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitations.tsx";
-import { List } from "../components/settings/parts.tsx";
+import { focusOnMount, List } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
 import { noteHandover } from "../lib/handover-notice.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
-export const Route = createFileRoute("/_app/settings/people")({ component: People });
+export const Route = createFileRoute("/_app/settings/people")({ component: People, validateSearch: z.object({ person: z.string().optional() }) });
 
 type Scope = { organizationId: string; workspaceId: string };
-
-/** Focuses what it is put on as it appears. */
-const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 function People() {
   const { t } = useTranslation("settings");
@@ -137,12 +135,18 @@ type Person = Awaited<ReturnType<typeof api.workspace.people>>[number];
 
 function PeopleList({ people, busy, focusStatus, onRemove }: { people: Person[]; busy: boolean; focusStatus: () => void; onRemove: (person: Person) => void }) {
   const { t } = useTranslation(["settings", "common"]);
+  const { person: target } = Route.useSearch();
   const submitted = useRef(false);
   const [selected, setSelected] = useState<string>();
   return (
     <List>
       {people.map((person) => (
-        <li key={person.userId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+        <li
+          key={person.userId}
+          ref={target === person.userId ? focusOnMount : undefined}
+          tabIndex={target === person.userId ? -1 : undefined}
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 ${target === person.userId ? "bg-active" : ""}`}
+        >
           <div className="min-w-0 flex-1 basis-40">
             <p className="break-words text-[15px] font-medium">{person.name}</p>
             <p className="break-all text-[13px] text-muted">{person.email}</p>

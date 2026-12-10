@@ -15,15 +15,18 @@ import { shownAgentName } from "../lib/agent-name.ts";
 
 const TABS = ["settings", "triggers", "jobs", "memory"] as const;
 
-export const Route = createFileRoute("/_app/settings/agents/$id")({ component: EditAgent, validateSearch: z.object({ tab: z.enum(TABS).optional() }) });
+export const Route = createFileRoute("/_app/settings/agents/$id")({
+  component: EditAgent,
+  validateSearch: z.object({ tab: z.enum(TABS).optional(), memory: z.string().optional() }),
+});
 
 function EditAgent() {
   const { t } = useTranslation("agents");
   const { t: tm } = useTranslation("messages");
   const { id } = Route.useParams();
-  const { tab } = Route.useSearch();
+  const { tab, memory } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
-  const [shown, setShown] = useState<(typeof TABS)[number]>(tab ?? "settings");
   // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
   const [resets, setResets] = useState(0);
   return (
@@ -41,7 +44,12 @@ function EditAgent() {
               {t("page.inbox")}
             </Link>
           </p>
-          <StateTabs label={t("page.tabs")} tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)} selected={shown} onSelect={setShown}>
+          <StateTabs
+            label={t("page.tabs")}
+            tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)}
+            selected={tab ?? "settings"}
+            onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next, memory: undefined }) })}
+          >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
               <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} />
@@ -53,7 +61,12 @@ function EditAgent() {
               <JobList agentId={agent.data.id} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="memory">
-              <MemoryPanel key={agent.data.id} where={{ scope: "agent", agentId: agent.data.id }} />
+              <MemoryPanel
+                key={agent.data.id}
+                where={{ scope: "agent", agentId: agent.data.id }}
+                selectedId={memory}
+                onSelect={(id) => void navigate({ search: (prev) => ({ ...prev, memory: id ?? undefined }) })}
+              />
             </TabsPrimitive.Content>
           </StateTabs>
         </>

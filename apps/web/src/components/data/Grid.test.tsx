@@ -30,7 +30,7 @@ const project: FieldSchema = { id: "f_project", name: "Project", type: "single-s
 const page = (rows: Outputs["rows"]["list"]["rows"]) => ({ rows, total: rows.length, attachments: {}, references: {} });
 const saved = { id: "row_1", tableId: "tbl_1", values: { f_name: "Dispand", f_note: "Agents" }, createdAt: new Date(), updatedAt: new Date() };
 
-function setup(fields: FieldSchema[], requiredParent?: FieldSchema) {
+function setup(fields: FieldSchema[], requiredParent?: FieldSchema, selectedField?: string) {
   fake.rows.list.mockResolvedValue(page([]));
   fake.rows.stream.mockResolvedValue((async function* () {})());
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -39,6 +39,7 @@ function setup(fields: FieldSchema[], requiredParent?: FieldSchema) {
       <Grid
         tableId="tbl_1"
         fields={fields}
+        selectedField={selectedField}
         onSchemaChanged={() => {}}
         query={{ sort: [], filters: [] }}
         onQueryChange={() => {}}
@@ -50,6 +51,11 @@ function setup(fields: FieldSchema[], requiredParent?: FieldSchema) {
   // Radix dialogs set `pointer-events: none` on the page behind them.
   return userEvent.setup({ pointerEventsCheck: 0 });
 }
+
+test("focuses the matching column when a workspace search opens the table", async () => {
+  setup([text("name", "Name"), text("postal", "Postal code")], undefined, "postal");
+  expect(document.activeElement).toBe(await screen.findByRole("columnheader", { name: /Postal code/ }));
+});
 
 // A trigger on `created` gets the row as it is created: the grid never creates an empty one.
 test("New row creates nothing until the form is saved, then creates the row with its values", async () => {

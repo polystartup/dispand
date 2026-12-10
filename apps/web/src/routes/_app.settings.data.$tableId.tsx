@@ -22,6 +22,9 @@ export const Route = createFileRoute("/_app/settings/data/$tableId")({
   // Kept as given; `parseDataSearch` drops what doesn't parse, so an old link still opens the table.
   validateSearch: (search: Record<string, unknown>): DataSearch => ({
     ...(search.q !== undefined && { q: typeof search.q === "string" ? search.q : JSON.stringify(search.q) }),
+    ...(search.tab === "memory" && { tab: search.tab }),
+    ...(typeof search.memory === "string" && { memory: search.memory }),
+    ...(typeof search.field === "string" && { field: search.field }),
     ...(typeof search.row === "string" && { row: search.row }),
   }),
   component: TablePage,
@@ -33,12 +36,11 @@ function TablePage() {
   const search = Route.useSearch();
   const { query, row } = useMemo(() => parseDataSearch(search), [search]);
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
   const [name, setName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingEvents, setSettingEvents] = useState(false);
-  const [shown, setShown] = useState<(typeof TABS)[number]>("rows");
   // A rename made elsewhere reaches the field.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setName(table.data?.name ?? ""), [table.data?.name]);
@@ -66,7 +68,7 @@ function TablePage() {
   };
 
   const setQuery = (next: RowQuery) => void navigate({ to: ".", search: toDataSearch(next, row), replace: true });
-  const openRow = useCallback((id: string | undefined) => void navigate({ to: ".", search: (prev: DataSearch) => ({ ...prev, row: id }) }), [navigate]);
+  const openRow = useCallback((id: string | undefined) => void navigate({ to: ".", search: (prev) => ({ ...prev, row: id }) }), [navigate]);
 
   if (table.error)
     return (
@@ -118,11 +120,17 @@ function TablePage() {
           {rename.error.message}
         </p>
       )}
-      <StateTabs label={t("table.tabs")} tabs={TABS.map((tab) => [tab, t(`table.tab.${tab}`)] as const)} selected={shown} onSelect={setShown}>
+      <StateTabs
+        label={t("table.tabs")}
+        tabs={TABS.map((tab) => [tab, t(`table.tab.${tab}`)] as const)}
+        selected={search.tab ?? "rows"}
+        onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next === "memory" ? next : undefined, memory: undefined }) })}
+      >
         <TabsPrimitive.Content value="rows">
           <Grid
             tableId={tableId}
             fields={table.data.fields}
+            selectedField={search.field}
             onSchemaChanged={schemaChanged}
             query={query}
             onQueryChange={setQuery}
@@ -132,7 +140,12 @@ function TablePage() {
           {row && <RowDetail key={row} tableId={tableId} rowId={row} fields={table.data.fields} onClose={() => openRow(undefined)} />}
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="memory">
-          <MemoryPanel key={tableId} where={{ scope: "table", tableId }} />
+          <MemoryPanel
+            key={tableId}
+            where={{ scope: "table", tableId }}
+            selectedId={search.memory}
+            onSelect={(id) => void navigate({ search: (prev) => ({ ...prev, memory: id ?? undefined }) })}
+          />
         </TabsPrimitive.Content>
       </StateTabs>
 

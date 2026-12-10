@@ -2,21 +2,24 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
+import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../lib/format.ts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Empty, List } from "../components/settings/parts.tsx";
+import { Empty, focusOnMount, List } from "../components/settings/parts.tsx";
 import { PluginSkillSheet } from "../components/settings/PluginSkillSheet.tsx";
 import { SkillEditor, type SkillPackage } from "../components/settings/SkillEditor.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 
-export const Route = createFileRoute("/_app/settings/skills")({ component: Skills });
+export const Route = createFileRoute("/_app/settings/skills")({ component: Skills, validateSearch: z.object({ skill: z.string().max(100).optional() }) });
 
 function Skills() {
   const { t } = useTranslation("skills");
+  const { skill: selectedId } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { list } = useFormat();
   const packages = useQuery(orpc.skills.list.queryOptions());
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -29,12 +32,15 @@ function Skills() {
       <Plus /> {t("list.create")}
     </Button>
   );
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (id === selectedId) void navigate({ search: (prev) => ({ ...prev, skill: undefined }), replace: true });
     setOpen((prev) => {
       const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
+      if (id === selectedId || prev.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
+  };
 
   return (
     <>
@@ -56,12 +62,14 @@ function Skills() {
       {packages.data && packages.data.length > 0 && (
         <List>
           {packages.data.map((p) => {
-            const expanded = open.has(p.packageId);
+            const selected = p.packageId === selectedId;
+            const expanded = selected || open.has(p.packageId);
             return (
               <li key={p.packageId}>
                 <div className="flex items-center gap-2 pr-3">
                   <button
                     type="button"
+                    ref={selected ? focusOnMount : undefined}
                     aria-expanded={expanded}
                     aria-controls={`skills-${p.packageId}`}
                     onClick={() => toggle(p.packageId)}

@@ -41,11 +41,13 @@ const unread = (e: Pick<Entry, "author" | "acceptedAt" | "removedAt">) => e.auth
  * for an agent's entry (Accept only for one that agents that configure don't read); the removed
  * ones with Restore.
  */
-export function MemoryPanel({ where }: { where: MemoryScope }) {
+export function MemoryPanel({ where, selectedId, onSelect }: { where: MemoryScope; selectedId?: string; onSelect?: (id: string | null) => void }) {
   const { t } = useTranslation("memory");
   const listed = useQuery(orpc.memories.list.queryOptions({ input: where }));
   // An entry's id, "new" to add one, or null.
-  const [open, setOpen] = useState<string | null>(null);
+  const [localId, setLocalId] = useState<string | null>(null);
+  const open = onSelect ? selectedId : localId;
+  const setOpen = onSelect ?? setLocalId;
   const add = (
     <Button onClick={() => setOpen("new")}>
       <Plus /> {t("add")}

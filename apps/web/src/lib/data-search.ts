@@ -4,7 +4,7 @@ import { Filter, type RowQuery, Sort } from "@dispand/domain/data/query";
 // `?row=<id>` for the open row. A link that no longer fits (a field deleted, an op renamed)
 // still opens the table: what doesn't parse is dropped.
 
-export type DataSearch = { q?: string; row?: string };
+export type DataSearch = { q?: string; row?: string; tab?: "memory"; memory?: string; field?: string };
 
 const MAX_FILTERS = 20;
 const MAX_SORTS = 3;
