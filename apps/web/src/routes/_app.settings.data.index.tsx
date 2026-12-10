@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, List } from "../components/settings/parts.tsx";
+import { DataTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
@@ -56,6 +57,7 @@ function Tables() {
 
   return (
     <>
+      <DataTabs />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader title={t("tables.title")} subtitle={t("tables.subtitle")} />
         {tables.data && tables.data.length > 0 && newTable}

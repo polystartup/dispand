@@ -9,6 +9,7 @@ import { Empty, List } from "../components/settings/parts.tsx";
 import { RunnerToolSheet } from "../components/settings/RunnerToolSheet.tsx";
 import { ToolCatalog } from "../components/settings/ToolCatalog.tsx";
 import { ToolSheet, type Tool } from "../components/settings/ToolSheet.tsx";
+import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
@@ -57,6 +58,7 @@ function Tools() {
 
   return (
     <>
+      <PluginTabs />
       <div className="flex items-start justify-between gap-4">
         <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
         {tools.data && tools.data.length > 0 && add}

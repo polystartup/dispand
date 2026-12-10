@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PluginSkillSheet } from "../components/settings/PluginSkillSheet.tsx";
 import { SkillEditor, type SkillPackage } from "../components/settings/SkillEditor.tsx";
+import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 
@@ -37,6 +38,7 @@ function Skills() {
 
   return (
     <>
+      <PluginTabs />
       <div className="flex items-start justify-between gap-4">
         <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
         {packages.data && packages.data.length > 0 && create}
