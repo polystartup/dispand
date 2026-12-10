@@ -53,19 +53,22 @@ function show(list: Memories, where: Where = { scope: "workspace" }) {
   );
 }
 
-test("opens the memory named in the URL and clears the selection when dismissed", async () => {
+test("a synchronous dismissal keeps the linked memory editable when the selection remains", async () => {
   fake.memories.list.mockResolvedValue({ index: "", entries: [mine, agents], removed: [] });
   const select = vi.fn();
+  const user = userEvent.setup();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryPanel where={{ scope: "workspace" }} selectedId={agents.id} onDismissLink={select} />
     </QueryClientProvider>,
   );
   expect(within(await screen.findByRole("dialog")).getByText("Write to Jo.")).toBeTruthy();
-  await userEvent.setup().keyboard("{Escape}");
+  await user.keyboard("{Escape}");
   expect(select).toHaveBeenCalledOnce();
-  // Until the router has cleared the link, the modal prevents starting another draft.
-  expect(screen.getByRole("dialog")).toBeTruthy();
+  // A synchronous dismissal may leave the link in place. The same editor can still be used.
+  const sheet = within(screen.getByRole("dialog"));
+  await user.click(sheet.getByRole("button", { name: "Edit" }));
+  expect(sheet.getByRole("button", { name: "Save" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull();
 });
 

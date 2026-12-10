@@ -33,7 +33,7 @@ export function useResourceEditor<T>(link: string | undefined, dismissLink?: () 
         setChoice(closing);
         // Back or a navigation guard can leave this same editor open.
         const unlock = () => setChoice((current) => (current === closing ? choice : current));
-        void dismissLink()?.then(unlock, unlock);
+        void Promise.resolve().then(dismissLink).then(unlock, unlock);
       } else {
         live.current = null;
         setChoice({ link, manual: null });
