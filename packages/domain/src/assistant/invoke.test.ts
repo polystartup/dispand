@@ -82,9 +82,15 @@ test("a private skill invocation follows its conversation and cannot authorize a
     data: { key: "engine.selectionSkillUnavailable" },
   });
   // Remove the independent assignment on the destination: the moving chat's own invocation is sufficient.
-  await call(router.agents.update, { ...agent, skillPackageIds: [] }, { context });
+  await call(router.agents.update, { ...agent, skillPackageIds: saved.skills.map((skill) => skill.packageId) }, { context });
   await engine.setChatSelection(privateRun, { ...choice, harnessId: next.id }, member.ownerId);
   expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId)).toBeNull();
+  await engine.sendChat(privateRun, "Continue here");
+  await engine.onHarnessEvent(old, { type: "session-ended" }, { runnerId, seq: 2 });
+  await vi.waitFor(() => {
+    const replacement = sent.find((m) => m.type === "session.start" && m.start.sessionId !== old);
+    expect(replacement).toMatchObject({ start: { skills: expect.arrayContaining([{ name: "tidy", packageId: pkg.packageId }]) } });
+  });
 });
 
 test("an idle conversation reloads with the selected package and keeps its original harness", async () => {

@@ -165,8 +165,11 @@ test("a conversation override can use another runner only when it can fetch the 
   onTestFinished(() => engine.stop());
   const start = () => engine.startJob(trigger.id, context.ownerId, undefined, undefined, { harnessId: destination.id, model: null, effort: null });
   await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionSkillUnavailable", values: { skill: "research" } } });
+  const starts = () => sent.filter((m) => m.type === "session.start");
+  expect(starts()).toHaveLength(0);
   const other = await call(router.agents.create, { name: "Other", harnessId: destination.id, systemPrompt: "", skillPackageIds: [packageId] }, { context });
   const bare = await start(); // A bare runner uses its local plugins.
+  await vi.waitFor(() => expect(starts()).toHaveLength(1));
   await engine.stopRun(bare);
   await context.db
     .update(runners)
@@ -174,10 +177,10 @@ test("a conversation override can use another runner only when it can fetch the 
     .where(eq(runners.id, runnerId));
   await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionNativeUnavailable" } });
   await call(router.agents.setNativePlugins, { agentId: other.id, pluginIds: ["plugin_kept"] }, { context });
-  sent.length = 0;
+  expect(starts()).toHaveLength(1);
   await start();
   await vi.waitFor(() =>
-    expect(sent.find((m) => m.type === "session.start")).toMatchObject({
+    expect(starts()[1]).toMatchObject({
       start: { skills: [{ packageId }], nativePlugins: [{ pluginId: "plugin_kept", digest: DIGEST }] },
     }),
   );

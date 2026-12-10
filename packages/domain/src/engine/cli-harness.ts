@@ -15,7 +15,7 @@ import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
 import { agents, messages, plugins, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
-import { usedOnRunner } from "../skills/runner-access.ts";
+import { canMountSkill } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling, type Tooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
 import { ACTIVE_STEP } from "./step-status.ts";
@@ -148,11 +148,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
   ): Promise<Pick<SessionStart, "skills" | "mcpServers" | "nativePlugins"> & { unasked: string[] }> {
     const tooling = read ?? (await sessionTooling(db, sessionId));
     kind ??= (await db.select({ harness: stepRuns.harness }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]?.harness?.kind;
-    // Only the packages this runner is served (`usedOnRunner`): one it would be refused, as when
-    // the agent moved to a harness elsewhere since the Job was created, would fail the start.
+    // Recheck the assignment at launch: a different conversation’s private skill use cannot authorize this one.
     const skills: typeof tooling.skills = [];
     for (const skill of tooling.skills) {
-      if (skills.length < MAX_SESSION_SKILLS && (await usedOnRunner(db, runnerId, skill.packageId))) skills.push(skill);
+      if (skills.length < MAX_SESSION_SKILLS && (await canMountSkill(db, runnerId, skill.packageId, tooling.invokedSkills))) skills.push(skill);
     }
     return {
       skills,

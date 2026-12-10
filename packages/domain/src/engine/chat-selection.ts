@@ -6,7 +6,7 @@ import type { ChatSelection } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { runnerHasNativeRevision } from "../plugins/runner-servers.ts";
-import { assignedOnRunner } from "../skills/runner-access.ts";
+import { canMountSkill } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, toolingOf } from "./tooling.ts";
 import { EngineError } from "./errors.ts";
 
@@ -25,7 +25,7 @@ export async function checkChatSelection(tx: Tx, workspaceId: string, def: Workf
     // A moved Assistant conversation authorizes its own invocations on the destination. Other chats are private.
     const { skills, nativePlugins } = await toolingOf(tx, { workspaceId, snapshot }, field.agentId);
     for (const skill of skills.slice(0, MAX_SESSION_SKILLS)) {
-      if (!snapshot?.invokedSkills?.includes(skill.packageId) && !(await assignedOnRunner(tx, h.runnerId, skill.packageId)))
+      if (!(await canMountSkill(tx, h.runnerId, skill.packageId, snapshot?.invokedSkills)))
         throw new EngineError("INVALID", message("engine.selectionSkillUnavailable", { skill: skill.name }));
     }
     const [runner] = nativePlugins.length ? await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, h.runnerId)) : [];
