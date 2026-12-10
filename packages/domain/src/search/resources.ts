@@ -24,7 +24,7 @@ export const searchResources = memberProcedure
         .where(and(eq(table.workspaceId, workspaceId), matches(table.name, ...extra)))
         .orderBy(asc(table.name), asc(table.id))
         .limit(LIMIT);
-    const [pageHits, agentHits, memoryHits, pluginHits, harnessHits, runnerHits, toolHits, skillHits, peopleHits, tableHits] = await Promise.all([
+    const [pageHits, agentHits, memoryHits, pluginHits, harnessHits, runnerHits, toolHits, skillHits, peopleHits, tableHits, fieldHits] = await Promise.all([
       db
         .select({ id: pages.id, name: pages.title })
         .from(pages)
@@ -72,21 +72,15 @@ export const searchResources = memberProcedure
       db
         .select({ id: tables.id, name: tables.name })
         .from(tables)
-        .where(
-          and(
-            eq(tables.workspaceId, workspaceId),
-            or(
-              matches(tables.name),
-              exists(
-                db
-                  .select({ id: fields.id })
-                  .from(fields)
-                  .where(and(eq(fields.tableId, tables.id), matches(fields.name))),
-              ),
-            ),
-          ),
-        )
+        .where(and(eq(tables.workspaceId, workspaceId), matches(tables.name)))
         .orderBy(asc(tables.name), asc(tables.id))
+        .limit(LIMIT),
+      db
+        .select({ id: fields.id, name: fields.name, tableId: tables.id, tableName: tables.name })
+        .from(fields)
+        .innerJoin(tables, eq(fields.tableId, tables.id))
+        .where(and(eq(tables.workspaceId, workspaceId), matches(fields.name)))
+        .orderBy(asc(tables.name), asc(fields.name), asc(fields.id))
         .limit(LIMIT),
     ]);
     return {
@@ -100,5 +94,6 @@ export const searchResources = memberProcedure
       skills: skillHits,
       people: peopleHits.map(({ userId: id, name }) => ({ id, name })),
       tables: tableHits,
+      fields: fieldHits,
     };
   });
