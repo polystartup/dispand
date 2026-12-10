@@ -47,7 +47,7 @@ export const PROTOCOL_VERSION = 45;
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:12b98cc231588bb31e9a1c985db7f325ded125d5409e99b0ecc7a9f12f2d072d";
+export const PROTOCOL_DIGEST = "sha256:abc86ef518b103252afc0964db8b359d03f81e0b64ba23ea68a849db1ae66b54";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
