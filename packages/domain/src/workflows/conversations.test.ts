@@ -1,7 +1,19 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { chatQueue, messages, questions, runs, stepRuns, triggers, workflowVersions, workflows, workspaceMembers } from "../db/schema.ts";
+import {
+  agentEscalations,
+  agents,
+  chatQueue,
+  messages,
+  questions,
+  runs,
+  stepRuns,
+  triggers,
+  workflowVersions,
+  workflows,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
@@ -263,4 +275,30 @@ test("only executing work counts as Working, including a sessionless local tool 
   expect((await feed()).map(({ id }) => id)).toEqual(["local"]);
   expect(await feed("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
   expect(await feed("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
+});
+
+test("pending questions only rank for a viewer who may still answer the escalation", async () => {
+  const { owner, db, shared } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  await db.update(agents).set({ escalateMode: "whitelist" }).where(eq(agents.id, shared.agentId));
+  await db.insert(agentEscalations).values({ agentId: shared.agentId, userId: peer.ownerId });
+  await db.insert(runs).values({ ...shared, id: "shared", status: "running" });
+  await db.insert(stepRuns).values({ id: "background", runId: "shared", nodeId: "background", status: "running", working: true });
+  await db.insert(questions).values({
+    id: "q",
+    runId: "shared",
+    stepRunId: "background",
+    ownerId: peer.ownerId,
+    addresseeId: peer.ownerId,
+    kind: "question",
+    status: "pending",
+    placement: "notifications",
+    route: { hop: 1, reason: "picked", tried: [peer.ownerId] },
+    payload: { kind: "choice", questions: [{ question: "Which?", header: "Choose", options: [{ label: "One" }], multiSelect: false }] },
+  });
+  const forViewer = (context: typeof owner) => call(router.runs.conversations, {}, { context });
+  expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "question" }]);
+  await db.delete(agentEscalations).where(eq(agentEscalations.userId, peer.ownerId));
+  expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
+  expect(await forViewer(owner)).toMatchObject([{ id: "shared", state: "question" }]);
 });
