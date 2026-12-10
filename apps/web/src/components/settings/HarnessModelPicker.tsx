@@ -94,7 +94,6 @@ function PickerColumn({
             <button
               type="button"
               ref={heading}
-              aria-label={label}
               title={label}
               onClick={() => setFilter({ column, query: "" })}
               className="flex h-full w-full items-center justify-between gap-1 rounded px-1 text-left text-[13px] font-medium text-muted hover:bg-hover hover:text-fg"

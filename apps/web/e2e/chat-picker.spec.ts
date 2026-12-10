@@ -33,8 +33,8 @@ test("search the chat picker on desktop and phone without changing agent default
         ["Models", "Search models"],
         ["Reasoning", "Search reasoning"],
       ] as const) {
-        const button = picker.getByRole("button", { name: search, exact: true });
-        await button.getByText(heading, { exact: true }).click();
+        const button = picker.getByRole("button", { name: heading, exact: true });
+        await button.click();
         const field = picker.getByRole("textbox", { name: search, exact: true });
         await expect(field).toBeFocused();
         await field.fill("missing-alternative");

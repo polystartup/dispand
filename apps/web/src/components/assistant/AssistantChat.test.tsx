@@ -360,7 +360,7 @@ test("the model picker passes search, harness and reasoning choices to just the 
   await user.type(box, "Keep my draft");
   await user.click(screen.getByRole("button", { name: /Stem settings/ }));
   await user.click(await screen.findByRole("button", { name: /Workstation/ }));
-  await user.click(screen.getByRole("button", { name: "Search models" }));
+  await user.click(screen.getByRole("button", { name: "Models" }));
   await user.type(screen.getByRole("textbox", { name: "Search models" }), "fast");
   await user.click(await screen.findByRole("button", { name: "Fast model" }));
   expect(screen.queryByRole("button", { name: "Deep model" })).toBeNull();

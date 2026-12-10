@@ -29,7 +29,7 @@ test("search reveals collapsed plugin agents by their qualified name", async () 
   );
   await user.click(screen.getByRole("button", { name: /Intent/ }));
   expect(screen.queryByRole("group", { name: "Intent" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Search agents" }));
+  await user.click(screen.getByRole("button", { name: "Agents" }));
   const search = screen.getByRole("textbox", { name: "Search agents" });
   await user.type(search, "intent/wr");
   const group = screen.getByRole("group", { name: "Intent" });
