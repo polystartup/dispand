@@ -1,8 +1,10 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "react-i18next";
 import { readTheme, saveTheme, type Theme } from "../../lib/theme.ts";
+
+import { PreferenceMenu } from "./PreferenceMenu.tsx";
 
 const options = [
   { value: "system", label: "theme.system", Icon: Monitor },
@@ -18,9 +20,9 @@ export function ThemeToggle() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setTheme(readTheme()), []);
 
+  const { Icon, label } = options.find((option) => option.value === theme)!;
   return (
-    <>
-      <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t("theme.label")}</DropdownMenuLabel>
+    <PreferenceMenu label={t("theme.label")} current={t(label)} Icon={Icon}>
       <DropdownMenuRadioGroup
         value={theme}
         onValueChange={(value) => {
@@ -34,6 +36,6 @@ export function ThemeToggle() {
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
-    </>
+    </PreferenceMenu>
   );
 }
