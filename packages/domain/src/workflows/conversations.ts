@@ -97,7 +97,7 @@ export const conversations = memberProcedure
         ) decisions
         cross join lateral (
           select bool_or(status = 'running' and queued_at is null and pending_action->>'paused' is null and
-            (working or (session_id is not null and runner_id <> ${CLOUD_SOURCE} and turn_status = 'running')
+            (working or (pending_action is null and session_id is not null and runner_id <> ${CLOUD_SOURCE} and turn_status = 'running')
               or (session_id is null and started_at is not null and exists (
               select 1 from jsonb_array_elements(coalesce(runs.def, workflow_versions.def)->'steps') node
               where node->>'id' = step_runs.node_id and node->>'type' in ('data','tool')

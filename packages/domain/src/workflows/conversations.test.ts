@@ -256,6 +256,8 @@ test("only executing work counts as Working, including a sessionless local tool 
     ["local", "working"],
     ["native", "working"],
   ]);
+  await db.update(stepRuns).set({ pendingAction: { kind: "deliver" } }).where(eq(stepRuns.id, "native-step"));
+  expect((await feed()).map(({ id }) => id)).toEqual(["local"]);
   expect(await feed("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
   expect(await feed("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
 });
