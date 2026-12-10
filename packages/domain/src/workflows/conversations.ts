@@ -1,14 +1,16 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { firstChatTrigger } from "../agents/chat-trigger.ts";
 import { agents, questions, runs, workflowVersions } from "../db/schema.ts";
 import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
+import { qualifies } from "../engine/routing.ts";
+import { logError } from "../log.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { ASSISTANT_NAME } from "../engine/job-def.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { awaitingPersonalConsent } from "../questions/consent.ts";
-import { checkListedEscalations } from "../questions/procedures.ts";
+import { listedEscalations } from "../questions/procedures.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -40,21 +42,31 @@ export const conversations = memberProcedure
     const visibleChat = and(eq(runs.workspaceId, access.workspaceId), readable, sql`(${field})->>'type' = 'chat'`);
     const savedVersion = and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version));
     const visibleIds = db.select({ id: runs.id }).from(runs).leftJoin(workflowVersions, savedVersion).where(visibleChat);
-    await checkListedEscalations(context, inArray(questions.runId, visibleIds));
     const consent = awaitingPersonalConsent(actorId);
     const search = input.query;
-    const matches = search
-      ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0
-            or strpos(state, lower(${search})) > 0 ${
-              input.states?.length
-                ? sql`or state in (${sql.join(
-                    input.states.map((state) => sql`${state}`),
-                    sql`, `,
-                  )})`
-                : sql``
-            }`
-      : sql`priority < 6`;
-    const result = await db.execute(sql`
+    const searchText = search
+      ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0 or strpos(state, lower(${search})) > 0`
+      : undefined;
+    const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
+    const filter = or(searchText, selected);
+    const stale: string[] = [];
+    // The hop check and ranking see one snapshot. A failed check hides just that decision.
+    const result = await db.transaction(
+      async (tx) => {
+        const routed = await listedEscalations(tx, actorId, access.workspaceId, inArray(questions.runId, visibleIds));
+        const eligible: string[] = [];
+        for (const question of routed) {
+          if (!question.runId) continue;
+          const escalation = { ...question, runId: question.runId };
+          try {
+            if (await tx.transaction((savepoint) => qualifies(savepoint, escalation))) eligible.push(question.id);
+            else stale.push(question.id);
+          } catch (error) {
+            logError("conversation escalation check failed", error, { ref: question.id });
+          }
+        }
+        const verified = eligible.length ? sql`questions.id in (select jsonb_array_elements_text(${JSON.stringify(eligible)}::jsonb))` : sql`false`;
+        return tx.execute(sql`
       with summary as (
         select runs.id,
           case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
@@ -99,7 +111,7 @@ export const conversations = memberProcedure
             greatest(max(questions.created_at),max(questions.answered_at)) as latest
           from questions left join step_runs on step_runs.id = questions.step_run_id
           where questions.run_id = runs.id and questions.kind in ('question','approval')
-            and (questions.addressee_id = ${actorId} or (${consent}))
+            and ((questions.addressee_id = ${actorId} and (questions.status <> 'pending' or questions.route is null or ${verified})) or (${consent}))
         ) decisions
         cross join lateral (
           select bool_or(node_id = runs.trigger_id and status in ('pending','running','waiting') and runs.status in ('running','waiting')) as chat_open,
@@ -122,11 +134,22 @@ export const conversations = memberProcedure
           when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary
       ), ranked as (
         select prioritized.*, row_number() over (partition by scope order by
-          ${search ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
-        from prioritized where ${matches}
+          ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
+        from prioritized where ${filter ?? sql`priority < 6`}
       )
       select id, scope, state, title, "agentName", "agentId", "triggerId", "isStem", "canContinue", "activityAt"
-      from ranked where position <= ${search ? 10 : 3} order by scope, position
+      from ranked where position <= ${filter ? 10 : 3} order by scope, position
     `);
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+    // The engine rechecks under its run lock before moving a stale hop. Never nest that write inside the read transaction.
+    for (const id of stale) {
+      try {
+        await context.engine.checkEscalation(id, { type: "user", userId: actorId });
+      } catch (error) {
+        logError("conversation escalation reroute failed", error, { ref: id });
+      }
+    }
     return (result as unknown as { rows: Conversation[] }).rows.map((row) => ({ ...row, activityAt: new Date(row.activityAt) }));
   });

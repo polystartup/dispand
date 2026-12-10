@@ -73,10 +73,8 @@ function files(dir: string): string[] {
 test("every reader of a question's person addressee is a listed use that checks it, or says why it is none", () => {
   const readers = files(SRC).filter((f) => /\b(?:addresseeId|questions\.addressee_id)\b/.test(readFileSync(join(SRC, f), "utf8")));
   expect(readers.filter((f) => !(f in USES) && !(f in NOT_USES))).toEqual([]);
-  for (const f of Object.keys(USES)) {
-    const requiredCall = f === "workflows/conversations.ts" ? "await checkListedEscalations(" : ".checkEscalation(";
-    expect(readFileSync(join(SRC, f), "utf8"), f).toContain(requiredCall);
-  }
+  for (const f of Object.keys(USES)) expect(readFileSync(join(SRC, f), "utf8"), f).toContain(".checkEscalation(");
+  expect(readFileSync(join(SRC, "workflows/conversations.ts"), "utf8")).toContain("qualifies(savepoint, escalation)");
 });
 
 const choice = { kind: "choice" as const, questions: [{ question: "Which region?", header: "Region", options: [{ label: "EU" }], multiSelect: false }] };
