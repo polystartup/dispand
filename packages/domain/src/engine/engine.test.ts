@@ -1196,6 +1196,40 @@ test("a runner restart leaves an idle chat asleep until its next message", async
   expect(adapter.starts[1]!.start).toMatchObject({ resumeCliSessionId: "cli_chat", prompt: expect.stringContaining("A followup") });
 });
 
+test("a chat message whose session is lost before it is marked delivered is carried by the resume", async () => {
+  const { context, adapter, engine, emit, agent } = await setup(chatThenStep);
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "Chat.", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  const { sessionId } = adapter.starts[0]!.start;
+  await startDelivered(engine, sessionId);
+  await emit(sessionId, { type: "cli-session", cliSessionId: "cli_chat" });
+  await emit(sessionId, { type: "turn-start", turnId: "first", interruptible: true });
+  await emit(sessionId, { type: "turn-end", turnId: "first" });
+  // The write settles only once the loss is handled, so its delivery mark comes after the loss cleared the session's.
+  let release!: () => void;
+  const written = new Promise<void>((resolve) => (release = resolve));
+  const send = adapter.send.bind(adapter);
+  vi.spyOn(adapter, "send").mockImplementationOnce(async (...args) => {
+    const sent = await send(...args);
+    await written;
+    return sent;
+  });
+
+  await engine.sendChat(runId, "A followup");
+  try {
+    await vi.waitFor(() => expect(adapter.sent).toHaveLength(1));
+    await emit(sessionId, SESSION_NOT_RUNNING);
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  expect(adapter.starts[1]!.start).toMatchObject({ resumeCliSessionId: "cli_chat", prompt: expect.stringContaining("A followup") });
+});
+
 test("a session that finished while the runner was away is not resumed", async () => {
   const { adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
   const runId = await engine.startRun(workflow.id);
