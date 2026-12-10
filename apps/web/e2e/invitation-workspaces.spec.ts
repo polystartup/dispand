@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
-import { signIn } from "./session.ts";
+import { accountMenu, signIn } from "./session.ts";
 
 // The organization's owner invites one person to two workspaces, a role in each, and the person joins both. On the app
 // of consent-escalation.spec.ts (`playwright.config.ts`), the one whose organizations may have several workspaces
@@ -69,6 +69,21 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     await kim.getByLabel("Password").fill(recipient.password);
     await kim.getByRole("button", { name: "Create account and accept" }).click();
     await expect(kim.getByText("Invitation accepted")).toBeVisible();
+
+    // The same person has different navigation in each workspace.
+    await kim.goto(`/help?w=${engineering!.workspaceId}`);
+    await hydrated(kim);
+    const menu = await accountMenu(kim);
+    await expect(menu.getByRole("menuitem", { name: "Audit", exact: true })).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "Workspace Engineering, switch workspace" }).click();
+    const picker = kim.getByRole("dialog", { name: "Switch workspace" });
+    await expect(picker.getByRole("button", { name: "Engineering" })).toHaveAttribute("aria-current", "true");
+    expect((await new AxeBuilder({ page: kim }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+    await picker.getByRole("button", { name: "Finance" }).click();
+    await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId && ["/", "/assistant"].includes(url.pathname));
+    const financeMenu = await accountMenu(kim);
+    await expect(financeMenu.getByRole("menuitem", { name: "Workspace Finance, switch workspace" })).toBeVisible();
+    await expect(financeMenu.getByRole("menuitem", { name: "Audit", exact: true })).toBeVisible();
   } finally {
     await elsewhere.close();
   }

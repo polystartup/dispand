@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
 import { writer } from "./fixtures.ts";
-import { openApp } from "./session.ts";
+import { openApp, openWorkspacePage } from "./session.ts";
 
 test("a chat workflow with one agent step: expected outputs follow the prompt, edits autosave", async ({ page }) => {
   await openApp(page);
@@ -67,7 +67,7 @@ test("a chat workflow with one agent step: expected outputs follow the prompt, e
   await page.getByRole("link", { name: /Ship an idea/ }).click();
   await page.locator(".react-flow__node").filter({ hasText: "Plan" }).click();
   await page.getByRole("complementary", { name: "Step settings" }).getByLabel("Prompt").fill("Plan {{brief.idea}} quickly.");
-  await page.getByRole("link", { name: "Workflows" }).first().click();
+  await openWorkspacePage(page, "Workflows");
   await page.getByRole("link", { name: /Ship an idea/ }).click();
   await page.locator(".react-flow__node").filter({ hasText: "Plan" }).click();
   await expect(page.getByRole("complementary", { name: "Step settings" }).getByLabel("Prompt")).toHaveValue("Plan {{brief.idea}} quickly.");

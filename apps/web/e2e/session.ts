@@ -8,6 +8,21 @@ export async function openApp(page: Page) {
   await expect(page).toHaveURL(/\/(assistant)?$/);
 }
 
+/** The popup contains the personal controls and the current workspace's destinations. */
+export async function accountMenu(page: Page) {
+  await page.getByRole("button", { name: "Account menu" }).click();
+  return page.getByRole("menu");
+}
+
+type WorkspacePage = "People" | "Agents" | "Plugins" | "Skills" | "Data" | "Workflows";
+
+/** Opens a workspace page through the same account menu and resource tabs as the user. */
+export async function openWorkspacePage(page: Page, name: WorkspacePage) {
+  const menu = await accountMenu(page);
+  await menu.getByRole("menuitem", { name: name === "Skills" ? "Plugins" : name, exact: true }).click();
+  if (name === "Skills") await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name, exact: true }).click();
+}
+
 /**
  * Signs `who` in on an app of its own spec (`playwright.config.ts`): on its first launch, as the
  * owner who sets it up (Northwind, its workspace Engineering), since its server is fresh at each run.

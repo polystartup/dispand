@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
 import { stem } from "./fixtures.ts";
-import { openApp } from "./session.ts";
+import { openApp, openWorkspacePage } from "./session.ts";
 
 async function shots(page: Page, name: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -20,7 +20,7 @@ async function shots(page: Page, name: string) {
 test("create a skill with a file, see it in the list, edit it and delete it", async ({ page }) => {
   await openApp(page);
   await stem(page);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Skills" }).click();
+  await openWorkspacePage(page, "Skills");
   // Only the platform skill, which Stem brought.
   const platform = page.getByRole("button", { name: /^dispand-platform/ });
   await expect(platform).toBeVisible();

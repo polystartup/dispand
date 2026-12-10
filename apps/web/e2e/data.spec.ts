@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
-import { openApp } from "./session.ts";
+import { accountMenu, openApp, openWorkspacePage } from "./session.ts";
 
 async function addField(page: Page, name: string, type: string) {
   await page.getByRole("button", { name: "Add a field" }).click();
@@ -122,7 +122,15 @@ test("a table: fields, inline edits, rename, move, retype and delete", async ({ 
   await expect(page.getByText("1 row", { exact: true })).toBeVisible();
 
   // The list shows the table and its rows.
-  await page.getByRole("link", { name: "Data" }).first().click();
+  await openWorkspacePage(page, "Data");
+  await expect(page.getByRole("link", { name: /Projects/ })).toContainText("1 row");
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
+  await tabs.getByRole("link", { name: "Memory", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/memory$/);
+  const menu = await accountMenu(page);
+  await expect(menu.getByRole("menuitem", { name: "Data", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await tabs.getByRole("link", { name: "Tables", exact: true }).click();
   await expect(page.getByRole("link", { name: /Projects/ })).toContainText("1 row");
   await shots(page, "tables-list");
 });

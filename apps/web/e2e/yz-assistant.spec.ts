@@ -35,7 +35,7 @@ async function jobTool<T>(page: Page, token: string, name: string, args: unknown
   return JSON.parse(result.content[0]!.text) as T;
 }
 
-test("the sidebar's Assistant: a chat whose messages reach its Job", async ({ page }) => {
+test("a conversation started in the sidebar reaches its Job", async ({ page }) => {
   await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Assistant box" });
   runner = await FakeRunner.pair(page, created.pairingCode);
@@ -55,8 +55,9 @@ test("the sidebar's Assistant: a chat whose messages reach its Job", async ({ pa
 
   // The page read Stem's absence before it was started: a new load reads it.
   await page.goto("/");
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Stem", exact: true }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  const sidebar = page.getByRole("navigation", { name: "Main" });
+  await sidebar.getByRole("button", { name: "New conversation", exact: true }).click();
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
 
   const chat = page.getByRole("region", { name: "Stem" });
   await chat.getByLabel("Message", { exact: true }).fill("What fires a Job?");
@@ -76,8 +77,17 @@ test("the sidebar's Assistant: a chat whose messages reach its Job", async ({ pa
   await page.reload();
   await expect(chat.getByText("A trigger does.")).toBeVisible();
 
+  const recent = sidebar.getByRole("region", { name: "Conversations" });
+  const personal = recent.getByRole("button", { name: "Personal", exact: true });
+  await expect(personal).toHaveAttribute("aria-expanded", "true");
+  await personal.click();
+  await expect(personal).toHaveAttribute("aria-expanded", "false");
+  await expect(recent.getByRole("button", { name: "Workspace", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await personal.click();
+  await expect(personal).toHaveAttribute("aria-expanded", "true");
+
   // A new conversation starts empty, and is listed above the first.
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
   await expect(chat.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
   await expect(chat.getByText("A trigger does.")).toBeHidden();
