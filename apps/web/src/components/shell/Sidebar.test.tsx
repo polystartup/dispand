@@ -28,9 +28,9 @@ afterEach(() => {
 });
 
 test.each([
-  ["en", "Home", "Inbox", "Add page", "New conversation", "Search workspace"],
-  ["fr", "Accueil", "Boîte de réception", "Ajouter une page", "Nouvelle conversation", "Rechercher"],
-] as const)("the %s sidebar puts custom pages after Inbox and opens search", async (language, home, inbox, add, fresh, search) => {
+  { language: "en", home: "Home", inbox: "Inbox", add: "Add page", fresh: "New conversation", search: "Search workspace" },
+  { language: "fr", home: "Accueil", inbox: "Boîte de réception", add: "Ajouter une page", fresh: "Nouvelle conversation", search: "Rechercher" },
+] as const)("the $language sidebar puts custom pages after Inbox and opens search", async ({ language, home, inbox, add, fresh, search }) => {
   fake.pages.list.mockResolvedValue([{ id: "page_1", title: "Support", kind: "page" }] as never);
   fake.questions.count.mockResolvedValue({ count: 2 });
   const sessions = new ChatSessions();
