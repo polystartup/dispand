@@ -75,7 +75,9 @@ export function InboxItem({
   const answer = useMutation(
     orpc.questions.answer.mutationOptions({
       onError: (error) => {
-        if ((error as { code?: string }).code !== "CONFLICT") return;
+        const code = (error as { code?: string }).code;
+        if (code === "NOT_FOUND") return refresh();
+        if (code !== "CONFLICT") return;
         // Answered elsewhere (the chat, another tab): say so before the card moves to Done.
         setConflict(true);
         setTimeout(refresh, 2500);

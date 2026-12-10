@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect, useRouter, useRouterState } from "@tanstack/react-router";
 import { Menu, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { usePendingQuestionsStream } from "../components/shell/NotificationsBell.tsx";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { UserMenu } from "../components/shell/UserMenu.tsx";
 import { WorkspaceSwitcherSlot } from "../components/shell/WorkspaceSwitcher.tsx";
 import { forgetHandover } from "../lib/handover-notice.ts";
-import { useSignedOutElsewhere } from "../lib/sign-out-signal.ts";
+import { useSessionChange } from "../lib/sign-out-signal.ts";
 import { forgetRefusals, safeLink, useOrganizationRefusal, type OrganizationRefusal } from "../lib/organization-refusal.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
@@ -41,11 +41,12 @@ function AppShell() {
   useEffect(() => forgetRefusals, [organizationId]);
   const { user } = Route.useRouteContext();
   // Signed out in another tab: this one leaves its screen (who to contact, say) before anyone else reads it.
-  useSignedOutElsewhere();
+  const replaced = useSessionChange();
   // Handed ownership over and left with no workspace: said once, until the person has one again.
   useEffect(() => {
     if (workspaces.length) forgetHandover();
   }, [workspaces.length]);
+  if (replaced) return null;
   if (!workspaces.length) return <NoWorkspace user={user} />;
   return refusal ? <Refused refusal={refusal} /> : <Shell />;
 }
@@ -80,6 +81,7 @@ function Shell() {
   const assistant = useRouterState({ select: (state) => state.location.pathname === "/assistant" });
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const leaveDrawerForResult = useRef(false);
   const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
   const [account, setAccount] = useState<{ action: AccountAction; mobile: boolean } | null>(null);
   const openSearch = (opener: HTMLElement) => {
@@ -118,10 +120,16 @@ function Shell() {
         opener={search?.opener}
         onOpenChange={(next) => !next && setSearch(null)}
         person={user}
-        onSelectResult={() => setOpen(false)}
+        onSelectResult={() => {
+          leaveDrawerForResult.current = open;
+          setOpen(false);
+        }}
         onAccountAction={(action) => {
           const mobile = !window.matchMedia("(min-width: 768px)").matches;
-          if (mobile) setOpen(true);
+          if (mobile) {
+            leaveDrawerForResult.current = false;
+            setOpen(true);
+          }
           setAccount({ action, mobile });
         }}
       />
@@ -162,6 +170,10 @@ function Shell() {
           </aside>
 
           <SheetContent
+            onCloseAutoFocus={(event) => {
+              if (leaveDrawerForResult.current) event.preventDefault();
+              leaveDrawerForResult.current = false;
+            }}
             onOpenAutoFocus={(event) => {
               if (account?.mobile) event.preventDefault();
             }}
