@@ -1,3 +1,4 @@
+import type { ChatSelection } from "../harnesses/model.ts";
 import { endStepGrants } from "../runners/grants.ts";
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
@@ -166,14 +167,19 @@ export async function followHarness(
   tx: Tx,
   step: StepRow,
   out: Out[],
-  { refused, secrets }: { refused: Refused; secrets?: SecretBox | undefined },
+  { refused, secrets, selection }: { refused: Refused; secrets?: SecretBox | undefined; selection?: ChatSelection },
 ): Promise<StepRow | undefined> {
   expectRunLocked(tx, step.runId);
   if (!step.start?.interactive || !step.sessionId || !ACTIVE_STEP.includes(step.status)) return undefined;
   const [run] = await tx.select({ source: runs.source, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, step.runId));
   // Without the workspace's secrets its token can't be replaced: it stays where it ran, as `reopen` refuses.
   if (!run || (run.tokenSealed && !secrets)) return undefined;
-  const runnerId = await movedRunner(tx, step);
+  let runnerId: string | null;
+  if (selection) {
+    const [target] = await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, selection.harnessId));
+    if (!target) throw new EngineError("NOT_FOUND", message("agent.harnessNotFound"));
+    runnerId = target.runnerId ?? CLOUD_SOURCE;
+  } else runnerId = await movedRunner(tx, step);
   if (!runnerId) return undefined;
   const [last] = await tx
     .select({ at: messages.createdAt })
@@ -200,7 +206,12 @@ export async function followHarness(
   await release(tx, step, out, refused);
   await retell(tx, step.id);
   await forgetInputs(tx, step.id);
-  const [row] = await tx.update(stepRuns).set(freshSession(runnerId)).where(eq(stepRuns.id, step.id)).returning();
+  if (selection && step.placement?.kind === "personal") await endStepGrants(tx, step.id, "ended");
+  const [row] = await tx
+    .update(stepRuns)
+    .set({ ...freshSession(runnerId), ...(selection ? { placement: null, nativePlugins: null } : {}) })
+    .where(eq(stepRuns.id, step.id))
+    .returning();
   out.push({ type: "step", step: stepView(row!) });
   spanEvent("engine.follow", { "dispand.job.id": step.runId, "dispand.step.id": step.id, "dispand.runner.id": runnerId });
   return row;
@@ -266,7 +277,7 @@ export async function reopen(
   tx: Tx,
   step: StepRow,
   out: Out[],
-  { continueChat, secrets }: { continueChat: boolean; secrets?: SecretBox | undefined },
+  { continueChat, secrets, forceFresh = false }: { continueChat: boolean; secrets?: SecretBox | undefined; forceFresh?: boolean },
 ): Promise<StepRow> {
   expectRunLocked(tx, step.runId);
   const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
@@ -290,7 +301,7 @@ export async function reopen(
   let sameHarness = true;
   let placement = step.placement;
   let moved: string | null = null;
-  if (continueChat) {
+  if (continueChat || forceFresh) {
     const node = nodesOf(def).find((n) => n.id === step.nodeId)!;
     // The owner's new message authorizes it afresh: its credential is chosen again.
     const current = await sessionHarness(tx, run, node, { ...step, placement: null });
@@ -307,6 +318,7 @@ export async function reopen(
     moved = await movedRunner(tx, step);
     if (moved) sameHarness = false;
   }
+  if (forceFresh) sameHarness = false;
   if (sameHarness && step.runnerId && step.runnerId !== CLOUD_SOURCE) {
     const [runner] = await tx
       .select({ revokedAt: runners.revokedAt })
@@ -348,7 +360,7 @@ export async function reopen(
   await forgetInputs(tx, step.id);
   const [chat] = await tx
     .update(stepRuns)
-    .set({ ...NEW_SESSION, ...next, placement, error: null, outputs: null, finishedAt: null })
+    .set({ ...NEW_SESSION, ...next, placement, ...(forceFresh ? { nativePlugins: null } : {}), error: null, outputs: null, finishedAt: null })
     .where(eq(stepRuns.id, step.id))
     .returning();
   // A failed workflow's steps after the chat that never started (closed by the stop or failure)

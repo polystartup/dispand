@@ -62,6 +62,7 @@ export const RUN_ROWS = [
       "status",
       "sessionId",
       "harness",
+      "chatSelection",
       "runnerId",
       "startDeliveredAt",
       "startConnection",

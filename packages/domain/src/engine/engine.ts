@@ -1,3 +1,5 @@
+import type { ChatSelection } from "../harnesses/model.ts";
+import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
@@ -432,8 +434,8 @@ export class Engine {
   }
 
   /** Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id. */
-  async startRun(workflowId: string, startedBy?: string): Promise<string> {
-    const runId = await this.db.transaction((tx) => this.createRun(tx, workflowId, { type: "manual" }, startedBy));
+  async startRun(workflowId: string, startedBy?: string, chatSelection?: ChatSelection): Promise<string> {
+    const runId = await this.db.transaction((tx) => this.createRun(tx, workflowId, { type: "manual" }, startedBy, chatSelection));
     await this.continueRun(runId);
     return runId;
   }
@@ -443,7 +445,7 @@ export class Engine {
    * anything: `continueRun` does once `tx` commits (or `recover`, after a restart). The run is
    * `startedBy`'s, or, started by its schedule, the workflow's creator's.
    */
-  async createRun(tx: Tx, workflowId: string, trigger: RunTrigger, startedBy?: string): Promise<string> {
+  async createRun(tx: Tx, workflowId: string, trigger: RunTrigger, startedBy?: string, chatSelection?: ChatSelection): Promise<string> {
     // Shared with other starts, exclusive with a delete: the run never outlives its workflow.
     const [workflow] = await tx.select().from(workflows).where(eq(workflows.id, workflowId)).for("share");
     // A deleted workflow (archived) never runs again.
@@ -453,6 +455,7 @@ export class Engine {
       .from(workflowVersions)
       .where(and(eq(workflowVersions.workflowId, workflowId), eq(workflowVersions.version, workflow.currentVersion)));
     const def = version!.def;
+    if (chatSelection) await checkChatSelection(tx, workflow.workspaceId, def, chatSelection);
     const [issue] = await runIssues(tx, workflow.workspaceId, def);
     if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
     const runId = newId("run");
@@ -471,12 +474,23 @@ export class Engine {
     // A loop's body gets its rows when each iteration opens.
     const top = nodesOf(def).filter((n) => n.loopId === undefined);
     const harnessOf = await agentHarnesses(tx, workflow.workspaceId, top);
-    await tx.insert(stepRuns).values(top.map((n) => ({ id: newId("step"), runId, nodeId: n.id, harnessId: harnessOf(n), status: "pending" as const })));
+    await tx
+      .insert(stepRuns)
+      .values(
+        top.map((n) => ({
+          id: newId("step"),
+          runId,
+          nodeId: n.id,
+          harnessId: harnessOf(n),
+          ...(chatSelection && n.id === def.trigger.field.id ? { chatSelection, harnessId: chatSelection.harnessId } : {}),
+          status: "pending" as const,
+        })),
+      );
     return runId;
   }
 
   /** Starts a Job of the owner's trigger (a manual start) and returns its id. */
-  async startJob(triggerId: string, ownerId: string, timezone?: string, skillId?: string): Promise<string> {
+  async startJob(triggerId: string, ownerId: string, timezone?: string, skillId?: string, chatSelection?: ChatSelection): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
       const [trigger] = await tx
         .select({ agentId: triggers.agentId })
@@ -489,6 +503,7 @@ export class Engine {
         agentId: trigger.agentId,
         triggerId,
         cause: { kind: "user", depth: 0 },
+        ...(chatSelection ? { chatSelection } : {}),
         firing: { type: "manual", ...(timezone ? { timezone } : {}) },
       });
       if (skillId) {
@@ -521,9 +536,9 @@ export class Engine {
   async createJob(
     tx: Tx,
     // The person the Job is started for; null when its trigger's creator was deleted.
-    input: { ownerId: string | null; agentId: string; triggerId?: string; cause: JobCause; firing: RunTrigger; rootId?: string },
+    input: { ownerId: string | null; agentId: string; triggerId?: string; cause: JobCause; firing: RunTrigger; rootId?: string; chatSelection?: ChatSelection },
   ): Promise<string> {
-    const { ownerId, agentId, triggerId, cause, firing } = input;
+    const { ownerId, agentId, triggerId, cause, firing, chatSelection } = input;
     const runId = newId("run");
     // An existing root first, then the agent and the trigger (`roots.ts`); a new one is no one else's yet.
     const lockJobRoot = async (rootId: string) => {
@@ -555,13 +570,15 @@ export class Engine {
     // A Stem Job decides the fields handed to it and nothing else: no skill, tool, bundle, memory or consult, and one tool of Dispand's.
     const stem = firing.type === "stem";
     const { skills, tools } = stem ? { skills: [], tools: [] } : await skillsAndTools(tx, agentId);
+    const model = chatSelection ? chatSelection.model : agent.model;
+    const effort = chatSelection ? chatSelection.effort : agent.effort;
     const snapshot: AgentSnapshot = {
       id: agent.id,
       name: agent.name,
-      harnessId: agent.harnessId,
+      harnessId: chatSelection?.harnessId ?? agent.harnessId,
       systemPrompt: jobSystemPrompt(agent),
-      ...(agent.model ? { model: agent.model } : {}),
-      ...(agent.effort ? { effort: agent.effort } : {}),
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
       skills,
       tools: tools.map(({ toolId, name }) => ({ toolId, name })),
       bundles: stem ? [] : agent.bundles,
@@ -574,6 +591,7 @@ export class Engine {
       revision: agent.revision,
     };
     const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem });
+    if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot.tools);
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;
     // The Job's own span, in the trigger's or the request's trace: all its later work hangs under it (`inJobTrace`).
     // Under its own id: a consulted Job is made inside its asking Job's work.
@@ -633,7 +651,14 @@ export class Engine {
     await tx
       .insert(stepRuns)
       .values(
-        nodesOf(def).map((n) => ({ id: newId("step"), runId, nodeId: n.id, harnessId: n.agentId ? snapshot.harnessId : null, status: "pending" as const })),
+        nodesOf(def).map((n) => ({
+          id: newId("step"),
+          runId,
+          nodeId: n.id,
+          harnessId: n.agentId ? snapshot.harnessId : null,
+          ...(chatSelection ? { chatSelection } : {}),
+          status: "pending" as const,
+        })),
       );
     const jobs = root.jobs + 1;
     const [counted] = await tx
@@ -728,6 +753,10 @@ export class Engine {
   /** Runs what is ready in the run (the trigger completes, first steps start). */
   async continueRun(runId: string): Promise<void> {
     await this.advance(runId);
+  }
+
+  setChatSelection(runId: string, choice: ChatSelection, actorId: string): Promise<void> {
+    return this.chats.setChatSelection(runId, choice, actorId);
   }
 
   /** The owner's next chat message to the run's chat session, queued while the chat is busy (`Chats.sendChat`); returns its id then. */

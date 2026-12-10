@@ -1,0 +1,31 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { skillsAndTools } from "../agents/skills-and-tools.ts";
+import type { Tx } from "../db/client.ts";
+import { harnesses, tools } from "../db/schema.ts";
+import type { ChatSelection } from "../harnesses/model.ts";
+import { message } from "../messages/index.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
+import { EngineError } from "./errors.ts";
+
+/** A conversation can use a workspace harness that supports the agent's runner-bound tools. */
+export async function checkChatSelection(tx: Tx, workspaceId: string, def: WorkflowDef, choice: ChatSelection, snapshotTools?: { toolId: string }[]) {
+  const field = def.trigger.field;
+  if (field.type !== "chat") throw new EngineError("INVALID", message("engine.selectionChatOnly"));
+  const [h] = await tx
+    .select({ kind: harnesses.kind, runnerId: harnesses.runnerId })
+    .from(harnesses)
+    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.id, choice.harnessId)))
+    .for("share");
+  if (!h) throw new EngineError("NOT_FOUND", message("agent.harnessNotFound"));
+  if (choice.effort && h.kind === "openai-compatible") throw new EngineError("INVALID", message("agent.effortUnavailable"));
+  const ids = (snapshotTools ?? (await skillsAndTools(tx, field.agentId)).tools).map((t) => t.toolId);
+  if (!ids.length) return;
+  const bound = await tx
+    .select({ name: tools.name, runnerId: tools.runnerId })
+    .from(tools)
+    .where(and(eq(tools.workspaceId, workspaceId), eq(tools.kind, "runner"), inArray(tools.id, ids)));
+  for (const tool of bound) {
+    if (!h.runnerId) throw new EngineError("INVALID", message("agent.runnerNeedsCli", { tool: tool.name }));
+    if (tool.runnerId !== h.runnerId) throw new EngineError("INVALID", message("agent.runnerElsewhere", { tool: tool.name }));
+  }
+}

@@ -538,6 +538,8 @@
     "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout."
   },
   "engine": {
+    "selectionChatOnly": "Ces réglages concernent uniquement les conversations.",
+    "selectionWait": "Attendez la fin du tour ou de la question avant de modifier les réglages de la conversation.",
     "stoppedAtCheckpoint": "Arrêté à un point de contrôle.",
     "rootNotFound": "Cette cause racine n’existe pas.",
     "runOver": "Cette exécution est terminée.",

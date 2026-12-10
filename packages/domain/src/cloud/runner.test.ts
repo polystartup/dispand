@@ -424,6 +424,40 @@ test("chat jobs keep the agent’s effort and inherit the harness default when t
   expect(model.harnesses.map((h) => h.effort)).toEqual(["high", "high", "low"]);
 });
 
+test("the next cloud call uses this conversation's model and effort and keeps its history", async () => {
+  const model = fakeModel(say("First answer"), say("Second answer"));
+  const { context, engine, agent, harness } = await setup(
+    chat,
+    { client: model.client },
+    {
+      type: "cloud",
+      kind: "openai",
+      name: "API",
+      apiKey: "test-key",
+      model: "m",
+      effort: "low",
+      systemPrompt: "",
+    },
+  );
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "Say hello.", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await stepWhen(engine, runId, trigger.id, (s) => s.turnStatus === "idle");
+  const choice = { harnessId: harness.id, model: "other", effort: "high" } as const;
+  await engine.setChatSelection(runId, choice, context.ownerId);
+  await engine.sendChat(runId, "A follow-up question");
+  await whenRun(engine, runId, async () => model.inputs.length === 2 || undefined);
+  expect(model.harnesses.map(({ model, effort }) => [model, effort])).toEqual([
+    ["m", "low"],
+    ["other", "high"],
+  ]);
+  expect(JSON.stringify(model.inputs[1]!.items)).toContain("First answer");
+  expect(JSON.stringify(model.inputs[1]!.items)).toContain("A follow-up question");
+});
+
 test("ask_user becomes a choice question and the answer resumes the loop", async () => {
   const questionsAsked = {
     questions: [

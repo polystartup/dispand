@@ -1,3 +1,5 @@
+import type { ChatSelection } from "../harnesses/model.ts";
+import { checkChatSelection } from "./chat-selection.ts";
 import { and, asc, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -84,6 +86,75 @@ export class Chats {
   /** Whether the install refuses an organization now, read at each use (`refusedOf`). */
   private get refused(): Refused {
     return refusedOf(this.db);
+  }
+
+  /** Save a person's choice without starting a turn. Its next message replaces the idle session. */
+  async setChatSelection(runId: string, choice: ChatSelection, actorId: string) {
+    const out: Out[] = [];
+    await this.db.transaction(async (tx) => {
+      const run = await lockRun(tx, runId);
+      if (!run || run.ownerId !== actorId || run.contentRemovedAt) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
+      const def = await defOf(run, tx);
+      const [step] = await tx
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, def.trigger.field.id)))
+        .for("update");
+      if (!step || (run.source === "agent" && !run.agentId)) throw new EngineError("CLOSED", message("engine.chatOver"));
+      await checkChatSelection(tx, run.workspaceId, def, choice, run.snapshot?.tools);
+      if (step.chatSelection?.harnessId === choice.harnessId && step.chatSelection.model === choice.model && step.chatSelection.effort === choice.effort)
+        return;
+      if (
+        OPEN_STEP.includes(step.status) &&
+        (step.status !== "running" ||
+          step.turnStatus !== "idle" ||
+          step.working ||
+          step.pendingAction ||
+          step.resumeAfterSession ||
+          step.codexInputId ||
+          (await this.chatBusy(tx, step, true)))
+      )
+        throw new EngineError("CLOSED", message("engine.selectionWait"));
+      const [awaiting] = await tx
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(eq(questions.stepRunId, step.id), or(eq(questions.status, "pending"), and(eq(questions.status, "answered"), isNull(questions.deliveredAt)))))
+        .limit(1);
+      if (awaiting) throw new EngineError("CLOSED", message("engine.selectionWait"));
+      const [row] = await tx
+        .update(stepRuns)
+        .set({ chatSelection: { ...choice, pending: true } })
+        .where(eq(stepRuns.id, step.id))
+        .returning();
+      if (run.snapshot) {
+        const { model: _model, effort: _effort, ...snapshot } = run.snapshot;
+        await tx
+          .update(runs)
+          .set({
+            snapshot: {
+              ...snapshot,
+              harnessId: choice.harnessId,
+              ...(choice.model ? { model: choice.model } : {}),
+              ...(choice.effort ? { effort: choice.effort } : {}),
+            },
+          })
+          .where(eq(runs.id, run.id));
+      }
+      out.push({ type: "step", step: stepView(row!) });
+      spanEvent("engine.chat.selection", { "dispand.run.id": run.id, "dispand.step.id": step.id });
+      if (run.source === "agent")
+        await recordAudit(tx, {
+          workspaceId: run.workspaceId,
+          ownerId: actorId,
+          actor: { type: "user", userId: actorId },
+          agentId: run.agentId,
+          jobId: run.id,
+          action: "job.chatSelection",
+          resource: { type: "job", id: run.id },
+          details: { harnessId: choice.harnessId },
+        });
+    });
+    this.host.publish(out);
   }
 
   /** Complete a quiet chat and retire its harness while the transcript is still resumable. */
@@ -298,8 +369,9 @@ export class Chats {
       }
       if (chat.idleSince) await tx.update(stepRuns).set({ idleSince: null }).where(eq(stepRuns.id, chat.id));
       const previous = chat;
+      const changed = chat.chatSelection?.pending === true;
       if (!OPEN_STEP.includes(chat.status)) {
-        chat = await reopen(tx, chat, out, { continueChat: "continueChat" in input && input.continueChat, secrets: this.secrets });
+        chat = await reopen(tx, chat, out, { continueChat: "continueChat" in input && input.continueChat, secrets: this.secrets, forceFresh: changed });
         going = true;
       } else if (going) {
         const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
@@ -307,6 +379,16 @@ export class Chats {
           .update(runs)
           .set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) })
           .where(eq(runs.id, runId));
+      }
+      if (changed) {
+        const { pending: _pending, ...choice } = previous.chatSelection!;
+        if (OPEN_STEP.includes(previous.status) && chat.sessionId) {
+          const fresh = await followHarness(tx, chat, out, { refused: this.refused, secrets: this.secrets, selection: choice });
+          if (!fresh) throw new EngineError("CLOSED", message("engine.selectionWait"));
+          chat = fresh;
+        }
+        const [configured] = await tx.update(stepRuns).set({ chatSelection: choice, harnessId: choice.harnessId }).where(eq(stepRuns.id, chat.id)).returning();
+        chat = configured!;
       }
       let refresh = false;
       // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
@@ -357,7 +439,7 @@ export class Chats {
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
       if (chat.placement?.kind === "personal" && chat.sessionId && !(await stepGrant(tx, chat.id))) return { row: row!, working: false, chat, fresh: true };
-      if (!chat.sessionId) return { row: row!, working: true, chat, restart: followed || !OPEN_STEP.includes(previous.status), previous };
+      if (!chat.sessionId) return { row: row!, working: true, chat, restart: changed || followed || !OPEN_STEP.includes(previous.status), previous };
       // Codex followups stay in the database until the current turn gives its slot back.
       if (chat.harness?.kind === "codex" && (chat.turnStatus !== "idle" || chat.codexInputId)) return { row: row!, working: false, chat };
       if (!going) {

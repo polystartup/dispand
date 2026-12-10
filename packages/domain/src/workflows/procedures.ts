@@ -1,3 +1,4 @@
+import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -388,13 +389,14 @@ export function engineError(err: unknown): never {
   throw new ORPCError(code, passOn(err));
 }
 
-const start = memberProcedure.input(z.object({ workflowId: z.string() })).handler(async ({ input, context }) => {
+const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelection: ChatSelection.optional() })).handler(async ({ input, context }) => {
   const workflow = await find(context, input.workflowId);
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
   if (issue) throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
   await requireAgents(context.db, context.actorId, workflow.workspaceId, def);
-  const runId = await context.engine.startRun(workflow.id, context.actorId).catch(engineError);
+  if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
+  const runId = await context.engine.startRun(workflow.id, context.actorId, input.chatSelection).catch(engineError);
   if (def.trigger.field.type !== "chat") return { runId };
   const [chat] = await context.db
     .select({ sessionId: stepRuns.sessionId })
@@ -402,6 +404,14 @@ const start = memberProcedure.input(z.object({ workflowId: z.string() })).handle
     .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, def.trigger.field.id)));
   return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
 });
+
+const setChatSelection = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), chatSelection: ChatSelection }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    await context.engine.setChatSelection(input.runId, input.chatSelection, context.actorId).catch(engineError);
+  });
 
 const sendChat = memberProcedure
   .input(
@@ -757,6 +767,7 @@ export const runs = {
   access,
   start,
   sendChat,
+  setChatSelection,
   steerQueued,
   editQueued,
   removeQueued,

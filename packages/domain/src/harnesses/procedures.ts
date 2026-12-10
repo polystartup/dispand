@@ -10,7 +10,7 @@ import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
-import { CloudFields, cloudRefusal, type CloudKind, isLoopback, Name, withoutCredentials } from "./model.ts";
+import { CloudFields, cloudRefusal, EFFORTS, type CloudKind, isLoopback, Name, withoutCredentials } from "./model.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 
 /** A model the CLI is started with (`--model`): an alias like `opus` or a full model id. */
@@ -22,6 +22,7 @@ const CliShared = {
   name: Name,
   runnerId: z.string(),
   model: ModelName.optional(),
+  effort: z.enum(EFFORTS).nullish(),
 };
 // Each CLI takes the permission modes its runner sessions accept.
 const ClaudeFields = z.object({ ...CliShared, kind: z.literal("claude-code"), permissionMode: ClaudePermissionMode });
@@ -53,7 +54,15 @@ function toHarness(row: Row) {
       apiKeySet: row.apiKeySealed !== null,
     };
   }
-  const cli = { id, ownerId, name, type: "cli" as const, runnerId: row.runnerId!, ...(model === null ? {} : { model }) };
+  const cli = {
+    id,
+    ownerId,
+    name,
+    type: "cli" as const,
+    runnerId: row.runnerId!,
+    ...(model === null ? {} : { model }),
+    ...(row.effort === null ? {} : { effort: row.effort }),
+  };
   return row.kind === "codex"
     ? { ...cli, kind: "codex" as const, permissionMode: row.permissionMode as z.infer<typeof CodexPermissionMode> }
     : { ...cli, kind: "claude-code" as const, permissionMode: row.permissionMode! };

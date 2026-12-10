@@ -33,6 +33,7 @@
       "started": "Job started",
       "turn": "Job turn activity changed",
       "turnInterrupt": "Stop requested for a Job response",
+      "chatSelection": "Conversation settings changed",
       "reopened": "Job reopened",
       "waiting": "Job waiting for an answer",
       "finished": "Job finished",

@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { messages, questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
 import type { CliHarness } from "./harness.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -234,4 +234,49 @@ test("a message a resume carried again keeps its first write: a fresh session is
   expect((c.adapter.starts[2]!.harness as CliHarness).runnerId).toBe(c.newRunner);
   expect(start.prompt).toContain("The owner wrote: Second question");
   await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual(["Third"]));
+});
+
+test.each([false, true])("switching harness, model and effort keeps the same conversation and transcript (ended=%s)", async (ended) => {
+  const c = await chat();
+  const context = { ...c.context, engine: c.engine };
+  const { id: harnessId } = await call(
+    router.harnesses.create,
+    { name: "Other Claude", kind: "claude-code", runnerId: c.newRunner, permissionMode: "default" },
+    { context },
+  );
+  const run = (await context.db.select().from(runs).where(eq(runs.id, c.runId)))[0]!;
+  const choice = { harnessId, model: "sonnet", effort: "high" } as const;
+  if (ended) await finish(c);
+  await call(router.runs.setChatSelection, { runId: c.runId, chatSelection: choice }, { context });
+  const saved = await call(router.runs.get, { runId: c.runId }, { context });
+  expect(saved.steps[0]?.chatSelection).toEqual(choice);
+  expect(c.adapter.starts).toHaveLength(1);
+  expect((await call(router.agents.get, { id: run.agentId! }, { context })).harnessId).toBe(run.snapshot!.harnessId);
+  const oldToken = await c.token();
+  await c.engine.sendChat(c.runId, "Third", undefined, [], ended);
+  await freshOnNewRunner(c, "Third");
+  expect(c.adapter.starts[1]!.harness).toMatchObject({ id: harnessId, model: "sonnet", effort: "high" });
+  expect(await c.token()).not.toBe(oldToken);
+  const fresh = await call(router.jobs.start, { triggerId: run.triggerId!, chatSelection: { harnessId, model: "opus", effort: "low" } }, { context });
+  expect(fresh.runId).not.toBe(c.runId);
+  expect(c.adapter.starts.at(-1)?.harness).toMatchObject({ id: harnessId, model: "opus", effort: "low" });
+});
+
+test("conversation selection refuses a missing harness and a running turn", async () => {
+  const c = await chat();
+  const context = { ...c.context, engine: c.engine };
+  const change = (harnessId: string) =>
+    call(router.runs.setChatSelection, { runId: c.runId, chatSelection: { harnessId, model: "opus", effort: "high" } }, { context });
+  const other = await personContext(c.context, "another", "member");
+  await expect(
+    call(
+      router.runs.setChatSelection,
+      { runId: c.runId, chatSelection: { harnessId: (await c.chatStep()).harnessId!, model: "sonnet", effort: null } },
+      { context: { ...other, engine: c.engine } },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(change("missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await c.emit(c.old, { type: "turn-start", turnId: "occupied", interruptible: true });
+  await expect(change((await c.chatStep()).harnessId!)).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(c.adapter.starts).toHaveLength(1);
 });

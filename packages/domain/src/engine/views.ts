@@ -121,6 +121,13 @@ export function stepView(s: StepRow) {
     turnStatus,
     turnId,
     interruptible,
+    ...(s.chatSelection || (s.start?.interactive && s.harness)
+      ? {
+          chatSelection: s.chatSelection
+            ? { harnessId: s.chatSelection.harnessId, model: s.chatSelection.model, effort: s.chatSelection.effort }
+            : { harnessId: s.harness!.id, model: s.harness!.model ?? null, effort: s.harness!.effort ?? null },
+        }
+      : {}),
     interactive: s.start?.interactive ?? false,
     prompt: s.start?.prompt ?? null,
     ...(s.placement ? { credential: s.placement.kind } : {}),

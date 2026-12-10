@@ -60,7 +60,8 @@ export async function sessionHarness(
         .from(agents)
         .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId)));
   // A Job of a deleted agent never runs again: its step fails as one whose agent is gone.
-  const agent = run.source === "agent" && !run.agentId ? undefined : run.snapshot ? { ...run.snapshot, model: run.snapshot.model ?? null } : current;
+  const baseAgent = run.source === "agent" && !run.agentId ? undefined : run.snapshot ? { ...run.snapshot, model: run.snapshot.model ?? null } : current;
+  const agent = baseAgent && step.chatSelection ? { ...baseAgent, ...step.chatSelection } : baseAgent;
   // The agent's harness as read here takes the slot and runs the session; a step handed a slot
   // keeps the harness it queued on, wherever its agent went since.
   const harnessId = step.working && step.harnessId ? step.harnessId : agent?.harnessId;
@@ -99,13 +100,14 @@ export async function sessionHarness(
   const problem = await credentialProblem(db, h.kind, runner, placement);
   if (problem) return { problem };
   const model = agent.model ?? h.model;
+  const effort = agent.effort ?? h.effort;
   const harness = {
     id: h.id,
     runnerId: h.runnerId!,
     kind: h.kind,
     permissionMode: h.permissionMode,
     ...(model ? { model } : {}),
-    ...(agent.effort ? { effort: agent.effort } : {}),
+    ...(effort ? { effort } : {}),
   } as CliHarness;
   return { systemPrompt: agent.systemPrompt, h, harness, runnerRow: runner, placement };
 }
