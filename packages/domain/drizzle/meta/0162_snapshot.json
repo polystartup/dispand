@@ -1,6 +1,6 @@
 {
-  "id": "bd30e478-120c-4de4-bbfb-421797d3a7e4",
-  "prevId": "523660ce-78c9-423f-aecf-96a13b21fe74",
+  "id": "c6bd4f4a-fb39-4335-89da-ee066df96af4",
+  "prevId": "2cbff075-a914-4c18-96ea-5452bee134d7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -777,6 +777,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "bundles": {
           "name": "bundles",
           "type": "jsonb",
@@ -965,6 +971,10 @@
         "agents_built_in_check": {
           "name": "agents_built_in_check",
           "value": "\"agents\".\"built_in\" in ('assistant')"
+        },
+        "agents_effort_check": {
+          "name": "agents_effort_check",
+          "value": "\"agents\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
       "isRLSEnabled": false
@@ -1729,6 +1739,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "start": {
           "name": "start",
           "type": "jsonb",
@@ -1852,6 +1868,10 @@
         "cloud_sessions_status_check": {
           "name": "cloud_sessions_status_check",
           "value": "\"cloud_sessions\".\"status\" in ('running', 'waiting', 'idle', 'done')"
+        },
+        "cloud_sessions_effort_check": {
+          "name": "cloud_sessions_effort_check",
+          "value": "\"cloud_sessions\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
       "isRLSEnabled": false
@@ -7990,6 +8010,12 @@
         },
         "native_plugins": {
           "name": "native_plugins",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "narrowed": {
+          "name": "narrowed",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

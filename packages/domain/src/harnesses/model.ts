@@ -1,3 +1,4 @@
+import { EFFORTS } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { MessageKey } from "../messages/index.ts";
 import { StorableText } from "../text.ts";
@@ -7,6 +8,9 @@ import { StorableText } from "../text.ts";
 /** A cloud harness's provider. */
 export const CLOUD_KINDS = ["anthropic", "openai", "openai-compatible"] as const;
 export type CloudKind = (typeof CLOUD_KINDS)[number];
+
+export { EFFORTS };
+export type Effort = (typeof EFFORTS)[number];
 
 export const Name = z.string().trim().min(1).max(100);
 
@@ -44,7 +48,7 @@ export const CloudFields = z.object({
   model: z.string().trim().min(1).max(200),
   systemPrompt: StorableText(100_000),
   maxTokens: z.int().min(1).max(1_000_000).optional(),
-  effort: z.enum(["low", "medium", "high"]).optional(),
+  effort: z.enum(EFFORTS).optional(),
   temperature: z.number().min(0).max(2).optional(),
 });
 

@@ -56,7 +56,7 @@ export async function sessionHarness(
   const [current] = run.snapshot
     ? []
     : await db
-        .select({ systemPrompt: agents.systemPrompt, model: agents.model, harnessId: agents.harnessId })
+        .select({ systemPrompt: agents.systemPrompt, model: agents.model, effort: agents.effort, harnessId: agents.harnessId })
         .from(agents)
         .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId)));
   // A Job of a deleted agent never runs again: its step fails as one whose agent is gone.
@@ -72,11 +72,17 @@ export async function sessionHarness(
     : [];
   if (!agent || !h) return { problem: stored("engine.fail.agentGone") };
   if (h.type === "cloud") {
-    // The harness's settings and key are read at each model call: only the agent's model is kept.
+    // The harness's settings and key are read at each model call: only explicit agent overrides are kept.
     return {
       systemPrompt: agent.systemPrompt,
       h,
-      harness: { id: h.id, type: "cloud", kind: h.kind as CloudKind, ...(agent.model ? { model: agent.model } : {}) },
+      harness: {
+        id: h.id,
+        type: "cloud",
+        kind: h.kind as CloudKind,
+        ...(agent.model ? { model: agent.model } : {}),
+        ...(agent.effort ? { effort: agent.effort } : {}),
+      },
       placement: { kind: "workspace" },
     };
   }
@@ -93,6 +99,13 @@ export async function sessionHarness(
   const problem = await credentialProblem(db, h.kind, runner, placement);
   if (problem) return { problem };
   const model = agent.model ?? h.model;
-  const harness = { id: h.id, runnerId: h.runnerId!, kind: h.kind, permissionMode: h.permissionMode, ...(model ? { model } : {}) } as CliHarness;
+  const harness = {
+    id: h.id,
+    runnerId: h.runnerId!,
+    kind: h.kind,
+    permissionMode: h.permissionMode,
+    ...(model ? { model } : {}),
+    ...(agent.effort ? { effort: agent.effort } : {}),
+  } as CliHarness;
   return { systemPrompt: agent.systemPrompt, h, harness, runnerRow: runner, placement };
 }

@@ -32,7 +32,7 @@ export const ELEMENT_FIELDS = {
       "escalateMode",
       "preferAgents",
     ],
-    local: ["harnessId", "model", "cliRules"],
+    local: ["harnessId", "model", "effort", "cliRules"],
     system: ["id", "workspaceId", "ownerId", "pluginId", "pluginComponent", "upstream", "overridden", "builtIn", "revision", "createdAt", "allTables"],
   },
   tool: {

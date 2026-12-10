@@ -1,3 +1,4 @@
+import type { HarnessModel } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { SayError } from "../messages/index.ts";
@@ -68,8 +69,6 @@ export function capRefused(err: ProviderError): boolean {
   return err.status === 400 && !promptTooLong(err) && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(err.message);
 }
 
-export type ModelOption = { id: string; label: string };
-
 /** A short, safe reason: never the provider's body, which may echo the key. */
 export class ModelListError extends SayError {
   override name = "ModelListError";
@@ -90,7 +89,7 @@ export async function listModels(
   baseUrl: string | undefined,
   apiKey: string | undefined,
   fetcher: typeof fetch = fetch,
-): Promise<ModelOption[]> {
+): Promise<HarnessModel[]> {
   const base = (baseUrl ?? (kind === "openai-compatible" ? "" : DEFAULT_BASE_URLS[kind])).replace(/\/+$/, "");
   const url = new URL(kind === "anthropic" ? `${base}/v1/models?limit=1000` : `${base}/models`);
   const headers: Record<string, string> =

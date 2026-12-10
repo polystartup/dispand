@@ -188,7 +188,7 @@ test("a session starts a thread with Dispand's profile and instructions, streams
         message("Hello"),
       ],
     ],
-    start: { model: "gpt-5.5-codex" },
+    start: { model: "gpt-5.5-codex", effort: "medium" },
   });
   await s.ended();
   expect(s.events).toEqual([
@@ -208,7 +208,7 @@ test("a session starts a thread with Dispand's profile and instructions, streams
     approvalPolicy: "untrusted",
     approvalsReviewer: "user",
     developerInstructions: "You write summaries.",
-    config: { default_permissions: "dispand", shell_environment_policy: { exclude: ["DISPAND_*"] } },
+    config: { model_reasoning_effort: "medium", default_permissions: "dispand", shell_environment_policy: { exclude: ["DISPAND_*"] } },
     dynamicTools: [
       { type: "function", name: "submit_outputs" },
       { type: "function", name: "request_approval" },

@@ -616,6 +616,7 @@ export function codexThreadOptions(ctx: {
         restricted,
         mcpServers,
       }),
+      ...(start.effort ? { model_reasoning_effort: start.effort } : {}),
       ...(Object.keys(nativePrompts).length ? { plugins: nativePrompts } : {}),
     },
     developerInstructions: start.systemPrompt || null,

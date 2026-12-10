@@ -340,6 +340,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         cwd: { mode: "per-run", runKey },
         permissionMode: harness.permissionMode,
         ...(harness.model ? { model: harness.model } : {}),
+        ...(harness.effort ? { effort: harness.effort } : {}),
         ...(grant ? { grant } : {}),
         ...tooling,
         ...(jobToken ? { jobToken, ...(unasked.length ? { unasked } : {}), ...(rules.allow.length || rules.deny.length ? { rules } : {}) } : {}),

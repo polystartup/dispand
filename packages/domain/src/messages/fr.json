@@ -16,6 +16,7 @@
     "assistant": {
       "name": "Stem"
     },
+    "effortUnavailable": "Ce harnais ne permet pas de régler l’effort de raisonnement.",
     "tablesFull": "Cet agent travaille déjà sur {{max}} tables, le maximum : demandez au propriétaire d'en retirer une avant d'en créer une autre.",
     "notFound": "Cet agent n’existe pas.",
     "harnessNotFound": "Ce harnais n’existe pas.",

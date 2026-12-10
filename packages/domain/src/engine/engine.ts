@@ -561,6 +561,7 @@ export class Engine {
       harnessId: agent.harnessId,
       systemPrompt: jobSystemPrompt(agent),
       ...(agent.model ? { model: agent.model } : {}),
+      ...(agent.effort ? { effort: agent.effort } : {}),
       skills,
       tools: tools.map(({ toolId, name }) => ({ toolId, name })),
       bundles: stem ? [] : agent.bundles,

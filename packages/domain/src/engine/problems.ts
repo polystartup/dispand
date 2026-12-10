@@ -21,6 +21,7 @@ export function startProblem(harness: CliHarness, { runKey, jobMemory: _memory, 
     cwd: { mode: "per-run", runKey },
     permissionMode: harness.permissionMode,
     ...(harness.model ? { model: harness.model } : {}),
+    ...(harness.effort ? { effort: harness.effort } : {}),
     skills: [],
     mcpServers: [],
   });

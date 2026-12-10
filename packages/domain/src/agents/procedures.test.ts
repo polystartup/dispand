@@ -53,6 +53,29 @@ test("agent create, get, list, update, delete", async () => {
   await expect(call(router.agents.get, { id: created.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("an agent retains its effort across unrelated edits and clears it when switching to a harness without effort", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, effort: "medium" }, { context });
+  const edit = { ...fields, id: agent.id, name: "Editor" };
+  expect((await call(router.agents.update, edit, { context })).effort).toBe("medium");
+
+  const endpoint = await call(
+    router.harnesses.create,
+    {
+      type: "cloud",
+      kind: "openai-compatible",
+      name: "Endpoint",
+      baseUrl: "https://llm.test/v1",
+      model: "m",
+      systemPrompt: "",
+    },
+    { context },
+  );
+  await expect(call(router.agents.update, { ...edit, harnessId: endpoint.id, effort: "high" }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect((await call(router.agents.update, { ...edit, harnessId: endpoint.id }, { context })).effort).toBeUndefined();
+});
+
 test("cannot reference another workspace's harness", async () => {
   const { context, harness } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });

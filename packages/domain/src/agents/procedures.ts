@@ -20,6 +20,7 @@ import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
+import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -70,6 +71,8 @@ export const AgentFields = z.object({
   systemPrompt: StorableText(100_000),
   /** Overrides the harness's model; absent, the harness's (or the CLI's default) is used. */
   model: ModelName.optional(),
+  /** Null inherits the harness effort. Omission preserves this on edits to the same harness. */
+  effort: z.enum(EFFORTS).nullish(),
   /** The agent's skill packages; each brings the tools it requires, locked. */
   skillPackageIds: Ids,
   /** Tools chosen for the agent itself, besides the ones its packages require. */
@@ -146,6 +149,7 @@ function toAgent(row: AgentRow) {
     harnessId,
     systemPrompt,
     model,
+    effort,
     bundles,
     dataTables,
     selfLearning,
@@ -163,6 +167,7 @@ function toAgent(row: AgentRow) {
     harnessId,
     systemPrompt,
     ...(model === null ? {} : { model }),
+    ...(effort === null ? {} : { effort }),
     bundles,
     dataTables,
     selfLearning,
@@ -188,12 +193,13 @@ async function guard(db: Db, agentId: string, change: Parameters<typeof assistan
 }
 
 /** The harness, with the runner it runs on (none for a cloud harness). */
-async function requireHarness(db: Db, workspaceId: string, harnessId: string): Promise<{ runnerId: string | null }> {
+async function requireHarness(db: Db, workspaceId: string, harnessId: string, effort?: Effort | null) {
   const [row] = await db
-    .select({ id: harnesses.id, runnerId: harnesses.runnerId })
+    .select({ kind: harnesses.kind, runnerId: harnesses.runnerId })
     .from(harnesses)
     .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, workspaceId)));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
+  if (effort && row.kind === "openai-compatible") throw new ORPCError("BAD_REQUEST", message("agent.effortUnavailable"));
   return row;
 }
 
@@ -392,7 +398,7 @@ async function withSkillsAndTools(db: Db, row: AgentRow) {
 
 const create = memberProcedure.input(AgentFields).handler(async ({ input, context }) => {
   const { skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
-  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId);
+  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
     if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
@@ -468,7 +474,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
   const { id, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const current = await find(context, id);
   const seen = await visible(context);
-  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId);
+  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
   await guard(context.db, id, { kind: "update", bundles, dataTables: input.dataTables, skillPackageIds });
   const { row, ended } = await context.db.transaction(async (tx) => {
     // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
@@ -495,6 +501,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
       .set({
         ...fields,
         model: fields.model ?? null,
+        effort: fields.effort === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.effort} end` : fields.effort,
         ...(bundles ? { bundles } : {}),
         ...(selfLearning ? { selfLearning } : {}),
         ...(dataTables ? { allTables: dataTables === "all" } : {}),

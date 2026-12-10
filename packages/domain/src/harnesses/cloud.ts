@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { harnesses } from "../db/schema.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
-import type { CloudKind } from "./model.ts";
+import type { CloudKind, Effort } from "./model.ts";
 
 export type { CloudKind } from "./model.ts";
 
@@ -13,7 +13,7 @@ export type CloudHarnessConfig = {
   model: string;
   systemPrompt: string;
   maxTokens?: number;
-  effort?: "low" | "medium" | "high";
+  effort?: Effort;
   temperature?: number;
 };
 

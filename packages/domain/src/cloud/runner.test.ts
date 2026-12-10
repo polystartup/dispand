@@ -386,6 +386,44 @@ test("a step's text and result reach the engine, with both system prompts", asyn
   expect(model.inputs[0]!.tools.map((t) => t.name)).toEqual(["ask_user", "request_approval"]);
 });
 
+test("chat jobs keep the agent’s effort and inherit the harness default when the override is cleared", async () => {
+  const model = fakeModel(say("First"), say("Again"), say("Next job"));
+  const { context, engine, agent } = await setup(
+    chat,
+    { client: model.client },
+    {
+      type: "cloud",
+      kind: "openai",
+      name: "API",
+      apiKey: "test-key",
+      model: "m",
+      effort: "low",
+      systemPrompt: "",
+    },
+  );
+  const trigger = await call(
+    router.triggers.create,
+    {
+      agentId: agent.id,
+      name: "Chat",
+      instructions: "Say hello.",
+      config: { kind: "manual", placement: "chat" },
+    },
+    { context },
+  );
+  await call(router.agents.update, { ...agent, effort: "high" }, { context });
+  const first = await engine.startJob(trigger.id, context.ownerId);
+  await stepWhen(engine, first, trigger.id, (s) => s.turnStatus === "idle");
+  expect((await engine.db.select().from(runs).where(eq(runs.id, first)))[0]?.snapshot?.effort).toBe("high");
+
+  await call(router.agents.update, { ...agent, effort: null }, { context });
+  await engine.sendChat(first, "Again");
+  await whenRun(engine, first, async () => model.inputs.length === 2 || undefined);
+  const next = await engine.startJob(trigger.id, context.ownerId);
+  await stepWhen(engine, next, trigger.id, (s) => s.turnStatus === "idle");
+  expect(model.harnesses.map((h) => h.effort)).toEqual(["high", "high", "low"]);
+});
+
 test("ask_user becomes a choice question and the answer resumes the loop", async () => {
   const questionsAsked = {
     questions: [
