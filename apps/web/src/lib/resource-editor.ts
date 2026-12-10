@@ -25,9 +25,12 @@ export function useResourceEditor<T>(link: string | undefined, dismissLink?: () 
     close: () => {
       // A save can finish after dismissal, a second editor, a workspace switch or a navigation.
       if (live.current !== choice || (router && router.latestLocation.href !== href)) return false;
-      live.current = null;
-      setChoice({ link, manual: null });
-      if (link) dismissLink?.();
+      // Keep the linked editor mounted until its URL clears, so a slow navigation cannot discard a new draft.
+      if (link && dismissLink) dismissLink();
+      else {
+        live.current = null;
+        setChoice({ link, manual: null });
+      }
       return true;
     },
   };
