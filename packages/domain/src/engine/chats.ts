@@ -422,7 +422,7 @@ export class Chats {
           throw new EngineError("INVALID", message("engine.skillWait"));
         await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
         // CLI invocations retain their native name; cloud sessions use the skill loader.
-        if (chat.runnerId === CLOUD_SOURCE) text = text.replace(/^\/\S+/, () => `Use the ${selected.invocation} skill.`);
+        if (chat.runnerId === CLOUD_SOURCE) text = `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}`;
       }
       let followed = false;
       if (refresh && chat.sessionId && !chat.resumeAfterSession && chat.cliSessionId && chat.start) {
