@@ -4,6 +4,9 @@ import {
   attachmentPath,
   consultAnswer,
   consultFailure,
+  dataBlock,
+  dataRule,
+  dataTag,
   isAttachmentPath,
   MAX_RESULT_FILES,
   type QuestionPayload,
@@ -104,18 +107,23 @@ function questionText(q: QuestionRow): string {
  * fit. Empty when there is nothing earlier.
  */
 export function earlierConversation(rows: Pick<MessageRow, "role" | "text">[], room: number): string {
-  // A message retention emptied tells nothing (`retention/runs.ts`).
-  const lines = rows.flatMap((m) =>
-    !m.text ? [] : m.role === "assistant" ? [`You answered: ${m.text}`] : m.role === "user" ? [`The owner wrote: ${m.text}`] : [],
-  );
   const head = "Earlier in this conversation, in a session that has ended (context: don't redo what it already did):";
+  const tag = dataTag();
+  const rule = dataRule(tag);
   const kept: string[] = [];
   let length = head.length;
-  for (const line of lines.reverse()) {
-    if (length + 2 + line.length > room) break;
+  let hasAssistant = false;
+  for (const { role, text } of rows.toReversed()) {
+    if (!text || (role !== "assistant" && role !== "user")) continue;
+    const assistant = role === "assistant";
+    const line = assistant ? dataBlock(tag, `You answered: ${text}`) : `The owner wrote: ${text}`;
+    const added = 2 + line.length + (assistant && !hasAssistant ? 2 + rule.length : 0);
+    if (length + added > room) break;
     kept.unshift(line);
-    length += 2 + line.length;
+    length += added;
+    hasAssistant ||= assistant;
   }
+  if (hasAssistant) kept.push(rule);
   return kept.length ? [head, ...kept].join("\n\n") : "";
 }
 

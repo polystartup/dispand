@@ -1,4 +1,4 @@
-import { MAX_RESULT_FILES, TEXT } from "@dispand/runner-protocol";
+import { dataBlock, dataRule, MAX_RESULT_FILES, TEXT } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { earlierConversation, resumePrompt } from "./answers.ts";
 
@@ -70,8 +70,13 @@ test("a fresh chat session's context keeps the newest turns that fit and skips t
     { role: "user", text: "Continue" },
   ] as const;
   const all = earlierConversation([...rows], 10_000);
-  expect(all).toContain("You answered: Old answer");
-  expect(all).toContain("The owner wrote: Continue");
+  const tag = all.match(/<(data-[a-f0-9]{32})>/)?.[1];
+  expect(tag).toBeDefined();
+  expect(all).toContain(`${dataBlock(tag!, "You answered: Old answer")}\n\nThe owner wrote: Continue\n\n${dataRule(tag!)}`);
+  expect(earlierConversation([...rows], 10_000)).not.toContain(tag!);
+  const singleReply = earlierConversation([rows[1]], TEXT);
+  expect(earlierConversation([rows[1]], singleReply.length)).toHaveLength(singleReply.length);
+  expect(earlierConversation([rows[1]], singleReply.length - 1)).toBe("");
   expect(all).not.toContain("ran a tool");
   const tight = earlierConversation([...rows], 200);
   expect(tight.length).toBeLessThanOrEqual(200);
@@ -80,7 +85,8 @@ test("a fresh chat session's context keeps the newest turns that fit and skips t
   expect(earlierConversation([], 10_000)).toBe("");
   expect(earlierConversation([...rows], 10)).toBe("");
   // Messages whose content retention removed tell nothing: with only those, there is nothing earlier.
-  expect(earlierConversation([{ role: "user", text: "" }, { role: "assistant", text: "" }, ...rows], 10_000)).toBe(all);
+  const withRemoved = earlierConversation([{ role: "user", text: "" }, { role: "assistant", text: "" }, ...rows], 10_000);
+  expect(withRemoved.replaceAll(/data-[a-f0-9]{32}/g, "TAG")).toBe(all.replaceAll(tag!, "TAG"));
   expect(
     earlierConversation(
       [
