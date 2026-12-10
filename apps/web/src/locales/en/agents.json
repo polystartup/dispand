@@ -158,6 +158,8 @@
   },
   "model": {
     "find": "Find a model",
+    "none": "No matching models.",
+    "inheritedEffort": "Default ({{effort}})",
     "findPlaceholder": "Find a model…",
     "harness": "Harness",
     "pickHarness": "Pick a harness",

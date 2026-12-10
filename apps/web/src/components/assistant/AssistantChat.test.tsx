@@ -5,18 +5,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
-const { agentDetail, attachment, chatDef, cliHarness, cloudHarness, runRow, toolEntry, triggerRow } = await import("../../test/fixtures.ts");
+const { agentDetail, agentRow, attachment, chatDef, cliHarness, cloudHarness, runRow, toolEntry, triggerRow } = await import("../../test/fixtures.ts");
 // The harness form reads the tab's workspace (`lib/workspace.tsx`), whose search middleware is made as it loads.
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children, retainSearchParams: () => () => ({}) }));
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { I18nextProvider } = await import("react-i18next");
 const { localTimezone } = await import("../agents/TriggerSheet.tsx");
+
+beforeEach(() => {
+  fake.agents.list.mockResolvedValue([]);
+  fake.harnesses.models.mockResolvedValue([]);
+});
 
 afterEach(() => {
   cleanup();
@@ -26,8 +31,14 @@ afterEach(() => {
 /** The route's part: the open conversation lives in the URL's `run`, here a state. */
 function Url({ initial, seen }: { initial?: string; seen: (run: string | undefined) => void }) {
   const [run, setRun] = useState(initial);
+  const [target, setTarget] = useState<{ agent?: string; trigger?: string }>({});
   return (
     <AssistantChat
+      {...target}
+      onTarget={(agent, trigger) => {
+        setTarget({ agent, trigger });
+        setRun(undefined);
+      }}
       run={run}
       onOpen={(next) => {
         seen(next);
@@ -126,6 +137,40 @@ test("the Assistant's chat starts a Job of its chat trigger with the first messa
   expect(opened).toEqual(["run_1"]);
 });
 
+test("choosing an agent switches the conversation, defaults and start trigger together", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.agents.list.mockResolvedValue([agentRow({ id: "clerk", name: "Clerk" })]);
+  fake.triggers.list.mockResolvedValue([
+    triggerRow({ id: "off", enabled: false, config: { kind: "manual", placement: "chat" } }),
+    triggerRow({ id: "button", config: { kind: "manual", placement: "button" } }),
+    triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } }),
+    triggerRow({ id: "bills", name: "Bills", config: { kind: "manual", placement: "chat" } }),
+  ]);
+  fake.runs.list.mockResolvedValue([]);
+  fake.agents.get.mockImplementation(async ({ id }) => agentDetail({ id, model: id === "clerk" ? "clerk-model" : "stem-model" }));
+  fake.jobs.start.mockResolvedValue({ runId: "clerk-run" });
+  fake.jobs.def.mockResolvedValue(chatDef("bills", "clerk"));
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.runs.stream.mockImplementation(async () => (async function* () {})());
+  const { user } = mount();
+  await user.type(await screen.findByLabelText("Message"), "Stem draft");
+  await user.selectOptions(screen.getByLabelText("Choose agent"), "clerk");
+  await user.selectOptions(await screen.findByLabelText("Chat trigger"), "bills");
+  expect(
+    within(screen.getByLabelText("Chat trigger"))
+      .getAllByRole<HTMLOptionElement>("option")
+      .map((option) => option.value),
+  ).toEqual(["cases", "bills"]);
+  expect(await screen.findByRole("region", { name: "Clerk" })).toBeTruthy();
+  expect(await screen.findByText("clerk-model")).toBeTruthy();
+  const input = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  expect(input.value).toBe("");
+  await user.type(input, "Where is my bill?{Enter}");
+  await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "bills", timezone: localTimezone() }));
+  await user.selectOptions(await screen.findByLabelText("Choose agent"), "");
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Stem draft"));
+});
+
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([]);
@@ -170,8 +215,7 @@ test("Assistant settings changes the harness and model, preserves other edits, a
   await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
   let sheet = await screen.findByRole("dialog");
   expect((await within(sheet).findByLabelText<HTMLInputElement>("Model")).value).toBe("sonnet");
-  await user.click(within(sheet).getByLabelText("Harness"));
-  await user.click(await screen.findByRole("option", { name: "Codex" }));
+  await user.click(within(sheet).getByRole("button", { name: /Codex ·/ }));
   expect(within(sheet).getByLabelText<HTMLInputElement>("Model").value).toBe("");
   await user.type(within(sheet).getByLabelText("Model"), " codex-model ");
   // Another editor changed the instructions while this sheet was open.
@@ -185,6 +229,7 @@ test("Assistant settings changes the harness and model, preserves other edits, a
     name: "Assistant",
     harnessId: "h2",
     model: "codex-model",
+    effort: null,
     systemPrompt: "Updated elsewhere",
     skillPackageIds: ["platform"],
     toolIds: ["explicit"],
@@ -222,7 +267,7 @@ test("reopening settings waits for fresh selections, and background refreshes ke
   await waitFor(() => expect(fetched).toBeDefined());
   fetched({ ...agent, harnessId: "h2", model: "new-model" });
   expect((await screen.findByLabelText<HTMLInputElement>("Model")).value).toBe("new-model");
-  expect(screen.getByLabelText("Harness").textContent).toBe("Codex");
+  expect(screen.getByRole("button", { name: /Codex ·/ }).getAttribute("aria-pressed")).toBe("true");
   await user.type(screen.getByLabelText("Model"), "-draft");
   await queryClient.invalidateQueries();
   expect(screen.getByLabelText<HTMLInputElement>("Model").value).toBe("new-model-draft");
@@ -367,7 +412,7 @@ test("model search groups provider choices, saves the chosen harness and support
   fake.runs.list.mockResolvedValue([]);
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Cloud", model: "default-model" }), cliHarness({ id: "h2", name: "Workstation" })]);
   fake.harnesses.models.mockResolvedValue([
-    { id: "fast", label: "Fast model" },
+    { id: "fast", label: "Fast model", efforts: ["medium", "high"] },
     { id: "deep", label: "Deep model" },
   ]);
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_a", name: "Assistant", harnessId: "h2" }));
@@ -376,6 +421,7 @@ test("model search groups provider choices, saves the chosen harness and support
   await user.click(await screen.findByRole("button", { name: "Full page" }));
   await user.click(screen.getByRole("button", { name: /Stem settings/ }));
   const search = await screen.findByRole("textbox", { name: "Find a model" });
+  await user.click(screen.getByRole("button", { name: /Cloud ·/ }));
   await user.type(search, "fast");
   await user.click(await within(screen.getByRole("group", { name: "Cloud" })).findByRole("button", { name: "Fast model" }));
   expect(screen.queryByRole("button", { name: "Deep model" })).toBeNull();
@@ -384,8 +430,12 @@ test("model search groups provider choices, saves the chosen harness and support
       .getByRole("button", { name: "Fast model" })
       .getAttribute("aria-pressed"),
   ).toBe("true");
+  expect(screen.queryByRole("button", { name: "Low" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "High" }));
   await user.click(screen.getByRole("button", { name: "Save settings" }));
-  await waitFor(() => expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "h1", model: "fast" }), expect.anything()));
+  await waitFor(() =>
+    expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "h1", model: "fast", effort: "high" }), expect.anything()),
+  );
   await user.click(screen.getByRole("button", { name: /Stem settings/ }));
   await screen.findByRole("dialog");
   await user.keyboard("{Escape}");

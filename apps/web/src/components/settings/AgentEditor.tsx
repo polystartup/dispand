@@ -72,6 +72,7 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     description: agent?.description ?? "",
     harnessId: agent?.harnessId ?? defaultHarnessId ?? "",
     model: agent?.model ?? "",
+    effort: agent?.effort ?? null,
     systemPrompt: agent?.systemPrompt ?? "",
     skillPackageIds: agent?.skills.map((s) => s.packageId) ?? [],
     // Explicit tools only: the ones the skills require come with them.
@@ -165,6 +166,7 @@ export function AgentEditor({
     try {
       const fields = {
         ...value,
+        effort: harnesses.data?.find((h) => h.id === value.harnessId)?.kind === "openai-compatible" ? null : value.effort,
         escalations: escalations.map(({ userId }) => ({ userId })),
         ...rights,
         ...(model ? { model } : {}),
@@ -241,6 +243,8 @@ export function AgentEditor({
         <HarnessModelPicker
           harnessId={values.harnessId}
           model={values.model}
+          effort={values.effort}
+          onEffortChange={(level) => form.setFieldValue("effort", level)}
           onChange={(id, next) => {
             form.setFieldValue("harnessId", id);
             form.setFieldValue("model", next);

@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Maximize2, Minimize2, PanelLeft, MoreHorizontal, MessageSquarePlus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { useAgentName } from "../../lib/agent-name.ts";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -23,53 +25,133 @@ export const NEW_CONVERSATION = "new";
 type Props = {
   /** The conversation the URL names: absent, the latest; `NEW_CONVERSATION`, a new one. */
   run: string | undefined;
+  agent?: string;
+  trigger?: string;
+  onTarget?: (agent?: string, trigger?: string) => void;
   /** Opens a conversation (absent: the latest), by putting it in the URL. */
   onOpen: (run: string | undefined, options?: { replace?: boolean }) => void;
 };
 
-/** The workspace's Assistant: its chat and its conversations, or, until there is one, the harness it will run on. */
-export function AssistantChat({ run, onOpen }: Props) {
+/** Chat targets come from the same workspace-scoped lists used in the agent editor. */
+export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const assistantName = t("messages:agent.assistant.name");
+  const nameOf = useAgentName();
   const assistant = useQuery(orpc.agents.assistant.queryOptions());
-  if (assistant.error)
+  const agents = useQuery(orpc.agents.list.queryOptions());
+  const selected = agents.data?.find((item) => item.id === agent && !item.builtIn);
+  const triggers = useQuery({ ...orpc.triggers.list.queryOptions({ input: { agentId: agent ?? "" } }), enabled: !!selected });
+  const chats = triggers.data?.filter((item) => item.enabled && item.config.kind === "manual" && item.config.placement === "chat");
+  const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
+  const agentPicker = (
+    <div className="flex min-w-0 max-w-full items-center gap-2 text-[13px] text-muted">
+      <select
+        aria-label={t("chooseAgent")}
+        className="min-w-0 max-w-full cursor-pointer rounded bg-surface py-1 text-fg"
+        value={agent ?? ""}
+        onChange={(e) => onTarget?.(e.target.value || undefined)}
+      >
+        {agent && !selected && <option value={agent}>{t("chooseAgent")}</option>}
+        <option value="">{assistantName}</option>
+        {agents.data
+          ?.filter((item) => !item.builtIn)
+          .map((item) => (
+            <option key={item.id} value={item.id}>
+              {nameOf(item)}
+            </option>
+          ))}
+      </select>
+      {agents.isError && <span role="alert">{t("agentsFailed")}</span>}
+      {selected && chats && (chats.length > 1 || (!chat && chats.length > 0)) && (
+        <select
+          aria-label={t("chatTrigger")}
+          className="min-w-0 max-w-full rounded bg-surface py-1"
+          value={chat?.id ?? ""}
+          onChange={(e) => onTarget?.(agent, e.target.value)}
+        >
+          {!chat && <option value="">{t("chatTrigger")}</option>}
+          {chats.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+  if (agent && selected && chat)
     return (
-      <p role="alert" className="text-[14px] text-danger">
-        {t("loadFailed", { assistant: assistantName })}
-      </p>
+      <Conversation
+        key={chat.id}
+        agentId={selected.id}
+        triggerId={chat.id}
+        assistantName={nameOf(selected)}
+        agentPicker={agentPicker}
+        run={run}
+        onOpen={onOpen}
+      />
     );
-  if (assistant.data === undefined) return <p className="text-[14px] text-faint">{t("common:loading")}</p>;
-  if (assistant.data === null)
+  if (!agent && assistant.data)
     return (
-      <div className="min-h-0 overflow-y-auto">
-        <PickHarness />
-      </div>
+      <Conversation key={assistant.data.triggerId} {...assistant.data} stem assistantName={assistantName} agentPicker={agentPicker} run={run} onOpen={onOpen} />
     );
   return (
-    <Conversation
-      key={assistant.data.triggerId}
-      triggerId={assistant.data.triggerId}
-      agentId={assistant.data.agentId}
-      reviewTriggerId={assistant.data.reviewTriggerId}
-      run={run}
-      onOpen={onOpen}
-    />
+    <div className="min-h-0 space-y-4 overflow-y-auto p-4">
+      {agentPicker}
+      {(agent ? agents.error || triggers.error : assistant.error) ? (
+        <p role="alert">{t("loadFailed", { assistant: selected ? nameOf(selected) : assistantName })}</p>
+      ) : !agent && assistant.data === null ? (
+        <PickHarness />
+      ) : agent && agents.data && (!selected || (chats && !chat)) ? (
+        <div className="space-y-2">
+          <p role="status">{selected && chats?.length === 0 ? t("noChatTrigger", { agent: nameOf(selected) }) : t("chatUnavailable")}</p>
+          {selected && (
+            <Link className="text-sm underline" to="/settings/agents/$id" params={{ id: selected.id }} search={{ tab: "triggers" }}>
+              {t("manageTriggers")}
+            </Link>
+          )}
+        </div>
+      ) : (
+        <p>{t("common:loading")}</p>
+      )}
+    </div>
   );
 }
 
-function Conversation({ triggerId, agentId, reviewTriggerId, run, onOpen }: { triggerId: string; agentId: string; reviewTriggerId?: string | null } & Props) {
+function Conversation({
+  triggerId,
+  agentId,
+  reviewTriggerId,
+  stem,
+  assistantName,
+  agentPicker,
+  run,
+  onOpen,
+}: {
+  triggerId: string;
+  agentId: string;
+  reviewTriggerId?: string | null;
+  stem?: boolean;
+  assistantName: string;
+  agentPicker: ReactNode;
+} & Pick<Props, "run" | "onOpen">) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const format = useFormat();
-  const assistantName = t("messages:agent.assistant.name");
   const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat" } }));
   const surfaceKey = `assistant:${triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
   const sessions = useChatSessions();
   const selected = run === undefined ? chosen : run === NEW_CONVERSATION ? null : run;
   const runId = selected === undefined ? (jobs.data?.[0]?.id ?? null) : selected;
+  const [startedHere, setStartedHere] = useState<string>();
+  // A bookmark can outlive the first page of history. Confirm its trigger before attaching a composer.
+  const unlisted = !!runId && runId !== startedHere && !!jobs.data && !jobs.data.some((job) => job.id === runId);
+  const definition = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: unlisted, staleTime: Infinity });
+  const field = definition.data?.trigger.field;
+  const matches = !unlisted || (field?.type === "chat" && field.id === triggerId && field.agentId === agentId);
   useEffect(() => {
-    if (jobs.data) setChosen(runId);
-  }, [jobs.data, runId, setChosen]);
+    if (jobs.data && matches) setChosen(runId);
+  }, [jobs.data, matches, runId, setChosen]);
   const [history, setHistory] = useState(false);
   const [settings, setSettings] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -82,7 +164,15 @@ function Conversation({ triggerId, agentId, reviewTriggerId, run, onOpen }: { tr
     return () => window.removeEventListener("keydown", escape);
   }, [expanded]);
   if (jobs.error && !jobs.data) return <p role="alert">{t("conversationsFailed", { assistant: assistantName })}</p>;
-  if (!jobs.data) return <p>{t("common:loading")}</p>;
+  if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
+  if (!matches)
+    return (
+      <div className="space-y-3 p-4">
+        {agentPicker}
+        <p role="alert">{t("chatUnavailable")}</p>
+        <Button onClick={() => onOpen(NEW_CONVERSATION)}>{t("newConversation")}</Button>
+      </div>
+    );
   const title = jobs.data.find((job) => job.id === runId)?.title ?? t("newChat");
   const open = (id: string) => {
     if (id === NEW_CONVERSATION) sessions.newConversation(surfaceKey);
@@ -99,17 +189,16 @@ function Conversation({ triggerId, agentId, reviewTriggerId, run, onOpen }: { tr
           <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
             {title}
           </h1>
-          <span className="inline-flex items-center gap-2 text-[13px] text-muted">
-            <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-accent" />
-            {assistantName}
-          </span>
+          {agentPicker}
         </div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={() => open(NEW_CONVERSATION)}>
           <MessageSquarePlus aria-hidden />
         </Button>
-        <Button variant="ghost" size="icon" aria-label={t("options", { assistant: assistantName })} onClick={() => setSettings(true)}>
-          <MoreHorizontal aria-hidden />
-        </Button>
+        {stem && (
+          <Button variant="ghost" size="icon" aria-label={t("options", { assistant: assistantName })} onClick={() => setSettings(true)}>
+            <MoreHorizontal aria-hidden />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -165,13 +254,16 @@ function Conversation({ triggerId, agentId, reviewTriggerId, run, onOpen }: { tr
       <section aria-label={t("chat", { assistant: assistantName })} className="flex min-h-0 flex-1 flex-col">
         <ChatPanel
           surfaceKey={surfaceKey}
-          assistantAgentId={agentId}
+          assistantAgentId={stem ? agentId : undefined}
           start={(skillId) => api.jobs.start({ triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}) })}
           runId={runId}
-          onRunStarted={(id) => onOpen(id, { replace: true })}
+          onRunStarted={(id) => {
+            setStartedHere(id);
+            onOpen(id, { replace: true });
+          }}
           onNewConversation={() => onOpen(NEW_CONVERSATION)}
-          welcome={t("welcome")}
-          composerTools={<AssistantSettings agentId={agentId} />}
+          welcome={stem ? t("welcome") : undefined}
+          composerTools={<AssistantSettings agentId={agentId} agentName={assistantName} />}
         />
       </section>
     </div>

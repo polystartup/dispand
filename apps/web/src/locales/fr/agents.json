@@ -158,6 +158,8 @@
   },
   "model": {
     "find": "Trouver un modèle",
+    "none": "Aucun modèle correspondant.",
+    "inheritedEffort": "Par défaut ({{effort}})",
     "findPlaceholder": "Trouver un modèle…",
     "harness": "Harnais",
     "pickHarness": "Choisir un harnais",

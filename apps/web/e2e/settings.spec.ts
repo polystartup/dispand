@@ -104,7 +104,7 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await hydrated(page);
   // Not "Writer": that is the agent `writer()` makes, and a spec picking it must find one.
   await page.getByLabel("Name").fill("Note taker");
-  await expect(page.getByLabel("Harness")).toContainText("Claude on Workstation");
+  await expect(page.getByRole("button", { name: /^Claude on Workstation ·/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("System prompt").fill("You take short, clear notes.");
   await page.getByRole("button", { name: "Create agent" }).click();
   // A new agent goes back to the list, which offers the next step.

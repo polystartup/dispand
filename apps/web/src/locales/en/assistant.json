@@ -1,4 +1,10 @@
 {
+  "agentsFailed": "Could not load agents.",
+  "noChatTrigger": "Enable a chat trigger to talk to {{agent}}.",
+  "chooseAgent": "Choose agent",
+  "chatTrigger": "Chat trigger",
+  "chatUnavailable": "This chat is unavailable.",
+  "manageTriggers": "Manage chat triggers",
   "loadFailed": "Could not load {{assistant}}.",
   "conversationsFailed": "Could not load {{assistant}}'s conversations.",
   "options": "{{assistant}} options",

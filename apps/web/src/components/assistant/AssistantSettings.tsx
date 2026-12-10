@@ -1,59 +1,65 @@
 import { HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api, orpc } from "../../lib/api.ts";
 import type { Agent } from "../settings/AgentEditor.tsx";
 
-export function AssistantSettings({ agentId }: { agentId: string }) {
+export function AssistantSettings({ agentId, agentName }: { agentId: string; agentName?: string }) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const assistantName = t("messages:agent.assistant.name");
+  const assistantName = agentName ?? t("messages:agent.assistant.name");
   const [open, setOpen] = useState(false);
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const harness = harnesses.data?.find((h) => h.id === agent.data?.harnessId);
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button type="button" variant="ghost" className="max-w-full gap-2 text-muted" onClick={() => setOpen(true)}>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" className="max-w-full gap-2 text-muted">
           <span className="truncate">{agent.data?.model ?? harness?.model ?? harness?.name ?? t("chooseModel")}</span>
           <span className="sr-only">{t("settings", { assistant: assistantName })}</span>
           <ChevronDown aria-hidden className="size-4" />
         </Button>
-      </SheetTrigger>
-      {open && <SettingsSheet agentId={agentId} onClose={() => setOpen(false)} />}
-    </Sheet>
+      </PopoverTrigger>
+      {open && <SettingsPopover agentId={agentId} assistantName={assistantName} onClose={() => setOpen(false)} />}
+    </Popover>
   );
 }
 
-function SettingsSheet({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+function SettingsPopover({ agentId, assistantName, onClose }: { agentId: string; assistantName: string; onClose: () => void }) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const assistantName = t("messages:agent.assistant.name");
   const agent = useQuery({ ...orpc.agents.get.queryOptions({ input: { id: agentId } }), refetchOnMount: "always" });
   return (
-    <SheetContent side="bottom" className="mx-auto max-h-[90dvh] max-w-lg rounded-t-3xl bg-surface">
-      <SheetHeader className="px-6 pr-12">
-        <SheetTitle>{t("harnessAndModel")}</SheetTitle>
-        <SheetDescription>{t("harnessAndModelText")}</SheetDescription>
-      </SheetHeader>
+    <PopoverContent
+      side="top"
+      collisionPadding={8}
+      aria-label={t("harnessAndModel")}
+      className="max-h-[var(--radix-popover-content-available-height)] w-[39rem] overflow-auto rounded-xl border border-line p-2"
+    >
+      <div className="mb-1 flex items-center justify-between gap-2 pl-2">
+        <h2 className="text-sm font-medium">{t("harnessAndModel")}</h2>
+        <Button type="button" size="icon-sm" variant="ghost" aria-label={t("common:actions.close")} onClick={onClose}>
+          <X aria-hidden />
+        </Button>
+      </div>
       {!agent.isFetchedAfterMount ? (
         <p>{t("common:loading")}</p>
       ) : agent.error ? (
         <p role="alert">{t("settingsFailed", { assistant: assistantName })}</p>
       ) : (
-        agent.data && <SettingsForm agent={agent.data} onSaved={onClose} />
+        agent.data && <SettingsForm agent={agent.data} assistantName={assistantName} onSaved={onClose} />
       )}
-    </SheetContent>
+    </PopoverContent>
   );
 }
 
-function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void }) {
+function SettingsForm({ agent, assistantName, onSaved }: { agent: Agent; assistantName: string; onSaved: () => void }) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const assistantName = t("messages:agent.assistant.name");
   const [harnessId, setHarnessId] = useState(agent.harnessId);
+  const [effort, setEffort] = useState(agent.effort ?? null);
   const [model, setModel] = useState(agent.model ?? "");
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const harness = harnesses.data?.find((h) => h.id === harnessId);
@@ -69,6 +75,7 @@ function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void })
         skillPackageIds: current.skills.map((s) => s.packageId),
         toolIds: current.tools.filter((t) => t.explicit).map((t) => t.toolId),
         harnessId,
+        effort: harness?.kind === "openai-compatible" ? null : effort,
         ...(model.trim() ? { model: model.trim() } : {}),
       });
     },
@@ -76,7 +83,7 @@ function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void })
   });
   return (
     <form
-      className="min-h-0 space-y-4 overflow-y-auto px-6 pb-6"
+      className="space-y-2"
       onSubmit={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -84,8 +91,11 @@ function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void })
       }}
     >
       <HarnessModelPicker
+        focusSearch
         harnessId={harnessId}
         model={model}
+        effort={effort}
+        onEffortChange={setEffort}
         disabled={save.isPending}
         onChange={(id, next) => {
           setHarnessId(id);
@@ -99,9 +109,12 @@ function SettingsForm({ agent, onSaved }: { agent: Agent; onSaved: () => void })
             : t("saveFailed", { assistant: assistantName })}
         </p>
       )}
-      <Button type="submit" disabled={save.isPending || !harness}>
-        {t("saveSettings")}
-      </Button>
+      <div className="flex items-center justify-between gap-3 px-1">
+        <p className="text-xs text-muted">{t("harnessAndModelText")}</p>
+        <Button type="submit" disabled={save.isPending || !harness}>
+          {t("saveSettings")}
+        </Button>
+      </div>
     </form>
   );
 }

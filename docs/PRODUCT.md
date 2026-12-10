@@ -236,9 +236,9 @@ An agent’s runner-tool action permissions appear with its other tool permissio
 
 The Assistant uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker; weekly review lives under Assistant options. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
 
-The Assistant model picker groups searchable cloud-provider models by harness. CLI harnesses offer their default and a model-alias field; unlisted cloud model IDs can also be entered. The composer floats over the scrolling conversation using assistant-ui’s viewport footer.
+In chat, the agent selector in the header switches between Stem and workspace agents. Each agent uses its own enabled manual chat trigger and conversation history. If an agent has several chat triggers, the user can choose which one to start.
 
-Model selection uses the same grouped harness-and-model picker in the Assistant and agent editor. Cloud catalogs come from the provider API; CLI catalogs come from the connected runner’s Codex app-server or Claude SDK, without sending a user prompt. CLI harness settings also discover models before saving. Defaults and custom IDs remain available when discovery fails. Runners must be updated for protocol 25.
+The composer and agent editor share a model picker. Its harness rail distinguishes cloud providers from runner CLIs, and the model list searches the selected harness’s catalog. Custom model IDs and CLI aliases can be entered directly. Agents can inherit their harness’s reasoning effort or choose a supported level. Changes to these defaults apply to new conversations. The composer floats over the scrolling conversation using assistant-ui’s viewport footer.
 
 
 In the Assistant, type `/` to find commands and skills from its harness, supplemented with

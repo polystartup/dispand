@@ -494,6 +494,7 @@ test("Assistant settings selects the next conversation's harness and model; chat
     await rpc(page, "harnesses/create", { name: "Assistant settings CLI", runnerId: created.runnerId, kind: "claude-code", permissionMode: "default" });
     await page.getByRole("button", { name: "Stem settings" }).click();
     const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: /^Assistant settings CLI ·/ }).click();
     await sheet.getByRole("group", { name: "Assistant settings CLI", exact: true }).getByRole("button", { name: "Sonnet", exact: true }).click();
     await sheet.getByRole("button", { name: "Save settings" }).click();
     await expect(sheet).toHaveCount(0);
