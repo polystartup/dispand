@@ -1,5 +1,8 @@
 import { call } from "@orpc/server";
-import { expect, test } from "vitest";
+import type pg from "pg";
+import { expect, onTestFinished, test } from "vitest";
+import { currentScope, SYSTEM } from "../db/scope.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 
@@ -32,4 +35,20 @@ test("search only returns accessible records, including field-name and memory-bo
   expect(Object.values(await find(b, "budget")).flat()).toEqual([]);
   await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner });
   await expect(find(pat, "budget")).rejects.toMatchObject({ code: expect.stringMatching(/NOT_FOUND|FORBIDDEN/) });
+});
+
+test.skipIf(!onPostgres)("one workspace search checks out a single PostgreSQL connection for every resource group", async () => {
+  const owner = await ownerContext();
+  const pool = (owner.db as unknown as { $client: pg.Pool }).$client;
+  let catalogCheckouts = 0;
+  const acquired = () => {
+    const scope = currentScope();
+    if (scope && scope !== SYSTEM && scope.workspaceId === owner.workspaceId) catalogCheckouts++;
+  };
+  pool.on("acquire", acquired);
+  onTestFinished(() => {
+    pool.off("acquire", acquired);
+  });
+  await call(router.search.resources, { query: "missing" }, { context: owner });
+  expect(catalogCheckouts).toBe(1);
 });
