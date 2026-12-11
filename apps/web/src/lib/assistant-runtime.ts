@@ -212,8 +212,11 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
   // What the rows answer: the message before them.
   let since = startedAt;
   const workPart = (id: string, args: WorkArgs) => ({ type: "tool-call" as const, toolCallId: `work:${id}`, toolName: WORK_TOOL, args, result: "done" });
-  const flush = (tail: boolean) => {
+  // The turn running is what follows the owner's last message: a card may split it, never end it.
+  const lastUser = messages.findLastIndex((m) => m.role === "user");
+  const flush = (tail: boolean, end: number) => {
     if (!rows.length) return;
+    const active = live && end - rows.length > lastUser;
     // Words with no tool call among them aren't work: replies to separate messages (#475) stay whole.
     if (!rows.some(isTrace)) {
       out.push(...rows.slice(0, -1));
@@ -222,8 +225,8 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
     const first = rows[0]!;
     const last = rows.at(-1)!;
     const running = tail && live;
-    // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs a card may only split it, so only the last row can be it.
-    const answer = live ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
+    // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs, only the last row can be it.
+    const answer = active ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
     const steps = rows
       .filter((m) => m !== answer)
       .map((m): WorkStep => {
@@ -240,15 +243,15 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
     }
     rows = [];
   };
-  for (const message of messages) {
+  for (const [i, message] of messages.entries()) {
     if (isText(message) || isTrace(message)) rows.push(message);
     else {
-      flush(false);
+      flush(false, i);
       out.push(message);
       since = timeOf(message);
     }
   }
-  flush(true);
+  flush(true, messages.length);
   const last = out.at(-1);
   // Sent (or begun from the agent's instructions), and nothing said yet.
   if (live && since !== null && (!last || last.role === "user")) {

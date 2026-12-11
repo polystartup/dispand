@@ -183,6 +183,18 @@ test("a card splitting a running turn leaves the words before it in the work", (
   expect(thread[1]!.content).toHaveLength(1);
 });
 
+test("a finished turn keeps its answer visible while the next one runs", () => {
+  const messages = [
+    message("u1", "user", "One", 0),
+    message("a1", "assistant", "Answer one", 5),
+    message("t1", "tool", "submit_outputs", 6),
+    message("u2", "user", "Two", 10),
+    message("t2", "tool", "Read", 11),
+  ];
+  const thread = threadMessages(turn("running", at(0), messages), "s_chat");
+  expect(thread[1]!.content.slice(1)).toEqual([{ type: "text", text: "Answer one" }]);
+});
+
 test("only the turn at the end is live; earlier ones keep their own span", () => {
   const messages = [
     message("u1", "user", "One", 0),
