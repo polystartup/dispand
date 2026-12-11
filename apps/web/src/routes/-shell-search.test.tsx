@@ -9,7 +9,6 @@ import { workspaceA, workspaceB } from "../test/workspace-router.tsx";
 import { idleStream } from "../test/fake-api.ts";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 vi.mock("../lib/auth-call.ts", () => ({ signOut: vi.fn(), saveLanguage: vi.fn() }));
-const { signOut } = await import("../lib/auth-call.ts");
 const { fake } = await import("../test/fake-api.ts");
 const { Route: App } = await import("./_app.tsx");
 afterEach(() => {
@@ -109,21 +108,7 @@ test("members see workspace resources and a single workspace has no switch contr
   expect(within(menu).getByText("Beta")).toBeTruthy();
 });
 
-test.each([
-  ["Theme", "Dark"],
-  ["Language", "Français"],
-] as const)("desktop Ctrl K opens the requested %s choices", async (term, choice) => {
-  const { user } = await open();
-  await user.keyboard("{Control>}k{/Control}");
-  const input = await screen.findByRole("combobox");
-  await user.type(input, term);
-  await user.keyboard("{Enter}");
-  const item = await screen.findByRole("menuitemradio", { name: choice });
-  expect(item.closest('[role="menu"]')?.contains(document.activeElement)).toBe(true);
-  expect(screen.queryByRole("combobox")).toBeNull();
-});
-
-test("mobile search from the drawer dismisses both on navigation and can focus Sign out without activating it", async () => {
+test("mobile search from the drawer dismisses both on navigation", async () => {
   const { user, router } = await open(false);
   await user.click(screen.getByRole("button", { name: "Open menu" }));
   const drawer = await screen.findByRole("dialog", { name: "Menu" });
@@ -136,24 +121,6 @@ test("mobile search from the drawer dismisses both on navigation and can focus S
   await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.keyboard("{Meta>}k{/Meta}");
-  await user.type(await screen.findByRole("combobox"), "Sign out");
-  await user.keyboard("{Enter}");
-  const item = await screen.findByRole("menuitem", { name: "Sign out" });
-  await waitFor(() => expect(document.activeElement).toBe(item));
-  expect(signOut).not.toHaveBeenCalled();
-});
-
-test("Profile selected from search returns focus to the account trigger when dismissed", async () => {
-  const { user } = await open();
-  fake.profile.get.mockResolvedValue({ description: "" });
-  const opener = screen.getByRole("button", { name: /Account menu/ });
-  await user.keyboard("{Control>}k{/Control}");
-  await user.type(await screen.findByRole("combobox"), "profile");
-  await user.click(screen.getByRole("option", { name: "Your profile" }));
-  expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
 test.each([
@@ -198,14 +165,6 @@ test("a non-modal popover still allows the search shortcut", async () => {
   await user.type(await screen.findByRole("combobox"), "Help");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
-});
-
-test("a preference requested by tapping a search result opens from the mobile header", async () => {
-  const { user } = await open(false);
-  await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Search workspace" }));
-  await user.type(await screen.findByRole("combobox"), "Language");
-  await user.click(screen.getByRole("option", { name: "Language" }));
-  expect(await screen.findByRole("menuitemradio", { name: "Français" })).toBeTruthy();
 });
 
 test("dismissing search opened from the account menu returns focus to its trigger", async () => {

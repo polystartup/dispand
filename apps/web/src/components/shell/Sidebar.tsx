@@ -10,7 +10,6 @@ import { NewPageRow } from "./NewPageRow.tsx";
 import { InboxRow } from "./NotificationsBell.tsx";
 import { SidebarConversations } from "./SidebarConversations.tsx";
 import { UserMenu } from "./UserMenu.tsx";
-import type { AccountAction } from "./WorkspaceSearch.tsx";
 
 const row = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[14px] text-fg transition hover:bg-hover";
 const active = { className: `${row} bg-active font-medium`, "aria-current": "page" } as const;
@@ -19,14 +18,10 @@ export function Sidebar({
   user,
   onNavigate,
   onSearch,
-  accountAction,
-  clearAction,
 }: {
   user: { name: string; email: string; language: Language | null };
   onNavigate: () => void;
   onSearch: (opener: HTMLElement) => void;
-  accountAction?: AccountAction;
-  clearAction: () => void;
 }) {
   const { t } = useTranslation(["shell", "assistant", "search"]);
   const { current } = useWorkspaces();
@@ -79,7 +74,7 @@ export function Sidebar({
         <SidebarConversations onNavigate={onNavigate} />
       </nav>
       <div className="border-t border-line pt-2">
-        <UserMenu onSearch={onSearch} user={user} workspace={current} onNavigate={onNavigate} request={accountAction} clearRequest={clearAction} />
+        <UserMenu onSearch={onSearch} user={user} workspace={current} onNavigate={onNavigate} />
       </div>
     </div>
   );

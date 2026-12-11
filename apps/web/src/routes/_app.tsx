@@ -7,7 +7,7 @@ import { usePendingQuestionsStream } from "../components/shell/NotificationsBell
 import { WhatWaitsHost } from "../components/spending/WhatWaits.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
 import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
-import { isWorkspaceSearchShortcut, WorkspaceSearch, type AccountAction } from "../components/shell/WorkspaceSearch.tsx";
+import { isWorkspaceSearchShortcut, WorkspaceSearch } from "../components/shell/WorkspaceSearch.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
@@ -83,19 +83,13 @@ function Shell() {
   const [open, setOpen] = useState(false);
   const leaveDrawerForResult = useRef(false);
   const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
-  const [account, setAccount] = useState<{ action: AccountAction; mobile: boolean } | null>(null);
-  const openSearch = (opener: HTMLElement) => {
-    setAccount(null);
-    setSearch({ opener });
-  };
-  const clearAction = () => setAccount(null);
+  const openSearch = (opener: HTMLElement) => setSearch({ opener });
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isWorkspaceSearchShortcut(event)) return;
       event.preventDefault();
       // Search can open from the navigation drawer. Other dialogs keep the keyboard until dismissed.
       if (document.querySelector('[data-state="open"]:is([data-slot="dialog-content"], [data-slot="sheet-content"]):not([data-navigation-drawer])')) return;
-      setAccount(null);
       setSearch({});
     };
     document.addEventListener("keydown", shortcut);
@@ -108,7 +102,6 @@ function Shell() {
     const desktop = window.matchMedia("(min-width: 768px)");
     const onChange = () => {
       if (desktop.matches) setOpen(false);
-      setAccount(null);
     };
     desktop.addEventListener("change", onChange);
     return () => desktop.removeEventListener("change", onChange);
@@ -126,22 +119,8 @@ function Shell() {
           leaveDrawerForResult.current = open;
           setOpen(false);
         }}
-        onAccountAction={(action) => {
-          const mobile = !window.matchMedia("(min-width: 768px)").matches;
-          if (mobile) {
-            leaveDrawerForResult.current = false;
-            setOpen(true);
-          }
-          setAccount({ action, mobile });
-        }}
       />
-      <Sheet
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) clearAction();
-        }}
-      >
+      <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-64">
           <header className={`sticky top-0 z-20 flex h-12 items-center gap-2 bg-surface px-3 md:hidden ${open ? "" : "spectrum-header"}`}>
             <SheetTrigger asChild>
@@ -162,13 +141,7 @@ function Shell() {
           </header>
 
           <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-surface md:block">
-            <Sidebar
-              user={user}
-              onNavigate={() => {}}
-              onSearch={openSearch}
-              accountAction={account?.mobile === false ? account.action : undefined}
-              clearAction={clearAction}
-            />
+            <Sidebar user={user} onNavigate={() => {}} onSearch={openSearch} />
           </aside>
 
           <SheetContent
@@ -177,22 +150,13 @@ function Shell() {
               if (leaveDrawerForResult.current) event.preventDefault();
               leaveDrawerForResult.current = false;
             }}
-            onOpenAutoFocus={(event) => {
-              if (account?.mobile) event.preventDefault();
-            }}
             side="left"
             showCloseButton={false}
             className="w-64 max-w-[85vw] gap-0 border-0 p-0 md:hidden"
           >
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
             <SheetDescription className="sr-only">{t("navigation")}</SheetDescription>
-            <Sidebar
-              user={user}
-              onNavigate={() => setOpen(false)}
-              onSearch={openSearch}
-              accountAction={account?.mobile ? account.action : undefined}
-              clearAction={clearAction}
-            />
+            <Sidebar user={user} onNavigate={() => setOpen(false)} onSearch={openSearch} />
           </SheetContent>
 
           <main

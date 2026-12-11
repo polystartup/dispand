@@ -50,7 +50,7 @@ test.each([
     <I18nextProvider i18n={createI18n(language)}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ChatSessionsContext.Provider value={sessions}>
-          <Sidebar user={{ name: "Ada", email: "ada@example.com", language }} onNavigate={onNavigate} onSearch={onSearch} clearAction={() => {}} />
+          <Sidebar user={{ name: "Ada", email: "ada@example.com", language }} onNavigate={onNavigate} onSearch={onSearch} />
         </ChatSessionsContext.Provider>
       </QueryClientProvider>
     </I18nextProvider>,

@@ -11,21 +11,18 @@ import { conversationTarget } from "../../lib/conversation-link.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import type { ShellPerson, ShellWorkspace } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
-import { hasWorkspacePicker } from "./WorkspaceSwitcher.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 
 export function isWorkspaceSearchShortcut(event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key" | "isComposing">) {
   return (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !event.isComposing && event.key.toLowerCase() === "k";
 }
 
-export type AccountAction = "profile" | "theme" | "language" | "switchWorkspace" | "signOut";
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   person: ShellPerson;
   opener?: HTMLElement | null;
   onSelectResult?: () => void;
-  onAccountAction: (action: AccountAction) => void;
 };
 type Hit = { key: string; label: string; detail?: string; select: () => void };
 type RecordHit = { id: string; name: string };
@@ -47,8 +44,8 @@ const groupOrder = [
 ] as const;
 type Group = (typeof groupOrder)[number];
 
-export function WorkspaceSearch({ open, onOpenChange, person, onAccountAction, onSelectResult, opener }: Props) {
-  const { current, workspaces } = useWorkspaces();
+export function WorkspaceSearch({ open, onOpenChange, person, onSelectResult, opener }: Props) {
+  const { current } = useWorkspaces();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && current && (
@@ -56,9 +53,7 @@ export function WorkspaceSearch({ open, onOpenChange, person, onAccountAction, o
           opener={opener}
           key={current.workspaceId}
           workspace={current}
-          canSwitch={hasWorkspacePicker(workspaces.length)}
           person={person}
-          onAccountAction={onAccountAction}
           onSelectResult={onSelectResult}
           close={() => onOpenChange(false)}
         />
@@ -67,9 +62,9 @@ export function WorkspaceSearch({ open, onOpenChange, person, onAccountAction, o
   );
 }
 
-type SearchContext = Pick<Props, "person" | "onAccountAction"> & { workspace: ShellWorkspace; canSwitch: boolean };
+type SearchContext = Pick<Props, "person"> & { workspace: ShellWorkspace };
 
-function useSearchResults({ workspace, canSwitch, person, onAccountAction }: SearchContext, normalized: string) {
+function useSearchResults({ workspace, person }: SearchContext, normalized: string) {
   const { t } = useTranslation(["search", "shell"]);
   const shellText = useShellText();
   const agentName = useAgentName();
@@ -121,12 +116,6 @@ function useSearchResults({ workspace, canSwitch, person, onAccountAction }: Sea
       staticHit("settings", t(`shell:${label}`), () => void navigate({ to }));
     }
   }
-  const account = (action: AccountAction, label: string) => staticHit("settings", label, () => onAccountAction(action));
-  account("profile", t("shell:account.profile"));
-  account("theme", t("shell:theme.label"));
-  account("language", t("shell:language.label"));
-  if (canSwitch) account("switchWorkspace", t("switchWorkspace"));
-  account("signOut", t("shell:account.signOut"));
   try {
     for (const { label, href } of shell.searchEntries?.({ workspace, person, t: shellText }) ?? []) {
       staticHit("settings", label, () => window.location.assign(href));

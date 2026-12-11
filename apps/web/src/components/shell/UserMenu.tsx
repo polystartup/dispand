@@ -24,7 +24,7 @@ import { ThemeToggle } from "./ThemeToggle.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { isWorkspaceSearchShortcut, type AccountAction } from "./WorkspaceSearch.tsx";
+import { isWorkspaceSearchShortcut } from "./WorkspaceSearch.tsx";
 
 /** One entry of a shell's account menu: a plain link, opened with a full page load. */
 function ShellItem({ href, children }: { href: string; children: ReactNode }) {
@@ -83,15 +83,11 @@ export function UserMenu({
   user,
   workspace,
   onNavigate,
-  request,
-  clearRequest,
   onSearch,
 }: {
   user: { name: string; email: string; language: Language | null };
   workspace?: ShellWorkspace;
   onNavigate?: () => void;
-  request?: AccountAction;
-  clearRequest?: () => void;
   onSearch?: (opener: HTMLElement) => void;
 }) {
   const { t } = useTranslation("shell");
@@ -104,17 +100,16 @@ export function UserMenu({
   const [picker, setPicker] = useState(false);
   const openingSearch = useRef(false);
   const accountTrigger = useRef<HTMLButtonElement>(null);
-  const menuRequest = request === "theme" || request === "language" || request === "signOut";
+  // A dialog opened from a menu item returns focus to the account button: the item is gone.
   const returnFocus = () => accountTrigger.current?.focus();
 
   return (
     <>
       <DropdownMenu
-        open={menu || menuRequest}
+        open={menu}
         onOpenChange={(open) => {
           setMenu(open);
           setError(false);
-          if (!open && menuRequest) clearRequest?.();
         }}
       >
         <DropdownMenuTrigger
@@ -135,20 +130,11 @@ export function UserMenu({
             event.stopPropagation();
             openingSearch.current = true;
             setMenu(false);
-            clearRequest?.();
             onSearch(accountTrigger.current);
           }}
           onCloseAutoFocus={(event) => {
             if (openingSearch.current) event.preventDefault();
             openingSearch.current = false;
-          }}
-          onFocus={(event) => {
-            if (!menuRequest || event.target !== event.currentTarget) return;
-            const item = event.currentTarget.querySelector<HTMLElement>(`[data-account-target="${request}"]`);
-            if (!item) return;
-            event.preventDefault();
-            item.focus();
-            if (request !== "signOut") item.click();
           }}
           side="top"
           align="start"
@@ -177,7 +163,6 @@ export function UserMenu({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
-            data-account-target="signOut"
             onSelect={async (event) => {
               event.preventDefault(); // stay open to show a failure, and to retry
               setError(false);
@@ -204,25 +189,8 @@ export function UserMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProfileDialog
-        open={profile || request === "profile"}
-        returnFocus={returnFocus}
-        onOpenChange={(next) => {
-          setProfile(next);
-          if (!next) clearRequest?.();
-        }}
-      />
-      {workspace && onNavigate && (
-        <WorkspacePickerDialog
-          open={picker || request === "switchWorkspace"}
-          onOpenChange={(next) => {
-            setPicker(next);
-            if (!next) clearRequest?.();
-          }}
-          onNavigate={onNavigate}
-          returnFocus={returnFocus}
-        />
-      )}
+      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={returnFocus} />
+      {workspace && onNavigate && <WorkspacePickerDialog open={picker} onOpenChange={setPicker} onNavigate={onNavigate} returnFocus={returnFocus} />}
     </>
   );
 }

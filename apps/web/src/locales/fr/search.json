@@ -7,7 +7,6 @@
   "offline": "La recherche reprendra à la reconnexion.",
   "failed": "Certains résultats n’ont pas pu être chargés.",
   "retry": "Réessayer",
-  "switchWorkspace": "Changer d’espace de travail",
   "groups": {
     "pages": "Pages",
     "agents": "Agents",

@@ -38,29 +38,28 @@ afterEach(() => {
 function open(language: Language = "en") {
   fake.runs.conversations.mockResolvedValue([]);
   fake.search.resources.mockResolvedValue(empty);
-  const onAccountAction = vi.fn();
   const onOpenChange = vi.fn();
   render(
     <I18nextProvider i18n={createI18n(language)}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <WorkspaceSearch open person={{ name: "Lee", email: "lee@example.test" }} onOpenChange={onOpenChange} onAccountAction={onAccountAction} />
+        <WorkspaceSearch open person={{ name: "Lee", email: "lee@example.test" }} onOpenChange={onOpenChange} />
       </QueryClientProvider>
     </I18nextProvider>,
   );
-  return { user: userEvent.setup(), box: screen.getByRole("combobox"), onAccountAction, onOpenChange };
+  return { user: userEvent.setup(), box: screen.getByRole("combobox"), onOpenChange };
 }
 
-test("filters live, respects visibility, and opens an account entry from the keyboard", async () => {
-  const { user, box, onAccountAction, onOpenChange } = open();
+test("filters live, respects visibility, and opens a workspace page from the keyboard", async () => {
+  const { user, box, onOpenChange } = open();
   expect(fake.search.resources).not.toHaveBeenCalled();
   await user.type(box, "Audit");
   expect(await screen.findByText("No matches for “Audit”.")).toBeTruthy();
   await user.clear(box);
-  await user.type(box, "Profile");
+  await user.type(box, "Spending");
   expect(screen.getByRole("group", { name: "Settings" })).toBeTruthy();
   await user.keyboard("{Enter}");
   expect(onOpenChange).toHaveBeenCalledWith(false);
-  expect(onAccountAction).toHaveBeenCalledWith("profile");
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/spending" });
 });
 
 test("a field-only match opens its table at that exact field", async () => {
@@ -135,13 +134,7 @@ test("Escape returns focus to the opener and keeps the mobile drawer open", asyn
     return (
       <>
         <button onClick={() => setOpened(true)}>Open search</button>
-        <WorkspaceSearch
-          open={opened}
-          onOpenChange={setOpened}
-          person={{ name: "Lee", email: "lee@example.test" }}
-          onAccountAction={vi.fn()}
-          onSelectResult={selected}
-        />
+        <WorkspaceSearch open={opened} onOpenChange={setOpened} person={{ name: "Lee", email: "lee@example.test" }} onSelectResult={selected} />
       </>
     );
   }
