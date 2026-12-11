@@ -74,6 +74,7 @@ test("an idle stream sends a heartbeat comment, well within a proxy's read timeo
   );
   expect(res.status).toBe(200);
   expect(res.headers.get("x-accel-buffering")).toBe("no");
+  expect(res.headers.get("cache-control")).toContain("no-transform");
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let text = "";

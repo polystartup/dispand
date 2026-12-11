@@ -31,7 +31,11 @@ export async function handleRpc(request: Request, app: Omit<InitialContext, "hea
   const response = handled.response ?? new Response("Not found", { status: 404 });
   response.headers.set(BUILD_HEADER, BUILD_ID);
   for (const cookie of resHeaders.getSetCookie()) response.headers.append("set-cookie", cookie);
-  // Streams reach the browser as they come, even through a proxy that buffers by default.
-  if (response.headers.get("content-type")?.startsWith("text/event-stream")) response.headers.set("x-accel-buffering", "no");
+  // Streams reach the browser as they come, even through a proxy that buffers (`x-accel-buffering`) or compresses (`no-transform`) by default.
+  if (response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    response.headers.set("x-accel-buffering", "no");
+    const cache = response.headers.get("cache-control");
+    if (!/\bno-transform\b/i.test(cache ?? "")) response.headers.set("cache-control", cache ? `${cache}, no-transform` : "no-transform");
+  }
   return response;
 }
