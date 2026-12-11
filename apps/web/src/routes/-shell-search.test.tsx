@@ -3,6 +3,7 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover.tsx";
 import { type Workspace, WorkspaceScope, workspaceSearch } from "../lib/workspace.tsx";
 import { workspaceA, workspaceB } from "../test/workspace-router.tsx";
 import { idleStream } from "../test/fake-api.ts";
@@ -173,6 +174,24 @@ test.each([
   await user.keyboard("{Enter}");
   await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a non-modal popover still allows the search shortcut", async () => {
+  const { user, router } = await open();
+  render(
+    <Popover>
+      <PopoverTrigger>Filter</PopoverTrigger>
+      <PopoverContent aria-label="Filters">
+        <input aria-label="Filter value" />
+      </PopoverContent>
+    </Popover>,
+  );
+  await user.click(screen.getByRole("button", { name: "Filter" }));
+  await screen.findByRole("dialog", { name: "Filters" });
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await screen.findByRole("combobox"), "Help");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
 });
 
 test("a preference requested by tapping a search result opens from the mobile header", async () => {

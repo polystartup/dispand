@@ -94,7 +94,7 @@ function Shell() {
       if (event.defaultPrevented || !isWorkspaceSearchShortcut(event)) return;
       event.preventDefault();
       // Search can open from the navigation drawer. Other dialogs keep the keyboard until dismissed.
-      if (document.querySelector('[role="dialog"][data-state="open"]:not([data-navigation-drawer]), [role="alertdialog"][data-state="open"]')) return;
+      if (document.querySelector('[data-state="open"]:is([data-slot="dialog-content"], [data-slot="sheet-content"]):not([data-navigation-drawer])')) return;
       setAccount(null);
       setSearch({});
     };
