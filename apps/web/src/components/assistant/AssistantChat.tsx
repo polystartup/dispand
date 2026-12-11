@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Maximize2, Minimize2, PanelLeft, MoreHorizontal, MessageSquarePlus } from "lucide-react";
+import { Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useAgentName } from "../../lib/agent-name.ts";
@@ -12,7 +12,6 @@ import { selectClass } from "../data/NewFieldPopover.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { Empty } from "../settings/parts.tsx";
 import { useChatSelection, useChatSessions } from "../../lib/chat-sessions.tsx";
-import { useFormat } from "../../lib/format.ts";
 import { ChatPanel } from "../widgets/ChatPanel.tsx";
 // This page always shows a chat: its code arrives with the page, not one request after it.
 import "../widgets/ChatSessionHost.tsx";
@@ -165,7 +164,6 @@ function Conversation({
   useEffect(() => {
     if (jobs.data && matches) setChosen(runId);
   }, [jobs.data, matches, runId, setChosen]);
-  const [history, setHistory] = useState(false);
   const [settings, setSettings] = useState(false);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -196,14 +194,10 @@ function Conversation({
   const open = (id: string) => {
     if (id === NEW_CONVERSATION) sessions.newConversation(surfaceKey);
     onOpen(id);
-    setHistory(false);
   };
   return (
     <div className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col bg-surface" : "flex min-h-0 flex-1 flex-col bg-surface"}>
       <header className={`relative flex min-h-16 shrink-0 items-center gap-1 px-3 sm:gap-2 ${expanded ? "spectrum-header" : "border-b border-line"}`}>
-        <Button variant="ghost" size="icon" aria-label={t("history")} onClick={() => setHistory(true)}>
-          <PanelLeft aria-hidden />
-        </Button>
         <div className="flex min-w-0 flex-1 flex-col justify-center">
           <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
             {title}
@@ -229,7 +223,6 @@ function Conversation({
           {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
         </Button>
       </header>
-      {history && <ConversationHistory jobs={jobs.data} runId={runId} name={assistantName} onOpen={open} onClose={() => setHistory(false)} />}
       {settings && (
         <Sheet open onOpenChange={setSettings}>
           <SheetContent className="bg-surface">
@@ -259,54 +252,6 @@ function Conversation({
         />
       </section>
     </div>
-  );
-}
-
-function ConversationHistory({
-  jobs,
-  runId,
-  name,
-  onOpen,
-  onClose,
-}: {
-  jobs: { id: string; title: string | null; createdAt: Date }[];
-  runId: string | null;
-  name: string;
-  onOpen: (id: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation("assistant");
-  const format = useFormat();
-  return (
-    <Sheet open onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <SheetContent side="left" className="bg-surface">
-        <SheetHeader>
-          <SheetTitle>{t("conversations")}</SheetTitle>
-          <SheetDescription>{t("conversationsText", { assistant: name })}</SheetDescription>
-        </SheetHeader>
-        <nav aria-label={t("conversations")} className="min-h-0 flex-1 overflow-y-auto p-3">
-          <Button variant="ghost" onClick={() => onOpen(NEW_CONVERSATION)}>
-            <MessageSquarePlus aria-hidden />
-            {t("newConversation")}
-          </Button>
-          <ul className="space-y-1">
-            {jobs.map((job) => (
-              <li key={job.id}>
-                <button
-                  type="button"
-                  aria-current={job.id === runId ? "true" : undefined}
-                  onClick={() => onOpen(job.id)}
-                  className="w-full rounded-lg px-3 py-2 text-left hover:bg-hover"
-                >
-                  <span className="block truncate text-sm">{job.title ?? t("noMessage")}</span>
-                  <span className="text-xs text-muted">{format.dateTimeSeconds(job.createdAt)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </SheetContent>
-    </Sheet>
   );
 }
 
