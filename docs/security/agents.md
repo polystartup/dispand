@@ -166,7 +166,9 @@
   in workflow steps and in a restricted Job) names an agent by id; an ask to an agent is a consult. Which agents it lists is the agent's consult
   mode: none (disabled), those a person picked (whitelist), or every agent the pair rule allows in
   its workspace (auto, at most 50 by name); auto widens what an answer may carry, so it is set only
-  on the agent's page or by an approved proposal, which reads it out as every same-side agent. A runner sends an ask only to someone
+  on the agent's page or by an approved proposal, which reads it out as every same-side agent, or on
+  a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto
+  (still same-side), and migration 0164 moved every Stem to auto and turned its escalation off. A runner sends an ask only to someone
   its session's start listed, so a session never names one the server didn't offer. At the call the engine checks that the agent is in
   the Job's snapshot and that the mode allows it now, that the pair still passes the `configure`
   rule and the asking Job's snapshot is on the consulted agent's side of it (an agent crossing

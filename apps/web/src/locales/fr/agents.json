@@ -42,7 +42,8 @@
     "noHarnessText": "Un agent tourne sur un harnais : connectez-en un avant de créer l’agent.",
     "toHarnesses": "Aller aux harnais",
     "saveFailed": "Impossible d’enregistrer l’agent. Vérifiez les détails et réessayez.",
-    "builtIn": "{{assistant}} est l’agent intégré de l’espace de travail : il ne peut pas être supprimé. Son nom, son harnais, son modèle et ses instructions sont à vous de les changer.",
+    "builtIn": "{{assistant}} est l’agent intégré de l’espace de travail : il ne peut pas être supprimé.",
+    "stemRights": "{{assistant}} travaille sur toutes les tables et peut créer et modifier des tables. Tout le reste de ce qu’il change, comme les agents, les outils, les déclencheurs, les budgets et les réglages, attend votre approbation.",
     "resetFailed": "Impossible de rétablir le champ. Réessayez.",
     "name": "Nom",
     "description": "Description",
@@ -62,14 +63,16 @@
     "toolsFailed": "Impossible de charger les outils. Rechargez la page pour réessayer.",
     "cliRulesFailed": "Impossible de charger les permissions CLI mémorisées. Rechargez la page pour réessayer.",
     "cliRuleRemoveFailed": "Impossible de retirer la permission CLI. Réessayez.",
-    "rightsLocked": "{{assistant}} travaille toujours sur les données et modifie les tables, sur toutes les tables.",
     "systemPrompt": "Prompt système",
     "systemPromptHint": "Ce qu’est cet agent et comment il travaille. Envoyé au début de chaque session.",
+    "stemPrompt": "Vos instructions pour {{assistant}}",
+    "stemPromptHint": "Ajoutées aux instructions propres de {{assistant}} dans chaque conversation, par exemple la façon dont vous aimez qu’il rédige ses réponses.",
     "save": "Enregistrer",
     "create": "Créer l’agent",
     "back": "Retour aux agents",
     "saved": "Agent enregistré.",
-    "nextWorkflow": "Configurer un workflow manuel"
+    "nextWorkflow": "Configurer un workflow manuel",
+    "editInSpending": "Modifier dans Dépenses"
   },
   "consults": {
     "title": "Peut consulter",
@@ -92,8 +95,22 @@
         "text": "Seulement les agents choisis."
       }
     },
+    "stemModes": {
+      "auto": {
+        "label": "Tous les agents",
+        "text": "Tout agent qu’il peut consulter."
+      },
+      "whitelist": {
+        "label": "Seulement ceux-ci",
+        "text": "Seulement les agents choisis."
+      },
+      "disabled": {
+        "label": "Aucun",
+        "text": "Ne consulte aucun agent."
+      }
+    },
     "disabled": "Cet agent ne consulte aucun agent.",
-    "kept": "Passez en Liste pour les utiliser à nouveau.",
+    "kept": "Passez en {{mode}} pour les utiliser à nouveau.",
     "auto": "Tout agent de cet espace de travail de son côté",
     "autoCount_one": "{{count}} agent proposé.",
     "autoCount_other": "{{count}} agents proposés.",

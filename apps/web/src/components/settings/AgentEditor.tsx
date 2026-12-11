@@ -19,6 +19,7 @@ import { fieldErrors } from "../../lib/field-errors.ts";
 import { useFormat } from "../../lib/format.ts";
 import { messageText } from "../../lib/message.ts";
 import { refusal } from "../../lib/refusal.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ConsultList, type ConsultEntry, type ConsultMode } from "./ConsultList.tsx";
 import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
 import { ToolAsk } from "./ToolAsk.tsx";
@@ -122,7 +123,12 @@ export function AgentEditor({
   const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const labels = { name: t("editor.name"), description: t("editor.description"), systemPrompt: t("editor.systemPrompt") };
+  const assistant = agent?.builtIn === "assistant";
+  const labels = {
+    name: t("editor.name"),
+    description: t("editor.description"),
+    systemPrompt: assistant ? t("editor.stemPrompt", { assistant: assistantName }) : t("editor.systemPrompt"),
+  };
   const form = useForm({
     defaultValues,
     // Checked on the first save, then as the fields change, so an error goes as its field is put right.
@@ -146,7 +152,7 @@ export function AgentEditor({
   const tables = useQuery(orpc.tables.list.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
   const people = useQuery(orpc.agents.people.queryOptions());
-  const assistant = agent?.builtIn === "assistant";
+  const promptHint = assistant ? t("editor.stemPromptHint", { assistant: assistantName }) : t("editor.systemPromptHint");
   const busy = create.isPending || update.isPending;
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
   const leftOut = (update.data ?? agent)?.leftOut;
@@ -198,7 +204,7 @@ export function AgentEditor({
           void form.handleSubmit();
         }}
       >
-        {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: assistantName })}</p>}
+        {assistant && <StemIntro name={assistantName} />}
         {agent?.plugin && (
           <>
             <Overridden
@@ -216,30 +222,33 @@ export function AgentEditor({
             {reason(reset.error, t("editor.resetFailed"))}
           </p>
         )}
-        <form.Field name="name">
-          {(field) => (
-            <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
-              {/* The built-in agent shows its label; its stored name never changes here. */}
-              <Input
-                id="agent-name"
-                value={assistant ? assistantName : field.state.value}
-                readOnly={assistant}
-                onChange={(e) => field.handleChange(e.target.value)}
-                maxLength={100}
-                required
-                // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
-                autoFocus={!agent}
-              />
-            </FormField>
-          )}
-        </form.Field>
-        <form.Field name="description">
-          {(field) => (
-            <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
-              <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
-            </FormField>
-          )}
-        </form.Field>
+        {/* Stem's name is the product's, and nothing consults a Stem, so nobody reads its description. */}
+        {!assistant && (
+          <>
+            <form.Field name="name">
+              {(field) => (
+                <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
+                  <Input
+                    id="agent-name"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    maxLength={100}
+                    required
+                    // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
+                    autoFocus={!agent}
+                  />
+                </FormField>
+              )}
+            </form.Field>
+            <form.Field name="description">
+              {(field) => (
+                <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
+                  <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
+                </FormField>
+              )}
+            </form.Field>
+          </>
+        )}
         <HarnessModelPicker
           harnessId={values.harnessId}
           model={values.model}
@@ -374,52 +383,47 @@ export function AgentEditor({
         </section>
         {agent && (
           <>
-            <NativePlugins agentId={agent.id} />
+            {assistant ? <StemNativePlugins agentId={agent.id} harnessId={values.harnessId} /> : <NativePlugins agentId={agent.id} />}
             <AgentCliRules agentId={agent.id} />
           </>
         )}
-        <JobRights
-          rights={rights}
-          tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name) }))}
-          onChange={(next) => form.setFieldValue("rights", next)}
-          {...(assistant ? { locked: t("editor.rightsLocked", { assistant: assistantName }) } : {})}
-        />
+        {!assistant && (
+          <JobRights
+            rights={rights}
+            tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name) }))}
+            onChange={(next) => form.setFieldValue("rights", next)}
+          />
+        )}
         {agent && <AgentSpending agentId={agent.id} name={assistant ? assistantName : agent.name} />}
+        {assistant && <EditInSpending />}
         <SelfLearning targets={values.selfLearning} onChange={(next) => form.setFieldValue("selfLearning", next)} />
         <ConsultList
           {...(agent ? { agentId: agent.id } : {})}
           bundles={rights.bundles}
           mode={consultMode}
+          stem={assistant}
           entries={values.consults}
           agents={agents.data ?? []}
           onModeChange={(next) => form.setFieldValue("consultMode", next)}
           onChange={(next) => form.setFieldValue("consults", next)}
         />
-        <EscalationList
-          mode={escalateMode}
-          entries={values.escalations}
-          members={people.data ?? []}
-          onModeChange={(next) => form.setFieldValue("escalateMode", next)}
-          onChange={(next) => form.setFieldValue("escalations", next)}
-        />
+        {/* Stem's questions outside a chat go to its person. */}
+        {!assistant && (
+          <EscalationList
+            mode={escalateMode}
+            entries={values.escalations}
+            members={people.data ?? []}
+            onModeChange={(next) => form.setFieldValue("escalateMode", next)}
+            onChange={(next) => form.setFieldValue("escalations", next)}
+          />
+        )}
         {/* Shown only when it may ask both; hidden, it keeps its value. */}
-        {consultMode !== "disabled" && escalateMode !== "disabled" && (
-          <label className="flex items-start justify-between gap-3 text-[14px]">
-            <span>
-              {t("preferAgents.label")}
-              <span className="block text-[12px] text-faint">{t("preferAgents.text")}</span>
-            </span>
-            <Switch
-              aria-label={t("preferAgents.label")}
-              checked={values.preferAgents}
-              onChange={(e) => form.setFieldValue("preferAgents", e.target.checked)}
-              className="mt-1 size-4 accent-[var(--color-accent)]"
-            />
-          </label>
+        {!assistant && consultMode !== "disabled" && escalateMode !== "disabled" && (
+          <PreferAgents checked={values.preferAgents} onChange={(next) => form.setFieldValue("preferAgents", next)} />
         )}
         <form.Field name="systemPrompt">
           {(field) => (
-            <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
+            <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={promptHint} error={field.state.meta.errors[0]}>
               <Textarea
                 id="agent-prompt"
                 value={field.state.value}
@@ -455,6 +459,57 @@ export function AgentEditor({
         </div>
       </form>
     </>
+  );
+}
+
+/** What Stem is, and what its fixed rights let it do: in place of a name and of locked rights controls. */
+function StemIntro({ name }: { name: string }) {
+  const { t } = useTranslation("agents");
+  return (
+    <div className="space-y-1 text-[13px] text-muted">
+      <p>{t("editor.builtIn", { assistant: name })}</p>
+      <p>{t("editor.stemRights", { assistant: name })}</p>
+    </div>
+  );
+}
+
+/** Stem's native plugins, only where they run: a CLI harness on a container runner. */
+function StemNativePlugins({ agentId, harnessId }: { agentId: string; harnessId: string }) {
+  const harnesses = useQuery(orpc.harnesses.list.queryOptions());
+  const runners = useQuery(orpc.runners.list.queryOptions());
+  const harness = harnesses.data?.find((h) => h.id === harnessId);
+  const container = harness?.type === "cli" && runners.data?.find((r) => r.id === harness.runnerId)?.kind === "container";
+  return container ? <NativePlugins agentId={agentId} /> : null;
+}
+
+/** Stem's budget is read on its page: managers change it in Settings › Spending. */
+function EditInSpending() {
+  const { t } = useTranslation("agents");
+  const role = useWorkspaces().current?.role;
+  if (role !== "owner" && role !== "manager") return null;
+  return (
+    <Link to="/settings/spending" className="block text-[13px] underline">
+      {t("editor.editInSpending")}
+    </Link>
+  );
+}
+
+/** The switch that has the agent's `ask` tool list agents first; shown only while it may ask both. */
+function PreferAgents({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  const { t } = useTranslation("agents");
+  return (
+    <label className="flex items-start justify-between gap-3 text-[14px]">
+      <span>
+        {t("preferAgents.label")}
+        <span className="block text-[12px] text-faint">{t("preferAgents.text")}</span>
+      </span>
+      <Switch
+        aria-label={t("preferAgents.label")}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-1 size-4 accent-[var(--color-accent)]"
+      />
+    </label>
   );
 }
 

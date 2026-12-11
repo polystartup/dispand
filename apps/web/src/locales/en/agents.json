@@ -42,7 +42,8 @@
     "noHarnessText": "An agent runs on a harness, so connect one before creating the agent.",
     "toHarnesses": "Go to harnesses",
     "saveFailed": "Could not save the agent. Check the details and try again.",
-    "builtIn": "{{assistant}} is the workspace's built-in agent: it can't be deleted. Its name, harness, model and instructions are yours to change.",
+    "builtIn": "{{assistant}} is the workspace's built-in agent: it can't be deleted.",
+    "stemRights": "{{assistant}} works on every table and can create and change tables. Everything else it changes, such as agents, tools, triggers, budgets and settings, waits for your approval.",
     "resetFailed": "Could not reset the field. Try again.",
     "name": "Name",
     "description": "Description",
@@ -62,14 +63,16 @@
     "toolsFailed": "Could not load the tools. Reload the page to try again.",
     "cliRulesFailed": "Could not load remembered CLI permissions. Reload the page to try again.",
     "cliRuleRemoveFailed": "Could not remove the CLI permission. Try again.",
-    "rightsLocked": "{{assistant}} always works on data and changes tables, on every table.",
     "systemPrompt": "System prompt",
     "systemPromptHint": "What this agent is and how it works. Sent at the start of every session.",
+    "stemPrompt": "Your instructions for {{assistant}}",
+    "stemPromptHint": "Added to {{assistant}}'s own instructions in every conversation, such as how you like answers written.",
     "save": "Save",
     "create": "Create agent",
     "back": "Back to agents",
     "saved": "Agent saved.",
-    "nextWorkflow": "Configure a manual workflow"
+    "nextWorkflow": "Configure a manual workflow",
+    "editInSpending": "Edit in Spending"
   },
   "consults": {
     "title": "May consult",
@@ -92,8 +95,22 @@
         "text": "Only the agents picked."
       }
     },
+    "stemModes": {
+      "auto": {
+        "label": "Every agent",
+        "text": "Any agent it may ask."
+      },
+      "whitelist": {
+        "label": "Only these",
+        "text": "Only the agents picked."
+      },
+      "disabled": {
+        "label": "None",
+        "text": "Asks no agent."
+      }
+    },
     "disabled": "This agent doesn't ask agents.",
-    "kept": "Turn on Whitelist to use these again.",
+    "kept": "Turn on {{mode}} to use these again.",
     "auto": "Any agent of this workspace on its side",
     "autoCount_one": "{{count}} agent offered.",
     "autoCount_other": "{{count}} agents offered.",
