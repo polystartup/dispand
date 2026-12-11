@@ -194,17 +194,19 @@ test("a step's transcript is the chat's thread, read-only: the owner's words wit
   const { container } = render(<RunSteps state={{ ...snapshot([row("s0", "n_brief", 0)]), messages }} def={workflow()} agentNames={new Map()} />);
   const fold = screen.getByText("Transcript (3)").closest("details")!;
   const items = within(fold).getAllByRole("listitem");
-  expect(items).toHaveLength(3);
+  // The tool's trace is the turn's work, folded into a line over the answer.
+  expect(items).toHaveLength(2);
   expect(within(items[0]!).getByText("Plan my day")).toBeTruthy();
   expect(within(items[0]!).getByText("agenda.pdf")).toBeTruthy();
-  expect(items[1]!.textContent).toBe("Read agenda.pdf");
-  expect((await within(items[2]!).findByText("the plan")).tagName).toBe("STRONG");
+  expect(within(items[1]!).getByRole("button", { name: /^Worked for/ })).toBeTruthy();
+  expect(within(items[1]!).queryByText("Read agenda.pdf")).toBeNull();
+  expect((await within(items[1]!).findByText("the plan")).tagName).toBe("STRONG");
   // Agent text loads nothing: the remote image is not an <img>, the link is a button that names where it goes.
   expect(container.querySelector("img")).toBeNull();
-  expect(items[2]!.querySelector("a[href]")).toBeNull();
+  expect(items[1]!.querySelector("a[href]")).toBeNull();
   expect(within(items[0]!).getByRole("link", { name: "Download agenda.pdf" }).getAttribute("href")).toBe("/files/att_1");
-  expect(within(items[2]!).getByText("[image not shown: tracker]")).toBeTruthy();
-  expect(within(items[2]!).getByRole("button", { name: /see/ }).getAttribute("title")).toBe("https://evil.example/page");
+  expect(within(items[1]!).getByText("[image not shown: tracker]")).toBeTruthy();
+  expect(within(items[1]!).getByRole("button", { name: /see/ }).getAttribute("title")).toBe("https://evil.example/page");
   // Read-only: no composer.
   expect(within(fold).queryByRole("textbox")).toBeNull();
   expect(fetch).not.toHaveBeenCalled();

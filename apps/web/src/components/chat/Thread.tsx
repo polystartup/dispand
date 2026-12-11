@@ -18,7 +18,7 @@ import {
 import { SHORT, type Answer } from "@dispand/runner-protocol";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, Check, ChevronDown, Copy, MessageSquare, Quote, Users, Wrench, X } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, Copy, MessageSquare, Quote, Users, X } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useTranslation } from "react-i18next";
 import { createContext, type ComponentProps, type ReactNode, type Ref, useCallback, useContext, useId, useMemo, useRef, useState } from "react";
@@ -32,7 +32,7 @@ import {
   QUESTION_TOOL,
   RECORD_TOOL,
   threadMessages,
-  TRACE_TOOL,
+  WORK_TOOL,
   useRunThread,
   useTranscript,
 } from "../../lib/assistant-runtime.ts";
@@ -47,6 +47,7 @@ import { AgentText } from "./AgentText.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
+import { WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 
 type Question = RunSnapshot["questions"][number];
@@ -64,14 +65,6 @@ const OwnerText: TextMessagePartComponent = ({ text }) => (
       {text}
     </p>
   </div>
-);
-
-/** A tool the agent used: one quiet line. */
-const Trace: ToolCallMessagePartComponent<{ text: string }> = ({ args }) => (
-  <p className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] text-muted">
-    <Wrench size={14} className="mt-0.5 shrink-0" aria-hidden />
-    <span className="min-w-0 whitespace-pre-wrap break-words">{args.text}</span>
-  </p>
 );
 
 /** Display the saved result only: opening history never re-reads or changes a record. */
@@ -389,12 +382,11 @@ const OwnerMessage = () => (
   </MessagePrimitive.Root>
 );
 
-// Only routine trace names collapse; questions, approvals and consults stay standalone.
-const groupBy = groupPartByType({ [`tool-call:${TRACE_TOOL}`]: ["group-tool"] });
+const noGroups = groupPartByType({});
 const toolConfig = AuiConfig({
   tools: Tools({
     toolkit: {
-      [TRACE_TOOL]: { type: "backend", render: Trace },
+      [WORK_TOOL]: { type: "backend", display: "standalone", render: WorkPart },
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
       [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
@@ -404,28 +396,11 @@ const toolConfig = AuiConfig({
   }),
 });
 
-function ToolGroup({ group, children }: { group: MessagePrimitive.GroupedParts.GroupPart; children: ReactNode }) {
-  const { t } = useTranslation("chat");
-  if (group.indices.length === 1) return children;
-  return (
-    <Collapsible.Root className="rounded-xl border border-line bg-surface text-[13px] text-muted">
-      <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
-        <Wrench size={14} aria-hidden />
-        <span className="flex-1">{t("toolActivity", { count: group.indices.length })}</span>
-        <ChevronDown size={14} aria-hidden className="transition-transform group-data-[state=open]:rotate-180" />
-      </Collapsible.Trigger>
-      <Collapsible.Content className="flex flex-col gap-1 rounded-b-xl bg-soft p-3">{children}</Collapsible.Content>
-    </Collapsible.Root>
-  );
-}
-
 const AgentMessage = () => (
-  <MessagePrimitive.Root role="listitem">
-    <MessagePrimitive.GroupedParts groupBy={groupBy}>
-      {({ part, children }) => {
+  <MessagePrimitive.Root role="listitem" className="flex flex-col gap-1">
+    <MessagePrimitive.GroupedParts groupBy={noGroups}>
+      {({ part }) => {
         switch (part.type) {
-          case "group-tool":
-            return <ToolGroup group={part}>{children}</ToolGroup>;
           case "text":
             return <AgentText />;
           case "tool-call":

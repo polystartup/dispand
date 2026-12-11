@@ -106,6 +106,8 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   runner.emit(start.sessionId, { type: "text", delta: "find an idea." });
   await expect(chat.getByText("Hi! Let's find an idea.")).toBeVisible();
   runner.emit(start.sessionId, { type: "tool", name: "WebSearch", status: "started" });
+  // The words and the tool's trace are the turn's work: a line, collapsed.
+  await chat.getByRole("button", { name: /^Worked for/ }).click();
   await expect(chat.getByText("WebSearch")).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const example =
@@ -160,7 +162,7 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
 
   // Opening Home again shows the conversation, with the question still waiting inline.
   await page.reload();
-  await expect(chat.getByText("Hi! Let's find an idea.")).toBeVisible();
+  await expect(chat.getByRole("heading", { name: "A starting point" })).toBeVisible();
   await chat.getByRole("radio", { name: /Makers/ }).click();
   await chat.getByRole("button", { name: "Send answer" }).click();
   const answered = await runner.waitFor("session.answer", WAIT_MS);
@@ -196,13 +198,13 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
     },
   });
   await page.reload();
-  await expect(chat.getByText("Hi! Let's find an idea.")).toBeVisible();
+  await expect(chat.getByRole("heading", { name: "A starting point" })).toBeVisible();
   await expect(chat.getByText("Write it up")).toBeVisible();
   await expect(chat.getByText("A post about x.")).toBeVisible();
   await expect(chat.getByText("Publish it")).toHaveCount(0);
 
   await chat.getByRole("button", { name: "New conversation" }).click();
-  await expect(chat.getByText("Hi! Let's find an idea.")).toHaveCount(0);
+  await expect(chat.getByRole("heading", { name: "A starting point" })).toHaveCount(0);
   await expect(chat.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
 
   // Phone width: the widget fills the column, nothing scrolls sideways.

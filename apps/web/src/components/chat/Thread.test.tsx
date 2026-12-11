@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { SHORT } from "@dispand/runner-protocol";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -75,7 +75,8 @@ test("the conversation shows in order, each message an item of the list: the own
     ]),
   );
   const items = screen.getAllByRole("listitem");
-  expect(items.map((i) => i.textContent)).toEqual(["Plan my day", "Let me look.", "Read", "Done."]);
+  // The words before the answer and the tool's trace are the turn's work: one line over the answer, in one item.
+  expect(items.map((i) => i.textContent)).toEqual(["Plan my day", "Worked for 3 sDone."]);
   expect(screen.queryByText("Say hello to start.")).toBeNull();
 });
 
@@ -340,7 +341,7 @@ test("historical proposal scope expands beneath the decision and leaves item fai
 
 test("copy actions copy the original message text, never a tool trace or question", async () => {
   const { user, update } = mount(
-    run([message("m1", "user", "Hello", 1), message("m2", "assistant", "A **formatted** reply", 2), message("m3", "tool", "Read", 3)], [question("q1", 4)]),
+    run([message("m1", "user", "Hello", 1), message("m3", "tool", "Read", 2), message("m2", "assistant", "A **formatted** reply", 3)], [question("q1", 4)]),
   );
   const copy = vi.spyOn(navigator.clipboard, "writeText");
   const actions = screen.getAllByRole("button", { name: "Copy message" });
@@ -351,7 +352,7 @@ test("copy actions copy the original message text, never a tool trace or questio
   await user.click(actions[0]!);
   expect(copy).toHaveBeenLastCalledWith("Hello");
   // A running Job can be between turns; copy stays available, including after a text delta.
-  update(run([message("m1", "user", "Hello", 1), message("m2", "assistant", "A **formatted** reply, continued", 2)]));
+  update(run([message("m1", "user", "Hello", 1), message("m2", "assistant", "A **formatted** reply, continued", 3)]));
   await user.click(screen.getAllByRole("button", { name: "Copy message" })[1]!);
   expect(copy).toHaveBeenLastCalledWith("A **formatted** reply, continued");
 });
@@ -422,47 +423,85 @@ test("the thread is in French: the invitation, a consult, an answer and the copy
   expect(screen.getByText("Vous avez répondu Me et You")).toBeTruthy();
 });
 
-test("consecutive tool calls collapse together without hiding a question or the agent's result", async () => {
-  const { user, update } = mount(
-    run(
-      [
-        message("m1", "tool", "Read", 1),
-        message("m2", "tool", "Search", 2),
-        message("m3", "assistant", "Here is the result.", 4),
-        message("m4", "tool", "Write", 5),
-      ],
-      [question("q1", 3)],
-    ),
-  );
-  const toggle = screen.getByRole("button", { name: "2 tool calls" });
+const worked = { name: /^Worked for/ };
+
+test("a turn's work folds into one quiet line; its answer and a question stay outside it", async () => {
+  const rows = (answer: string) => [
+    message("m0", "user", "Go", 0),
+    message("m1", "assistant", "Let me look.", 1),
+    message("m2", "tool", "Read", 2),
+    message("m3", "tool", "Bash", 3),
+    message("m4", "assistant", answer, 74),
+  ];
+  const { user, update } = mount(run(rows("Here is the result."), [question("q1", 75)]));
+  const toggle = screen.getByRole("button", worked);
+  expect(toggle.textContent).toBe("Worked for 1 min 14 s");
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  // Collapsed: the line only. The answer and the question are always there.
+  expect(screen.queryByText("Let me look.")).toBeNull();
   expect(screen.queryByText("Read")).toBeNull();
-  expect(screen.queryByText("Search")).toBeNull();
-  expect(screen.getByText("Who is it for?")).toBeTruthy();
   expect(screen.getByText("Here is the result.")).toBeTruthy();
-  expect(screen.getByText("Write")).toBeTruthy();
-  await user.click(toggle);
-  expect(screen.getByText("Read")).toBeTruthy();
-  expect(screen.getByText("Search")).toBeTruthy();
-  update(
-    run(
-      [
-        message("m1", "tool", "Read", 1),
-        message("m2", "tool", "Search", 2),
-        message("m3", "assistant", "Here is the result, updated.", 4),
-        message("m4", "tool", "Write", 5),
-      ],
-      [question("q1", 3)],
-    ),
-  );
-  expect(screen.getByRole("button", { name: "2 tool calls" }).getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByText("Search")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "2 tool calls" }));
-  expect(screen.queryByText("Search")).toBeNull();
   expect(screen.getByText("Who is it for?")).toBeTruthy();
+  await user.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Let me look.")).toBeTruthy();
+  expect(screen.getByText("Read 1 file and ran 1 command")).toBeTruthy();
+  expect(screen.getByText("Read")).toBeTruthy();
+  expect(screen.getByText("Bash")).toBeTruthy();
+  // The answer is not part of the disclosure.
+  const disclosure = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+  expect(disclosure.contains(screen.getByText("Let me look."))).toBe(true);
+  expect(disclosure.contains(screen.getByText("Here is the result."))).toBe(false);
+  // A later update keeps it open.
+  update(run(rows("Here is the result, updated."), [question("q1", 75)]));
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+  await user.click(screen.getByRole("button", worked));
+  expect(screen.queryByText("Read")).toBeNull();
+  expect(screen.getByText("Here is the result, updated.")).toBeTruthy();
 });
 
-test("a failed consult remains visible between separate tool groups", async () => {
+test("words with no work before them have no line", () => {
+  mount(run([message("m0", "user", "Hi", 0), message("m1", "assistant", "Hello", 1)]));
+  expect(screen.queryByRole("button", worked)).toBeNull();
+});
+
+test("while the agent works, a line counts up from the turn's stored start, and is not announced every second", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    vi.setSystemTime(at(32));
+    const live = (...rows: ReturnType<typeof message>[]) =>
+      ({
+        ...run([message("m0", "user", "Go", 0), ...rows]),
+        steps: [{ id: "s_chat", status: "running", turnStatus: "running", startedAt: at(0) }],
+      }) as unknown as RunSnapshot;
+    const { update } = mount(live());
+    // Nothing said yet: the line alone. Its count is for the eyes (hidden from the thread's live region); a word says it started.
+    expect(screen.getByText("Thinking for 32 s").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByText("Thinking").className).toContain("sr-only");
+    expect(screen.queryByRole("button", worked)).toBeNull();
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(screen.getByText("Thinking for 33 s")).toBeTruthy();
+    // The agent's steps show under it as they come, and the minutes follow.
+    update(live(message("m1", "tool", "Read", 5)));
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByText("Thinking for 1 min 33 s")).toBeTruthy();
+    expect(screen.getByText("Read")).toBeTruthy();
+    // Done: the same turn is a line that stays at the time of its last row.
+    update({
+      ...live(message("m1", "tool", "Read", 5), message("m2", "assistant", "Done.", 40)),
+      steps: [{ id: "s_chat", status: "running", turnStatus: "idle", startedAt: at(0) }],
+    } as RunSnapshot);
+    expect(screen.queryByText(/^Thinking/)).toBeNull();
+    expect(screen.getByRole("button", worked).textContent).toBe("Worked for 40 s");
+    expect(screen.getByText("Done.")).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByRole("button", worked).textContent).toBe("Worked for 40 s");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a failed consult remains visible between separate turns of work", async () => {
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_2", name: "Architect" })]);
   mount(
     run(
@@ -477,7 +516,7 @@ test("a failed consult remains visible between separate tool groups", async () =
     ),
   );
   expect(await screen.findByText("Architect gave no answer")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "2 tool calls" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", worked)).toHaveLength(2);
 });
 
 test("saved record results stay visible between routine traces and render untrusted values as text", async () => {
@@ -510,7 +549,7 @@ test("saved record results stay visible between routine traces and render untrus
     message("t4", "tool", "Check", 5),
   ]);
   const { user } = mount(snap);
-  expect(screen.getAllByRole("button", { name: "2 tool calls" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", worked)).toHaveLength(2);
   const toggle = screen.getByRole("button", { name: "Record result" });
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("<script>alert(1)</script>")).toBeTruthy();
@@ -549,11 +588,11 @@ test("old rows_get traces remain readable and an empty saved record is explicit"
       },
     ]),
   );
-  expect(screen.getByText("rows_get")).toBeTruthy();
+  expect(screen.getByRole("button", worked)).toBeTruthy();
   expect(screen.getByText("This record has no saved fields.")).toBeTruthy();
 });
 
-test("read-only transcripts use the same tool disclosure", async () => {
+test("read-only transcripts use the same work disclosure", async () => {
   const user = userEvent.setup();
   render(
     <ChatTranscript
@@ -562,7 +601,7 @@ test("read-only transcripts use the same tool disclosure", async () => {
   );
   expect(screen.getByText("The result.")).toBeTruthy();
   expect(screen.queryByText("Search")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "2 tool calls" }));
+  await user.click(screen.getByRole("button", worked));
   expect(screen.getByText("Read")).toBeTruthy();
   expect(screen.getByText("Search")).toBeTruthy();
 });

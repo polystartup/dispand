@@ -527,7 +527,7 @@ test("the chat picker selects its conversation's harness and model; chat fills d
     settingsRunner.emit(start.sessionId, { type: "tool", name: "Inspect settings", status: "started" });
     settingsRunner.emit(start.sessionId, { type: "text", delta: "Using your selected settings." });
     await expect(chat.getByText("Using your selected settings.")).toBeVisible();
-    const activity = chat.getByRole("button", { name: "2 tool calls", exact: true });
+    const activity = chat.getByRole("button", { name: /^Worked for/ });
     await expect(activity).toHaveAttribute("aria-expanded", "false");
     await expect(chat.getByText("Read workspace", { exact: true })).toHaveCount(0);
     await activity.focus();

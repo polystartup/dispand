@@ -22,6 +22,10 @@ type Queued = RunSnapshot["queue"][number];
 
 /** A tool's trace line ("Read", "Bash"…): the library has no tool role, so it is a finished tool call of the assistant. */
 export const TRACE_TOOL = "dispand_trace";
+/** A turn's work: the agent's interim words and tool traces in order, and the turn's span (`groupWork`). */
+export const WORK_TOOL = "dispand_work";
+export type WorkStep = { id: string; kind: "text" | "trace"; text: string };
+export type WorkArgs = { from: number; to: number; live: boolean; steps: WorkStep[] };
 /** A saved, authorized rows_get result; its values already carry display labels. */
 export const RECORD_TOOL = "rows_get";
 /** A generated artifact (`artifact_show`): its stored reference; the code is fetched when the owner runs or reads it. */
@@ -170,7 +174,8 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
   // Its content retention removed: the thread says so in their place (`ChatThreadView`), and
   // keeps only what still waits for an answer (a checkpoint's Approval asked in it).
   const removed = !!run.run.contentRemovedAt;
-  return groupTraces(
+  const step = run.steps.find((s) => s.id === chatStepId);
+  return groupWork(
     [
       ...(removed ? [] : withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId))).map((m) => ({
         at: new Date(m.createdAt).getTime(),
@@ -183,24 +188,82 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
     ]
       .sort((a, b) => a.at - b.at)
       .map((item) => item.message),
+    step?.turnStatus === "running",
+    step?.startedAt ? new Date(step.startedAt).getTime() : null,
   );
 }
 
-/** Consecutive trace rows become consecutive tool parts for the library's grouped renderer. */
-function groupTraces(messages: ThreadMessageLike[]): ThreadMessageLike[] {
-  const grouped: ThreadMessageLike[] = [];
-  const isTrace = (message: ThreadMessageLike) =>
-    message.role === "assistant" &&
-    Array.isArray(message.content) &&
-    message.content.length > 0 &&
-    message.content.every((part: { type: string; toolName?: string }) => part.type === "tool-call" && part.toolName === TRACE_TOOL);
-  for (const message of messages) {
-    const previous = grouped.at(-1);
-    if (previous && isTrace(previous) && isTrace(message) && Array.isArray(previous.content) && Array.isArray(message.content)) {
-      grouped[grouped.length - 1] = { ...previous, content: previous.content.concat(message.content) };
-    } else grouped.push(message);
+type Part = { type: string; toolName?: string; text?: string; args?: { text?: string } };
+const partsOf = (m: ThreadMessageLike) => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as Part[]) : []);
+const isTrace = (m: ThreadMessageLike) => partsOf(m).length > 0 && partsOf(m).every((p) => p.type === "tool-call" && p.toolName === TRACE_TOOL);
+const isText = (m: ThreadMessageLike) => partsOf(m).length === 1 && partsOf(m)[0]!.type === "text";
+const timeOf = (m: ThreadMessageLike) => new Date(m.createdAt!).getTime();
+
+/**
+ * A turn's agent rows (its words and tool traces, never a card or a question: those stay whole in
+ * the thread) become one message: the work (its interim words and traces, one tool part holding
+ * the turn's span) and, after it, the answer: the last words. The span is made of
+ * the rows' own times, so a reload shows the same one. While the turn runs (`live`) the part is
+ * there from the owner's message on, so the line shows before the agent has said anything.
+ */
+function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: number | null): ThreadMessageLike[] {
+  const out: ThreadMessageLike[] = [];
+  let rows: ThreadMessageLike[] = [];
+  // What the rows answer: the message before them.
+  let since = startedAt;
+  const workPart = (id: string, args: WorkArgs) => ({ type: "tool-call" as const, toolCallId: `work:${id}`, toolName: WORK_TOOL, args, result: "done" });
+  // The turn running is what follows the owner's last message: a card may split it, never end it.
+  const lastUser = messages.findLastIndex((m) => m.role === "user");
+  const flush = (tail: boolean, end: number) => {
+    if (!rows.length) return;
+    const active = live && end - rows.length > lastUser;
+    // Words with no tool call among them aren't work: replies to separate messages (#475) stay whole.
+    if (!rows.some(isTrace)) {
+      out.push(...rows.slice(0, -1));
+      rows = rows.slice(-1);
+    }
+    const first = rows[0]!;
+    const last = rows.at(-1)!;
+    const running = tail && live;
+    // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs, only the last row can be it.
+    const answer = active ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
+    const steps = rows
+      .filter((m) => m !== answer)
+      .map((m): WorkStep => {
+        const part = partsOf(m)[0]!;
+        return isTrace(m) ? { id: String(m.id), kind: "trace", text: part.args?.text ?? "" } : { id: String(m.id), kind: "text", text: part.text ?? "" };
+      });
+    if (!steps.length && !running) out.push(answer ?? last);
+    else {
+      const content = [
+        workPart(String(first.id), { from: since ?? timeOf(first), to: timeOf(last), live: running, steps }),
+        ...(answer ? partsOf(answer) : []),
+      ];
+      out.push({ id: first.id, role: "assistant", createdAt: first.createdAt, content: content as never });
+    }
+    rows = [];
+  };
+  for (const [i, message] of messages.entries()) {
+    if (isText(message) || isTrace(message)) rows.push(message);
+    else {
+      flush(false, i);
+      out.push(message);
+      since = timeOf(message);
+    }
   }
-  return grouped;
+  flush(true, messages.length);
+  const last = out.at(-1);
+  // Sent (or begun from the agent's instructions), and nothing said yet.
+  if (live && since !== null && (!last || last.role === "user")) {
+    const id = String(last?.id ?? "start");
+    out.push({
+      id: `work:${id}`,
+      role: "assistant",
+      createdAt: new Date(since),
+      content: [workPart(id, { from: since, to: since, live: true, steps: [] })] as never,
+    });
+  }
+  return out;
 }
 
 const same = (m: ThreadMessageLike) => m;
@@ -321,7 +384,11 @@ export function useRunThread(options: {
 /** A step's messages as a thread nobody writes to: the run page's transcript. */
 export function useTranscript(messages: readonly Message[]) {
   return useExternalStoreRuntime({
-    messages: groupTraces(messages.map((m) => kept(m, ofMessage))),
+    messages: groupWork(
+      messages.map((m) => kept(m, ofMessage)),
+      false,
+      null,
+    ),
     convertMessage: same,
     isDisabled: true,
     onNew: async () => {},

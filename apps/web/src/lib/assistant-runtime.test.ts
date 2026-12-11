@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { RunSnapshot } from "./run-state.ts";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { applyRunEvent } from "./run-state.ts";
-import { ARTIFACT_TOOL, CONSULT_TOOL, JOB_TOOL, QUESTION_TOOL, RECORD_TOOL, threadMessages, TRACE_TOOL } from "./assistant-runtime.ts";
+import { ARTIFACT_TOOL, CONSULT_TOOL, JOB_TOOL, QUESTION_TOOL, RECORD_TOOL, threadMessages, WORK_TOOL, type WorkArgs } from "./assistant-runtime.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
 const message = (id: string, role: "assistant" | "user" | "tool", text: string, s: number, stepRunId = "s_chat") => ({
@@ -43,15 +43,31 @@ test("a run's chat becomes a thread in the order things came: texts, a tool's tr
   expect(thread.map((m) => [m.id, m.role])).toEqual([
     ["m1", "user"],
     ["m2", "assistant"],
-    ["m3", "assistant"],
     ["q:q1", "assistant"],
     ["m5", "assistant"],
   ]);
   expect(thread[0]!.content).toEqual([{ type: "text", text: "Plan my day" }]);
-  // The library has no tool role: a trace is a finished tool call of the assistant.
-  expect(thread[2]!.content).toEqual([{ type: "tool-call", toolCallId: "m3", toolName: TRACE_TOOL, args: { text: "Read" }, result: "done" }]);
+  // The words before a tool and its trace are the turn's work, from the owner's message to the last row.
+  expect(thread[1]!.content).toEqual([
+    {
+      type: "tool-call",
+      toolCallId: "work:m2",
+      toolName: WORK_TOOL,
+      args: {
+        from: at(1).getTime(),
+        to: at(3).getTime(),
+        live: false,
+        steps: [{ id: "m3", kind: "trace", text: "Read" }],
+      },
+      result: "done",
+    },
+    // The last words stay outside the work, even with a tool call after them.
+    { type: "text", text: "Let me look." },
+  ]);
   // A pending question is a tool call with no result yet.
-  expect(thread[3]!.content).toEqual([{ type: "tool-call", toolCallId: "q1", toolName: QUESTION_TOOL, args: { questionId: "q1" } }]);
+  expect(thread[2]!.content).toEqual([{ type: "tool-call", toolCallId: "q1", toolName: QUESTION_TOOL, args: { questionId: "q1" } }]);
+  // Words with no work before them stay as they are.
+  expect(thread[3]!.content).toEqual([{ type: "text", text: "Done." }]);
 });
 
 test("a consult is a line of the chat, not a question: the owner has nothing to answer", () => {
@@ -102,7 +118,7 @@ test("no run, or no chat step yet: an empty thread", () => {
   expect(threadMessages(snapshot([message("m1", "user", "Hi", 1)], []), undefined)).toEqual([]);
 });
 
-test("adjacent traces share a message without swallowing text or questions", () => {
+test("adjacent rows share a message without swallowing questions", () => {
   const thread = threadMessages(
     snapshot(
       [
@@ -116,11 +132,86 @@ test("adjacent traces share a message without swallowing text or questions", () 
     ),
     "s_chat",
   );
-  expect(thread.map((m) => m.id)).toEqual(["t1", "a", "t3", "q:q", "t4"]);
-  expect(thread[0]!.content).toEqual([
-    { type: "tool-call", toolCallId: "t1", toolName: TRACE_TOOL, args: { text: "Read" }, result: "done" },
-    { type: "tool-call", toolCallId: "t2", toolName: TRACE_TOOL, args: { text: "Bash" }, result: "done" },
-  ]);
+  // The last words are the answer, wherever the tool calls are; the rest is work.
+  expect(thread.map((m) => m.id)).toEqual(["t1", "q:q", "t4"]);
+  expect(work(thread[0]!).steps.map((step) => step.text)).toEqual(["Read", "Bash", "Read"]);
+  expect(thread[0]!.content.slice(1)).toEqual([{ type: "text", text: "Done" }]);
+  expect(work(thread[2]!).steps.map((step) => step.text)).toEqual(["Bash"]);
+});
+
+const turn = (status: "running" | "idle", startedAt = at(0), messages: unknown[] = []) =>
+  ({
+    run: { id: "run_1", status: "running" },
+    steps: [{ id: "s_chat", turnStatus: status, startedAt }],
+    messages,
+    questions: [],
+  }) as unknown as RunSnapshot;
+const work = (m: { content: unknown }) => (m.content as { args: WorkArgs }[])[0]!.args;
+
+test("a running turn shows its work from the owner's message on, counted from the stored time", () => {
+  const messages = [message("u", "user", "Go", 10)];
+  // Sent, nothing said yet: the line alone, after the owner's message.
+  let thread = threadMessages(turn("running", at(0), messages), "s_chat");
+  expect(thread.map((m) => m.id)).toEqual(["u", "work:u"]);
+  expect(work(thread[1]!)).toEqual({ from: at(10).getTime(), to: at(10).getTime(), live: true, steps: [] });
+  // Some words: the same line, now over them; the words that are the last row stay outside it.
+  thread = threadMessages(turn("running", at(0), [...messages, message("a", "assistant", "Looking", 12)]), "s_chat");
+  expect(thread.map((m) => m.id)).toEqual(["u", "a"]);
+  expect(work(thread[1]!)).toEqual({ from: at(10).getTime(), to: at(12).getTime(), live: true, steps: [] });
+  expect(thread[1]!.content.at(-1)).toEqual({ type: "text", text: "Looking" });
+  // Idle: the turn is over, and a lone reply is just words.
+  thread = threadMessages(turn("idle", at(0), [...messages, message("a", "assistant", "Looking", 12)]), "s_chat");
+  expect(thread[1]!.content).toEqual([{ type: "text", text: "Looking" }]);
+});
+
+test("a chat that starts from the agent's instructions shows the line before any row", () => {
+  const thread = threadMessages(turn("running", at(7)), "s_chat");
+  expect(thread.map((m) => m.id)).toEqual(["work:start"]);
+  expect(work(thread[0]!)).toEqual({ from: at(7).getTime(), to: at(7).getTime(), live: true, steps: [] });
+});
+
+test("a card splitting a running turn leaves the words before it in the work", () => {
+  const messages = [
+    message("u", "user", "Go", 0),
+    message("a", "assistant", "Let me check", 1),
+    message("t", "tool", "Read", 2),
+    message("c", "tool", "artifact_show", 3),
+  ];
+  const card = { ...messages[3]!, result: { artifactId: "art_1" } };
+  const thread = threadMessages(turn("running", at(0), [...messages.slice(0, 3), card]), "s_chat");
+  expect(work(thread[1]!).steps.map((step) => step.text)).toEqual(["Let me check", "Read"]);
+  expect(thread[1]!.content).toHaveLength(1);
+});
+
+test("a finished turn keeps its answer visible while the next one runs", () => {
+  const messages = [
+    message("u1", "user", "One", 0),
+    message("a1", "assistant", "Answer one", 5),
+    message("t1", "tool", "submit_outputs", 6),
+    message("u2", "user", "Two", 10),
+    message("t2", "tool", "Read", 11),
+  ];
+  const thread = threadMessages(turn("running", at(0), messages), "s_chat");
+  expect(thread[1]!.content.slice(1)).toEqual([{ type: "text", text: "Answer one" }]);
+});
+
+test("only the turn at the end is live; earlier ones keep their own span", () => {
+  const messages = [
+    message("u1", "user", "One", 0),
+    message("t1", "tool", "Bash", 5),
+    message("a1", "assistant", "Done", 70),
+    message("u2", "user", "Two", 100),
+    message("t2", "tool", "Read", 101),
+  ];
+  const thread = threadMessages(turn("running", at(0), messages), "s_chat");
+  expect(thread.map((m) => m.id)).toEqual(["u1", "t1", "u2", "t2"]);
+  expect(work(thread[1]!)).toMatchObject({ from: at(0).getTime(), to: at(70).getTime(), live: false });
+  expect(work(thread[3]!)).toMatchObject({ from: at(100).getTime(), to: at(101).getTime(), live: true });
+});
+
+test("a turn of tools only is its work, with no words after it", () => {
+  const rows = [message("t1", "tool", "Read", 1), message("t2", "tool", "Bash", 4)];
+  expect(work(threadMessages(snapshot(rows, []), "s_chat")[0]!)).toMatchObject({ from: at(1).getTime(), to: at(4).getTime(), live: false });
 });
 
 test("a saved record replaces its trace with real arguments and result, outside routine groups", () => {
