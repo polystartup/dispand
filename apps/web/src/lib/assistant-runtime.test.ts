@@ -140,11 +140,11 @@ test("adjacent rows share a message without swallowing questions", () => {
   expect(work(thread[2]!).steps.map((step) => step.text)).toEqual(["Bash"]);
 });
 
-const turn = (status: "running" | "idle", startedAt = at(0)) =>
+const turn = (status: "running" | "idle", startedAt = at(0), messages: unknown[] = []) =>
   ({
     run: { id: "run_1", status: "running" },
     steps: [{ id: "s_chat", turnStatus: status, startedAt }],
-    messages: [],
+    messages,
     questions: [],
   }) as unknown as RunSnapshot;
 const work = (m: { content: unknown }) => (m.content as { args: WorkArgs }[])[0]!.args;
@@ -152,16 +152,16 @@ const work = (m: { content: unknown }) => (m.content as { args: WorkArgs }[])[0]
 test("a running turn shows its work from the owner's message on, counted from the stored time", () => {
   const messages = [message("u", "user", "Go", 10)];
   // Sent, nothing said yet: the line alone, after the owner's message.
-  let thread = threadMessages({ ...turn("running"), messages } as RunSnapshot, "s_chat");
+  let thread = threadMessages(turn("running", at(0), messages), "s_chat");
   expect(thread.map((m) => m.id)).toEqual(["u", "work:u"]);
   expect(work(thread[1]!)).toEqual({ from: at(10).getTime(), to: at(10).getTime(), live: true, steps: [] });
   // Some words: the same line, now over them; the words that are the last row stay outside it.
-  thread = threadMessages({ ...turn("running"), messages: [...messages, message("a", "assistant", "Looking", 12)] } as RunSnapshot, "s_chat");
+  thread = threadMessages(turn("running", at(0), [...messages, message("a", "assistant", "Looking", 12)]), "s_chat");
   expect(thread.map((m) => m.id)).toEqual(["u", "a"]);
   expect(work(thread[1]!)).toEqual({ from: at(10).getTime(), to: at(12).getTime(), live: true, steps: [] });
-  expect(thread[1]!.content!.at(-1)).toEqual({ type: "text", text: "Looking" });
+  expect(thread[1]!.content.at(-1)).toEqual({ type: "text", text: "Looking" });
   // Idle: the turn is over, and a lone reply is just words.
-  thread = threadMessages({ ...turn("idle"), messages: [...messages, message("a", "assistant", "Looking", 12)] } as RunSnapshot, "s_chat");
+  thread = threadMessages(turn("idle", at(0), [...messages, message("a", "assistant", "Looking", 12)]), "s_chat");
   expect(thread[1]!.content).toEqual([{ type: "text", text: "Looking" }]);
 });
 
@@ -179,7 +179,7 @@ test("only the turn at the end is live; earlier ones keep their own span", () =>
     message("u2", "user", "Two", 100),
     message("t2", "tool", "Read", 101),
   ];
-  const thread = threadMessages({ ...turn("running"), messages } as RunSnapshot, "s_chat");
+  const thread = threadMessages(turn("running", at(0), messages), "s_chat");
   expect(thread.map((m) => m.id)).toEqual(["u1", "t1", "u2", "t2"]);
   expect(work(thread[1]!)).toMatchObject({ from: at(0).getTime(), to: at(70).getTime(), live: false });
   expect(work(thread[3]!)).toMatchObject({ from: at(100).getTime(), to: at(101).getTime(), live: true });
