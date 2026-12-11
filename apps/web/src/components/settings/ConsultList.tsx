@@ -45,7 +45,8 @@ export function ConsultList({
   const { t } = useTranslation("agents");
   const agentName = useAgentName();
   const sameSide = (a: OtherAgent) => configures(a.bundles) === configures(bundles);
-  const others = agents.filter((a) => a.id !== agentId && sameSide(a));
+  // Nothing consults a Stem: the server never offers one.
+  const others = agents.filter((a) => a.id !== agentId && !a.builtIn && sameSide(a));
   const addable = others.filter((a) => !entries.some((e) => e.agentId === a.id));
   const editable = mode === "whitelist";
   const modes = stem ? "stemModes" : "modes";

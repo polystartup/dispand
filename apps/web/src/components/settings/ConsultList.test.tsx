@@ -13,6 +13,8 @@ const agents = [
   { id: "agent_arch", name: "Architect", bundles: ["data"] },
   { id: "agent_sec", name: "Security", bundles: [] },
   { id: "agent_asst", name: "Assistant", bundles: ["data", "configure"] },
+  // A Stem on this side: nothing consults a Stem, so it is never offered.
+  { id: "agent_stem", name: "Stem", bundles: ["data"], builtIn: "assistant" },
 ];
 
 function Harness({
