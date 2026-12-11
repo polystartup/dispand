@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { testTags } from "./src/runners/test-tags.ts";
 
@@ -18,7 +19,7 @@ export default defineConfig({
     coverage: {
       enabled: Boolean(process.env.CI) && !process.env.DISPAND_TEST_DATABASE_URL,
       provider: "v8",
-      reporter: ["text-summary"],
+      reporter: ["text-summary", ["lcovonly", { projectRoot: fileURLToPath(new URL("../../", import.meta.url)) }]],
       include: ["src/**/*.{ts,tsx}"],
     },
   },

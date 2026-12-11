@@ -12,6 +12,9 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/node-ci.yml
+    permissions:
+      contents: read
+      id-token: write
     with:
       e2e: true
 

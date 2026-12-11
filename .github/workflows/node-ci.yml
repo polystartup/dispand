@@ -67,9 +67,20 @@ jobs:
           # A rerun of the shard replaces its blob instead of failing on the name.
           overwrite: true
           retention-days: 1
+      - if: '!matrix.shard'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-lcov
+          path: |
+            apps/runner/coverage/lcov.info
+            apps/web/coverage/lcov.info
+            packages/runner-protocol/coverage/lcov.info
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
 
-  # packages/domain's coverage, for both shards together (each shard's log only has its half).
-  # Reported only, with no threshold: Check doesn't need it.
+  # Merge both domain shards. Check doesn't need the coverage or scan jobs.
   coverage:
     name: Domain coverage
     needs: [test]
@@ -88,6 +99,48 @@ jobs:
           name: domain-blob-2
           path: packages/domain/.vitest/blob/
       - run: pnpm --filter @dispand/domain exec vitest run --merge-reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: domain-lcov
+          path: packages/domain/coverage/lcov.info
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sonar:
+    name: SonarQube Cloud
+    needs: [coverage]
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # SonarQube uses Git history to identify new code.
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: domain-lcov
+          path: packages/domain/coverage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-lcov
+      - name: Check coverage reports
+        run: |
+          for package in apps/runner apps/web packages/domain packages/runner-protocol; do
+            report="$package/coverage/lcov.info"
+            if [ ! -s "$report" ]; then
+              echo "Missing or empty coverage report: $report" >&2
+              exit 1
+            fi
+          done
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
 
   e2e:
     name: End-to-end tests (${{ matrix.project }})
