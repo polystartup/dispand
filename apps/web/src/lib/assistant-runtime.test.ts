@@ -57,13 +57,12 @@ test("a run's chat becomes a thread in the order things came: texts, a tool's tr
         from: at(1).getTime(),
         to: at(3).getTime(),
         live: false,
-        steps: [
-          { id: "m2", kind: "text", text: "Let me look." },
-          { id: "m3", kind: "trace", text: "Read" },
-        ],
+        steps: [{ id: "m3", kind: "trace", text: "Read" }],
       },
       result: "done",
     },
+    // The last words stay outside the work, even with a tool call after them.
+    { type: "text", text: "Let me look." },
   ]);
   // A pending question is a tool call with no result yet.
   expect(thread[2]!.content).toEqual([{ type: "tool-call", toolCallId: "q1", toolName: QUESTION_TOOL, args: { questionId: "q1" } }]);
@@ -133,10 +132,10 @@ test("adjacent rows share a message without swallowing questions", () => {
     ),
     "s_chat",
   );
-  // Words between tool calls are steps: only the last row can be the answer, and here it is a trace.
+  // The last words are the answer, wherever the tool calls are; the rest is work.
   expect(thread.map((m) => m.id)).toEqual(["t1", "q:q", "t4"]);
-  expect(work(thread[0]!).steps.map((step) => step.text)).toEqual(["Read", "Bash", "Done", "Read"]);
-  expect(thread[0]!.content).toHaveLength(1);
+  expect(work(thread[0]!).steps.map((step) => step.text)).toEqual(["Read", "Bash", "Read"]);
+  expect(thread[0]!.content.slice(1)).toEqual([{ type: "text", text: "Done" }]);
   expect(work(thread[2]!).steps.map((step) => step.text)).toEqual(["Bash"]);
 });
 

@@ -202,7 +202,7 @@ const timeOf = (m: ThreadMessageLike) => new Date(m.createdAt!).getTime();
 /**
  * A turn's agent rows (its words and tool traces, never a card or a question: those stay whole in
  * the thread) become one message: the work (its interim words and traces, one tool part holding
- * the turn's span) and, after it, the answer: the last row when it is words. The span is made of
+ * the turn's span) and, after it, the answer: the last words. The span is made of
  * the rows' own times, so a reload shows the same one. While the turn runs (`live`) the part is
  * there from the owner's message on, so the line shows before the agent has said anything.
  */
@@ -221,13 +221,16 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
     }
     const first = rows[0]!;
     const last = rows.at(-1)!;
-    const answer = isText(last) ? last : null;
-    const steps = (answer ? rows.slice(0, -1) : rows).map((m): WorkStep => {
-      const part = partsOf(m)[0]!;
-      return isTrace(m) ? { id: String(m.id), kind: "trace", text: part.args?.text ?? "" } : { id: String(m.id), kind: "text", text: part.text ?? "" };
-    });
     const running = tail && live;
-    if (!steps.length && !running) out.push(last);
+    // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs, only the last row can be it.
+    const answer = running ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
+    const steps = rows
+      .filter((m) => m !== answer)
+      .map((m): WorkStep => {
+        const part = partsOf(m)[0]!;
+        return isTrace(m) ? { id: String(m.id), kind: "trace", text: part.args?.text ?? "" } : { id: String(m.id), kind: "text", text: part.text ?? "" };
+      });
+    if (!steps.length && !running) out.push(answer ?? last);
     else {
       const content = [
         workPart(String(first.id), { from: since ?? timeOf(first), to: timeOf(last), live: running, steps }),
