@@ -28,7 +28,7 @@ function Harnesses() {
   const harnesses = useQuery(orpc.harnesses.list.queryOptions({ refetchInterval: 5000 }));
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
   const navigate = Route.useNavigate();
-  const { manual, open, close, closing } = useResourceEditor<{ harness?: Harness }>(selectedId, () => {
+  const { manual, open, close, closing, finish } = useResourceEditor<{ harness?: Harness }>(selectedId, () => {
     return navigate({ search: (prev) => ({ ...prev, harness: undefined }), replace: true });
   });
   const linked = harnesses.data?.find((row) => row.id === selectedId);
@@ -131,7 +131,7 @@ function Harnesses() {
           runners={runners.data ?? []}
           onClose={close}
           onSaved={(saved, isNew) => {
-            if (close()) setCreated(isNew ? saved : null);
+            if (finish()) setCreated(isNew ? saved : null);
           }}
         />
       )}

@@ -45,7 +45,7 @@ const unread = (e: Pick<Entry, "author" | "acceptedAt" | "removedAt">) => e.auth
 export function MemoryPanel({ where, selectedId, onDismissLink }: { where: MemoryScope; selectedId?: string; onDismissLink?: () => Promise<void> | void }) {
   const { t } = useTranslation("memory");
   const listed = useQuery(orpc.memories.list.queryOptions({ input: where }));
-  const { manual, open, close, closing } = useResourceEditor<string>(selectedId, onDismissLink);
+  const { manual, open, close, closing, finish } = useResourceEditor<string>(selectedId, onDismissLink);
   const showNew = manual === "new";
   const entryId = manual !== undefined ? manual : selectedId;
   const add = (
@@ -97,7 +97,7 @@ export function MemoryPanel({ where, selectedId, onDismissLink }: { where: Memor
           </List>
         </section>
       )}
-      {(showNew || entry) && <EntrySheet key={entryId} where={where} entry={entry} closing={closing} onClose={close} />}
+      {(showNew || entry) && <EntrySheet key={entryId} where={where} entry={entry} closing={closing} onClose={close} onFinish={finish} />}
     </>
   );
 }
@@ -120,7 +120,19 @@ function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
 }
 
 /** One entry: read, then edited in place; or a new one. Mount it only while open. */
-function EntrySheet({ where, entry, closing, onClose }: { where: MemoryScope; entry?: Entry; closing: boolean; onClose: () => void }) {
+function EntrySheet({
+  where,
+  entry,
+  closing,
+  onClose,
+  onFinish,
+}: {
+  where: MemoryScope;
+  entry?: Entry;
+  closing: boolean;
+  onClose: () => void;
+  onFinish: (read?: string) => boolean;
+}) {
   const { t } = useTranslation("memory");
   const byline = useByline();
   const write = useMutation(orpc.memories.write.mutationOptions());
@@ -137,11 +149,11 @@ function EntrySheet({ where, entry, closing, onClose }: { where: MemoryScope; en
   const [error, setError] = useState<string | null>(null);
   const busy = write.isPending || remove.isPending || accept.isPending || revert.isPending || restore.isPending;
 
-  async function run(action: () => Promise<unknown>, fallback: string, close = true) {
+  async function run(action: () => Promise<unknown>, fallback: string) {
     setError(null);
     try {
       await action();
-      if (close) onClose();
+      if (onFinish(editing ? entry?.id : undefined)) setEditing(false);
     } catch (e) {
       setError(refusal(e, fallback, ["BAD_REQUEST"]));
     }

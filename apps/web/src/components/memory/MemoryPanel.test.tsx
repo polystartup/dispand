@@ -72,9 +72,17 @@ test("a synchronous dismissal keeps the linked memory editable when the selectio
   expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull();
 });
 
-test("a successful save cannot write the memory a second time while its link is being cleared", async () => {
+test.each(["before dismissal", "during dismissal"])("a memory saved %s stays committed when navigation is interrupted", async (whenSaved) => {
   fake.memories.list.mockResolvedValue({ index: "", entries: [mine], removed: [] });
-  fake.memories.write.mockResolvedValue({ id: mine.id });
+  let confirmWrite!: () => void;
+  fake.memories.write
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          confirmWrite = () => resolve({ id: mine.id });
+        }),
+    )
+    .mockResolvedValue({ id: mine.id });
   let settle!: () => void;
   const dismiss = vi.fn(
     () =>
@@ -92,15 +100,31 @@ test("a successful save cannot write the memory a second time while its link is 
   await user.click(sheet.getByRole("button", { name: "Edit" }));
   const save = sheet.getByRole("button", { name: "Save" });
   await user.click(save);
+  await vi.waitFor(() => expect(fake.memories.write).toHaveBeenCalledOnce());
+  if (whenSaved === "during dismissal") {
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
+  }
+  await act(async () => confirmWrite());
   await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
-  expect(save.matches(":disabled")).toBe(true);
-  await user.click(save);
+  expect(sheet.queryByRole("button", { name: "Save" })).toBeNull();
+  const edit = sheet.getByRole("button", { name: "Edit" });
+  expect(edit.matches(":disabled")).toBe(true);
+  await user.click(edit);
   expect(fake.memories.write).toHaveBeenCalledOnce();
-  // If navigation is cancelled and this same entry remains, its controls work again.
   await act(async () => {
     settle();
   });
-  expect(save.matches(":disabled")).toBe(false);
+  await user.click(sheet.getByRole("button", { name: "Close" }));
+  await vi.waitFor(() => expect(dismiss).toHaveBeenCalledTimes(2));
+  expect(fake.memories.write).toHaveBeenCalledOnce();
+  await act(async () => {
+    settle();
+  });
+  await user.click(sheet.getByRole("button", { name: "Edit" }));
+  await user.type(sheet.getByLabelText("Body"), " Another detail.");
+  await user.click(sheet.getByRole("button", { name: "Save" }));
+  expect(fake.memories.write).toHaveBeenCalledTimes(2);
 });
 
 test("adds an entry", async () => {

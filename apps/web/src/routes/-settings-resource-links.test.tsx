@@ -129,6 +129,23 @@ test("a late runner match leaves a manually opened draft intact", async () => {
   expect(name.value).toBe("Workstation draft");
 });
 
+test("a completed runner rename returns to the list if dismissing its link is interrupted", async () => {
+  fake.runners.list.mockResolvedValue([runnerRow()]);
+  fake.runners.update.mockResolvedValue(undefined);
+  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.subscriptions.mockResolvedValue([]);
+  const router = await open("/settings/harnesses/runners?runner=runner_1");
+  const dismiss = vi.spyOn(router, "navigate").mockResolvedValueOnce(undefined);
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(router.state.location.search).toMatchObject({ runner: "runner_1" });
+  await userEvent.click(screen.getByRole("button", { name: /Workstation/ }));
+  expect(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" })).toBeTruthy();
+  expect(fake.runners.update).toHaveBeenCalledOnce();
+});
+
 test.each(["another runner", "another page"])("finishing a runner save leaves %s open", async (destination) => {
   fake.runners.list.mockResolvedValue([runnerRow(), runnerRow({ id: "r2", name: "Second" })]);
   fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
