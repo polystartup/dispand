@@ -238,7 +238,7 @@ The Assistant uses a compact chat header, a conversation-history drawer and a ce
 
 Stem and dashboard chat widgets open a combined picker from the composer. It shows the agent, named harness, model and reasoning effort; a cloud or terminal icon identifies where the conversation runs. Clicking a column heading searches its options. Plugin agents are grouped under their plugin, and agent search matches qualified names.
 
-Choosing another agent opens that agent’s manual chat and its history. A dashboard widget keeps its configured trigger or workflow. Model and effort selections apply to this conversation; a new conversation starts from its agent’s defaults. Agent settings use the harness, model and reasoning columns to save defaults. Cloud and CLI harness settings use the model and reasoning columns, with custom model IDs and CLI aliases available when a catalog cannot be loaded.
+Choosing another agent opens that agent’s manual chat and its history. Any member may talk to any agent of the workspace, with nothing to set up first: an agent with no chat trigger that is on gets one, named "Chat", the first time someone opens its chat; a chat trigger of its own (with its own instructions, budget or limits) is still used first, and turning one off no longer stops a chat. A dashboard widget keeps its configured trigger or workflow. Model and effort selections apply to this conversation; a new conversation starts from its agent’s defaults. Agent settings use the harness, model and reasoning columns to save defaults. Cloud and CLI harness settings use the model and reasoning columns, with custom model IDs and CLI aliases available when a catalog cannot be loaded.
 
 
 In the Assistant, type `/` to find commands and skills from its harness, supplemented with

@@ -5,7 +5,6 @@
   "agentDefault": "Agent default",
   "thisConversation": "This conversation",
   "agentsFailed": "Could not load agents.",
-  "noChatTrigger": "Enable a chat trigger to talk to {{agent}}.",
   "chooseAgent": "Choose agent",
   "chatTrigger": "Chat trigger",
   "chatUnavailable": "This chat is unavailable.",

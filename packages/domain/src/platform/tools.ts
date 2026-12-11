@@ -921,6 +921,8 @@ export const NOT_TOOLS: string[] = [
   // The Assistant: made by the owner's action, never by an agent.
   "agents.assistant",
   "agents.ensureAssistant",
+  // A person's direct chat with an agent: their own act, never a Job's (`notJob`).
+  "agents.chat",
   "skills.create",
   "skills.update",
   "skills.delete",

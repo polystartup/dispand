@@ -5,7 +5,6 @@
   "agentDefault": "Réglages de l’agent",
   "thisConversation": "Cette conversation",
   "agentsFailed": "Impossible de charger les agents.",
-  "noChatTrigger": "Activez un déclencheur de discussion pour parler à {{agent}}.",
   "chooseAgent": "Choisir un agent",
   "chatTrigger": "Déclencheur de discussion",
   "chatUnavailable": "Cette discussion est indisponible.",

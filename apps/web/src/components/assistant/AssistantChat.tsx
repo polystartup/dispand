@@ -40,6 +40,21 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   const triggers = useQuery({ ...orpc.triggers.list.queryOptions({ input: { agentId: agent ?? "" } }), enabled: !!selected });
   const chats = triggers.data?.filter((item) => item.enabled && item.config.kind === "manual" && item.config.placement === "chat");
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
+  // Anyone who may start the agent's Jobs may talk to it: without a chat trigger that is on, the server makes one.
+  // Pending until the list shows the chat it gave, so one open is asked at a time; a failure is shown, not retried.
+  const opening = useMutation(
+    orpc.agents.chat.mutationOptions({
+      onSuccess: async () => {
+        // A list that didn't load fails the open: it would otherwise still lack the chat and ask again.
+        if ((await triggers.refetch()).isError) throw new Error("triggers.list");
+      },
+    }),
+  );
+  const lacksChat = !!selected && !trigger && chats?.length === 0;
+  const openFailed = opening.isError && opening.variables?.agentId === agent;
+  useEffect(() => {
+    if (lacksChat && !opening.isPending && !openFailed) opening.mutate({ agentId: agent! });
+  }, [lacksChat, agent, opening, openFailed]);
   const agentPicker = (
     <div className="flex min-w-0 max-w-full items-center gap-2 text-[13px] text-muted">
       <select
@@ -107,13 +122,13 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
       {triggerPicker}
-      {(agent ? agents.error || triggers.error : assistant.error) ? (
+      {(agent ? agents.error || triggers.error || openFailed : assistant.error) ? (
         <p role="alert">{t("loadFailed", { assistant: selected ? nameOf(selected) : assistantName })}</p>
       ) : !agent && assistant.data === null ? (
         <PickHarness />
-      ) : agent && agents.data && (!selected || (chats && !chat)) ? (
+      ) : agent && agents.data && (!selected || (chats && !chat && !lacksChat)) ? (
         <div className="space-y-2">
-          <p role="status">{selected && chats?.length === 0 ? t("noChatTrigger", { agent: nameOf(selected) }) : t("chatUnavailable")}</p>
+          <p role="status">{t("chatUnavailable")}</p>
           {selected && (
             <Link className="text-sm underline" to="/settings/agents/$id" params={{ id: selected.id }} search={{ tab: "triggers" }}>
               {t("manageTriggers")}
