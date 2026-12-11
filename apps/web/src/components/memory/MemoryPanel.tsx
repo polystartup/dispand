@@ -42,10 +42,10 @@ const unread = (e: Pick<Entry, "author" | "acceptedAt" | "removedAt">) => e.auth
  * for an agent's entry (Accept only for one that agents that configure don't read); the removed
  * ones with Restore.
  */
-export function MemoryPanel({ where, selectedId, onDismissLink }: { where: MemoryScope; selectedId?: string; onDismissLink?: () => Promise<void> | void }) {
+export function MemoryPanel({ where, selectedId, onDismissLink }: { where: MemoryScope; selectedId?: string; onDismissLink?: () => void }) {
   const { t } = useTranslation("memory");
   const listed = useQuery(orpc.memories.list.queryOptions({ input: where }));
-  const { manual, open, close, closing } = useResourceEditor<string>(selectedId, onDismissLink);
+  const { manual, open, close } = useResourceEditor<string>(selectedId, onDismissLink);
   const showNew = manual === "new";
   const entryId = manual !== undefined ? manual : selectedId;
   const add = (
@@ -97,7 +97,7 @@ export function MemoryPanel({ where, selectedId, onDismissLink }: { where: Memor
           </List>
         </section>
       )}
-      {(showNew || entry) && <EntrySheet key={entryId} where={where} entry={entry} closing={closing} onClose={close} />}
+      {(showNew || entry) && <EntrySheet key={entryId} where={where} entry={entry} onClose={close} />}
     </>
   );
 }
@@ -120,7 +120,7 @@ function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
 }
 
 /** One entry: read, then edited in place; or a new one. Mount it only while open. */
-function EntrySheet({ where, entry, closing, onClose }: { where: MemoryScope; entry?: Entry; closing: boolean; onClose: () => void }) {
+function EntrySheet({ where, entry, onClose }: { where: MemoryScope; entry?: Entry; onClose: () => void }) {
   const { t } = useTranslation("memory");
   const byline = useByline();
   const write = useMutation(orpc.memories.write.mutationOptions());
@@ -155,7 +155,7 @@ function EntrySheet({ where, entry, closing, onClose }: { where: MemoryScope; en
           <SheetTitle className="text-[20px] tracking-tight">{entry ? entry.name : t("add")}</SheetTitle>
           <SheetDescription>{entry ? byline(entry) : t("addText")}</SheetDescription>
         </SheetHeader>
-        <fieldset disabled={closing} className="min-w-0 space-y-5 px-6 pb-6">
+        <div className="space-y-5 px-6 pb-6">
           {editing ? (
             <form
               className="space-y-5"
@@ -246,7 +246,7 @@ function EntrySheet({ where, entry, closing, onClose }: { where: MemoryScope; en
               {error}
             </p>
           )}
-        </fieldset>
+        </div>
       </SheetContent>
     </Sheet>
   );

@@ -38,7 +38,9 @@ async function setup() {
   };
   const shared = { source: "agent" as const, workspaceId, ownerId, version: 0, agentId: agent.id, triggerId: trigger.id, def };
   const feed = (query?: string) => call(router.runs.conversations, { query }, { context: owner });
-  return { owner, db, harnessId, trigger, shared, feed };
+  const inState = (state: "paused" | "queued" | "stopped" | "idle" | "waiting" | "completed") =>
+    call(router.runs.conversations, { states: [state] }, { context: owner });
+  return { owner, db, harnessId, trigger, shared, feed, inState };
 }
 
 test("classifies by readership, opens only current chat targets, and reads the saved workflow version", async () => {
@@ -137,7 +139,7 @@ test("a conversation only links to a writable chat when its step still accepts m
 });
 
 test("one decision outranks another, meaningful activity outranks creation, and search includes omitted states", async () => {
-  const { db, owner, shared, feed } = await setup();
+  const { db, owner, shared, feed, inState } = await setup();
   const past = new Date("2020-01-01T10:00:00Z");
   const recent = new Date("2020-02-01T10:00:00Z");
   await db
@@ -188,16 +190,18 @@ test("one decision outranks another, meaningful activity outranks creation, and 
     ["failed", "failed"],
   ]);
   expect(await feed("Clerk")).toHaveLength(10);
-  expect(await feed("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
+  expect(await inState("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
   expect(await call(router.runs.conversations, { states: ["paused"] }, { context: owner })).toMatchObject([{ id: "paused", state: "paused" }]);
   expect(await call(router.runs.conversations, { states: [] }, { context: owner })).toEqual(await feed());
-  expect(await feed("queued")).toMatchObject([{ id: "queued", state: "queued" }]);
-  expect(await feed("stopped")).toMatchObject([{ id: "stopped", state: "stopped" }]);
-  expect(await feed("idle")).toMatchObject([{ id: "idle", state: "idle" }]);
+  expect(await inState("queued")).toMatchObject([{ id: "queued", state: "queued" }]);
+  expect(await inState("stopped")).toMatchObject([{ id: "stopped", state: "stopped" }]);
+  expect(await inState("idle")).toMatchObject([{ id: "idle", state: "idle" }]);
   expect(await feed("private details")).toEqual([]);
   const peer = await personContext(owner, "pat", "member");
-  const others = await call(router.runs.conversations, { query: "approval" }, { context: peer });
-  expect(others).toEqual([]);
+  const approvals = (context: typeof owner) => call(router.runs.conversations, { states: ["approval"] }, { context });
+  expect(await approvals(owner)).toMatchObject([{ id: "approve", state: "approval" }]);
+  // A peer reads the shared run, but someone else's approval never ranks it.
+  expect(await approvals(peer)).toEqual([]);
   await db.update(questions).set({ status: "answered" });
   await db.update(runs).set({ status: "succeeded" }).where(eq(runs.status, "running"));
   await db.insert(messages).values({
@@ -226,16 +230,17 @@ test("an open idle chat with a delivered reply is complete until another turn or
   await db.insert(messages).values({ ...turn, id: "reply", role: "assistant", text: "All done" });
   expect(await feed()).toMatchObject([{ id: runId, state: "completed" }]);
   const peer = await personContext(owner, "pat", "member");
-  const peerFeed = (query?: string) => call(router.runs.conversations, { query }, { context: peer });
+  const peerFeed = () => call(router.runs.conversations, {}, { context: peer });
+  const peerIn = (state: "completed" | "idle") => call(router.runs.conversations, { states: [state] }, { context: peer });
   const visible = await peerFeed();
-  const searchHit = await peerFeed("completed");
+  const searchHit = await peerIn("completed");
   expect(visible).toMatchObject([{ id: runId, state: "completed" }]);
   expect(searchHit).toEqual(visible);
   await db.insert(chatQueue).values({ ...turn, id: "editable", text: "A private draft" });
   expect(await feed()).toEqual([]);
   expect(await peerFeed()).toEqual(visible);
-  expect(await peerFeed("completed")).toEqual(searchHit);
-  expect(await peerFeed("idle")).toEqual([]);
+  expect(await peerIn("completed")).toEqual(searchHit);
+  expect(await peerIn("idle")).toEqual([]);
   await db.delete(chatQueue).where(eq(chatQueue.id, "editable"));
   await db.insert(stepRuns).values({ id: "downstream", runId, nodeId: "after", status: "pending" });
   expect(await feed()).toEqual([]);
@@ -247,7 +252,7 @@ test("an open idle chat with a delivered reply is complete until another turn or
 });
 
 test("only executing work counts as Working, including a sessionless local tool step", async () => {
-  const { owner, db, shared, feed } = await setup();
+  const { owner, db, shared, feed, inState } = await setup();
   const peer = await personContext(owner, "pat", "member");
   await db.insert(runs).values([
     { ...shared, id: "cloud", status: "waiting" },
@@ -305,8 +310,8 @@ test("only executing work counts as Working, including a sessionless local tool 
     .set({ pendingAction: { kind: "deliver" } })
     .where(eq(stepRuns.id, "native-step"));
   expect((await feed()).map(({ id }) => id)).toEqual(["local"]);
-  expect(await feed("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
-  expect(await feed("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
+  expect(await inState("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
+  expect(await inState("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
 });
 
 async function withEscalation() {
@@ -382,4 +387,23 @@ test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a rout
   });
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "question" }]);
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
+});
+
+test("without a search, an audience's older failure still outranks a hundred newer completions; a search reaches older ones", async () => {
+  const { db, shared, feed } = await setup();
+  const old = new Date("2020-01-01T10:00:00Z");
+  await db.insert(runs).values([
+    { ...shared, id: "old-failure", status: "failed", createdAt: old, finishedAt: old },
+    { ...shared, id: "old-success", status: "succeeded", createdAt: old, finishedAt: old, agentId: null, agentName: "Archivist" },
+    ...Array.from({ length: 100 }, (_, i) => ({
+      ...shared,
+      id: `newer-${i}`,
+      status: "succeeded" as const,
+      finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
+    })),
+  ]);
+  const ids = (await feed()).map((s) => s.id);
+  expect(ids).toContain("old-failure");
+  expect(ids).not.toContain("old-success");
+  expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });
