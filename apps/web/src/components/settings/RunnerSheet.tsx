@@ -26,7 +26,7 @@ export function cliSummary(t: TFunction<"harnesses">, { clis, lastSeenAt }: Runn
 }
 
 /** Adds a runner (no `runner`) or renames and deletes one. Mount it only while open. */
-export function RunnerSheet({ runner, closing, onClose }: { runner?: Runner; closing?: boolean; onClose: () => void }) {
+export function RunnerSheet({ runner, onClose }: { runner?: Runner; onClose: () => void }) {
   const { t } = useTranslation("harnesses");
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -35,9 +35,7 @@ export function RunnerSheet({ runner, closing, onClose }: { runner?: Runner; clo
           <SheetTitle className="text-[20px] tracking-tight">{runner ? t("runnerSheet.edit") : t("runnerSheet.add")}</SheetTitle>
           <SheetDescription>{t("runnerSheet.description")}</SheetDescription>
         </SheetHeader>
-        <fieldset disabled={closing} className="min-w-0 px-6 pb-6">
-          {runner ? <EditRunner runner={runner} onDone={onClose} /> : <AddRunner onCancel={onClose} onConnected={onClose} />}
-        </fieldset>
+        <div className="px-6 pb-6">{runner ? <EditRunner runner={runner} onDone={onClose} /> : <AddRunner onCancel={onClose} onConnected={onClose} />}</div>
       </SheetContent>
     </Sheet>
   );
