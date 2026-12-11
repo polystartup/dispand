@@ -1,6 +1,8 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { expect, test, vi, onTestFinished } from "vitest";
+import * as routing from "../engine/routing.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import {
   agentEscalations,
   agents,
@@ -187,6 +189,8 @@ test("one decision outranks another, meaningful activity outranks creation, and 
   ]);
   expect(await feed("Clerk")).toHaveLength(10);
   expect(await feed("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
+  expect(await call(router.runs.conversations, { states: ["paused"] }, { context: owner })).toMatchObject([{ id: "paused", state: "paused" }]);
+  expect(await call(router.runs.conversations, { states: [] }, { context: owner })).toEqual(await feed());
   expect(await feed("queued")).toMatchObject([{ id: "queued", state: "queued" }]);
   expect(await feed("stopped")).toMatchObject([{ id: "stopped", state: "stopped" }]);
   expect(await feed("idle")).toMatchObject([{ id: "idle", state: "idle" }]);
@@ -225,6 +229,8 @@ test("an open idle chat with a delivered reply is complete until another turn or
   const peerFeed = (query?: string) => call(router.runs.conversations, { query }, { context: peer });
   const visible = await peerFeed();
   const searchHit = await peerFeed("completed");
+  expect(visible).toMatchObject([{ id: runId, state: "completed" }]);
+  expect(searchHit).toEqual(visible);
   await db.insert(chatQueue).values({ ...turn, id: "editable", text: "A private draft" });
   expect(await feed()).toEqual([]);
   expect(await peerFeed()).toEqual(visible);
@@ -303,7 +309,7 @@ test("only executing work counts as Working, including a sessionless local tool 
   expect(await feed("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
 });
 
-test("pending questions only rank for a viewer who may still answer the escalation", async () => {
+async function withEscalation() {
   const { owner, db, shared } = await setup();
   const peer = await personContext(owner, "pat", "member");
   await db.update(agents).set({ escalateMode: "whitelist" }).where(eq(agents.id, shared.agentId));
@@ -323,8 +329,57 @@ test("pending questions only rank for a viewer who may still answer the escalati
     payload: { kind: "choice", questions: [{ question: "Which?", header: "Choose", options: [{ label: "One" }], multiSelect: false }] },
   });
   const forViewer = (context: typeof owner) => call(router.runs.conversations, {}, { context });
+  return { owner, peer, db, shared, forViewer };
+}
+
+test("a failed eligibility check or reroute keeps other conversations visible", async () => {
+  const { owner, peer, db, shared, forViewer } = await withEscalation();
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "question" }]);
+  await db.insert(runs).values({ ...shared, id: "other", status: "failed" });
+  const check = vi.spyOn(routing, "qualifies");
+  onTestFinished(() => {
+    check.mockRestore();
+  });
+  check.mockImplementationOnce(async (tx) => {
+    await tx.execute(sql`select 1/0`);
+    return false;
+  });
+  const unrelatedAndWorking = [
+    { id: "other", state: "failed" },
+    { id: "shared", state: "working" },
+  ];
+  expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
+  expect(await forViewer(peer)).toMatchObject([
+    { id: "shared", state: "question" },
+    { id: "other", state: "failed" },
+  ]);
   await db.delete(agentEscalations).where(eq(agentEscalations.userId, peer.ownerId));
+  const reassign = vi.spyOn(owner.engine, "checkEscalation").mockRejectedValueOnce(new Error("unavailable"));
+  onTestFinished(() => {
+    reassign.mockRestore();
+  });
+  expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
+  expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
+  expect(reassign).toHaveBeenCalledTimes(2);
+  expect(await forViewer(owner)).toMatchObject([
+    { id: "shared", state: "question" },
+    { id: "other", state: "failed" },
+  ]);
+});
+
+test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a routed question and its conversation priority", async () => {
+  const { peer, db, forViewer } = await withEscalation();
+  const qualifies = routing.qualifies;
+  // A second connection resolves the decision just after its hop was checked. The running feed sees the state
+  // from that check. The next feed sees the new state, without carrying forward a verified decision.
+  const check = vi.spyOn(routing, "qualifies").mockImplementationOnce(async (tx, q) => {
+    const allowed = await qualifies(tx, q);
+    await db.update(questions).set({ status: "answered" }).where(eq(questions.id, "q"));
+    return allowed;
+  });
+  onTestFinished(() => {
+    check.mockRestore();
+  });
+  expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "question" }]);
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
-  expect(await forViewer(owner)).toMatchObject([{ id: "shared", state: "question" }]);
 });
