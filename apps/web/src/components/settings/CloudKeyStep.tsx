@@ -53,10 +53,11 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
 
   function changeKey(value: string) {
     setApiKey(value);
-    if (!picked && value.trim().startsWith("sk-ant")) {
-      setKind("anthropic");
-      setFromKey(true);
-    }
+    if (picked) return;
+    // Inferred only while the key says so: another key is the person's to place.
+    const anthropic = value.trim().startsWith("sk-ant");
+    if (anthropic || fromKey) setKind(anthropic ? "anthropic" : "");
+    setFromKey(anthropic);
   }
 
   async function next() {

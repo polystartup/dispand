@@ -415,6 +415,14 @@ test("HarnessSheet › a key starting sk-ant picks Anthropic, which the person c
   expect(provider.textContent).toBe("Anthropic");
   expect(screen.getByText("Picked from your key. Change it if it’s wrong.")).toBeTruthy();
   expect(screen.queryByLabelText(/Base URL/)).toBeNull();
+  // Another key in its place: the provider is the person's to pick again.
+  await user.clear(screen.getByLabelText("API key"));
+  await user.type(screen.getByLabelText("API key"), "sk-proj-secret");
+  expect(provider.textContent).toBe("Pick a provider");
+  await user.clear(screen.getByLabelText("API key"));
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  expect(provider.textContent).toBe("Anthropic");
+  // The person overrides it, the sk-ant key still there.
   await user.click(provider);
   await user.click(await screen.findByRole("option", { name: "OpenAI" }));
   expect(provider.textContent).toBe("OpenAI");
