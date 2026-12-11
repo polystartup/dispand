@@ -423,6 +423,10 @@ test("HarnessSheet › a key starting sk-ant picks Anthropic, which the person c
   await user.click(provider);
   await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
   expect(screen.getByLabelText("Base URL")).toBeTruthy();
+  // Once the person picked it, the key no longer changes the provider: it goes where they said.
+  await user.clear(screen.getByLabelText("API key (optional)"));
+  await user.type(screen.getByLabelText("API key (optional)"), "sk-ant-gateway");
+  expect(provider.textContent).toBe("OpenAI-compatible");
 });
 
 test("HarnessSheet › Next presets the name, numbered past the workspace's, and the detected model, in the form's field order", async () => {

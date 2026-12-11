@@ -87,7 +87,8 @@ export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
 
   function changeKind(next: Kind) {
     form.setFieldValue("kind", next);
-    if (!harness && (!model || model === defaultModels[kind])) form.setFieldValue("model", defaultModels[next]);
+    // A new harness's model was found for, or typed for, the provider it leaves.
+    if (!harness) form.setFieldValue("model", defaultModels[next]);
     // A hidden address is never sent: the key would go there.
     const nextBaseUrl = showsBaseUrl(next) ? baseUrl.trim() : "";
     if (!showsBaseUrl(next)) form.setFieldValue("baseUrl", "");

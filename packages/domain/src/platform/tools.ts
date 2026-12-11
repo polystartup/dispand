@@ -901,6 +901,7 @@ export const NOT_TOOLS: string[] = [
   "harnesses.list",
   "harnesses.get",
   "harnesses.models",
+  "harnesses.detect",
   // Tools, their headers and their sign-in.
   "tools.create",
   "tools.update",

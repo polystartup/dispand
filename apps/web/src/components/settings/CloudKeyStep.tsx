@@ -42,26 +42,32 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
   const [apiKey, setApiKey] = useState("");
   const [kind, setKind] = useState<Kind | "">("");
   const [fromKey, setFromKey] = useState(false);
+  // Picked by the person: a key never changes it again, so it can't go to another provider unseen.
+  const [picked, setPicked] = useState(false);
   const [baseUrl, setBaseUrl] = useState("");
+  // From Next until the form opens: what is checked is what the form gets, so nothing is edited meanwhile.
+  const [checking, setChecking] = useState(false);
   const detect = useMutation(orpc.harnesses.detect.mutationOptions());
   const compatible = kind === "openai-compatible";
   const ready = kind !== "" && (compatible ? baseUrl.trim() !== "" : apiKey.trim() !== "");
 
   function changeKey(value: string) {
     setApiKey(value);
-    if (value.trim().startsWith("sk-ant")) {
+    if (!picked && value.trim().startsWith("sk-ant")) {
       setKind("anthropic");
       setFromKey(true);
     }
   }
 
   async function next() {
-    if (kind === "" || !ready || detect.isPending) return;
+    if (kind === "" || !ready || checking) return;
+    setChecking(true);
     const target = { kind, baseUrl: compatible ? baseUrl.trim() : "", apiKey: apiKey.trim() };
     const [found, harnesses] = await Promise.allSettled([
       detect.mutateAsync({ kind, ...(target.baseUrl ? { baseUrl: target.baseUrl } : {}), ...(target.apiKey ? { apiKey: target.apiKey } : {}) }),
       queryClient.fetchQuery(orpc.harnesses.list.queryOptions()),
     ]);
+    setChecking(false);
     const name = presetName(kind, harnesses.status === "fulfilled" ? harnesses.value.map((h) => h.name) : []);
     onNext(
       found.status === "fulfilled"
@@ -78,41 +84,44 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
         void next();
       }}
     >
-      <FormField label={compatible ? t("cloud.apiKeyOptional") : t("cloud.apiKey")} htmlFor="harness-api-key" hint={t("cloud.apiKeyHint")}>
-        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-        <Input id="harness-api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => changeKey(e.target.value)} autoFocus />
-      </FormField>
-
-      <FormField label={t("cloud.provider")} htmlFor="harness-provider" hint={fromKey && kind === "anthropic" ? t("cloud.providerFromKey") : undefined}>
-        <Select
-          value={kind}
-          onValueChange={(v) => {
-            setKind(v as Kind);
-            setFromKey(false);
-          }}
-        >
-          <SelectTrigger id="harness-provider" className="w-full">
-            <SelectValue placeholder={t("cloud.pickProvider")} />
-          </SelectTrigger>
-          <SelectContent>
-            {CLOUD_PROVIDERS.map((value) => (
-              <SelectItem key={value} value={value}>
-                {t(`provider.${value}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </FormField>
-
-      {compatible && (
-        <FormField label={t("cloud.baseUrl")} htmlFor="harness-base-url" hint={t("cloud.baseUrlHint")}>
-          <Input id="harness-base-url" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-required />
+      <fieldset disabled={checking} className="space-y-5">
+        <FormField label={compatible ? t("cloud.apiKeyOptional") : t("cloud.apiKey")} htmlFor="harness-api-key" hint={t("cloud.apiKeyHint")}>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
+          <Input id="harness-api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => changeKey(e.target.value)} autoFocus />
         </FormField>
-      )}
+
+        <FormField label={t("cloud.provider")} htmlFor="harness-provider" hint={fromKey && kind === "anthropic" ? t("cloud.providerFromKey") : undefined}>
+          <Select
+            value={kind}
+            onValueChange={(v) => {
+              setKind(v as Kind);
+              setFromKey(false);
+              setPicked(true);
+            }}
+          >
+            <SelectTrigger id="harness-provider" className="w-full">
+              <SelectValue placeholder={t("cloud.pickProvider")} />
+            </SelectTrigger>
+            <SelectContent>
+              {CLOUD_PROVIDERS.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {t(`provider.${value}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FormField>
+
+        {compatible && (
+          <FormField label={t("cloud.baseUrl")} htmlFor="harness-base-url" hint={t("cloud.baseUrlHint")}>
+            <Input id="harness-base-url" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-required />
+          </FormField>
+        )}
+      </fieldset>
 
       <div className="flex items-center gap-2 pt-1">
-        <Button type="submit" disabled={!ready || detect.isPending}>
-          {detect.isPending ? t("sheet.checking") : t("sheet.next")}
+        <Button type="submit" disabled={!ready || checking}>
+          {checking ? t("sheet.checking") : t("sheet.next")}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t("sheet.cancel")}
