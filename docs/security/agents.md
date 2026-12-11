@@ -258,7 +258,9 @@
   without an item, checked on its parsed input against the trigger's stored agent, and leaves
   the same Audit row as any call; turning a trigger on stays a grant. A field's dry run
   (`fields_retype` with `dryRun: true`) only counts and changes nothing, so it runs without an
-  item too, and can't be proposed. Deleting an agent runs a member's `agents.delete` (its
+  item too, and can't be proposed. A person's direct chat with an agent (`agents.chat`) may
+  make its chat trigger, with the right that starts its Jobs (`requireAgent`, as `triggers.create`
+  and `jobs.start` check): it refuses a Job (`notJob`), so it is no way around this gate. Deleting an agent runs a member's `agents.delete` (its
   Jobs still going stop, its triggers go), and is refused when proposed for the built-in agent
   (`assistantGuard`) and for the Job's own agent. Accepted: a consulted Job may propose deleting
   its asker's agent; applied, that stops the asker and so, down the consult chain, the

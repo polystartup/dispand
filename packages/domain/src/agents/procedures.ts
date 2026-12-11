@@ -32,6 +32,7 @@ import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 import { assistantGuard, ensureAssistant, findAssistant } from "./builtin.ts";
+import { ensureChat } from "./chat-trigger.ts";
 import { consultsOf, MAX_CONSULTS, pairProblem, ROUTING_MODES, setConsults, type ConsultEntry } from "./consults.ts";
 import { escalationsOf, MAX_ESCALATIONS, members, setEscalations } from "./escalations.ts";
 import { lockConsults } from "../engine/consults.ts";
@@ -741,6 +742,20 @@ const ensure = memberProcedure.input(z.object({ harnessId: z.string() })).handle
   return ensureAssistant(context.db, context.actorId, input.harnessId, context.access.workspaceId);
 });
 
+/**
+ * The chat a person opens on an agent of the workspace (`ensureChat`): any member who may start its Jobs may talk to
+ * it, with no chat trigger set up first. A person's own act: a Job makes triggers only through a proposal.
+ */
+const chat = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string().max(64) }))
+  .handler(async ({ input, context }) => {
+    const agent = await find(context, input.agentId);
+    // A built-in agent's chat is its own (`ensureAssistant`).
+    if (agent.builtIn) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    return { triggerId: await ensureChat(context.db, agent.id, context.actorId) };
+  });
+
 export const agents = {
   create,
   update,
@@ -756,4 +771,5 @@ export const agents = {
   removeCliRule,
   assistant,
   ensureAssistant: ensure,
+  chat,
 };

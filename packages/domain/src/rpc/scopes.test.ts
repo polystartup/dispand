@@ -114,8 +114,9 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: their workspaces, invitations, profile and subscriptions, what they send a chat, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: their workspaces, invitations, profile and subscriptions, what they send a chat, the chat they open on an agent, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
+    "agents.chat",
     "agents.cliRules",
     "agents.removeCliRule",
     "agents.setNativePlugins",

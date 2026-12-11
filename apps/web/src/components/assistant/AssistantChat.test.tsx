@@ -176,6 +176,31 @@ test("choosing an agent switches the conversation, defaults and start trigger to
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Stem draft"));
 });
 
+test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.agents.list.mockResolvedValue([
+    agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "writer", name: "Spec Writer", harnessId: "h1" }),
+  ]);
+  const made = triggerRow({ id: "made", name: "Chat", config: { kind: "manual", placement: "chat" } });
+  fake.triggers.list
+    .mockResolvedValueOnce([triggerRow({ id: "off", enabled: false, config: { kind: "manual", placement: "chat" } })])
+    .mockResolvedValue([made]);
+  fake.agents.chat.mockResolvedValue({ triggerId: "made" });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.start.mockResolvedValue({ runId: "writer-run" });
+  fake.jobs.def.mockResolvedValue(chatDef("made", "writer"));
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.runs.stream.mockImplementation(async () => (async function* () {})());
+  const { user } = mount();
+  await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
+  await user.click(await screen.findByRole("button", { name: "Spec Writer" }));
+  expect(await screen.findByRole("region", { name: "Spec Writer" })).toBeTruthy();
+  expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "writer" }]);
+  await user.type(screen.getByLabelText("Message"), "Draft the spec{Enter}");
+  await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone() }));
+});
+
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([]);
