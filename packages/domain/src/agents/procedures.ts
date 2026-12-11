@@ -753,7 +753,9 @@ const chat = memberProcedure
     const agent = await find(context, input.agentId);
     // A built-in agent's chat is its own (`ensureAssistant`).
     if (agent.builtIn) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-    return { triggerId: await ensureChat(context.db, agent.id, context.actorId) };
+    const triggerId = await ensureChat(context.db, agent.id, context.actorId);
+    if (!triggerId) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    return { triggerId };
   });
 
 export const agents = {

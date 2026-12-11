@@ -42,11 +42,13 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   const chats = triggers.data?.filter((item) => item.enabled && item.config.kind === "manual" && item.config.placement === "chat");
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
   // Anyone who may start the agent's Jobs may talk to it: without a chat trigger that is on, the server makes one.
-  const opening = useMutation(orpc.agents.chat.mutationOptions({ onSuccess: () => void triggers.refetch() }));
+  // Pending until the list shows the chat it gave, so one open is asked at a time; a failure is shown, not retried.
+  const opening = useMutation(orpc.agents.chat.mutationOptions({ onSuccess: () => triggers.refetch() }));
   const lacksChat = !!selected && !trigger && chats?.length === 0;
+  const openFailed = opening.isError && opening.variables?.agentId === agent;
   useEffect(() => {
-    if (lacksChat && opening.variables?.agentId !== agent) opening.mutate({ agentId: agent! });
-  }, [lacksChat, agent, opening]);
+    if (lacksChat && !opening.isPending && !openFailed) opening.mutate({ agentId: agent! });
+  }, [lacksChat, agent, opening, openFailed]);
   const agentPicker = (
     <div className="flex min-w-0 max-w-full items-center gap-2 text-[13px] text-muted">
       <select
@@ -114,7 +116,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
       {triggerPicker}
-      {(agent ? agents.error || triggers.error || opening.error : assistant.error) ? (
+      {(agent ? agents.error || triggers.error || openFailed : assistant.error) ? (
         <p role="alert">{t("loadFailed", { assistant: selected ? nameOf(selected) : assistantName })}</p>
       ) : !agent && assistant.data === null ? (
         <PickHarness />

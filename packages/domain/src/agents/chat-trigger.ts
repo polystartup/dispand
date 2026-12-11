@@ -20,12 +20,13 @@ export const firstChatTrigger = (db: Db | Tx, agentId: string | typeof agents.id
 /**
  * The chat a person opens on an agent: its oldest chat trigger that is on, or a new one named "Chat" when it has
  * none, so anyone who may start the agent's Jobs may talk to it. Under the agent's lock, so two opens make one.
- * The caller checked the agent is one the person sees (`requireAgent`) and not a built-in one.
+ * The caller checked the agent is one the person sees and not a built-in one; null once it was deleted since.
  */
-export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<string> {
+export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<string | null> {
   return inSpan(traces, "agent.chat", { "dispand.agent.id": agentId }, errorKind, (span) =>
     db.transaction(async (tx) => {
-      await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId)).for("update");
+      const [agent] = await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId)).for("update");
+      if (!agent) return null;
       const [found] = await tx
         .select({ id: triggers.id })
         .from(triggers)

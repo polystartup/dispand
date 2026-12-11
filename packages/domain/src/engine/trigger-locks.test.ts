@@ -113,6 +113,8 @@ const LISTED: Record<string, string[]> = {
   // A person's Assistant: its skill and its triggers, rows of the agent it made or of one it completes
   // (`ensureAssistants`), after the platform skill's row; nothing holding an Assistant `FOR UPDATE` waits on that package.
   "agents/builtin.ts": ["insert agentSkills", "insert triggers", "insert triggers"],
+  // A person's direct chat with an agent: that agent first, alone, then its new chat trigger (`ensureChat`).
+  "agents/chat-trigger.ts": ["insert triggers", "lock agents update"],
   // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
   // a creation after key-sharing them by id (`lockAgents`).
   "agents/consults.ts": ["insert agentConsults"],
