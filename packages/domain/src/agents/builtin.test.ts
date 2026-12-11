@@ -309,6 +309,14 @@ test("Stem learns into the workspace's memory: made so, given so once by the mig
   expect(await learning()).toEqual(["agent"]);
 });
 
+test("a new Stem consults every agent; its person sets None and a start doesn't turn it back", async () => {
+  const { context, agentId, fields } = await withAssistant();
+  expect(await call(router.agents.get, { id: agentId }, { context })).toMatchObject({ consultMode: "auto", escalateMode: "disabled" });
+  await call(router.agents.update, { ...fields, consultMode: "disabled" }, { context });
+  await ensureAssistants(context.db);
+  expect((await call(router.agents.get, { id: agentId }, { context })).consultMode).toBe("disabled");
+});
+
 test("the day-one proposal's memory_add, approved and applied, writes the business authored by Stem's Job, and its next Job reads it", async () => {
   const { context, agentId, triggerId } = await withAssistant();
   const start = async () => ({

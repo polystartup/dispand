@@ -1,5 +1,7 @@
 import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { runs } from "../db/schema.ts";
 import { consultProblem } from "../engine/consults.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { router } from "./router.ts";
@@ -22,6 +24,13 @@ test("levels › no Job consults an Assistant, another person's or its own perso
     { context: pat },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: pat });
+  // Auto never lists a Stem; a Job made before that may: the engine still refuses at the call.
+  const [run] = await owner.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, runId));
+  const consults = [{ agentId: theirs.agentId }, { agentId: own.agentId }];
+  await owner.db
+    .update(runs)
+    .set({ snapshot: { ...run!.snapshot!, consults } })
+    .where(eq(runs.id, runId));
   expect(await consultProblem(owner.db, runId, theirs.agentId)).not.toBeNull();
   expect(await consultProblem(owner.db, runId, own.agentId)).not.toBeNull();
 });

@@ -127,6 +127,8 @@ export async function ensureAssistant(
           bundles: ASSISTANT_BUNDLES,
           allTables: true,
           selfLearning: ["workspace"],
+          // Every agent its side allows: Stem answers for the whole workspace.
+          consultMode: "auto",
           builtIn: "assistant",
         })
         .onConflictDoNothing()

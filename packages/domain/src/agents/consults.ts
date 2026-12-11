@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agentConsults, agents, type RoutingMode } from "../db/schema.ts";
 import { type Message, say } from "../messages/index.ts";
@@ -81,6 +81,8 @@ export async function consultRights(db: Db | Tx, agentId: string, only?: string)
   const allowed = and(
     eq(agents.workspaceId, asker.workspaceId),
     ne(agents.id, asker.id),
+    // Nothing consults a Stem (`engine/consults.ts`): never listed, so another person's never shows or takes a place under the cap.
+    isNull(agents.builtIn),
     sql`(${agents.bundles} ? 'configure') = ${asker.bundles.includes("configure")}`,
     // One agent's right is checked whatever the cap: an agent created or renamed elsewhere never takes it back.
     only === undefined ? undefined : eq(agents.id, only),

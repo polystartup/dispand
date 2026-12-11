@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { cliHarness } = await import("../../test/fixtures.ts");
+const { cliHarness, runnerRow } = await import("../../test/fixtures.ts");
 type Rules = import("../../test/fake-api.ts").Outputs["agents"]["cliRules"];
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children, useNavigate: () => vi.fn() }));
 vi.mock("../../lib/workspace.tsx", () => ({
@@ -27,6 +27,7 @@ afterEach(() => {
 // The Spending section reads the agent's limits apart from the form: none set.
 beforeEach(() => {
   fake.spending.agent.mockResolvedValue({ budget: null, jobLimit: { cents: null, workspaceCents: 500 }, others: [] } as never);
+  fake.runners.list.mockResolvedValue([runnerRow({ kind: "bare" })]);
 });
 
 const platform = {
@@ -113,16 +114,43 @@ test("the Assistant's page locks its platform skill, with the reason", async () 
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /writing/ }).disabled).toBe(false);
 });
 
-test("the built-in agent's page shows its name as Stem, read-only, and saves its stored name unchanged", async () => {
+test("Stem's page fits its role: no name, description, rights, escalation or prefer switch; its own instructions label; its stored name saved unchanged", async () => {
   fake.agents.update.mockResolvedValue(agent);
-  const user = mount(agent);
-  const name = await screen.findByLabelText<HTMLInputElement>("Name");
-  expect(name.value).toBe("Stem");
-  expect(name.readOnly).toBe(true);
-  await user.type(name, " renamed");
-  expect(name.value).toBe("Stem");
+  const user = mount({ ...agent, consultMode: "auto", escalateMode: "auto", preferAgents: true, escalations: [] } as unknown as Agent);
+  expect(await screen.findByLabelText("Your instructions for Stem")).toBeTruthy();
+  expect(screen.getByText("Added to Stem's own instructions in every conversation, such as how you like answers written.")).toBeTruthy();
+  expect(screen.getByText(/Stem works on every table and can create and change tables\. Everything else it changes/)).toBeTruthy();
+  for (const label of ["Name", "Description", "System prompt"]) expect(screen.queryByLabelText(label)).toBeNull();
+  expect(screen.queryByRole("group", { name: "What its Jobs may do" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "May escalate" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "Prefer to ask agents over humans" })).toBeNull();
+  // A bare runner: native plugins have no effect there.
+  expect(screen.queryByRole("region", { name: "Native plugins" })).toBeNull();
+  const consult = within(screen.getByRole("radiogroup", { name: "May consult" }));
+  expect(consult.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("span")!.textContent)).toEqual(["Every agent", "Only these", "None"]);
+  expect(consult.getByRole<HTMLInputElement>("radio", { name: /^Every agent/ }).checked).toBe(true);
+  expect(screen.getByText("Edit in Spending")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ id: agent.id, name: "Assistant" });
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ id: agent.id, name: "Assistant", bundles: ["data", "configure"] });
+});
+
+test("an ordinary agent's page keeps its name, description, rights, escalation and native plugins, and the usual mode names", async () => {
+  mount({ ...agent, builtIn: undefined, consultMode: "auto", escalateMode: "auto", escalations: [] } as unknown as Agent);
+  expect(await screen.findByLabelText("Name")).toBeTruthy();
+  expect(screen.getByLabelText("Description")).toBeTruthy();
+  expect(screen.getByLabelText("System prompt")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "What its Jobs may do" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "May escalate" })).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Prefer to ask agents over humans" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Native plugins" })).toBeTruthy();
+  expect(within(screen.getByRole("radiogroup", { name: "May consult" })).getByRole("radio", { name: /^Auto/ })).toBeTruthy();
+  expect(screen.queryByText("Edit in Spending")).toBeNull();
+});
+
+test("Stem shows its native plugins when its harness is a CLI on a container runner", async () => {
+  fake.runners.list.mockResolvedValue([runnerRow({ kind: "container" })]);
+  mount(agent);
+  expect(await screen.findByRole("region", { name: "Native plugins" })).toBeTruthy();
 });
 
 test("another agent's page leaves the platform skill's box free", async () => {
@@ -255,8 +283,8 @@ test("the agent form is in French, the built-in agent shown as Stem", async () =
     </I18nextProvider>,
   );
   expect(await screen.findByText("Stem garde sa compétence de plateforme.")).toBeTruthy();
-  expect(screen.getByLabelText<HTMLInputElement>("Nom").value).toBe("Stem");
-  expect(screen.getByText("Ce que ses Jobs peuvent faire")).toBeTruthy();
+  expect(screen.getByLabelText("Vos instructions pour Stem")).toBeTruthy();
+  expect(within(screen.getByRole("radiogroup", { name: "Peut consulter" })).getByRole("radio", { name: /^Tous les agents/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeTruthy();
 });
 

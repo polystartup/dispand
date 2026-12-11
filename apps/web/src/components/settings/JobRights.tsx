@@ -1,5 +1,4 @@
 import type { Bundle, TableScope } from "@dispand/domain/platform/bundles";
-import { Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 /** What an agent's Jobs may do through Dispand's own tools, and on which tables. */
@@ -10,18 +9,8 @@ export const BUNDLES: Bundle[] = ["data", "configure"];
 
 const box = "mt-1 size-4 accent-[var(--color-accent)]";
 
-/** The agent's bundles and, once it has one, the tables they apply to: all of them or a chosen list. `locked`: why they can't change. */
-export function JobRights({
-  rights,
-  tables,
-  onChange,
-  locked,
-}: {
-  rights: Rights;
-  tables: { id: string; name: string }[];
-  onChange: (rights: Rights) => void;
-  locked?: string;
-}) {
+/** The agent's bundles and, once it has one, the tables they apply to: all of them or a chosen list. */
+export function JobRights({ rights, tables, onChange }: { rights: Rights; tables: { id: string; name: string }[]; onChange: (rights: Rights) => void }) {
   const { t } = useTranslation("agents");
   const { bundles, dataTables } = rights;
   const toggleBundle = (bundle: Bundle, on: boolean) => onChange({ ...rights, bundles: BUNDLES.filter((b) => (b === bundle ? on : bundles.includes(b))) });
@@ -30,14 +19,8 @@ export function JobRights({
   const gone = listed.filter((id) => !tables.some((t) => t.id === id));
   const toggleTable = (id: string, on: boolean) => onChange({ ...rights, dataTables: on ? [...listed, id] : listed.filter((t) => t !== id) });
   return (
-    <fieldset className="space-y-3" disabled={locked !== undefined}>
+    <fieldset className="space-y-3">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("rights.title")}</legend>
-      {locked && (
-        <p className="flex items-center gap-1.5 text-[13px] text-muted">
-          <Lock aria-hidden className="size-3.5" />
-          {locked}
-        </p>
-      )}
       {BUNDLES.map((bundle) => (
         <label key={bundle} className="flex items-start gap-3 text-[14px]">
           <input type="checkbox" className={box} checked={bundles.includes(bundle)} onChange={(e) => toggleBundle(bundle, e.target.checked)} />

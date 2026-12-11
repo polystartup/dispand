@@ -580,7 +580,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("an agent's, Stem's, a table's and a workflow's pages have none", async ({ page }) => {
       const { agentId, stemId, tableId, workflowId } = await seed(page);
       await accessible(page, `/settings/agents/${agentId}`, { ready: page.getByLabel("System prompt") });
-      await accessible(page, `/settings/agents/${stemId}`, { ready: page.getByLabel("System prompt") });
+      await accessible(page, `/settings/agents/${stemId}`, { ready: page.getByLabel("Your instructions for Stem") });
       await accessible(page, `/settings/data/${tableId}`, { ready: page.getByRole("link", { name: /example\.com/ }) });
       await accessible(page, `/settings/workflows/${workflowId}`, { ready: page.getByLabel("Workflow name") });
     });

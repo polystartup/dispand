@@ -155,8 +155,12 @@ Status: Prototype
   - An agent can ask for an approval in its own words before it acts; each request waits for
     its own answer, whatever the agent's permission mode.
   - The Assistant can't be deleted, nor lose its rights (working on data and changing tables, on
-    every table), its platform skill or its chat, by the owner or through a proposal; its name,
-    harness, model and instructions are the owner's to change. It is made when the owner picks
+    every table), its platform skill or its chat, by the owner or through a proposal; its
+    harness, model and instructions are the owner's to change. Its page shows only what fits its
+    role: no name, description, escalation or rights controls (one line says what its rights are),
+    native plugins only on a CLI harness on a container runner, and its budget read there, and changed in Settings › Spending. It consults **Every agent** on
+    its side by default (**Only these** and **None** are the person's to pick), and its questions
+    outside a chat go to its person. It is made when the owner picks
     its harness. Until then, Home opens the Assistant's page, a fresh install's first page,
     which adds a harness when there is none and then starts the Assistant on the one picked.
     Its conversations are listed beside the chat, newest first, each named by its first

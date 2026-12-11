@@ -6,6 +6,7 @@ import { agentConsults, agents, harnesses, proposals, questions, runs, stepRuns,
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext } from "../runners/test-support.ts";
+import { ensureAssistant } from "./builtin.ts";
 import { consultRights, consultsOf, pairProblem } from "./consults.ts";
 
 async function setup() {
@@ -276,6 +277,24 @@ describe("consult modes", () => {
     const owner = await call(router.agents.create, { ...base, name: "Owner", bundles: ["data"], consultMode: "auto" }, { context });
     expect((await consultRights(context.db, owner.id)).map((a) => a.name)).toEqual(["Clerk", "Eve's clerk"]);
     expect(await pairProblem(context.db, context.workspaceId, owner.id, clerk.id)).toBeNull();
+  });
+
+  test("auto lists no Stem: another person's Stem, which no Job may consult, is never offered", async () => {
+    const { context, harness, make } = await setup();
+    await make("Builder", ["configure"]);
+    await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
+    await context.db.insert(agents).values({
+      workspaceId: context.workspaceId,
+      id: "agent_eve_stem",
+      ownerId: "user_other",
+      name: "Assistant",
+      harnessId: harness.id,
+      systemPrompt: "",
+      bundles: ["data", "configure"],
+      builtIn: "assistant",
+    });
+    const stem = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
+    expect((await consultRights(context.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder"]);
   });
 
   test("auto lists no agent of another workspace", async () => {
