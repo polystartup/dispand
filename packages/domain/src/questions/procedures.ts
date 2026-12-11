@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions as questionsTable, runs, spending, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
@@ -25,6 +25,7 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { awaitingPersonalConsent } from "./consent.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
 /** Questions of the workspace's runs, and its items about spending, which hang on its spending rows instead (`spending/items.ts`). */
@@ -42,32 +43,25 @@ const inbox = (db: Db, userId: string, workspaceId: string) =>
  * Another person's answers to the caller's own personal actions, waiting for their consent
  * (`awaitsConsentOf`, the same rule as `Engine.consent`). Read on a query that joins each question's step.
  */
-const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) =>
-  and(
-    sql`${questionsTable.consent}->>'state' = 'awaiting'`,
-    isNull(questionsTable.deliveredAt),
-    inArray(stepRuns.status, ["pending", "running", "waiting"]),
-    sql`${stepRuns.placement}->>'kind' = 'personal'`,
-    sql`${stepRuns.placement}->>'actorId' = ${userId}`,
-    sql`${stepRuns.placement}->>'enrollmentId' = ${questionsTable.consent}->>'enrollmentId'`,
-    ofWorkspace(db, workspaceId),
-  );
+const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId));
 
-/**
- * Check at use for a listing: each pending escalation addressed to the caller is checked first
- * (`Engine.checkEscalation`, each in its own transaction), so one its addressee may no longer be
- * asked has moved on before the list is read, and isn't in it.
- */
-async function checkListed(context: {
+type ListingContext = {
   db: Db;
   actorId: string;
   access: { workspaceId: string };
   engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
-}) {
-  const escalations = await context.db
-    .select({ id: questionsTable.id })
+};
+
+/** Pending escalations addressed to this person, optionally limited to a particular set of readable runs. */
+export function listedEscalations(db: Db, actorId: string, workspaceId: string, subset?: SQL) {
+  return db
+    .select({ id: questionsTable.id, runId: questionsTable.runId, addresseeId: questionsTable.addresseeId, route: questionsTable.route })
     .from(questionsTable)
-    .where(and(inbox(context.db, context.actorId, context.access.workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route)));
+    .where(and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route), subset));
+}
+
+async function checkListed(context: ListingContext) {
+  const escalations = await listedEscalations(context.db, context.actorId, context.access.workspaceId);
   for (const { id } of escalations) await context.engine.checkEscalation(id, { type: "user", userId: context.actorId });
   // The workspace's notices too: a reached budget's item closes once nothing holds it, and each goes to whoever it goes to now.
   const changed =

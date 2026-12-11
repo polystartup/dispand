@@ -1,0 +1,168 @@
+import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { firstChatTrigger } from "../agents/chat-trigger.ts";
+import { agents, questions, runs, workflowVersions } from "../db/schema.ts";
+import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
+import { qualifies } from "../engine/routing.ts";
+import { logError } from "../log.ts";
+import { STOPPED } from "../engine/errors.ts";
+import { CLOUD_SOURCE } from "../engine/harness.ts";
+import { ASSISTANT_NAME } from "../engine/job-def.ts";
+import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { awaitingPersonalConsent } from "../questions/consent.ts";
+import { listedEscalations } from "../questions/procedures.ts";
+import { memberProcedure, notJob } from "../rpc/context.ts";
+import { StorableText } from "../text.ts";
+import { readableRun } from "../workspace/access.ts";
+
+/** How much of the first user message names a conversation in history and search. */
+export const TITLE_LENGTH = 80;
+const states = ["approval", "question", "failed", "working", "completed", "paused", "queued", "stopped", "waiting", "idle"] as const;
+type Conversation = {
+  id: string;
+  scope: "personal" | "workspace";
+  state: (typeof states)[number];
+  title: string | null;
+  agentName: string | null;
+  agentId: string | null;
+  triggerId: string | null;
+  isStem: boolean;
+  canContinue: boolean;
+  activityAt: Date;
+};
+
+/** A person's readable conversations in the selected workspace. Filter and rank before applying each audience's limit. */
+export const conversations = memberProcedure
+  .use(notJob)
+  .input(z.object({ query: StorableText(120).trim().min(1).optional(), states: z.array(z.enum(states)).max(states.length).optional() }))
+  .handler(async ({ context, input }) => {
+    const { db, access, actorId } = context;
+    const readable = readableRun({ db, ownerId: actorId });
+    const field = sql`coalesce(runs.def, workflow_versions.def)->'trigger'->'field'`;
+    const visibleChat = and(eq(runs.workspaceId, access.workspaceId), readable, sql`(${field})->>'type' = 'chat'`);
+    const savedVersion = and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version));
+    const visibleIds = db.select({ id: runs.id }).from(runs).leftJoin(workflowVersions, savedVersion).where(visibleChat);
+    const consent = awaitingPersonalConsent(actorId);
+    const search = input.query;
+    const searchText = search ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0` : undefined;
+    const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
+    const filter = or(searchText, selected);
+    // Without a search, only open runs and each audience's latest ended ones (failures first, as they
+    // rank) can reach its top three: summarizing every readable run would grow with the history.
+    const workspaceScope = sql`(${runs.source} = 'agent' and ${agents.builtIn} is distinct from 'assistant')`;
+    const latestEnded = (inWorkspace: boolean) =>
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .leftJoin(workflowVersions, savedVersion)
+        .leftJoin(agents, eq(agents.id, runs.agentId))
+        .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), inWorkspace ? workspaceScope : sql`not ${workspaceScope}`))
+        .orderBy(sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
+        .limit(100);
+    const shortlist = filter
+      ? undefined
+      : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded(true)), inArray(runs.id, latestEnded(false)));
+    const stale: string[] = [];
+    // The hop check and ranking see one snapshot. A failed check hides just that decision.
+    const result = await db.transaction(
+      async (tx) => {
+        const routed = await listedEscalations(tx, actorId, access.workspaceId, inArray(questions.runId, visibleIds));
+        const eligible: string[] = [];
+        for (const question of routed) {
+          if (!question.runId) continue;
+          const escalation = { ...question, runId: question.runId };
+          try {
+            if (await tx.transaction((savepoint) => qualifies(savepoint, escalation))) eligible.push(question.id);
+            else stale.push(question.id);
+          } catch (error) {
+            logError("conversation escalation check failed", error, { ref: question.id });
+          }
+        }
+        const verified = eligible.length ? sql`questions.id in (select jsonb_array_elements_text(${JSON.stringify(eligible)}::jsonb))` : sql`false`;
+        return tx.execute(sql`
+      with summary as (
+        select runs.id,
+          case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
+          coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
+          case when coalesce(agents.built_in, field_agent.built_in) = 'assistant' then ${ASSISTANT_NAME}
+            else coalesce(${jobAgentNameSql}, field_agent.name) end as "agentName",
+          coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
+            and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
+            and agents.id = (${field})->>'agentId'
+            and (steps.chat_open or (steps.chat_ended_with_run and not steps.other_failure))
+            and (agents.built_in is distinct from 'assistant' or triggers.id = (${firstChatTrigger(db, agents.id)})), false) as "canContinue",
+          coalesce(nullif(trim(regexp_replace((select left(text, ${TITLE_LENGTH}) from messages
+            where run_id = runs.id and role = 'user' order by position limit 1), '[[:space:]]+', ' ', 'g')), ''), (${field})->>'label') as title,
+          greatest(runs.created_at, runs.finished_at, turns.latest, decisions.latest, steps.latest) as "activityAt",
+          case
+            when decisions.approval then 'approval'
+            when decisions.question then 'question'
+            when runs.status = 'failed' then case when runs.error = ${STOPPED} then 'stopped' else 'failed' end
+            when runs.status = 'succeeded' then 'completed'
+            when roots.state = 'paused' then 'paused'
+            when steps.working then 'working'
+            when steps.paused then 'paused'
+            when steps.queued then 'queued'
+            when runs.status = 'running' and turns.last_assistant > coalesce(turns.last_user, 0) and steps.done_reply then 'completed'
+            when runs.status = 'waiting' or steps.waiting then 'waiting'
+            else 'idle' end as state
+        from runs
+        left join workflow_versions on ${savedVersion}
+        left join agents on agents.id = runs.agent_id
+        left join agents field_agent on runs.source = 'workflow' and field_agent.id = (${field})->>'agentId'
+          and field_agent.workspace_id = runs.workspace_id and (field_agent.built_in is null or field_agent.owner_id = ${actorId})
+        left join triggers on triggers.id = runs.trigger_id
+        left join roots on roots.id = runs.root_id
+        cross join lateral (
+          select max(created_at) as latest, max(position) filter (where role = 'assistant') as last_assistant,
+            max(position) filter (where role = 'user') as last_user
+          from messages where run_id = runs.id and role in ('assistant','user')
+        ) turns
+        cross join lateral (
+          select bool_or((questions.kind = 'approval' and questions.status = 'pending') or (${consent})) as approval,
+            bool_or(questions.kind = 'question' and questions.status = 'pending') as question,
+            greatest(max(questions.created_at),max(questions.answered_at)) as latest
+          from questions left join step_runs on step_runs.id = questions.step_run_id
+          where questions.run_id = runs.id and questions.kind in ('question','approval')
+            and ((questions.addressee_id = ${actorId} and (questions.status <> 'pending' or questions.route is null or ${verified})) or (${consent}))
+        ) decisions
+        cross join lateral (
+          select bool_or(node_id = runs.trigger_id and status in ('pending','running','waiting') and runs.status in ('running','waiting')) as chat_open,
+            bool_or(node_id = runs.trigger_id and status = runs.status and runs.status in ('failed','succeeded')) as chat_ended_with_run,
+            bool_or(node_id <> runs.trigger_id and status = 'failed' and started_at is not null) as other_failure,
+            bool_or(status = 'running' and queued_at is null and pending_action->>'paused' is null and
+            (working or (pending_action is null and session_id is not null and runner_id <> ${CLOUD_SOURCE} and turn_status = 'running')
+              or (session_id is null and started_at is not null and exists (
+              select 1 from jsonb_array_elements(coalesce(runs.def, workflow_versions.def)->'steps') node
+              where node->>'id' = step_runs.node_id and node->>'type' in ('data','tool')
+            )))) as working,
+            bool_or(status in ('pending','running','waiting') and not working and queued_at is null and pending_action->>'paused' is not null) as paused,
+            bool_or(queued_at is not null) as queued, bool_or(status = 'waiting') as waiting,
+            bool_or(${idleChatTurn} and (runs.owner_id is distinct from ${actorId} or ${noQueuedChatInput})) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
+          from step_runs where step_runs.run_id = runs.id
+        ) steps
+        where ${and(visibleChat, shortlist)}
+      ), prioritized as (
+        select summary.*, case state when 'approval' then 1 when 'question' then 2 when 'failed' then 3
+          when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary
+      ), ranked as (
+        select prioritized.*, row_number() over (partition by scope order by
+          ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
+        from prioritized where ${filter ?? sql`priority < 6`}
+      )
+      select id, scope, state, title, "agentName", "agentId", "triggerId", "isStem", "canContinue", "activityAt"
+      from ranked where position <= ${filter ? 10 : 3} order by scope, position
+    `);
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+    // The engine rechecks under its run lock before moving a stale hop. Never nest that write inside the read transaction.
+    for (const id of stale) {
+      try {
+        await context.engine.checkEscalation(id, { type: "user", userId: actorId });
+      } catch (error) {
+        logError("conversation escalation reroute failed", error, { ref: id });
+      }
+    }
+    return (result as unknown as { rows: Conversation[] }).rows.map((row) => ({ ...row, activityAt: new Date(row.activityAt) }));
+  });
