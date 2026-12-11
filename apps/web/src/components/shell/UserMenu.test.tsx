@@ -25,3 +25,23 @@ test("UserMenu › signing out forgets every cached answer, so the next person o
   await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
 });
+
+test("the language icon opens the choices from the keyboard and keeps a save error visible", async () => {
+  const { saveLanguage } = await import("../../lib/auth-call.ts");
+  vi.mocked(saveLanguage).mockRejectedValueOnce(new Error("offline"));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UserMenu user={{ name: "Ada", email: "ada@example.com", language: null }} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  const language = screen.getByRole("menuitem", { name: "Language (Browser's language)" });
+  expect(screen.queryByRole("menuitemradio")).toBeNull();
+  language.focus();
+  await user.keyboard("{ArrowRight}");
+  expect((await screen.findByRole("menuitemradio", { name: "Browser's language" })).getAttribute("aria-checked")).toBe("true");
+  await user.click(screen.getByRole("menuitemradio", { name: "Français" }));
+  expect(saveLanguage).toHaveBeenCalledWith("fr");
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not save the language. Try again.");
+});
