@@ -16,7 +16,7 @@ export function LanguageChoice({ saved }: { saved: Language | null }) {
   const router = useRouter();
   const [error, setError] = useState(false);
   return (
-    <PreferenceMenu action="language" label={t("language.label")} current={t(`language.${saved ?? "browser"}`)} Icon={Globe}>
+    <PreferenceMenu label={t("language.label")} current={t(`language.${saved ?? "browser"}`)} Icon={Globe}>
       <DropdownMenuRadioGroup
         value={saved ?? "browser"}
         onValueChange={async (value) => {

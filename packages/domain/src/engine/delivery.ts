@@ -72,6 +72,8 @@ export class Delivery {
    * decided there too, on its step read again (`launch`, `resume`, `reconcile`).
    */
   private readonly writes = new Map<string, Promise<unknown>>();
+  /** Per session, how many times this process found it lost (`unconfirm`): a write begun before a loss marks nothing delivered. */
+  private readonly losses = new Map<string, number>();
   /** By step, what its sender waits for to go again (`later`): a runner's catch-up. One wait each. */
   private readonly waitingOn = new Map<string, Promise<unknown>>();
   private readonly db: Db;
@@ -292,6 +294,7 @@ export class Delivery {
     if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id))) return this.held(step, checked.input);
     // Numbered only while it is still owed as decided here: as words or not (`numberInput`).
     const input = { table: "questions", id: checked.id, orphaned: checked.orphaned } as const;
+    const lost = this.lostCount(sessionId);
     // Who answered goes with the answer itself: an agent's is never shown as the owner's.
     const written = checked.orphaned
       ? await this.adapter.send(sessionId, answerText(checked), [], input)
@@ -303,7 +306,7 @@ export class Delivery {
           input,
         );
     if (!written) return this.unwritten(step);
-    await this.delivered(questions, [checked.id], sessionId);
+    await this.delivered(questions, [checked.id], sessionId, lost);
     return true;
   }
 
@@ -331,12 +334,13 @@ export class Delivery {
       (step.placement?.kind !== "personal" ||
         ((await this.host.personalUse(step.id)) && (!!steer || step.harness?.kind === "codex" || (await this.personalTakes(step.id))))) &&
       (!!steer || step.harness?.kind !== "codex" || (await this.admitCodexInput(sessionId, row.id)));
+    const lost = this.lostCount(sessionId);
     const written =
       admitted &&
       (steer && this.adapter.steer
         ? await this.adapter.steer(sessionId, steer, row.id, row.text, files)
         : await this.adapter.send(sessionId, row.text, files, { table: "messages", id: row.id }));
-    if (written) await this.delivered(messages, [row.id], sessionId);
+    if (written) await this.delivered(messages, [row.id], sessionId, lost);
     // Sent as any message, or a steer that never reached the harness (it goes again as any message once its turn
     // is over): no steer-result will settle it. A Codex steer numbered but not written stays one: its resend joins
     // its turn while that runs (Codex takes no message of another turn meanwhile).
@@ -386,26 +390,42 @@ export class Delivery {
    * Rows that reached `sessionId` through an adapter that numbers nothing (the cloud runner's, which
    * took them): delivered now. A session whose start its runner's adapter numbered (protocol 43) waits
    * for its receipt (`receipt`), whatever its rows say since: a row owed again has no number either.
+   * `lost` is `lostCount` from before the write: a session found lost since gets nothing marked, its
+   * resume carries the rows. Checked under the step's lock, which `unconfirm` takes before it counts.
    */
-  async delivered(table: typeof messages | typeof questions, ids: string[], sessionId: string) {
+  async delivered(table: typeof messages | typeof questions, ids: string[], sessionId: string, lost: number) {
     if (!ids.length) return;
-    const at = new Date();
-    const unnumbered = this.db
-      .select({ id: stepRuns.id })
-      .from(stepRuns)
-      .where(and(eq(stepRuns.sessionId, sessionId), isNull(stepRuns.startInput)));
-    if (table === questions) {
-      await this.db
-        .update(questions)
-        .set({ deliveredAt: at })
-        .where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));
-      return;
-    }
-    // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
-    await this.db
-      .update(messages)
-      .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` })
-      .where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));
+    await this.db.transaction(async (tx) => {
+      const unnumbered = tx
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.sessionId, sessionId), isNull(stepRuns.startInput)));
+      // A numbered session's rows wait for its receipt: nothing to lock.
+      const locked = await tx
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.sessionId, sessionId), isNull(stepRuns.startInput)))
+        .for("no key update");
+      if (!locked.length || this.lostCount(sessionId) !== lost) return;
+      const at = new Date();
+      if (table === questions) {
+        await tx
+          .update(questions)
+          .set({ deliveredAt: at })
+          .where(and(inArray(questions.id, ids), isNull(questions.deliveredAt), eq(questions.sessionId, sessionId), exists(unnumbered)));
+        return;
+      }
+      // A chat message also keeps its first write: a resume carrying it again doesn't make it newer than an answer it had.
+      await tx
+        .update(messages)
+        .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` })
+        .where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));
+    });
+  }
+
+  /** How many times the session was found lost: read before a write whose `delivered` follows it. */
+  lostCount(sessionId: string): number {
+    return this.losses.get(sessionId) ?? 0;
   }
 
   /** Only one native input is admitted per turn, including the gap before turn-start arrives. */
@@ -523,6 +543,8 @@ export class Delivery {
 
   async unconfirm(tx: Tx, step: StepRow, out: Out[]) {
     await this.host.turn(tx, step, "unknown", out);
+    // An unnumbered session's step before its rows, as `delivered` takes them: a Job's step isn't locked by `turn`.
+    if (step.startInput === null) await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, step.id)).for("no key update");
     await this.dropSteers(tx, step);
     // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
     // again what its start carried and every input numbered after it (`toCarry`).
@@ -533,6 +555,8 @@ export class Delivery {
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.startInput, step.startInput)));
       return;
     }
+    // Counted under the step's lock (`delivered`).
+    this.losses.set(step.sessionId!, this.lostCount(step.sessionId!) + 1);
     // The new session of a reopened chat has not received any old transcript messages.
     if (step.resumeAfterSession && !step.startDeliveredAt) return;
     const since = step.startDeliveredAt ?? new Date(0);

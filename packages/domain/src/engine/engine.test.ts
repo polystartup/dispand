@@ -1166,8 +1166,10 @@ test("an answer that didn't reach the runner goes to the live session once it is
   expect(adapter.answers).toHaveLength(2);
 });
 
-test("a runner restart leaves an idle chat asleep until its next message", async () => {
-  const { context, adapter, engine, emit, agent, runnerId } = await setup(chatThenStep);
+/** A chat whose first turn has started, in its CLI session `cli_chat`. */
+async function chatting() {
+  const chat = await setup(chatThenStep);
+  const { context, adapter, engine, emit, agent } = chat;
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Chat", instructions: "Chat.", config: { kind: "manual", placement: "chat" } },
@@ -1178,6 +1180,11 @@ test("a runner restart leaves an idle chat asleep until its next message", async
   await startDelivered(engine, sessionId);
   await emit(sessionId, { type: "cli-session", cliSessionId: "cli_chat" });
   await emit(sessionId, { type: "turn-start", turnId: "first", interruptible: true });
+  return { ...chat, runId, sessionId };
+}
+
+test("a runner restart leaves an idle chat asleep until its next message", async () => {
+  const { adapter, engine, emit, runnerId, runId, sessionId } = await chatting();
   await emit(sessionId, { type: "text", delta: "Hello" });
   await emit(sessionId, { type: "turn-end", turnId: "first" });
   const chat = async () => (await engine.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!;
@@ -1190,8 +1197,38 @@ test("a runner restart leaves an idle chat asleep until its next message", async
 
   await engine.sendChat(runId, "A followup");
   await vi.waitFor(() => expect(adapter.sent).toEqual([[sessionId, "A followup"]]));
+  // The fake records the send before the engine commits its delivery.
+  const [followup] = await engine.db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.runId, runId), eq(messages.text, "A followup")));
+  await delivered(engine, messages, followup!.id);
   await emit(sessionId, SESSION_NOT_RUNNING);
   // The resume is decided in the session's write turn, after the event is handled.
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  expect(adapter.starts[1]!.start).toMatchObject({ resumeCliSessionId: "cli_chat", prompt: expect.stringContaining("A followup") });
+});
+
+test("a chat message whose session is lost before it is marked delivered is carried by the resume", async () => {
+  const { adapter, engine, emit, runId, sessionId } = await chatting();
+  await emit(sessionId, { type: "turn-end", turnId: "first" });
+  // The write settles only once the loss is handled, so its delivery mark comes after the loss cleared the session's.
+  let release!: () => void;
+  const written = new Promise<void>((resolve) => (release = resolve));
+  const send = adapter.send.bind(adapter);
+  vi.spyOn(adapter, "send").mockImplementationOnce(async (...args) => {
+    const sent = await send(...args);
+    await written;
+    return sent;
+  });
+
+  await engine.sendChat(runId, "A followup");
+  try {
+    await vi.waitFor(() => expect(adapter.sent).toHaveLength(1));
+    await emit(sessionId, SESSION_NOT_RUNNING);
+  } finally {
+    release();
+  }
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
   expect(adapter.starts[1]!.start).toMatchObject({ resumeCliSessionId: "cli_chat", prompt: expect.stringContaining("A followup") });
 });
