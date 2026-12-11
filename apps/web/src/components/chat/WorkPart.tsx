@@ -12,9 +12,9 @@ import type { WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
 
 /** The kinds of tool the summary names, by the tool's name (Claude Code's and Codex's). Anything else is "other". */
 const KINDS = {
-  command: { icon: SquareTerminal, tools: ["Bash", "shell", "exec_command", "local_shell"] },
+  command: { icon: SquareTerminal, tools: ["Bash", "Shell", "shell", "exec_command", "local_shell"] },
   read: { icon: FileText, tools: ["Read", "Grep", "Glob", "LS", "NotebookRead"] },
-  edit: { icon: Pencil, tools: ["Edit", "MultiEdit", "Write", "NotebookEdit", "apply_patch"] },
+  edit: { icon: Pencil, tools: ["Edit", "MultiEdit", "Write", "NotebookEdit", "apply_patch", "FileChange"] },
   web: { icon: Globe, tools: ["WebFetch", "WebSearch", "web_search"] },
   other: { icon: Wrench, tools: [] as string[] },
 };

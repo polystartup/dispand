@@ -2,16 +2,7 @@ import { expect, test } from "vitest";
 import type { RunSnapshot } from "./run-state.ts";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { applyRunEvent } from "./run-state.ts";
-import {
-  ARTIFACT_TOOL,
-  CONSULT_TOOL,
-  JOB_TOOL,
-  QUESTION_TOOL,
-  RECORD_TOOL,
-  threadMessages,
-  WORK_TOOL,
-  type WorkArgs,
-} from "./assistant-runtime.ts";
+import { ARTIFACT_TOOL, CONSULT_TOOL, JOB_TOOL, QUESTION_TOOL, RECORD_TOOL, threadMessages, WORK_TOOL, type WorkArgs } from "./assistant-runtime.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
 const message = (id: string, role: "assistant" | "user" | "tool", text: string, s: number, stepRunId = "s_chat") => ({
@@ -112,14 +103,15 @@ test("an event adds or changes one message and leaves the others as they were", 
   expect(threadMessages(next, "s_chat")[3]).toBe(after[3]);
 });
 
-test("two replies in a row: the first is the work of the second, which arrives live (#475)", () => {
+test("two replies in a row stay two messages, the second one arriving live (#475)", () => {
   const first = snapshot([message("a", "user", "Tell a story.", 1), message("b", "user", "Now reply PONG-B.", 2), message("r1", "assistant", "ENDA", 3)], []);
-  expect(threadMessages(first, "s_chat")).toHaveLength(3);
   const next = applyRunEvent(first, { type: "message", message: message("r2", "assistant", "PONG-B", 4) } as never)!;
-  const thread = threadMessages(next, "s_chat");
-  expect(thread.map((m) => m.id)).toEqual(["a", "b", "r1"]);
-  expect(thread[2]!.content!.slice(1)).toEqual([{ type: "text", text: "PONG-B" }]);
-  expect(work(thread[2]!).steps).toEqual([{ id: "r1", kind: "text", text: "ENDA" }]);
+  expect(threadMessages(next, "s_chat").map((m) => [m.id, m.content])).toEqual([
+    ["a", [{ type: "text", text: "Tell a story." }]],
+    ["b", [{ type: "text", text: "Now reply PONG-B." }]],
+    ["r1", [{ type: "text", text: "ENDA" }]],
+    ["r2", [{ type: "text", text: "PONG-B" }]],
+  ]);
 });
 
 test("no run, or no chat step yet: an empty thread", () => {
@@ -171,6 +163,12 @@ test("a running turn shows its work from the owner's message on, counted from th
   // Idle: the turn is over, and a lone reply is just words.
   thread = threadMessages({ ...turn("idle"), messages: [...messages, message("a", "assistant", "Looking", 12)] } as RunSnapshot, "s_chat");
   expect(thread[1]!.content).toEqual([{ type: "text", text: "Looking" }]);
+});
+
+test("a chat that starts from the agent's instructions shows the line before any row", () => {
+  const thread = threadMessages(turn("running", at(7)), "s_chat");
+  expect(thread.map((m) => m.id)).toEqual(["work:start"]);
+  expect(work(thread[0]!)).toEqual({ from: at(7).getTime(), to: at(7).getTime(), live: true, steps: [] });
 });
 
 test("only the turn at the end is live; earlier ones keep their own span", () => {

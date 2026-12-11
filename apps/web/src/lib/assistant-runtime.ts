@@ -214,6 +214,11 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
   const workPart = (id: string, args: WorkArgs) => ({ type: "tool-call" as const, toolCallId: `work:${id}`, toolName: WORK_TOOL, args, result: "done" });
   const flush = (tail: boolean) => {
     if (!rows.length) return;
+    // Words with no tool call among them aren't work: replies to separate messages (#475) stay whole.
+    if (!rows.some(isTrace)) {
+      out.push(...rows.slice(0, -1));
+      rows = rows.slice(-1);
+    }
     const first = rows[0]!;
     const last = rows.at(-1)!;
     const answer = isText(last) ? last : null;
@@ -242,14 +247,16 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
   }
   flush(true);
   const last = out.at(-1);
-  // Sent, and nothing said yet.
-  if (live && last?.role === "user")
+  // Sent (or begun from the agent's instructions), and nothing said yet.
+  if (live && since !== null && (!last || last.role === "user")) {
+    const id = String(last?.id ?? "start");
     out.push({
-      id: `work:${last.id}`,
+      id: `work:${id}`,
       role: "assistant",
-      createdAt: last.createdAt,
-      content: [workPart(String(last.id), { from: since!, to: since!, live: true, steps: [] })] as never,
+      createdAt: new Date(since),
+      content: [workPart(id, { from: since, to: since, live: true, steps: [] })] as never,
     });
+  }
   return out;
 }
 
