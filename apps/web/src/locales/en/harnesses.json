@@ -93,7 +93,10 @@
     "create": "Create harness",
     "cancel": "Cancel",
     "delete": "Delete",
-    "codexKey": "Codex {{version}}, with this runner's own OpenAI key (no sign-in needed on {{runner}})."
+    "codexKey": "Codex {{version}}, with this runner's own OpenAI key (no sign-in needed on {{runner}}).",
+    "keyDescription": "Start with your API key. We check it with the provider and fill in the rest.",
+    "next": "Next",
+    "checking": "Checking the key…"
   },
   "cloud": {
     "provider": "Provider",
@@ -106,7 +109,7 @@
     "apiKeyHint": "Stored encrypted. It is never shown again.",
     "keySet": "Set: leave empty to keep",
     "removeKey": "Remove the stored key",
-    "model": "Model",
+    "model": "Model ID",
     "modelsFailed": "Couldn't list the models: type the model id.",
     "enterKey": "Enter the key to pick from the provider's models.",
     "other": "Other…",
@@ -145,7 +148,16 @@
       "maxTokens": "Enter a whole number from 1 to 1,000,000.",
       "temperature": "Enter a number from 0 to 2.",
       "baseUrlCredentials": "Remove the user name and password from the address: the key has its own field."
-    }
+    },
+    "pickProvider": "Pick a provider",
+    "providerFromKey": "Picked from your key. Change it if it’s wrong.",
+    "icon": "Icon",
+    "iconHint": "Follows the provider.",
+    "defaultModel": "Default model",
+    "defaultEffort": "Default effort",
+    "maxTokensHint": "The most tokens the model may write in one answer. Leave empty to set it from the model.",
+    "detectFailed": "{{reason}} Nothing was filled in: complete the fields yourself, or correct the key.",
+    "detectUnknown": "We couldn’t reach the provider."
   },
   "addRunner": {
     "createFailed": "Could not create the runner. Check the name and try again.",

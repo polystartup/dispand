@@ -246,7 +246,10 @@
   base URL, or plain http to loopback; an address with a user name or password is refused. `loadCloudHarness` (server-only) opens it for the model
   clients (`cloud/model-client.ts`). `harnesses.models` lists a provider's models
   (`cloud/models.ts`: no redirects, 10 s, errors are "The provider refused the key" or
-  "Couldn't reach <host>", never the provider's body).
+  "Couldn't reach <host>", never the provider's body). `harnesses.detect` (managers) lists them
+  for a key not saved yet, through the same checks, and names the model a new harness starts from
+  (`defaultModel`): the new cloud harness sheet asks for the key and provider first
+  (`CloudKeyStep`, embeddable elsewhere), then opens the form preset from them.
 - **Cloud sessions:** a step whose agent uses a cloud harness runs in process, in `CloudRunner`
   (`packages/domain/src/cloud/runner.ts`), which Dispand's engine drives like a runner:
   `RoutingAdapter` hands cloud sessions to it and CLI ones to the hub, and it reports the same

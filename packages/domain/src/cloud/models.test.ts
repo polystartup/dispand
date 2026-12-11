@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { capRefused, contextBudget, listModels, ModelListError, outputCap } from "./models.ts";
+import { capRefused, contextBudget, defaultModel, listModels, ModelListError, outputCap } from "./models.ts";
 
 const KEY = "sk-secret-0123456789";
 
@@ -88,4 +88,15 @@ test("a refused cap is told from other refusals by the provider's words", () => 
   );
   expect(capRefused({ status: 400, message: "The input token count exceeds the maximum number of tokens allowed." })).toBe(false);
   expect(capRefused({ status: 400, code: "context_length_exceeded", message: "max_tokens and the input exceed the model's maximum." })).toBe(false);
+});
+
+test("a new harness starts from Anthropic's default, else the newest listed model the prices know, else none", () => {
+  const models = (...ids: string[]) => ids.map((id) => ({ id, label: id }));
+  expect(defaultModel("anthropic", models("claude-haiku-4-5", "claude-opus-5-5"))).toBe("claude-opus-5-5");
+  expect(defaultModel("anthropic", models("claude-haiku-4-5", "claude-sonnet-5-5"))).toBe("claude-sonnet-5-5");
+  // OpenAI lists embeddings and images too, in no order.
+  expect(defaultModel("openai", models("text-embedding-3-large", "gpt-5.4-mini", "dall-e-3", "gpt-6.1-sol"))).toBe("gpt-6.1-sol");
+  expect(defaultModel("openai", models("text-embedding-3-large"))).toBeNull();
+  expect(defaultModel("openai-compatible", models("local-model"))).toBe("local-model");
+  expect(defaultModel("openai-compatible", models("a", "b"))).toBeNull();
 });

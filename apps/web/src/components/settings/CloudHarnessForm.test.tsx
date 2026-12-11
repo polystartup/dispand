@@ -11,6 +11,8 @@ vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}),
 const { fake } = await import("../../test/fake-api.ts");
 const { cloudHarness } = await import("../../test/fixtures.ts");
 const { CloudHarnessForm } = await import("./CloudHarnessForm.tsx");
+const { HarnessSheet } = await import("./HarnessSheet.tsx");
+const { presetName } = await import("./cloud-harness-input.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 
@@ -100,18 +102,22 @@ test("a second submit while the first is saving is not sent", async () => {
 test("a malformed address with a key entered is an error on its field, not a crash", async () => {
   const { user } = form();
   await user.click(screen.getByRole("button", { name: "Create harness" }));
-  await user.type(screen.getByLabelText("Name"), "Claude API");
-  await user.type(screen.getByLabelText("API key"), "sk-secret");
-  await user.type(screen.getByLabelText("Base URL (optional)"), "not a url");
-  await waitFor(() => expect(screen.getByLabelText("Base URL (optional)").getAttribute("aria-invalid")).toBe("true"));
+  await user.type(screen.getByLabelText("Name"), "Local");
+  await user.click(screen.getByLabelText("Provider"));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("API key (optional)"), "sk-secret");
+  await user.type(screen.getByLabelText("Base URL"), "not a url");
+  await waitFor(() => expect(screen.getByLabelText("Base URL").getAttribute("aria-invalid")).toBe("true"));
   expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBeNull();
 });
 
 test("an address with a user name and password is refused on its field, in the page's language", async () => {
   const { user } = form(undefined, "fr");
-  await user.type(screen.getByLabelText("Nom"), "Claude API");
-  await user.type(screen.getByLabelText("Clé d’API"), "sk-secret");
-  await user.type(screen.getByLabelText("URL de base (facultative)"), "https://me:pw@api.example.com");
+  await user.type(screen.getByLabelText("Nom"), "Local");
+  await user.click(screen.getByLabelText("Fournisseur"));
+  await user.click(await screen.findByRole("option", { name: "Compatible OpenAI" }));
+  await user.type(screen.getByLabelText("Clé d’API (facultative)"), "sk-secret");
+  await user.type(screen.getByLabelText("URL de base"), "https://me:pw@api.example.com");
   await user.click(screen.getByRole("button", { name: "Créer le harnais" }));
   expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain(
     "Retirez l'identifiant et le mot de passe de l'adresse : la clé a son propre champ.",
@@ -194,7 +200,7 @@ test("CloudHarnessForm › an OpenAI-compatible harness asks for its model's pri
   await user.click(screen.getByLabelText("Provider"));
   await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
   await user.type(screen.getByLabelText("Base URL"), "http://localhost:8080/v1");
-  await user.type(screen.getByLabelText("Model"), "qwen");
+  await user.type(screen.getByLabelText("Model ID"), "qwen");
   const choice = screen.getByRole("radiogroup", { name: "Prices of qwen, per million tokens" });
   // Its own prices: each a dollar amount per million tokens.
   await user.click(within(choice).getByRole("radio", { name: "Its own prices" }));
@@ -311,7 +317,7 @@ test("CloudHarnessForm › a price refused once the harness and its budget are w
   await user.click(screen.getByLabelText("Provider"));
   await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
   await user.type(screen.getByLabelText("Base URL"), "http://localhost:8080/v1");
-  await user.type(screen.getByLabelText("Model"), "qwen");
+  await user.type(screen.getByLabelText("Model ID"), "qwen");
   await user.click(screen.getByRole("radio", { name: "This endpoint doesn’t charge" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Create harness" });
   await user.click(save);
@@ -361,4 +367,147 @@ test("CloudHarnessForm › a price chosen for one address isn’t shown or sent 
   await user.click(screen.getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(fake.spending.setPrice).toHaveBeenCalledWith({ harnessId: "harness_7", model: "qwen", price: { free: true } });
+});
+
+test("CloudHarnessForm › the base URL shows only for an OpenAI-compatible server, and a hidden one is never sent", async () => {
+  fake.harnesses.create.mockResolvedValue(cloudHarness({ id: "harness_9" }));
+  const { user, onSaved } = form();
+  expect(screen.queryByLabelText(/Base URL/)).toBeNull();
+  await user.type(screen.getByLabelText("Name"), "Claude API");
+  await user.click(screen.getByLabelText("Provider"));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "https://llm.example.com/v1");
+  await user.click(screen.getByLabelText("Provider"));
+  await user.click(await screen.findByRole("option", { name: "Anthropic" }));
+  expect(screen.queryByLabelText(/Base URL/)).toBeNull();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-secret");
+  await user.click(screen.getByRole("button", { name: "Create harness" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(fake.harnesses.create.mock.calls[0]![0]).not.toHaveProperty("baseUrl");
+});
+
+test("CloudHarnessForm › a saved Anthropic harness keeps showing the address it was saved with", () => {
+  form(cloudHarness({ baseUrl: "https://proxy.example.com", apiKeySet: true }));
+  expect(screen.getByLabelText<HTMLInputElement>("Base URL (optional)").value).toBe("https://proxy.example.com");
+});
+
+/** The "New harness" sheet, opened by a workspace's owner, at its Cloud key step. */
+async function keyStep() {
+  const onSaved = vi.fn();
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <HarnessSheet runners={[]} onClose={() => {}} onSaved={onSaved} />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /^Cloud/ }));
+  return { user, onSaved };
+}
+
+test("HarnessSheet › a key starting sk-ant picks Anthropic, which the person can still change, and only OpenAI-compatible asks for a base URL", async () => {
+  const { user } = await keyStep();
+  const provider = screen.getByLabelText("Provider");
+  expect(provider.textContent).toBe("Pick a provider");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  expect(provider.textContent).toBe("Anthropic");
+  expect(screen.getByText("Picked from your key. Change it if it’s wrong.")).toBeTruthy();
+  expect(screen.queryByLabelText(/Base URL/)).toBeNull();
+  // Another key in its place: the provider is the person's to pick again.
+  await user.clear(screen.getByLabelText("API key"));
+  await user.type(screen.getByLabelText("API key"), "sk-proj-secret");
+  expect(provider.textContent).toBe("Pick a provider");
+  await user.clear(screen.getByLabelText("API key"));
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  expect(provider.textContent).toBe("Anthropic");
+  // The person overrides it, the sk-ant key still there.
+  await user.click(provider);
+  await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  expect(provider.textContent).toBe("OpenAI");
+  expect(screen.queryByText("Picked from your key. Change it if it’s wrong.")).toBeNull();
+  expect(screen.queryByLabelText(/Base URL/)).toBeNull();
+  await user.click(provider);
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  expect(screen.getByLabelText("Base URL")).toBeTruthy();
+  // Once the person picked it, the key no longer changes the provider: it goes where they said.
+  await user.clear(screen.getByLabelText("API key (optional)"));
+  await user.type(screen.getByLabelText("API key (optional)"), "sk-ant-gateway");
+  expect(provider.textContent).toBe("OpenAI-compatible");
+});
+
+test("HarnessSheet › Next presets the name, numbered past the workspace's, and the detected model, in the form's field order", async () => {
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ name: "Anthropic (API)" }), cloudHarness({ id: "harness_2", name: "Anthropic (API) 2" })]);
+  fake.harnesses.detect.mockResolvedValue({
+    models: [
+      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+    ],
+    model: "claude-opus-5-5",
+  });
+  const saved = cloudHarness({ id: "harness_3", name: "Anthropic (API) 3" });
+  fake.harnesses.create.mockResolvedValue(saved);
+  const { user, onSaved } = await keyStep();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(fake.harnesses.detect).toHaveBeenCalledWith({ kind: "anthropic", apiKey: "sk-ant-api03-secret" }, expect.anything());
+  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  expect(name.value).toBe("Anthropic (API) 3");
+  expect(screen.getByRole("button", { name: "Claude Opus 5.5" }).getAttribute("aria-pressed")).toBe("true");
+  // The key step's list is the form's: the provider isn't asked twice.
+  expect(fake.harnesses.models).not.toHaveBeenCalled();
+  const order = [
+    name,
+    screen.getByText("Icon"),
+    screen.getByLabelText("Provider"),
+    screen.getByLabelText("API key"),
+    screen.getByRole("region", { name: "Default model" }),
+    screen.getByRole("region", { name: "Default effort" }),
+    screen.getByLabelText("System prompt"),
+    screen.getByLabelText("Max tokens (optional)"),
+    await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }),
+  ];
+  for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("The most tokens the model may write in one answer. Leave empty to set it from the model.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Create harness" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
+  expect(fake.harnesses.create).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "anthropic", name: "Anthropic (API) 3", apiKey: "sk-ant-api03-secret", model: "claude-opus-5-5" }),
+    expect.anything(),
+  );
+  expect(fake.spending.setBudget).toHaveBeenCalledWith({ scope: "workspace", cents: 5000 });
+});
+
+test("HarnessSheet › a key the provider refuses is said in plain words, and the form opens to fill by hand", async () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockRejectedValue(Object.assign(new Error("The provider refused the key."), { code: "BAD_REQUEST" }));
+  const { user } = await keyStep();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-wrong");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "The provider refused the key. Nothing was filled in: complete the fields yourself, or correct the key.",
+  );
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Anthropic (API)");
+  expect(screen.getByLabelText<HTMLInputElement>("API key").value).toBe("sk-ant-wrong");
+});
+
+test("a new harness is named after its provider, numbered only past a name taken; another server's is left to the person", () => {
+  expect(presetName("anthropic", [])).toBe("Anthropic (API)");
+  expect(presetName("openai", ["OpenAI (API)", "OpenAI (API) 3"])).toBe("OpenAI (API) 2");
+  expect(presetName("openai-compatible", [])).toBe("");
+});
+
+test("HarnessSheet › back on the key's provider, the form has the detected model again", async () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockResolvedValue({ models: [{ id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }], model: "claude-sonnet-5-5" });
+  const { user } = await keyStep();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  for (const name of ["OpenAI", "Anthropic"]) {
+    await user.click(await screen.findByLabelText("Provider"));
+    await user.click(await screen.findByRole("option", { name }));
+  }
+  expect((await screen.findByRole("button", { name: "Claude Sonnet 5.5" })).getAttribute("aria-pressed")).toBe("true");
 });

@@ -93,7 +93,10 @@
     "create": "Créer le harnais",
     "cancel": "Annuler",
     "delete": "Supprimer",
-    "codexKey": "Codex {{version}}, avec la clé OpenAI de ce runner (pas de connexion nécessaire sur {{runner}})."
+    "codexKey": "Codex {{version}}, avec la clé OpenAI de ce runner (pas de connexion nécessaire sur {{runner}}).",
+    "keyDescription": "Commencez par votre clé d’API. Nous la vérifions auprès du fournisseur et remplissons le reste.",
+    "next": "Suivant",
+    "checking": "Vérification de la clé…"
   },
   "cloud": {
     "provider": "Fournisseur",
@@ -106,7 +109,7 @@
     "apiKeyHint": "Stockée chiffrée. Elle n’est jamais réaffichée.",
     "keySet": "Définie : laissez vide pour la garder",
     "removeKey": "Retirer la clé enregistrée",
-    "model": "Modèle",
+    "model": "Identifiant du modèle",
     "modelsFailed": "Impossible de lister les modèles : saisissez l’identifiant du modèle.",
     "enterKey": "Saisissez la clé pour choisir parmi les modèles du fournisseur.",
     "other": "Autre…",
@@ -145,7 +148,16 @@
       "maxTokens": "Saisissez un nombre entier de 1 à 1 000 000.",
       "temperature": "Saisissez un nombre de 0 à 2.",
       "baseUrlCredentials": "Retirez l'identifiant et le mot de passe de l'adresse : la clé a son propre champ."
-    }
+    },
+    "pickProvider": "Choisissez un fournisseur",
+    "providerFromKey": "Choisi d’après votre clé. Changez-le si ce n’est pas le bon.",
+    "icon": "Icône",
+    "iconHint": "Suit le fournisseur.",
+    "defaultModel": "Modèle par défaut",
+    "defaultEffort": "Effort par défaut",
+    "maxTokensHint": "Le nombre maximal de tokens que le modèle peut écrire en une réponse. Laissez vide pour le fixer d’après le modèle.",
+    "detectFailed": "{{reason}} Rien n’a été rempli : complétez les champs vous-même ou corrigez la clé.",
+    "detectUnknown": "Le fournisseur n’a pas pu être joint."
   },
   "addRunner": {
     "createFailed": "Impossible de créer le runner. Vérifiez le nom et réessayez.",

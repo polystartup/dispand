@@ -109,11 +109,12 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
   await page.getByRole("button", { name: "Add a harness" }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("button", { name: /^Cloud/ }).click();
-  await sheet.getByLabel("Name").fill("Cloud model");
   await sheet.getByLabel("Provider").click();
   await page.getByRole("option", { name: "OpenAI-compatible" }).click();
   await sheet.getByLabel("Base URL").fill(model.baseUrl);
-  await sheet.getByLabel("Name").click();
+  // Next lists the server's models; the name is the person's for a server of their own.
+  await sheet.getByRole("button", { name: "Next" }).click();
+  await sheet.getByLabel("Name").fill("Cloud model");
   await sheet.getByRole("button", { name: "scripted-model", exact: true }).click();
   await sheet.getByRole("button", { name: "Create harness" }).click();
   await expect(sheet).toHaveCount(0);

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { SecretError } from "../secrets.ts";
 import { loadCloudHarness } from "./cloud.ts";
 
@@ -295,6 +295,48 @@ test("models lists a saved harness's models with its stored key, never returning
     vi.unstubAllGlobals();
   }
   expect(seen).toEqual([`https://api.anthropic.com/v1/models?limit=1000 ${KEY}`]);
+});
+
+test("detect presets a new harness from a key not saved yet, for a manager, and never echoes the key", async () => {
+  const { context } = await setup();
+  const input = { kind: "anthropic", apiKey: KEY } as const;
+  const replies = [
+    () => Response.json({ data: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }] }),
+    () => new Response(`invalid x-api-key ${KEY}`, { status: 401 }),
+    () => new Response(`upstream echoed ${KEY}`, { status: 500 }),
+    () => {
+      throw new Error(`socket closed for ${KEY}`);
+    },
+  ];
+  const seen: (string | undefined)[] = [];
+  let reply = 0;
+  vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+    seen.push((init.headers as Record<string, string>)["x-api-key"]);
+    return replies[reply++]!();
+  });
+  const outcomes: unknown[] = [];
+  try {
+    outcomes.push(await call(router.harnesses.detect, input, { context }));
+    for (let i = 1; i < replies.length; i++) outcomes.push(await call(router.harnesses.detect, input, { context }).catch((e: unknown) => e));
+    const member = await personContext(context, "pat", "member");
+    await expect(call(router.harnesses.detect, input, { context: member })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(seen).toEqual([KEY, KEY, KEY, KEY]);
+  expect(outcomes[0]).toEqual({
+    models: [
+      { id: "claude-sonnet-5-5", label: "claude-sonnet-5-5" },
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+    ],
+    model: "claude-opus-5-5",
+  });
+  expect(outcomes.slice(1).map((e) => (e as Error).message)).toEqual([
+    "The provider refused the key.",
+    expect.stringContaining("api.anthropic.com"),
+    expect.stringContaining("api.anthropic.com"),
+  ]);
+  for (const outcome of outcomes) expect(JSON.stringify(outcome, Object.getOwnPropertyNames(outcome ?? {}))).not.toContain(KEY);
 });
 
 test("cloud harness procedures require the owner's session", async () => {

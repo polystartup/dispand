@@ -1,5 +1,5 @@
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,9 @@ import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { cloudErrors, cloudInput, NO_EFFORT } from "./cloud-harness-input.ts";
 import { BudgetAsk, HarnessPrice, useSpendingAsks } from "./HarnessPrice.tsx";
+import { CLOUD_PROVIDERS, type CloudKey } from "./CloudKeyStep.tsx";
 import type { Harness } from "./HarnessSheet.tsx";
-import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
+import { HarnessIcon, ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { FormField } from "./parts.tsx";
 
 type CloudHarness = Extract<Harness, { type: "cloud" }>;
@@ -21,26 +22,27 @@ type Values = Parameters<typeof cloudInput>[0];
 /** What the model list was last asked for. */
 type Probe = { kind: Kind; baseUrl: string; apiKey: string };
 
-/** The providers, each named by `harnesses:provider.<kind>`. */
-const KINDS: Kind[] = ["anthropic", "openai", "openai-compatible"];
-
 const defaultModels: Record<Kind, string> = { anthropic: "claude-opus-5-5", openai: "", "openai-compatible": "" };
 
 type Props = {
   harness?: CloudHarness;
+  /** A new harness's key step: what the form starts from. */
+  preset?: CloudKey;
   onClose: () => void;
   onSaved: (harness: Harness, created: boolean) => void;
 };
 
-/** The form's values: the harness's (its key never comes back), or a new harness's on Anthropic. */
-function initialValues(harness: CloudHarness | undefined): Values {
+/** The form's values: the harness's (its key never comes back), a key step's, or a new harness's on Anthropic. */
+function initialValues(harness: CloudHarness | undefined, preset: CloudKey | undefined): Values {
+  const kind = harness?.kind ?? preset?.kind ?? "anthropic";
   return {
-    name: harness?.name ?? "",
-    kind: harness?.kind ?? "anthropic",
-    baseUrl: harness?.baseUrl ?? "",
-    apiKey: "",
+    name: harness?.name ?? preset?.name ?? "",
+    kind,
+    baseUrl: harness?.baseUrl ?? preset?.baseUrl ?? "",
+    apiKey: preset?.apiKey ?? "",
     clearKey: false,
-    model: harness?.model ?? defaultModels.anthropic,
+    // Found by the key step; typed when it found none, from the provider's usual one when it couldn't ask.
+    model: harness?.model ?? (preset?.models ? (preset.model ?? "") : defaultModels[kind]),
     systemPrompt: harness?.systemPrompt ?? "",
     maxTokens: harness?.maxTokens?.toString() ?? "",
     effort: harness?.effort ?? NO_EFFORT,
@@ -49,13 +51,20 @@ function initialValues(harness: CloudHarness | undefined): Values {
 }
 
 /** The form of a cloud harness: a provider's API with a key, sealed on the server. */
-export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
+export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
   const { t, i18n } = useTranslation("harnesses");
+  const queryClient = useQueryClient();
   // Read once, as the form opens: a read of the harness again doesn't change what is being edited.
-  const [defaultValues] = useState(() => initialValues(harness));
+  const [defaultValues] = useState(() => initialValues(harness, preset));
   const [error, setError] = useState<string | null>(null);
-  // Set when the key or the base URL field is left, or the provider changes.
-  const [probe, setProbe] = useState<Probe | null>(null);
+  // Set when the key or the base URL field is left, or the provider changes; the key step's, listed already.
+  const [probe, setProbe] = useState<Probe | null>(() => {
+    if (!preset) return null;
+    const probe = { kind: preset.kind, baseUrl: preset.baseUrl, apiKey: preset.apiKey };
+    const input = modelsInput(undefined, probe);
+    if (preset.models && input) queryClient.setQueryData(orpc.harnesses.models.queryKey({ input }), preset.models);
+    return probe;
+  });
   const form = useForm({
     defaultValues,
     // Checked on the first submit, then as the fields change, so an error goes as its field is put right.
@@ -73,11 +82,17 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
   const busy = create.isPending || update.isPending || del.isPending || asks.busy;
 
   const keySet = harness?.apiKeySet === true && !clearKey;
+  // Only where it is needed: an OpenAI-compatible server, or a harness saved with one.
+  const showsBaseUrl = (next: Kind) => next === "openai-compatible" || !!harness?.baseUrl;
 
   function changeKind(next: Kind) {
     form.setFieldValue("kind", next);
-    if (!harness && (!model || model === defaultModels[kind])) form.setFieldValue("model", defaultModels[next]);
-    setProbe({ kind: next, baseUrl: baseUrl.trim(), apiKey: apiKey.trim() });
+    // A new harness's model was found for, or typed for, the provider it leaves; back on the key step's, its model again.
+    if (!harness) form.setFieldValue("model", next === preset?.kind ? defaultValues.model : defaultModels[next]);
+    // A hidden address is never sent: the key would go there.
+    const nextBaseUrl = showsBaseUrl(next) ? baseUrl.trim() : "";
+    if (!showsBaseUrl(next)) form.setFieldValue("baseUrl", "");
+    setProbe({ kind: next, baseUrl: nextBaseUrl, apiKey: apiKey.trim() });
   }
 
   // Once its fields pass: the harness, its budget and its model's price, as `useSpendingAsks` writes them.
@@ -116,6 +131,12 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
         void form.handleSubmit();
       }}
     >
+      {preset?.failure && (
+        <p role="status" className="rounded-xl bg-soft px-4 py-3 text-[13px]">
+          {t("cloud.detectFailed", { reason: preset.failure })}
+        </p>
+      )}
+
       <form.Field name="name">
         {(field) => (
           <FormField label={t("sheet.name")} htmlFor="harness-name" error={field.state.meta.errors[0]}>
@@ -125,13 +146,15 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
         )}
       </form.Field>
 
+      <ProviderIcon kind={kind} />
+
       <FormField label={t("cloud.provider")} htmlFor="harness-provider">
         <Select value={kind} onValueChange={(v) => changeKind(v as Kind)} disabled={!!harness}>
           <SelectTrigger id="harness-provider" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {KINDS.map((value) => (
+            {CLOUD_PROVIDERS.map((value) => (
               <SelectItem key={value} value={value}>
                 {t(`provider.${value}`)}
               </SelectItem>
@@ -140,25 +163,27 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
         </Select>
       </FormField>
 
-      <form.Field name="baseUrl">
-        {(field) => (
-          <FormField
-            label={kind === "openai-compatible" ? t("cloud.baseUrl") : t("cloud.baseUrlOptional")}
-            htmlFor="harness-base-url"
-            hint={kind === "openai-compatible" ? t("cloud.baseUrlHint") : t("cloud.baseUrlDefault")}
-            error={field.state.meta.errors[0]}
-          >
-            <Input
-              id="harness-base-url"
-              type="url"
-              value={field.state.value}
-              onChange={(e) => field.handleChange(e.target.value)}
-              onBlur={leave}
-              aria-required={kind === "openai-compatible"}
-            />
-          </FormField>
-        )}
-      </form.Field>
+      {showsBaseUrl(kind) && (
+        <form.Field name="baseUrl">
+          {(field) => (
+            <FormField
+              label={kind === "openai-compatible" ? t("cloud.baseUrl") : t("cloud.baseUrlOptional")}
+              htmlFor="harness-base-url"
+              hint={kind === "openai-compatible" ? t("cloud.baseUrlHint") : t("cloud.baseUrlDefault")}
+              error={field.state.meta.errors[0]}
+            >
+              <Input
+                id="harness-base-url"
+                type="url"
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+                onBlur={leave}
+                aria-required={kind === "openai-compatible"}
+              />
+            </FormField>
+          )}
+        </form.Field>
+      )}
 
       <form.Field name="apiKey">
         {(field) => (
@@ -204,8 +229,6 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
         )}
       </form.Field>
 
-      {kind === "openai-compatible" && model.trim() && <HarnessPrice model={model.trim()} asks={asks} attempted={attempted} />}
-
       <form.Field name="systemPrompt">
         {(field) => (
           <FormField label={t("cloud.systemPrompt")} htmlFor="harness-system-prompt" hint={t("cloud.systemPromptHint")} error={field.state.meta.errors[0]}>
@@ -216,7 +239,7 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
 
       <form.Field name="maxTokens">
         {(field) => (
-          <FormField label={t("cloud.maxTokens")} htmlFor="harness-max-tokens" error={field.state.meta.errors[0]}>
+          <FormField label={t("cloud.maxTokens")} htmlFor="harness-max-tokens" hint={t("cloud.maxTokensHint")} error={field.state.meta.errors[0]}>
             <Input id="harness-max-tokens" type="number" step={1} value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} />
           </FormField>
         )}
@@ -231,6 +254,8 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
           )}
         </form.Field>
       )}
+
+      {kind === "openai-compatible" && model.trim() && <HarnessPrice model={model.trim()} asks={asks} attempted={attempted} />}
 
       <BudgetAsk asks={asks} attempted={attempted} />
 
@@ -254,6 +279,29 @@ export function CloudHarnessForm({ harness, onClose, onSaved }: Props) {
       </div>
     </form>
   );
+}
+
+/** The harness's icon, its provider's mark: shown, not chosen. */
+function ProviderIcon({ kind }: { kind: Kind }) {
+  const { t } = useTranslation("harnesses");
+  return (
+    <div>
+      <p className="mb-1.5 text-[13px] font-medium text-muted">{t("cloud.icon")}</p>
+      <div className="flex items-center gap-2">
+        <HarnessIcon harness={{ type: "cloud", kind }} />
+        <span className="text-[12px] text-faint">{t("cloud.iconHint")}</span>
+      </div>
+    </div>
+  );
+}
+
+/** What the model list is asked for: a saved harness by its id while the form still points where it was saved, else what the form holds once it can be listed. */
+function modelsInput(harness: CloudHarness | undefined, probe: Probe | null) {
+  const savedTarget = harness && !probe?.apiKey && (probe ? probe.kind === harness.kind && probe.baseUrl === (harness.baseUrl ?? "") : true);
+  if (savedTarget && harness.apiKeySet) return { harnessId: harness.id };
+  if (probe && (probe.apiKey || probe.kind === "openai-compatible") && (probe.kind !== "openai-compatible" || probe.baseUrl))
+    return { kind: probe.kind, ...(probe.baseUrl ? { baseUrl: probe.baseUrl } : {}), ...(probe.apiKey ? { apiKey: probe.apiKey } : {}) };
+  return null;
 }
 
 /**
@@ -284,20 +332,14 @@ function ModelField({
 }) {
   const { t } = useTranslation("harnesses");
   const id = useId();
-  const savedTarget = harness && !probe?.apiKey && (probe ? probe.kind === harness.kind && probe.baseUrl === (harness.baseUrl ?? "") : true);
-  const modelsInput =
-    savedTarget && harness.apiKeySet
-      ? { harnessId: harness.id }
-      : probe && (probe.apiKey || probe.kind === "openai-compatible") && (probe.kind !== "openai-compatible" || probe.baseUrl)
-        ? { kind: probe.kind, ...(probe.baseUrl ? { baseUrl: probe.baseUrl } : {}), ...(probe.apiKey ? { apiKey: probe.apiKey } : {}) }
-        : null;
+  const input = modelsInput(harness, probe);
   const models = useQuery({
-    ...orpc.harnesses.models.queryOptions({ input: modelsInput ?? { harnessId: "" } }),
-    enabled: modelsInput !== null,
+    ...orpc.harnesses.models.queryOptions({ input: input ?? { harnessId: "" } }),
+    enabled: input !== null,
     retry: false,
     staleTime: 60_000,
   });
-  const hint = models.isError ? t("cloud.modelsFailed") : modelsInput ? undefined : t("cloud.enterKey");
+  const hint = models.isError ? t("cloud.modelsFailed") : input ? undefined : t("cloud.enterKey");
   return (
     <div className="space-y-1">
       <ModelEffortPicker
@@ -306,6 +348,7 @@ function ModelField({
         effort={effort}
         showEffort={showEffort}
         modelInputLabel={t("cloud.model")}
+        columnTitles={{ models: t("cloud.defaultModel"), reasoning: t("cloud.defaultEffort") }}
         disabled={disabled}
         modelInputProps={{
           maxLength: 200,

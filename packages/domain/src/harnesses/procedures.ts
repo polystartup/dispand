@@ -4,7 +4,7 @@ import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
-import { listModels, ModelListError } from "../cloud/models.ts";
+import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -210,27 +210,39 @@ const models = memberProcedure
       await requireRunner(context.db, context.access.workspaceId, input.runnerId);
       return cliModels(input.runnerId, input.kind);
     }
-    let target: { kind: CloudKind; baseUrl?: string; apiKey?: string };
     if ("harnessId" in input) {
       const row = await find(context.db, context.access.workspaceId, input.harnessId);
       if (row.type !== "cloud") {
         return cliModels(row.runnerId!, row.kind as "codex" | "claude-code");
       }
-      target = await loadCloudHarness(context.db, context.secrets, row.workspaceId, row.id);
-    } else {
-      target = { kind: input.kind, ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}), ...(input.apiKey ? { apiKey: input.apiKey } : {}) };
+      return cloudModels(await loadCloudHarness(context.db, context.secrets, row.workspaceId, row.id));
     }
-    if (target.kind === "openai-compatible" && !target.baseUrl) bad("harness.cloud.needsBaseUrl");
-    if (target.apiKey && target.baseUrl && new URL(target.baseUrl).protocol === "http:" && !isLoopback(new URL(target.baseUrl))) {
-      bad("harness.cloud.keyHttps");
-    }
-    try {
-      return await listModels(target.kind, target.baseUrl, target.apiKey);
-    } catch (error) {
-      if (error instanceof ModelListError) throw error;
-      throw new ORPCError("INTERNAL_SERVER_ERROR", message("harness.modelsFailed"));
-    }
+    return cloudModels(input);
   });
+
+/** A provider's models for a key: refused before any call where a harness couldn't be saved; its failures as a short reason, never its body. */
+async function cloudModels(target: { kind: CloudKind; baseUrl?: string | undefined; apiKey?: string | undefined }) {
+  if (target.kind === "openai-compatible" && !target.baseUrl) bad("harness.cloud.needsBaseUrl");
+  if (target.apiKey && target.baseUrl && new URL(target.baseUrl).protocol === "http:" && !isLoopback(new URL(target.baseUrl))) {
+    bad("harness.cloud.keyHttps");
+  }
+  try {
+    return await listModels(target.kind, target.baseUrl || undefined, target.apiKey || undefined);
+  } catch (error) {
+    if (error instanceof ModelListError) throw error;
+    throw new ORPCError("INTERNAL_SERVER_ERROR", message("harness.modelsFailed"));
+  }
+}
+
+/**
+ * What the new cloud harness form presets from a key not saved yet, for a manager: the provider's
+ * models and the one to start from (null when the list doesn't tell). The key goes only to the
+ * provider, as `models` sends it.
+ */
+const detect = managerProcedure.input(CloudFields.pick({ kind: true, baseUrl: true, apiKey: true })).handler(async ({ input }) => {
+  const models = await cloudModels(input);
+  return { models, model: defaultModel(input.kind, models) };
+});
 
 /** How many sessions of a harness may work on a turn at once. */
 export const MaxWorking = z.number().int().min(1).max(100);
@@ -289,4 +301,4 @@ const setLimit = managerProcedure.input(z.object({ id: z.string(), maxWorking: M
   return { id: input.id, maxWorking: input.maxWorking };
 });
 
-export const harnesses = { create, update, delete: remove, list, get, models, limits, setLimit };
+export const harnesses = { create, update, delete: remove, list, get, models, detect, limits, setLimit };
