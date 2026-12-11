@@ -4,6 +4,9 @@ import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/** A stable callback ref so a linked row receives focus once, when it appears. */
+export const focusOnMount = (element: HTMLElement | null) => element?.focus();
+
 /** Row padding and spacing group each settings list. */
 export function List({ children }: { children: ReactNode }) {
   return (

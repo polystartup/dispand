@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { harnessTabs, type Runner } from "../components/settings/HarnessSheet.tsx";
@@ -10,18 +10,28 @@ import { cliSummary, RunnerSheet } from "../components/settings/RunnerSheet.tsx"
 import { useSubscriptions } from "../components/settings/Subscriptions.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { useResourceEditor } from "../lib/resource-editor.ts";
 import { orpc } from "../lib/api.ts";
 
-export const Route = createFileRoute("/_app/settings/harnesses/runners")({ component: Runners });
+export const Route = createFileRoute("/_app/settings/harnesses/runners")({
+  component: Runners,
+  validateSearch: z.object({ runner: z.string().max(100).optional() }),
+});
 
 function Runners() {
   const { t } = useTranslation("harnesses");
+  const { runner: selectedId } = Route.useSearch();
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
   const subscriptions = useSubscriptions();
-  const [sheet, setSheet] = useState<{ runner?: Runner } | null>(null);
+  const navigate = Route.useNavigate();
+  const { manual, open, close } = useResourceEditor<{ runner?: Runner }>(selectedId, () => {
+    void navigate({ search: (prev) => ({ ...prev, runner: undefined }), replace: true });
+  });
+  const linked = runners.data?.find((row) => row.id === selectedId);
+  const sheet = manual !== undefined ? manual : linked ? { runner: linked } : null;
   const add = (
-    <Button onClick={() => setSheet({})}>
+    <Button onClick={() => open({})}>
       <Plus /> {t("runners.add")}
     </Button>
   );
@@ -53,7 +63,7 @@ function Runners() {
               <li key={r.id}>
                 <button
                   type="button"
-                  onClick={() => setSheet({ runner: r })}
+                  onClick={() => open({ runner: r })}
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-hover"
                 >
                   <span className="min-w-0">
@@ -80,7 +90,7 @@ function Runners() {
         <RunnerSheet
           key={sheet.runner?.id ?? "new"}
           runner={sheet.runner ? (runners.data?.find((r) => r.id === sheet.runner?.id) ?? sheet.runner) : undefined}
-          onClose={() => setSheet(null)}
+          onClose={close}
         />
       )}
     </>

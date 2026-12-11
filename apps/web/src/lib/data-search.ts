@@ -4,7 +4,7 @@ import { Filter, type RowQuery, Sort } from "@dispand/domain/data/query";
 // `?row=<id>` for the open row. A link that no longer fits (a field deleted, an op renamed)
 // still opens the table: what doesn't parse is dropped.
 
-export type DataSearch = { q?: string; row?: string };
+export type DataSearch = { q?: string; row?: string; tab?: "memory"; memory?: string; field?: string };
 
 const MAX_FILTERS = 20;
 const MAX_SORTS = 3;
@@ -36,7 +36,7 @@ export function parseDataSearch(search: unknown): { query: RowQuery; row?: strin
   return typeof s.row === "string" ? { query, row: s.row } : { query };
 }
 
-export function toDataSearch(query: RowQuery, row?: string): DataSearch {
+export function toDataSearch(query: RowQuery, previous: DataSearch = {}): DataSearch {
   const empty = query.filters.length === 0 && query.sort.length === 0;
-  return { ...(!empty && { q: JSON.stringify({ filters: query.filters, sort: query.sort }) }), ...(row && { row }) };
+  return { ...previous, q: empty ? undefined : JSON.stringify({ filters: query.filters, sort: query.sort }) };
 }

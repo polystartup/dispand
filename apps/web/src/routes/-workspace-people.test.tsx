@@ -9,8 +9,9 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 const { workspace, organization } = fake;
 const invalidate = vi.fn();
+const search = vi.fn<() => { person?: string }>();
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: unknown) => ({ options }),
+  createFileRoute: () => (options: unknown) => ({ options, useSearch: () => search() ?? {} }),
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
   useRouter: () => ({ invalidate }),
@@ -50,6 +51,15 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   );
   return client;
 }
+
+test("a person selected in workspace search receives focus in the directory", async () => {
+  search.mockReturnValue({ person: member.userId });
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  open();
+  const row = (await screen.findByText("sam@example.com")).closest("li");
+  expect(document.activeElement).toBe(row);
+});
 
 test("removing a member confirms the identity and refreshes access; ownership is inherited", async () => {
   const user = userEvent.setup();
