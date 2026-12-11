@@ -13,12 +13,6 @@ import { NativeTargetPicker, useNativeTargets } from "./NativeSkills.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { RunsNatively } from "./PluginNative.tsx";
 
-/** The plugin pages' tabs; each label is a key of the `plugins` namespace. */
-export const pluginTabs = [
-  { to: "/settings/plugins", label: "tabs.discover" },
-  { to: "/settings/plugins/installed", label: "tabs.installed" },
-] as const;
-
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
 
 /** The install sheet of a plugin: what it brings (skills and agents ticked by default, MCP servers not), and what is never imported. Mount it only while open. */

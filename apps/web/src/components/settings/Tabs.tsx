@@ -9,7 +9,7 @@ const tab = "-mb-px inline-flex min-h-11 items-end border-b-2 px-1 pb-2.5 text-[
 export function Tabs({ tabs }: { tabs: readonly { to: string; label: string }[] }) {
   const { t } = useTranslation("settings");
   return (
-    <nav aria-label={t("tabs")} className="mb-6 flex gap-5 border-b border-line">
+    <nav aria-label={t("tabs")} className="mb-6 flex flex-wrap gap-x-5 border-b border-line">
       {tabs.map((t) => (
         <Link
           key={t.to}

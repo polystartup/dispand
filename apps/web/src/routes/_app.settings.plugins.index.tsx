@@ -8,9 +8,9 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { List } from "../components/settings/parts.tsx";
-import { PluginInstallSheet, pluginTabs } from "../components/settings/PluginInstallSheet.tsx";
+import { PluginInstallSheet } from "../components/settings/PluginInstallSheet.tsx";
 import { refusal } from "../lib/refusal.ts";
-import { Tabs } from "../components/settings/Tabs.tsx";
+import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
@@ -40,7 +40,7 @@ function Discover() {
 
   return (
     <>
-      <Tabs tabs={pluginTabs.map((tab) => ({ ...tab, label: t(tab.label) }))} />
+      <PluginTabs />
       <PageHeader title={t("discover.title")} subtitle={t("discover.subtitle")} />
 
       <div className="relative mb-4">

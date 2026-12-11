@@ -3,9 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Empty, List } from "../components/settings/parts.tsx";
-import { pluginTabs } from "../components/settings/PluginInstallSheet.tsx";
 import { PluginRow } from "../components/settings/PluginRow.tsx";
-import { Tabs } from "../components/settings/Tabs.tsx";
+import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 
@@ -16,7 +15,7 @@ function Installed() {
   const plugins = useQuery(orpc.plugins.list.queryOptions());
   return (
     <>
-      <Tabs tabs={pluginTabs.map((tab) => ({ ...tab, label: t(tab.label) }))} />
+      <PluginTabs />
       <PageHeader title={t("installedPage.title")} subtitle={t("installedPage.subtitle")} />
       {plugins.error && !plugins.data && (
         <p role="alert" className="text-[14px] text-danger">
