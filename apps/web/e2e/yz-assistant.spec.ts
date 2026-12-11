@@ -71,9 +71,6 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
 
   // The URL holds the conversation: a reload reopens it.
   await expect(page).toHaveURL(/\/assistant\?run=run_/);
-  await page.getByRole("button", { name: "Conversation history" }).click();
-  const conversations = page.getByRole("navigation", { name: "Conversations" });
-  await expect(conversations.getByRole("button", { name: /What fires a Job\?/ })).toBeVisible();
   await page.reload();
   await expect(chat.getByText("A trigger does.")).toBeVisible();
 
@@ -97,11 +94,13 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   expect((await runner.waitFor("session.send", WAIT_MS)).text).toBe("And what stops one?");
   runner.emit(second.start.sessionId, { type: "text", delta: "Stopping it does." });
   await expect(chat.getByText("Stopping it does.")).toBeVisible();
-  await page.getByRole("button", { name: "Conversation history" }).click();
-  await expect(conversations.getByRole("listitem").getByRole("button")).toHaveText([/And what stops one\?/, /What fires a Job\?/]);
+  await expect(recent.getByRole("link").filter({ hasText: /And what stops one\?|What fires a Job\?/ })).toHaveText([
+    /And what stops one\?/,
+    /What fires a Job\?/,
+  ]);
 
   // Opening the first shows its messages, not the second's.
-  await conversations.getByRole("button", { name: /What fires a Job\?/ }).click();
+  await recent.getByRole("link", { name: /What fires a Job\?/ }).click();
   await expect(chat.getByText("A trigger does.")).toBeVisible();
   await expect(chat.getByText("Stopping it does.")).toBeHidden();
 
