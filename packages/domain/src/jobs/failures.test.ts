@@ -142,8 +142,7 @@ test("a failure seen in its chat is acknowledged by its own person only, never b
   const job = await s.run({ ownerId: "user_mia" });
   const seen = (as: typeof s.context) => call(router.runs.acknowledge, { runId: job, seen: true }, { context: as });
   // A manager may acknowledge it by hand, yet seeing it leaves it to its person.
-  expect(await seen(s.max)).toEqual({ acknowledged: false });
-  expect(await seen(s.bob)).toEqual({ acknowledged: false });
+  for (const as of [s.max, s.bob]) await expect(seen(as)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await s.count(s.mia)).toEqual({ count: 1 });
   expect(await seen(s.mia)).toEqual({ acknowledged: true });
   expect(await s.count(s.mia)).toEqual({ count: 0 });

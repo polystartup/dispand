@@ -745,7 +745,7 @@ const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(co
  * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
  * With `earlier`, the Inbox's item it is the latest of: the earlier failures from its source too.
  * With `seen`, the chat showing the failure to its reader: only the run's own person acknowledges
- * it so, never a manager looking on, and anyone else gets `acknowledged` false.
+ * it so, never a manager looking on (NOT_FOUND, as for anyone it isn't theirs to acknowledge).
  * Its person's streams then hear that what needs them changed.
  */
 const acknowledge = signedInProcedure
@@ -759,7 +759,6 @@ const acknowledge = signedInProcedure
       const role = input.seen ? null : await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId);
       return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId, input.earlier);
     });
-    if (!done && input.seen) return { acknowledged: false };
     if (!done) throw runNotFound();
     if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
     return { acknowledged: done.acknowledged };
