@@ -76,7 +76,7 @@ test("a provider's context-length refusal is told from any other 400", () => {
   expect(contextTooLong(Object.assign(new Error("prompt is too long"), { status: 400 }))).toBe(false);
 });
 
-test("a provider's error is told by its status, type and code, never its message", () => {
+test("a provider's error is told by its status and known type, never its message", () => {
   const h = { kind: "anthropic" as const };
   const refused = new Anthropic.APIError(
     400,
@@ -85,11 +85,9 @@ test("a provider's error is told by its status, type and code, never its message
     new Headers(),
   );
   expect(providerError(refused, h)).toBe(stored("cloud.fail.providerErrorType", { status: 400, type: "invalid_request_error" }));
-  expect(providerError(Object.assign(new Error("x"), { status: 404, type: "not_found_error", errorCode: "model_not_found" }), h)).toBe(
-    stored("cloud.fail.providerErrorType", { status: 404, type: "not_found_error/model_not_found" }),
-  );
-  expect(providerError(Object.assign(new Error("x"), { status: 422, type: "words a server wrote" }), h)).toBe(
-    stored("cloud.fail.providerError", { status: 422 }),
+  // A type no API is known to send could be anything a gateway echoes: only the status is shown.
+  expect(providerError(Object.assign(new Error("x"), { status: 400, type: "sk-ant-api03-echoed" }), h)).toBe(
+    stored("cloud.fail.providerError", { status: 400 }),
   );
   expect(providerError(Object.assign(new Error("x"), { status: 503 }), h)).toBe(stored("cloud.fail.providerError", { status: 503 }));
 });

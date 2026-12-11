@@ -129,7 +129,9 @@ function toMessages(items: ChatItem[]): Message[] {
     if (item.role === "assistant") {
       const message = item.raw === undefined ? { role: "assistant" as const, content: item.text } : (item.raw as Assistant);
       // An empty answer is left out: servers refuse an assistant message with neither content nor tool calls.
-      return message.content || message.tool_calls?.length || message.refusal ? [message] : [];
+      return (typeof message.content === "string" ? message.content.trim() : message.content?.length) || message.tool_calls?.length || message.refusal
+        ? [message]
+        : [];
     }
     return [{ role: "tool", tool_call_id: item.callId, content: item.result }];
   });

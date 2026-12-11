@@ -112,7 +112,7 @@ describe("anthropic client", () => {
       user,
       { role: "assistant", text: "", toolCalls: [], raw: [] },
       { role: "user", text: "Hello?" },
-      { role: "assistant", text: "", toolCalls: [] },
+      { role: "assistant", text: " \n", toolCalls: [] },
       { role: "user", text: "Still there?" },
     ];
     await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });

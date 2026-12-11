@@ -147,7 +147,8 @@ function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
   };
   for (const item of items) {
     if (item.role === "assistant") {
-      const content = item.raw === undefined ? (item.text ? [{ type: "text" as const, text: item.text }] : []) : (item.raw as Anthropic.ContentBlockParam[]);
+      const content =
+        item.raw === undefined ? (item.text.trim() ? [{ type: "text" as const, text: item.text }] : []) : (item.raw as Anthropic.ContentBlockParam[]);
       // An empty answer is refused on replay: left out, the user content around it shares one message.
       if (content.length > 0) messages.push({ role: "assistant", content });
     } else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));

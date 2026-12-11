@@ -178,6 +178,22 @@ async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Prom
 /** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops. */
 export const MAX_CALLS_PER_TURN = 50;
 
+/** Error types Anthropic's and OpenAI's APIs answer with, shown with the status of a failed call. */
+const ERROR_TYPES = new Set([
+  "invalid_request_error",
+  "authentication_error",
+  "billing_error",
+  "permission_error",
+  "not_found_error",
+  "request_too_large",
+  "rate_limit_error",
+  "timeout_error",
+  "api_error",
+  "overloaded_error",
+  "conflict_error",
+  "server_error",
+]);
+
 /** Why a model call failed, in a few words: never the provider's body or the key. */
 export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; baseUrl?: string }): string {
   if (err instanceof SecretError) return stored("cloud.fail.keyNotOpened");
@@ -186,10 +202,11 @@ export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; ba
   if (status === 429) return stored("cloud.fail.rateLimited");
   if (contextTooLong(err)) return stored("cloud.fail.contextTooLong");
   if (typeof status === "number") {
-    // The provider's error type and code, never its message: only words that are identifiers.
-    const { type, errorCode, code } = err as { type?: unknown; errorCode?: unknown; code?: unknown };
-    const kind = [type, errorCode ?? code].filter((x): x is string => typeof x === "string" && /^[\w.-]{1,64}$/.test(x)).join("/");
-    return kind ? stored("cloud.fail.providerErrorType", { status, type: kind }) : stored("cloud.fail.providerError", { status });
+    // The provider's error type only when it is a known one: a gateway could echo anything in it.
+    const type = (err as { type?: unknown }).type;
+    return typeof type === "string" && ERROR_TYPES.has(type)
+      ? stored("cloud.fail.providerErrorType", { status, type })
+      : stored("cloud.fail.providerError", { status });
   }
   const base = h.baseUrl ?? (h.kind === "openai-compatible" ? "" : DEFAULT_BASE_URLS[h.kind]);
   try {
