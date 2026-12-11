@@ -187,7 +187,13 @@ test("a non-modal popover still allows the search shortcut", async () => {
     </Popover>,
   );
   await user.click(screen.getByRole("button", { name: "Filter" }));
-  await screen.findByRole("dialog", { name: "Filters" });
+  const filter = await screen.findByRole("dialog", { name: "Filters" });
+  await user.click(within(filter).getByRole("textbox"));
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("combobox");
+  await waitFor(() => expect(filter.isConnected).toBe(false));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   await user.keyboard("{Control>}k{/Control}");
   await user.type(await screen.findByRole("combobox"), "Help");
   await user.keyboard("{Enter}");

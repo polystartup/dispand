@@ -239,7 +239,9 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
       }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
-        if (!leaving.current && returnTo.current?.isConnected) returnTo.current.focus();
+        if (leaving.current) return;
+        const target = returnTo.current?.isConnected ? returnTo.current : document.querySelector<HTMLElement>("main");
+        target?.focus({ preventScroll: true });
       }}
     >
       <DialogTitle className="sr-only">{t("title")}</DialogTitle>
