@@ -65,7 +65,7 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
     const target = { kind, baseUrl: compatible ? baseUrl.trim() : "", apiKey: apiKey.trim() };
     const [found, harnesses] = await Promise.allSettled([
       detect.mutateAsync({ kind, ...(target.baseUrl ? { baseUrl: target.baseUrl } : {}), ...(target.apiKey ? { apiKey: target.apiKey } : {}) }),
-      queryClient.fetchQuery(orpc.harnesses.list.queryOptions()),
+      queryClient.query(orpc.harnesses.list.queryOptions()),
     ]);
     setChecking(false);
     const name = presetName(kind, harnesses.status === "fulfilled" ? harnesses.value.map((h) => h.name) : []);

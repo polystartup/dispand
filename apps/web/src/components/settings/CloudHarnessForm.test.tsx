@@ -490,3 +490,16 @@ test("a new harness is named after its provider, numbered only past a name taken
   expect(presetName("openai", ["OpenAI (API)", "OpenAI (API) 3"])).toBe("OpenAI (API) 2");
   expect(presetName("openai-compatible", [])).toBe("");
 });
+
+test("HarnessSheet › back on the key's provider, the form has the detected model again", async () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockResolvedValue({ models: [{ id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }], model: "claude-sonnet-5-5" });
+  const { user } = await keyStep();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  for (const name of ["OpenAI", "Anthropic"]) {
+    await user.click(await screen.findByLabelText("Provider"));
+    await user.click(await screen.findByRole("option", { name }));
+  }
+  expect((await screen.findByRole("button", { name: "Claude Sonnet 5.5" })).getAttribute("aria-pressed")).toBe("true");
+});
