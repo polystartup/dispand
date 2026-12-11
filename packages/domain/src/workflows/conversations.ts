@@ -44,11 +44,19 @@ export const conversations = memberProcedure
     const visibleIds = db.select({ id: runs.id }).from(runs).leftJoin(workflowVersions, savedVersion).where(visibleChat);
     const consent = awaitingPersonalConsent(actorId);
     const search = input.query;
-    const searchText = search
-      ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0 or strpos(state, lower(${search})) > 0`
-      : undefined;
+    const searchText = search ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0` : undefined;
     const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
     const filter = or(searchText, selected);
+    // Without a search, only open runs and the latest ended ones can reach the top three of either
+    // audience: summarizing every run the person can read would grow with the workspace's history.
+    const latestEnded = db
+      .select({ id: runs.id })
+      .from(runs)
+      .leftJoin(workflowVersions, savedVersion)
+      .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"])))
+      .orderBy(sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
+      .limit(100);
+    const shortlist = filter ? undefined : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded));
     const stale: string[] = [];
     // The hop check and ranking see one snapshot. A failed check hides just that decision.
     const result = await db.transaction(
@@ -128,7 +136,7 @@ export const conversations = memberProcedure
             bool_or(${idleChatTurn} and (runs.owner_id is distinct from ${actorId} or ${noQueuedChatInput})) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
           from step_runs where step_runs.run_id = runs.id
         ) steps
-        where ${visibleChat}
+        where ${and(visibleChat, shortlist)}
       ), prioritized as (
         select summary.*, case state when 'approval' then 1 when 'question' then 2 when 'failed' then 3
           when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary
