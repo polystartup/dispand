@@ -210,13 +210,13 @@ test("a cloud harness lists its provider's models, and its key is never shown ag
     await page.getByRole("button", { name: "New harness" }).click();
     const sheet = page.getByRole("dialog");
     await sheet.getByRole("button", { name: /^Cloud/ }).click();
-    await sheet.getByLabel("Name").fill("Local LLM");
     await sheet.getByLabel("Provider").click();
     await page.getByRole("option", { name: "OpenAI-compatible" }).click();
     await sheet.getByLabel("Base URL").fill(`http://127.0.0.1:${port}/v1`);
     await sheet.getByLabel("API key (optional)").fill(key);
-    await sheet.getByLabel("Name").click();
-    // Leaving the key field asks for the provider catalog.
+    // Next asks the server for its catalog, with the key not saved yet.
+    await sheet.getByRole("button", { name: "Next" }).click();
+    await sheet.getByLabel("Name").fill("Local LLM");
     await sheet.getByRole("button", { name: "local-model", exact: true }).click();
     await sheet.getByRole("button", { name: "Create harness" }).click();
 

@@ -15,7 +15,8 @@ type Filter = { column: Column; query: string } | null;
 const row = "flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover aria-pressed:bg-hover disabled:opacity-60";
 const match = (text: string, query: string) => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 
-function HarnessIcon({ harness }: { harness: Harness }) {
+/** A harness's mark: its provider or CLI, with a cloud or terminal badge. */
+export function HarnessIcon({ harness }: { harness: Pick<Harness, "type" | "kind"> }) {
   const Mark = harness.kind === "claude-code" || harness.kind === "anthropic" ? Asterisk : harness.kind === "openai-compatible" ? Blocks : Aperture;
   const Badge = harness.type === "cli" ? Terminal : Cloud;
   return (
@@ -32,12 +33,15 @@ function PickerColumn({
   setFilter,
   children,
   className = "",
+  title,
 }: {
   column: Column;
   filter: Filter;
   setFilter: (filter: Filter) => void;
   children: ReactNode;
   className?: string;
+  /** The heading, when not the column's own name. */
+  title?: string;
 }) {
   const { t } = useTranslation(["agents", "common"]);
   const heading = useRef<HTMLButtonElement>(null);
@@ -62,7 +66,7 @@ function PickerColumn({
     return () => window.removeEventListener("keydown", escape, true);
   }, [searching, setFilter]);
   return (
-    <section ref={container} aria-label={t(`picker.columns.${column}`)} className={`min-w-0 p-1.5 ${className}`}>
+    <section ref={container} aria-label={title ?? t(`picker.columns.${column}`)} className={`min-w-0 p-1.5 ${className}`}>
       <div className="mb-1 flex h-9 items-center border-b border-line">
         {searching ? (
           <>
@@ -98,7 +102,7 @@ function PickerColumn({
               onClick={() => setFilter({ column, query: "" })}
               className="flex h-full w-full items-center justify-between gap-1 rounded px-1 text-left text-[13px] font-medium text-muted hover:bg-hover hover:text-fg"
             >
-              {t(`picker.columns.${column}`)}
+              {title ?? t(`picker.columns.${column}`)}
               <Search aria-hidden className="size-3.5 shrink-0" />
             </button>
           </h3>
@@ -269,7 +273,14 @@ export function ModelEffortPicker({
   agentPicker,
   harnessPicker,
   status,
-}: ModelProps & { agentPicker?: AgentPickerOptions; harnessPicker?: HarnessChoices; status?: ReactNode }) {
+  columnTitles,
+}: ModelProps & {
+  agentPicker?: AgentPickerOptions;
+  harnessPicker?: HarnessChoices;
+  status?: ReactNode;
+  /** Headings in place of the columns' own names, such as a harness's "Default model". */
+  columnTitles?: Partial<Record<Column, string>>;
+}) {
   const { t } = useTranslation(["agents", "harnesses"]);
   const [filter, setFilter] = useState<Filter>(null);
   const [custom, setCustom] = useState<string | null>(null);
@@ -337,7 +348,7 @@ export function ModelEffortPicker({
             {!harnesses?.length && filter?.column === "harnesses" && empty}
           </PickerColumn>
         )}
-        <PickerColumn {...header} column="models">
+        <PickerColumn {...header} column="models" title={columnTitles?.models}>
           {shown.map((m) => (
             <Choice
               key={m.id}
@@ -361,7 +372,7 @@ export function ModelEffortPicker({
           )}
         </PickerColumn>
         {reasoning && (
-          <PickerColumn {...header} column="reasoning" className="border-l border-line">
+          <PickerColumn {...header} column="reasoning" title={columnTitles?.reasoning} className="border-l border-line">
             {efforts.map((e) => (
               <Choice key={e ?? "default"} selected={e === effort} disabled={disabled} onClick={() => onEffortChange(e)}>
                 {effortLabel(e)}

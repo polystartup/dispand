@@ -13,6 +13,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
+import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
 import { FormField } from "./parts.tsx";
 
 export type Runner = Awaited<ReturnType<typeof api.runners.list>>[number];
@@ -66,6 +67,9 @@ export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
   const { t } = useTranslation("harnesses");
   const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? null);
   const [step, setStep] = useState<"form" | "runner">("form");
+  // A new cloud harness starts from its key; the form opens once the key step is done.
+  const [key, setKey] = useState<CloudKey | null>(null);
+  const keyStep = type === "cloud" && !harness && !key;
   const title =
     type === null
       ? t("sheet.new")
@@ -79,11 +83,13 @@ export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
   const description =
     type === null
       ? t("sheet.where")
-      : type === "cloud"
-        ? t("sheet.cloudDescription")
-        : step === "runner"
-          ? t("sheet.runnerDescription")
-          : t("sheet.cliDescription");
+      : keyStep
+        ? t("sheet.keyDescription")
+        : type === "cloud"
+          ? t("sheet.cloudDescription")
+          : step === "runner"
+            ? t("sheet.runnerDescription")
+            : t("sheet.cliDescription");
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -107,8 +113,10 @@ export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
                 </button>
               ))}
             </div>
+          ) : keyStep ? (
+            <CloudKeyStep onNext={setKey} onCancel={onClose} />
           ) : type === "cloud" ? (
-            <CloudHarnessForm harness={harness?.type === "cloud" ? harness : undefined} onClose={onClose} onSaved={onSaved} />
+            <CloudHarnessForm harness={harness?.type === "cloud" ? harness : undefined} preset={key ?? undefined} onClose={onClose} onSaved={onSaved} />
           ) : (
             <CliHarnessForm
               harness={harness?.type === "cli" ? harness : undefined}

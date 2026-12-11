@@ -2,6 +2,7 @@ import type { HarnessModel } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { SayError } from "../messages/index.ts";
+import { LIST_PRICES } from "../spending/prices.ts";
 
 /** Where each provider's API lives when the harness doesn't set a base URL. */
 export const DEFAULT_BASE_URLS: Record<Exclude<CloudKind, "openai-compatible">, string> = {
@@ -115,4 +116,22 @@ export async function listModels(
   const parsed = Listing.safeParse(body);
   if (!parsed.success) throw new ModelListError("harness.models.unreachable", { host: url.host });
   return parsed.data.data.map((m) => ({ id: m.id, label: m.display_name || m.id }));
+}
+
+/** The model a new Anthropic harness starts from when its key lists it. */
+const ANTHROPIC_DEFAULT = "claude-opus-5-5";
+
+/**
+ * The model a new cloud harness starts from, of those its provider listed: Anthropic's default,
+ * else the first the list prices know for the provider, in their order (newest first); on an
+ * OpenAI-compatible server, its only model. Null when none is a confident pick: the person chooses.
+ */
+export function defaultModel(kind: CloudKind, models: HarnessModel[]): string | null {
+  if (kind === "openai-compatible") return models.length === 1 ? models[0]!.id : null;
+  if (kind === "anthropic" && models.some((m) => m.id === ANTHROPIC_DEFAULT)) return ANTHROPIC_DEFAULT;
+  for (const listed of LIST_PRICES) {
+    const found = listed.provider === kind && models.find((m) => listed.id.test(m.id));
+    if (found) return found.id;
+  }
+  return null;
 }

@@ -52,3 +52,14 @@ export function cloudErrors(input: ReturnType<typeof cloudInput>, harness: Cloud
   if (refused) errors[refused.field] ??= messageText(i18n, say(refused.key));
   return errors;
 }
+
+const NAMES: Partial<Record<CloudHarness["kind"], string>> = { anthropic: "Anthropic (API)", openai: "OpenAI (API)" };
+
+/** The name a new harness starts with: its provider's, numbered past the names `taken` in the workspace; none for another server. */
+export function presetName(kind: CloudHarness["kind"], taken: readonly string[]): string {
+  const base = NAMES[kind];
+  if (!base) return "";
+  let name = base;
+  for (let n = 2; taken.includes(name); n++) name = `${base} ${n}`;
+  return name;
+}
