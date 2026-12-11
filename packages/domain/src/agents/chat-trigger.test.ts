@@ -24,8 +24,8 @@ test("a member chats with an agent that has no chat trigger: its chat is made on
     call(router.agents.chat, { agentId: agent.id }, { context: member }),
   ]);
   expect(second).toEqual(first);
-  expect(await chatsOf(owner, agent.id)).toEqual([{ id: first!.triggerId, name: "Chat", enabled: true }]);
-  const { runId } = await call(router.jobs.start, { triggerId: first!.triggerId }, { context: member });
+  expect(await chatsOf(owner, agent.id)).toEqual([{ id: first.triggerId, name: "Chat", enabled: true }]);
+  const { runId } = await call(router.jobs.start, { triggerId: first.triggerId }, { context: member });
   expect(runId).toMatch(/^run_/);
 });
 

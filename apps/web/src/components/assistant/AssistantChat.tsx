@@ -43,7 +43,14 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
   // Anyone who may start the agent's Jobs may talk to it: without a chat trigger that is on, the server makes one.
   // Pending until the list shows the chat it gave, so one open is asked at a time; a failure is shown, not retried.
-  const opening = useMutation(orpc.agents.chat.mutationOptions({ onSuccess: () => triggers.refetch() }));
+  const opening = useMutation(
+    orpc.agents.chat.mutationOptions({
+      onSuccess: async () => {
+        // A list that didn't load fails the open: it would otherwise still lack the chat and ask again.
+        if ((await triggers.refetch()).isError) throw new Error("triggers.list");
+      },
+    }),
+  );
   const lacksChat = !!selected && !trigger && chats?.length === 0;
   const openFailed = opening.isError && opening.variables?.agentId === agent;
   useEffect(() => {
