@@ -819,6 +819,7 @@
       "keyRefused": "Le fournisseur a refusé la clé.",
       "rateLimited": "Le fournisseur limite les requêtes de cette clé : réessayez plus tard.",
       "providerError": "Le fournisseur a répondu par une erreur ({{status}}).",
+      "providerErrorType": "Le fournisseur a répondu par une erreur ({{status}} {{type}}).",
       "unreachable": "Impossible de joindre {{host}}.",
       "unreachableProvider": "Impossible de joindre le fournisseur."
     }

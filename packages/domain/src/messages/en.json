@@ -819,6 +819,7 @@
       "keyRefused": "The provider refused the key.",
       "rateLimited": "The provider is limiting requests for this key: try again later.",
       "providerError": "The provider answered with an error ({{status}}).",
+      "providerErrorType": "The provider answered with an error ({{status}} {{type}}).",
       "unreachable": "Couldn't reach {{host}}.",
       "unreachableProvider": "Couldn't reach the provider."
     }

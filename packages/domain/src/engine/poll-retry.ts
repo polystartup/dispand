@@ -21,7 +21,11 @@ export function transientFailure(error: string | null): boolean {
   if (!("key" in text)) return false;
   if (text.key === "cloud.fail.rateLimited") return true;
   const status = (text.values as { status?: unknown } | undefined)?.status;
-  return text.key === "cloud.fail.providerError" && typeof status === "number" && (status === 408 || status === 409 || status >= 500);
+  return (
+    (text.key === "cloud.fail.providerError" || text.key === "cloud.fail.providerErrorType") &&
+    typeof status === "number" &&
+    (status === 408 || status === 409 || status >= 500)
+  );
 }
 
 /**

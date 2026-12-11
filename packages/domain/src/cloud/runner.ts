@@ -185,7 +185,12 @@ export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; ba
   if (status === 401 || status === 403) return stored("cloud.fail.keyRefused");
   if (status === 429) return stored("cloud.fail.rateLimited");
   if (contextTooLong(err)) return stored("cloud.fail.contextTooLong");
-  if (typeof status === "number") return stored("cloud.fail.providerError", { status });
+  if (typeof status === "number") {
+    // The provider's error type and code, never its message: only words that are identifiers.
+    const { type, errorCode, code } = err as { type?: unknown; errorCode?: unknown; code?: unknown };
+    const kind = [type, errorCode ?? code].filter((x): x is string => typeof x === "string" && /^[\w.-]{1,64}$/.test(x)).join("/");
+    return kind ? stored("cloud.fail.providerErrorType", { status, type: kind }) : stored("cloud.fail.providerError", { status });
+  }
   const base = h.baseUrl ?? (h.kind === "openai-compatible" ? "" : DEFAULT_BASE_URLS[h.kind]);
   try {
     return stored("cloud.fail.unreachable", { host: new URL(base).host });

@@ -121,12 +121,16 @@ function filePart(file: ChatFile): OpenAI.Chat.ChatCompletionContentPart {
 }
 
 function toMessages(items: ChatItem[]): Message[] {
-  return items.map((item): Message => {
+  return items.flatMap((item): Message[] => {
     if (item.role === "user") {
-      if (!item.files?.length) return { role: "user", content: item.text };
-      return { role: "user", content: [{ type: "text", text: item.text }, ...item.files.map(filePart)] };
+      if (!item.files?.length) return [{ role: "user", content: item.text }];
+      return [{ role: "user", content: [{ type: "text", text: item.text }, ...item.files.map(filePart)] }];
     }
-    if (item.role === "assistant") return item.raw === undefined ? { role: "assistant", content: item.text } : (item.raw as Assistant);
-    return { role: "tool", tool_call_id: item.callId, content: item.result };
+    if (item.role === "assistant") {
+      const message = item.raw === undefined ? { role: "assistant" as const, content: item.text } : (item.raw as Assistant);
+      // An empty answer is left out: servers refuse an assistant message with neither content nor tool calls.
+      return message.content || message.tool_calls?.length || message.refusal ? [message] : [];
+    }
+    return [{ role: "tool", tool_call_id: item.callId, content: item.result }];
   });
 }

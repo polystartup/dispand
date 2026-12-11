@@ -2,7 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { expect, test } from "vitest";
 import { SecretError } from "../secrets.ts";
+import { stored } from "../messages/index.ts";
 import { contextTooLong, MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
+import { providerError } from "./runner.ts";
 
 const failure = (status: number | undefined, headers: Record<string, string> = {}) =>
   Object.assign(new Error("provider"), { status, headers: new Headers(headers) });
@@ -72,4 +74,22 @@ test("a provider's context-length refusal is told from any other 400", () => {
   expect(contextTooLong(anthropic(429, "prompt is too long"))).toBe(false);
   expect(contextTooLong(failure(400))).toBe(false);
   expect(contextTooLong(Object.assign(new Error("prompt is too long"), { status: 400 }))).toBe(false);
+});
+
+test("a provider's error is told by its status, type and code, never its message", () => {
+  const h = { kind: "anthropic" as const };
+  const refused = new Anthropic.APIError(
+    400,
+    { type: "error", error: { type: "invalid_request_error", message: "messages.1.content: secret words" } },
+    "secret words",
+    new Headers(),
+  );
+  expect(providerError(refused, h)).toBe(stored("cloud.fail.providerErrorType", { status: 400, type: "invalid_request_error" }));
+  expect(providerError(Object.assign(new Error("x"), { status: 404, type: "not_found_error", errorCode: "model_not_found" }), h)).toBe(
+    stored("cloud.fail.providerErrorType", { status: 404, type: "not_found_error/model_not_found" }),
+  );
+  expect(providerError(Object.assign(new Error("x"), { status: 422, type: "words a server wrote" }), h)).toBe(
+    stored("cloud.fail.providerError", { status: 422 }),
+  );
+  expect(providerError(Object.assign(new Error("x"), { status: 503 }), h)).toBe(stored("cloud.fail.providerError", { status: 503 }));
 });

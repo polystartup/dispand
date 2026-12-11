@@ -306,6 +306,8 @@ test("only a cloud provider's rate limit, 408, 409 or 5xx is a failure that may 
   expect(transientFailure(stored("cloud.fail.rateLimited"))).toBe(true);
   for (const status of [408, 409, 500, 503, 529]) expect(transientFailure(stored("cloud.fail.providerError", { status })), String(status)).toBe(true);
   for (const status of [400, 404, 422]) expect(transientFailure(stored("cloud.fail.providerError", { status })), String(status)).toBe(false);
+  expect(transientFailure(stored("cloud.fail.providerErrorType", { status: 529, type: "overloaded_error" }))).toBe(true);
+  expect(transientFailure(stored("cloud.fail.providerErrorType", { status: 400, type: "invalid_request_error" }))).toBe(false);
   expect(transientFailure(stored("cloud.fail.keyRefused"))).toBe(false);
   expect(transientFailure(stored("cloud.fail.unreachableProvider"))).toBe(false);
   // A runner's words, even shaped like a stored message, are plain text.
