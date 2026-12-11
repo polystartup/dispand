@@ -198,8 +198,10 @@ test("one decision outranks another, meaningful activity outranks creation, and 
   expect(await inState("idle")).toMatchObject([{ id: "idle", state: "idle" }]);
   expect(await feed("private details")).toEqual([]);
   const peer = await personContext(owner, "pat", "member");
-  const others = await call(router.runs.conversations, { query: "approval" }, { context: peer });
-  expect(others).toEqual([]);
+  const approvals = (context: typeof owner) => call(router.runs.conversations, { states: ["approval"] }, { context });
+  expect(await approvals(owner)).toMatchObject([{ id: "approve", state: "approval" }]);
+  // A peer reads the shared run, but someone else's approval never ranks it.
+  expect(await approvals(peer)).toEqual([]);
   await db.update(questions).set({ status: "answered" });
   await db.update(runs).set({ status: "succeeded" }).where(eq(runs.status, "running"));
   await db.insert(messages).values({
@@ -387,11 +389,12 @@ test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a rout
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
 });
 
-test("without a search, only open runs and the latest hundred ended ones are summarized; a search reaches older ones", async () => {
+test("without a search, an audience's older failure still outranks a hundred newer completions; a search reaches older ones", async () => {
   const { db, shared, feed } = await setup();
   const old = new Date("2020-01-01T10:00:00Z");
   await db.insert(runs).values([
-    { ...shared, id: "old-failure", status: "failed", createdAt: old, finishedAt: old, agentId: null, agentName: "Archivist" },
+    { ...shared, id: "old-failure", status: "failed", createdAt: old, finishedAt: old },
+    { ...shared, id: "old-success", status: "succeeded", createdAt: old, finishedAt: old, agentId: null, agentName: "Archivist" },
     ...Array.from({ length: 100 }, (_, i) => ({
       ...shared,
       id: `newer-${i}`,
@@ -399,6 +402,8 @@ test("without a search, only open runs and the latest hundred ended ones are sum
       finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
     })),
   ]);
-  expect((await feed()).map((s) => s.id)).not.toContain("old-failure");
-  expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-failure"]);
+  const ids = (await feed()).map((s) => s.id);
+  expect(ids).toContain("old-failure");
+  expect(ids).not.toContain("old-success");
+  expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });

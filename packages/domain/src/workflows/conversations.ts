@@ -47,16 +47,21 @@ export const conversations = memberProcedure
     const searchText = search ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0` : undefined;
     const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
     const filter = or(searchText, selected);
-    // Without a search, only open runs and the latest ended ones can reach the top three of either
-    // audience: summarizing every run the person can read would grow with the workspace's history.
-    const latestEnded = db
-      .select({ id: runs.id })
-      .from(runs)
-      .leftJoin(workflowVersions, savedVersion)
-      .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"])))
-      .orderBy(sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
-      .limit(100);
-    const shortlist = filter ? undefined : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded));
+    // Without a search, only open runs and each audience's latest ended ones (failures first, as they
+    // rank) can reach its top three: summarizing every readable run would grow with the history.
+    const workspaceScope = sql`(${runs.source} = 'agent' and ${agents.builtIn} is distinct from 'assistant')`;
+    const latestEnded = (inWorkspace: boolean) =>
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .leftJoin(workflowVersions, savedVersion)
+        .leftJoin(agents, eq(agents.id, runs.agentId))
+        .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), inWorkspace ? workspaceScope : sql`not ${workspaceScope}`))
+        .orderBy(sql`${runs.status} = 'failed' desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
+        .limit(100);
+    const shortlist = filter
+      ? undefined
+      : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded(true)), inArray(runs.id, latestEnded(false)));
     const stale: string[] = [];
     // The hop check and ranking see one snapshot. A failed check hides just that decision.
     const result = await db.transaction(
