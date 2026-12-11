@@ -26,8 +26,11 @@ export function useResourceEditor<T>(link: string | undefined, dismissLink?: () 
     if (live.current?.choice !== choice) return false;
     if (live.current.afterDismissal) {
       // A write can finish while Escape is already clearing the link. Keep its saved outcome.
-      if (afterDismissal === choice) return false;
-      setEditor({ choice, afterDismissal });
+      if (afterDismissal === choice || live.current.afterDismissal !== choice) return false;
+      setEditor((current) => {
+        if (current.choice !== choice) return current;
+        return current.afterDismissal ? { choice, afterDismissal } : { choice: afterDismissal };
+      });
       return true;
     }
     if (router && router.latestLocation.href !== href) return false;

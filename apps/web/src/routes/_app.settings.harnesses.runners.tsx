@@ -92,7 +92,7 @@ function Runners() {
           closing={closing}
           runner={sheet.runner ? (runners.data?.find((r) => r.id === sheet.runner?.id) ?? sheet.runner) : undefined}
           onClose={close}
-          onSaved={finish}
+          onSaved={() => finish()}
         />
       )}
     </>
