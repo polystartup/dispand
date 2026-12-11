@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // The real-hub tests open a PGlite database and hash a password, and other tests spawn the CLI
@@ -13,7 +14,7 @@ export default defineConfig({
     coverage: {
       enabled: Boolean(process.env.CI) && !process.env.DISPAND_TEST_DATABASE_URL,
       provider: "v8",
-      reporter: ["text-summary"],
+      reporter: ["text-summary", ["lcovonly", { projectRoot: fileURLToPath(new URL("../../", import.meta.url)) }]],
       include: ["src/**/*.{ts,tsx}"],
     },
   },

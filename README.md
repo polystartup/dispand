@@ -1,5 +1,7 @@
 # Dispand
 
+[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=polystartup_dispand&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=polystartup_dispand)
+
 Status: Prototype
 
 Dispand is an open-source, event-driven platform for running agents and automating work across
@@ -29,3 +31,8 @@ CI also runs `pnpm run lint:types`, the type-aware lint (`oxlint --type-aware`),
 minute and up to 4 GB of memory: run it when it fails. Why Oxlint: [Linting](docs/architecture/linting.md).
 Pull requests are squash-merged through a merge queue, which runs the checks again on top of
 `main`: a pull request needn't be up to date with `main`, only free of conflicts.
+
+CI sends Vitest coverage to [SonarQube Cloud](https://sonarcloud.io/project/overview?id=polystartup_dispand)
+on pushes to `main` and same-repository pull requests with GitHub OIDC access. Enable secretless
+analysis for the SonarQube Cloud organization and turn off Automatic Analysis in the project's
+**Administration → Analysis Method** to let CI publish coverage.
