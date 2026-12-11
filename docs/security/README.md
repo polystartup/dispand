@@ -17,6 +17,7 @@ The cryptography Dispand uses, and what it leaves to the reverse proxy: [cryptog
 | Agents, to Dispand's data, rights and people: platform tools, approvals, consults, questions, memory, tool permissions, Job tokens | [agents.md](agents.md) |
 | The server, to tool servers, model providers and push services | [services.md](services.md) |
 | The server, to its database, logs and telemetry: secrets and what leaves the process | [secrets-and-telemetry.md](secrets-and-telemetry.md) |
+| GitHub Actions, to SonarQube Cloud: identity, scan eligibility and coverage uploads | [ci.md](ci.md) |
 | The server and a runner: pairing, what the runner accepts, attachments, updates | [runner.md](runner.md) |
 | Plugin and skill authors, to the server and runners | [plugins.md](plugins.md) |
 | A session, to the machine it runs on: the file boundary, the container sandbox, egress, subscriptions, CLI permissions | [sessions.md](sessions.md) |
