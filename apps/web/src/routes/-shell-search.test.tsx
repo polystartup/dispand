@@ -17,7 +17,7 @@ afterEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
 });
-async function open(desktop = true, workspaces: Workspace[] = [workspaceA, workspaceB]) {
+async function open(desktop = true, workspaces: Workspace[] = [workspaceA, workspaceB], pending?: Promise<void>) {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: desktop && query === "(min-width: 768px)",
@@ -52,7 +52,14 @@ async function open(desktop = true, workspaces: Workspace[] = [workspaceA, works
     ),
   });
   const app = App.update({ id: "/_app", getParentRoute: () => root } as never);
-  const routes = ["/", "/help", "/settings/plugins"].map((path) => createRoute({ getParentRoute: () => app, path, component: () => <p>Destination</p> }));
+  const routes = ["/", "/help", "/settings/plugins", "/assistant", "/audit"].map((path) =>
+    createRoute({
+      getParentRoute: () => app,
+      path,
+      loader: path === "/audit" ? () => pending : undefined,
+      component: () => <p>{path === "/assistant" ? "Chat" : "Destination"}</p>,
+    }),
+  );
   const router = createRouter({
     routeTree: root.addChildren([app.addChildren(routes) as never]),
     history: createMemoryHistory({ initialEntries: [`/?w=${workspaces[0]!.workspaceId}`] }),
@@ -188,4 +195,20 @@ test("the keyboard shortcut also navigates from an open account menu", async () 
   await user.keyboard("{Enter}");
   await waitFor(() => expect(router.state.location.pathname).toBe("/settings/plugins"));
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("the page layout follows the rendered route while a navigation is pending", async () => {
+  let release!: () => void;
+  const { router } = await open(true, [workspaceA], new Promise((resolve) => (release = resolve)));
+  await act(() => router.navigate({ to: "/assistant", search: { w: workspaceA.workspaceId } }));
+  const main = () => screen.getByText("Chat").closest("main")!;
+  expect(main().className).not.toContain("max-w-4xl");
+  const leaving = router.navigate({ to: "/audit", search: { w: workspaceA.workspaceId } });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  // Audit is still loading: the chat stays on screen with its own layout.
+  expect(router.state.location.pathname).toBe("/audit");
+  expect(main().className).not.toContain("max-w-4xl");
+  release();
+  await act(() => leaving);
+  await waitFor(() => expect(screen.getByText("Destination").closest("main")!.className).toContain("max-w-4xl"));
 });

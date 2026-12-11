@@ -78,7 +78,8 @@ function Refused({ refusal }: { refusal: OrganizationRefusal }) {
 function Shell() {
   const { t } = useTranslation(["shell", "search"]);
   const { user } = Route.useRouteContext();
-  const assistant = useRouterState({ select: (state) => state.location.pathname === "/assistant" });
+  // From the rendered matches, not `location`: that one changes when a navigation starts, before the next page shows.
+  const assistant = useRouterState({ select: (state) => state.matches.some((match) => match.routeId === "/_app/assistant") });
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const leaveDrawerForResult = useRef(false);
