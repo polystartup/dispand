@@ -77,10 +77,11 @@ function RootComponent() {
   useEffect(() => {
     document.documentElement.dataset.hydrated = "";
   }, []);
+  const viewerId = Route.useRouteContext({ select: (context) => context.auth.user?.id });
   const workspaces = Route.useRouteContext({ select: (context) => context.auth.workspaces });
   const w = Route.useSearch({ select: (search) => search.w });
   return (
-    <WorkspaceScope workspaces={workspaces} w={w}>
+    <WorkspaceScope viewerId={viewerId} workspaces={workspaces} w={w}>
       <Outlet />
       <NewVersionNotice />
     </WorkspaceScope>

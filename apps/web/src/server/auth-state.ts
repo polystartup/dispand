@@ -33,7 +33,7 @@ export async function authState() {
   return {
     needsSetup,
     enrollsAccounts,
-    user: session ? { name: session.user.name, email: session.user.email, language } : null,
+    user: session ? { id: session.user.id, name: session.user.name, email: session.user.email, language } : null,
     workspaces,
     language: resolveLanguage(language, acceptLanguage),
     build: BUILD_ID,

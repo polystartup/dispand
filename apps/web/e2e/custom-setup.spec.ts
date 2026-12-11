@@ -1,3 +1,4 @@
+import { openWorkspacePage } from "./session.ts";
 import { expect as baseExpect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
 import { hydrated } from "./hydrated.ts";
@@ -53,7 +54,7 @@ test("first launch: setup, the Assistant's page adds a harness and starts it, th
   await page.screenshot({ path: test.info().outputPath("assistant-welcome.png"), animations: "disabled" });
 
   // Its platform skill is there at once, without a restart.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Skills" }).click();
+  await openWorkspacePage(page, "Skills");
   await expect(page.getByText("dispand-platform")).toBeVisible();
 
   // With an Assistant, Home is Home again.

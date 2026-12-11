@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bell } from "lucide-react";
+import { Inbox } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { i18n as I18n } from "i18next";
@@ -70,6 +70,7 @@ export function usePendingQuestionsStream() {
             void queryClient.invalidateQueries({ queryKey: orpc.questions.notices.key() });
             // What needs the person counts their failures too (`runs.failures`).
             void queryClient.invalidateQueries({ queryKey: orpc.runs.failures.key() });
+            void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
           }
         } catch {
           // Offline or the server restarted: retry below.
@@ -81,7 +82,7 @@ export function usePendingQuestionsStream() {
   }, [queryClient, i18n]);
 }
 
-export function NotificationsBell({ onNavigate }: { onNavigate: () => void }) {
+export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
   const { t } = useTranslation("shell");
   const { data, error } = useQuery(orpc.questions.count.queryOptions());
   const pending = data?.count ?? 0;
@@ -98,14 +99,15 @@ export function NotificationsBell({ onNavigate }: { onNavigate: () => void }) {
       }}
       aria-label={unknown ? t("inbox.unknownLabel") : pending > 0 ? t("inbox.waiting", { count: pending }) : t("inbox.label")}
       title={unknown ? t("inbox.unknown") : undefined}
-      className="relative grid size-11 place-items-center rounded-lg text-muted transition hover:bg-hover hover:text-fg"
+      className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[14px] text-fg transition hover:bg-hover"
     >
-      <Bell size={17} aria-hidden />
-      {unknown && <span aria-hidden className="absolute right-0.5 top-0.5 size-2 rounded-full bg-danger" />}
+      <Inbox size={17} className="text-accent" aria-hidden />
+      <span className="flex-1">{t("inbox.label")}</span>
+      {unknown && <span aria-hidden className="size-2 rounded-full bg-danger" />}
       {pending > 0 && (
         <span
           data-testid="pending-badge"
-          className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-4 text-accent-foreground"
+          className="grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-4 text-accent-foreground"
         >
           {pending > 99 ? "99+" : pending}
         </span>

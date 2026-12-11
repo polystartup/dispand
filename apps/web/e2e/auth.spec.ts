@@ -1,3 +1,4 @@
+import { accountMenu, openWorkspacePage } from "./session.ts";
 import { expect, test } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
 
@@ -17,16 +18,25 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await expect(page).toHaveURL(/\/assistant$/);
   const sidebar = page.getByRole("navigation", { name: "Main" });
   await expect(sidebar.getByRole("link", { name: "Home" })).toBeVisible();
-  for (const name of ["Stem", "System", "Harnesses", "Agents", "Skills", "Tools", "Data", "Workflows", "Help"]) {
-    await expect(sidebar.getByRole("link", { name, exact: true })).toBeVisible();
-  }
+  await expect(sidebar.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: /^Inbox/ })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Add page" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "View All" })).toHaveAttribute("href", "/work");
   await expect(page.getByText("Choose where Stem runs")).toBeVisible();
 
-  await page.getByRole("link", { name: "Skills" }).click();
+  const menu = await accountMenu(page);
+  for (const name of ["Your work", "Agents", "Data", "Workflows", "Audit", "Plugins", "Harnesses", "People", "Spending", "System", "Help"]) {
+    await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  }
+  await menu.getByRole("menuitem", { name: "Plugins", exact: true }).click();
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
+  await expect(tabs.getByRole("link", { name: "Tools", exact: true })).toBeVisible();
+  await tabs.getByRole("link", { name: "Skills", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/skills$/);
   await expect(page.getByText("No skill yet")).toBeVisible();
 
   await page.getByRole("button", { name: "Account menu" }).click();
+  await expect(page.getByRole("menuitem", { name: "Plugins", exact: true })).toHaveAttribute("aria-current", "page");
   await page.getByRole("menuitem", { name: /^Theme/ }).click();
   await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -56,16 +66,16 @@ test("the shell turns into a sheet at 360px", async ({ page }) => {
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
-  await expect(page.getByRole("link", { name: "Agents" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open menu" }).click();
   const sheet = page.getByRole("dialog", { name: "Menu" });
-  await expect(sheet.getByRole("link", { name: "Agents" })).toBeInViewport();
+  await expect(sheet.getByRole("link", { name: "Home", exact: true })).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
-  await expect(page.getByRole("link", { name: "Agents" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open menu" }).click();
-  await sheet.getByRole("link", { name: "Agents" }).click();
+  await openWorkspacePage(page, "Agents");
   await expect(page).toHaveURL(/\/settings\/agents$/);
   await expect(sheet).toHaveCount(0);
 });
@@ -111,7 +121,7 @@ test("growing the window closes the mobile sheet", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("link", { name: "Agents" }).click();
+  await openWorkspacePage(page, "Agents");
   await expect(page).toHaveURL(/\/settings\/agents$/);
 });
 

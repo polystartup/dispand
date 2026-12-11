@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import { useState } from "react";
+import { I18nextProvider } from "react-i18next";
+import { createI18n, type Language } from "../../lib/i18n.ts";
+import type { Outputs } from "../../test/fake-api.ts";
+import type { Workspace } from "../../lib/workspace.tsx";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const navigate = vi.fn();
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+const workspace: Workspace = { organizationId: "org", workspaceId: "ws", role: "member", name: "Support" };
+vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: workspace, workspaces: [workspace] }) }));
+const { WorkspaceSearch } = await import("./WorkspaceSearch.tsx");
+
+const empty: Outputs["search"]["resources"] = {
+  pages: [],
+  agents: [],
+  memories: [],
+  plugins: [],
+  tools: [],
+  skills: [],
+  harnesses: [],
+  runners: [],
+  people: [],
+  tables: [],
+  fields: [],
+};
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+function open(language: Language = "en") {
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.search.resources.mockResolvedValue(empty);
+  const onOpenChange = vi.fn();
+  render(
+    <I18nextProvider i18n={createI18n(language)}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <WorkspaceSearch open person={{ name: "Lee", email: "lee@example.test" }} onOpenChange={onOpenChange} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  return { user: userEvent.setup(), box: screen.getByRole("combobox"), onOpenChange };
+}
+
+test("filters live, respects visibility, and opens a workspace page from the keyboard", async () => {
+  const { user, box, onOpenChange } = open();
+  expect(fake.search.resources).not.toHaveBeenCalled();
+  await user.type(box, "Audit");
+  expect(await screen.findByText("No matches for “Audit”.")).toBeTruthy();
+  await user.clear(box);
+  await user.type(box, "Spending");
+  expect(screen.getByRole("group", { name: "Settings" })).toBeTruthy();
+  await user.keyboard("{Enter}");
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/spending" });
+});
+
+test("a field-only match opens its table at that exact field", async () => {
+  const { user, box } = open();
+  fake.search.resources.mockResolvedValue({ ...empty, fields: [{ id: "f", name: "Postal code", tableId: "t", tableName: "Addresses" }] });
+  await user.type(box, "Postal");
+  const fields = await screen.findByRole("group", { name: "Data structures" });
+  await user.click(within(fields).getByRole("option", { name: "Postal code, Addresses" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "t" }, search: { field: "f" } });
+});
+
+test("clears previous remote results while the next query is loading", async () => {
+  const { user, box } = open();
+  fake.search.resources.mockResolvedValueOnce({ ...empty, pages: [{ id: "p", name: "Support overview" }] }).mockImplementation(() => new Promise(() => {}));
+  await user.type(box, "Support");
+  expect(await screen.findByRole("option", { name: "Support overview" })).toBeTruthy();
+  await user.type(box, "x");
+  expect(screen.queryByRole("option", { name: "Support overview" })).toBeNull();
+  expect(screen.getByText("Searching…")).toBeTruthy();
+  await user.keyboard("{Enter}");
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+test("keeps French aliases and matching resource and conversation groups in menu order", async () => {
+  const { user, box } = open("fr");
+  fake.search.resources.mockResolvedValue({
+    ...empty,
+    pages: [{ id: "p", name: "Outils marketing" }],
+    agents: [{ id: "a", name: "Outils QA", builtIn: null }],
+  });
+  const run = {
+    id: "r",
+    title: "Outils QA",
+    agentName: "Alex",
+    agentId: "a",
+    triggerId: "tr",
+    canContinue: false,
+    isStem: false,
+    state: "working" as const,
+    activityAt: new Date(),
+  };
+  fake.runs.conversations.mockResolvedValue([
+    { ...run, scope: "personal" },
+    { ...run, id: "s", scope: "workspace" },
+  ]);
+  await user.type(box, "Outils");
+  await screen.findByRole("group", { name: "Agents" });
+  expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual([
+    "Pages",
+    "Agents",
+    "Paramètres",
+    "Conversations personnelles",
+    "Conversations de l’espace",
+  ]);
+  await user.click(screen.getByRole("option", { name: "Outils" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/tools" });
+});
+
+test("retries a failed provider while keeping navigation results", async () => {
+  const { user, box } = open();
+  fake.search.resources.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ ...empty, tools: [{ id: "t", name: "Skills QA" }] });
+  await user.type(box, "Skills");
+  expect(screen.getByRole("option", { name: "Skills" })).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("option", { name: "Skills QA" })).toBeTruthy();
+});
+
+test("Escape returns focus to the opener and keeps the mobile drawer open", async () => {
+  const selected = vi.fn();
+  function Launcher() {
+    const [opened, setOpened] = useState(false);
+    return (
+      <>
+        <button onClick={() => setOpened(true)}>Open search</button>
+        <WorkspaceSearch open={opened} onOpenChange={setOpened} person={{ name: "Lee", email: "lee@example.test" }} onSelectResult={selected} />
+      </>
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Launcher />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  const opener = screen.getByRole("button", { name: "Open search" });
+  await user.click(opener);
+  expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  expect(selected).not.toHaveBeenCalled();
+});
+
+test("arrow-key selection stays on the same option when an earlier group arrives", async () => {
+  const { user, box } = open();
+  let resolve!: (value: typeof empty) => void;
+  fake.search.resources.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  await user.type(box, "s");
+  await waitFor(() => expect(fake.search.resources).toHaveBeenCalled());
+  await user.keyboard("{ArrowDown}");
+  const selected = screen.getByRole("option", { selected: true }).textContent;
+  await act(async () => resolve({ ...empty, pages: [{ id: "p", name: "Sales" }] }));
+  await screen.findByRole("option", { name: "Sales" });
+  expect(screen.getByRole("option", { selected: true }).textContent).toBe(selected);
+});
+
+test("an uncached offline search waits for the connection before saying there are no matches", async () => {
+  onlineManager.setOnline(false);
+  try {
+    const { user, box } = open();
+    await user.type(box, "unlisted");
+    await screen.findByText("Search will resume when you’re back online.");
+    expect(screen.queryByText(/No matches/)).toBeNull();
+    onlineManager.setOnline(true);
+    await screen.findByText("No matches for “unlisted”.");
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});

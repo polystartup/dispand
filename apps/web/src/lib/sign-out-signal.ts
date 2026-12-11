@@ -1,21 +1,31 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { forgetHandover } from "./handover-notice.ts";
 import { CHANNEL } from "./sign-out-channel.ts";
 
-/** While mounted, leaves for the sign-in page and forgets what the page held when a sign-out is announced (by another tab, or this one). */
-export function useSignedOutElsewhere(): void {
+/** Forgets the old session on a change in another tab. Hide the signed-in screen while checking a replacement session. */
+export function useSessionChange(): boolean {
+  const [replaced, setReplaced] = useState(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel(CHANNEL);
-    channel.onmessage = async () => {
+    channel.onmessage = async (event) => {
+      if (event.data === "signed-in") {
+        // Hide the old viewer's screen before requesting a fresh document under the new cookie.
+        setReplaced(true);
+        queryClient.clear();
+        forgetHandover();
+        await navigate({ to: "/login", reloadDocument: true, replace: true });
+        return;
+      }
       await navigate({ to: "/login" });
       queryClient.clear();
       forgetHandover();
     };
     return () => channel.close();
   }, [navigate, queryClient]);
+  return replaced;
 }

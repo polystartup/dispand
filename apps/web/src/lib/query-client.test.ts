@@ -153,7 +153,7 @@ test.each([
   ],
   [
     ["jobs", "start"],
-    ["jobs", "triggers", "runs.list"],
+    ["jobs", "triggers", "runs.list", "runs.conversations"],
   ],
   [
     ["spending", "setBudget"],
@@ -170,6 +170,14 @@ test.each([
   [
     ["workspace", "setCheckpoint"],
     ["workspace.checkpoint", "spending"],
+  ],
+  [
+    ["questions", "answer"],
+    ["questions", "runs.conversations"],
+  ],
+  [
+    ["questions", "consent"],
+    ["questions", "runs.conversations"],
   ],
   [
     ["questions", "letGoOn"],

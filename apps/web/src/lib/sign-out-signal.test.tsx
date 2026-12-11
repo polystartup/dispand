@@ -6,8 +6,8 @@ import { afterEach, expect, test, vi } from "vitest";
 const navigate = vi.fn(async () => undefined);
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 const { forgetHandover, noteHandover, useHandover } = await import("./handover-notice.ts");
-const { useSignedOutElsewhere } = await import("./sign-out-signal.ts");
-const { announceSignOut } = await import("./sign-out-channel.ts");
+const { useSessionChange } = await import("./sign-out-signal.ts");
+const { announceSessionChange } = await import("./sign-out-channel.ts");
 
 afterEach(() => {
   cleanup();
@@ -16,8 +16,9 @@ afterEach(() => {
 });
 
 function Tab() {
-  useSignedOutElsewhere();
-  return <p>{useHandover() ?? "no handover"}</p>;
+  const replaced = useSessionChange();
+  const handover = useHandover();
+  return replaced ? null : <p>{handover ?? "no handover"}</p>;
 }
 
 test("a sign-out announced by another tab leaves for the sign-in page and forgets every answer and notice", async () => {
@@ -30,8 +31,23 @@ test("a sign-out announced by another tab leaves for the sign-in page and forget
     </QueryClientProvider>,
   );
   expect(view.getByText("Sam")).toBeTruthy();
-  announceSignOut();
+  announceSessionChange("signed-out");
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
   expect(navigate).toHaveBeenCalledWith({ to: "/login" });
   expect(await view.findByText("no handover")).toBeTruthy();
+});
+
+test("a sign-in announced by another tab hides the old viewer and verifies the new cookie", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["conversations"], ["Private title"]);
+  noteHandover("First viewer");
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Tab />
+    </QueryClientProvider>,
+  );
+  announceSessionChange("signed-in");
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/login", reloadDocument: true, replace: true }));
+  expect(client.getQueryCache().getAll()).toEqual([]);
+  expect(view.queryByText("First viewer")).toBeNull();
 });

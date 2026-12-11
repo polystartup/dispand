@@ -1,0 +1,25 @@
+{
+  "title": "Rechercher dans l’espace de travail",
+  "placeholder": "Rechercher dans cet espace…",
+  "results": "Résultats de recherche",
+  "empty": "Aucun résultat pour « {{query}} ».",
+  "loading": "Recherche en cours…",
+  "offline": "La recherche reprendra à la reconnexion.",
+  "failed": "Certains résultats n’ont pas pu être chargés.",
+  "retry": "Réessayer",
+  "groups": {
+    "pages": "Pages",
+    "agents": "Agents",
+    "settings": "Paramètres",
+    "memories": "Mémoire",
+    "plugins": "Plugins",
+    "tools": "Outils",
+    "skills": "Compétences",
+    "harnesses": "Harnais",
+    "runners": "Runners",
+    "people": "Personnes",
+    "tables": "Structures de données",
+    "personalConversations": "Conversations personnelles",
+    "workspaceConversations": "Conversations de l’espace"
+  }
+}

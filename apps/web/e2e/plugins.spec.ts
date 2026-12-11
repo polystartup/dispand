@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
-import { openApp } from "./session.ts";
+import { openApp, openWorkspacePage } from "./session.ts";
 
 /**
  * Clicks `button` and waits for the server's answer to each of `procedures`, which fetch a Git
@@ -80,7 +80,7 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   test.setTimeout(120_000);
   const url = marketplaceRepo(test.info().outputPath("marketplace"));
   await openApp(page);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Plugins" }).click();
+  await openWorkspacePage(page, "Plugins");
   await expect(page.getByRole("heading", { name: "Discover" })).toBeVisible();
   await expect(page.getByText("https://github.com/anthropics/claude-plugins-official.git")).toBeVisible();
   await hydrated(page);
@@ -179,11 +179,11 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   await page.mouse.move(0, 0);
   await shots(page, "plugin-installed");
 
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tools" }).click();
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Tools", exact: true }).click();
   // A plugin's tool is listed under its plugin's name.
   await expect(page.getByRole("button", { name: /^writing-kit\/docs/ })).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Skills" }).click();
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Skills", exact: true }).click();
   await expect(page.getByRole("button", { name: /^writing-kit/ })).toContainText("writing-kit's");
   // Its files are the plugin's until the owner changes one: here SKILL.md gets a line of theirs.
   await page.getByRole("button", { name: "Files of writing-kit" }).click();
@@ -199,7 +199,7 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   await expect(files).toBeHidden();
 
   // Removing it takes its skill package and its tool, which nothing of the owner's uses.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Plugins" }).click();
+  await openWorkspacePage(page, "Plugins");
   await page.getByRole("link", { name: "Installed", exact: true }).click();
   await expect(row).toContainText("Choose what to remove; items you keep stay in your workspace");
   await page.getByRole("button", { name: "Remove writing-kit" }).click();
@@ -209,11 +209,11 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   await shots(page, "plugin-removal-checklist");
   await removal.getByRole("button", { name: "Remove plugin" }).click();
   await expect(row).toBeHidden();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Skills" }).click();
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Skills", exact: true }).click();
   await expect(page.getByRole("button", { name: /^writing-kit/ })).toBeHidden();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tools" }).click();
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("button", { name: /^docs/ })).toBeHidden();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Plugins" }).click();
+  await openWorkspacePage(page, "Plugins");
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   await page.getByRole("button", { name: "Remove acme-plugins" }).click();
   await expect(page.getByRole("button", { name: "Remove acme-plugins" })).toBeHidden();

@@ -40,7 +40,7 @@ export async function stem(page: Page, harnessId?: string) {
   await rpc(page, "agents/ensureAssistant", { harnessId: harnessId ?? (await writer(page)).harnessId });
 }
 
-/** The ids of the questions waiting in the Inbox: what the bell counts (`questions/count`) besides failures. */
+/** The ids of the questions waiting in the Inbox: what the Inbox badge counts (`questions/count`) besides failures. */
 export async function pendingIds(page: Page) {
   return (await rpc<{ id: string }[]>(page, "questions/list", { status: "pending" })).map((q) => q.id);
 }
@@ -50,7 +50,10 @@ export async function pendingIds(page: Page) {
  * exact whatever other specs left waiting, which end while a spec runs, so a count read earlier would drift.
  */
 export async function expectBadgeMatchesCount(page: Page, timeout?: number) {
-  const badge = page.getByTestId("pending-badge").first();
+  const badge = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("button", { name: /^Inbox/ })
+    .getByTestId("pending-badge");
   await expect
     .poll(
       async () => {

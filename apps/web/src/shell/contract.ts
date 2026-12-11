@@ -32,6 +32,8 @@ export type ShellPerson = { name: string; email: string };
 export type ShellText = (key: string, values?: Record<string, string | number>) => string;
 
 export type WorkspaceSwitcherProps = {
+  /** Inside the account menu’s picker dialog, render choices directly. The standalone switcher supplies its own trigger. */
+  inPicker?: boolean;
   workspaces: ShellWorkspace[];
   current: ShellWorkspace;
   switchTo: (workspaceId: string) => void;
@@ -65,6 +67,8 @@ export type Shell = {
   workspaceSwitcher?: ComponentType<WorkspaceSwitcherProps>;
   /** Entries of the account menu, in a section of their own after Profile. */
   accountMenu?: ComponentType<AccountMenuProps>;
+  /** Searchable account links visible to this person in the current workspace. */
+  searchEntries?: (props: Pick<AccountMenuProps, "workspace" | "person" | "t">) => { href: string; label: string }[];
   /** Takes over the sign-in form of the sign-in page and of the invitation page; it finishes its own navigation. */
   signIn?: ComponentType<SignInProps>;
   /** Flat dotted keys per language, the shape `registerMessages` takes. A public key keeps its public text. */

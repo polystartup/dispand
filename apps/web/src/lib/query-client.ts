@@ -68,7 +68,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // run's own list, stopped polling once the run ended, reads).
   "runs.acknowledge": ["runs.access", "runs.failures", "questions.count", "audit.list"],
   // A Job started: its trigger's next fire, and the runs a trigger's widget lists.
-  "jobs.start": ["jobs", "triggers", "runs.list"],
+  "jobs.start": ["jobs", "triggers", "runs.list", "runs.conversations"],
   // A limit set lets held work go on: the trigger list says "Waiting for a budget".
   "spending.setBudget": ["spending", "triggers"],
   "spending.setJobLimit": ["spending", "triggers"],
@@ -77,6 +77,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // The workspace's save of its limits (several writes) is keyed by this one, and an agent's by `spending.setJobLimit`.
   "workspace.setCheckpoint": ["workspace.checkpoint", "spending"],
   // What the Inbox item's actions close or change, and the runs it names.
+  "questions.answer": ["questions", "runs.conversations"],
+  "questions.consent": ["questions", "runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
   // The Assistant's commands follow its agent.
@@ -111,6 +113,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "spending.topUp": ["questions", "spending"],
   "questions.acknowledge": ["questions"],
   "questions.mute": ["questions"],
+  "questions.answer": ["runs.conversations"],
+  "questions.consent": ["runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
 };

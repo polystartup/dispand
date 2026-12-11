@@ -18,8 +18,7 @@ import { ChatPanel } from "../widgets/ChatPanel.tsx";
 import "../widgets/ChatSessionHost.tsx";
 import { ReviewSwitch } from "./ReviewSwitch.tsx";
 
-/** The URL's `run` for a conversation that hasn't started: no run id looks like it. */
-export const NEW_CONVERSATION = "new";
+import { NEW_CONVERSATION } from "../../lib/chat-sessions-context.ts";
 
 type Props = {
   /** The conversation the URL names: absent, the latest; `NEW_CONVERSATION`, a new one. */

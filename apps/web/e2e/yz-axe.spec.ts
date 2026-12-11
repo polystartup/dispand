@@ -34,7 +34,11 @@ async function violations(page: Page, known: string[]) {
 async function accessible(
   page: Page,
   route: string,
-  { ready = page.getByRole("heading").first(), known = [] as string[], open }: { ready?: Locator; known?: string[]; open?: () => Promise<void> } = {},
+  {
+    ready = page.getByRole("main").getByRole("heading").first(),
+    known = [] as string[],
+    open,
+  }: { ready?: Locator; known?: string[]; open?: () => Promise<void> } = {},
 ) {
   await page.goto(route);
   await hydrated(page);
@@ -303,6 +307,17 @@ for (const scheme of ["light", "dark"] as const) {
           return page.getByRole("menu");
         },
         known: MENU_KNOWN,
+      },
+      {
+        name: "workspace search with results",
+        route: () => "/help",
+        open: async (page) => {
+          await page.getByRole("button", { name: "Search workspace" }).click();
+          const search = page.getByRole("dialog", { name: "Search workspace" });
+          await search.getByRole("combobox").fill("Memory");
+          await expect(search.getByRole("group", { name: "Settings", exact: true }).getByRole("option", { name: "Memory", exact: true })).toBeVisible();
+          return search;
+        },
       },
       {
         name: "the account menu",

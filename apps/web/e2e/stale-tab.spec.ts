@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
-import { openApp } from "./session.ts";
+import { openApp, openWorkspacePage } from "./session.ts";
 
 declare global {
   interface Window {
@@ -19,7 +19,7 @@ test("a tab behind the server's build reloads once at its next navigation, then 
   const visitSkillsThenHome = async () => {
     await page.evaluate(() => (window.__tab = true));
     const listed = page.waitForResponse("**/api/rpc/skills/list");
-    await nav.getByRole("link", { name: "Skills" }).click();
+    await openWorkspacePage(page, "Skills");
     await listed;
     await nav.getByRole("link", { name: "Home" }).click();
   };

@@ -176,7 +176,10 @@ test("an agent gets a skill with its tool locked, and another tool; neither tool
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("The skill “take-notes” requires this tool");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /^Search/ }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Search/ })
+    .click();
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("The agent “Writer” uses this tool");
   await page.keyboard.press("Escape");
@@ -247,12 +250,18 @@ test("workspace action availability survives reload and preserves an agent's sav
   const ask = chosen.getByRole("switch", { name: /^Ask before Search / });
   // The global checkbox persists and hides the action from the agent.
   await page.goto("/settings/tools");
-  await page.getByRole("button", { name: /^Search/ }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Search/ })
+    .click();
   const globalEnable = page.getByRole("checkbox", { name: /^Enable Search .* workspace-wide$/ });
   await globalEnable.click();
   await expect(globalEnable).not.toBeChecked();
   await page.reload();
-  await page.getByRole("button", { name: /^Search/ }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Search/ })
+    .click();
   await expect(globalEnable).not.toBeChecked();
   await shots(page, "workspace-action-off", globalEnable);
   await page.goto("/settings/agents");
@@ -260,7 +269,10 @@ test("workspace action availability survives reload and preserves an agent's sav
   await expect(chosen).toContainText("No actions listed.");
   await expect(chosen.getByRole("checkbox", { name: /^Enable Search / })).toHaveCount(0);
   await page.goto("/settings/tools");
-  await page.getByRole("button", { name: /^Search/ }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Search/ })
+    .click();
   await globalEnable.click();
   await expect(globalEnable).toBeChecked();
   await page.goto("/settings/agents");

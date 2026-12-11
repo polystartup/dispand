@@ -26,7 +26,7 @@
     "system": "Système"
   },
   "newPage": {
-    "button": "Nouvelle page",
+    "button": "Ajouter une page",
     "titleLabel": "Titre de la nouvelle page",
     "placeholder": "Titre de la page",
     "failed": "Impossible de créer la page."
@@ -62,6 +62,7 @@
     "counter": "{{used}} / {{max}}"
   },
   "workspace": {
+    "pickerTitle": "Changer d’espace de travail",
     "switch": "Espace de travail {{name}}, changer d’espace de travail"
   },
   "refused": {
@@ -80,5 +81,29 @@
   "newVersion": {
     "message": "Une nouvelle version est disponible.",
     "reload": "Recharger"
+  },
+  "history": {
+    "heading": "Conversations",
+    "personal": "Personnelles",
+    "workspace": "Espace de travail",
+    "viewAll": "Tout voir",
+    "empty": "Aucune conversation à afficher.",
+    "untitled": "Conversation sans titre",
+    "unknownAgent": "Agent indisponible",
+    "loading": "Chargement des conversations…",
+    "failed": "Impossible de charger les conversations.",
+    "retry": "Réessayer",
+    "state": {
+      "approval": "Approbation requise",
+      "question": "Réponse attendue",
+      "failed": "Échec",
+      "working": "En cours",
+      "completed": "Terminée",
+      "paused": "En pause",
+      "queued": "En file d’attente",
+      "stopped": "Arrêtée",
+      "idle": "Inactive",
+      "waiting": "En attente"
+    }
   }
 }

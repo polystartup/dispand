@@ -26,7 +26,7 @@
     "system": "System"
   },
   "newPage": {
-    "button": "New page",
+    "button": "Add page",
     "titleLabel": "New page title",
     "placeholder": "Page title",
     "failed": "Could not create the page."
@@ -62,6 +62,7 @@
     "counter": "{{used}} / {{max}}"
   },
   "workspace": {
+    "pickerTitle": "Switch workspace",
     "switch": "Workspace {{name}}, switch workspace"
   },
   "refused": {
@@ -80,5 +81,29 @@
   "newVersion": {
     "message": "A new version is available.",
     "reload": "Reload"
+  },
+  "history": {
+    "heading": "Conversations",
+    "personal": "Personal",
+    "workspace": "Workspace",
+    "viewAll": "View All",
+    "empty": "No conversations to show.",
+    "untitled": "Untitled conversation",
+    "unknownAgent": "Agent unavailable",
+    "loading": "Loading conversations…",
+    "failed": "Couldn’t load conversations.",
+    "retry": "Try again",
+    "state": {
+      "approval": "Needs approval",
+      "question": "Needs an answer",
+      "failed": "Failed",
+      "working": "Working",
+      "completed": "Completed",
+      "paused": "Paused",
+      "queued": "Queued",
+      "stopped": "Stopped",
+      "idle": "Idle",
+      "waiting": "Waiting"
+    }
   }
 }

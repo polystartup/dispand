@@ -9,11 +9,18 @@ import { orpc } from "../../lib/api.ts";
 const MAX = 1000;
 
 /** What the person knows and can answer: one text, shown to agents in every workspace they belong to. */
-export function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus?: () => void }) {
   const { t } = useTranslation("shell");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          if (returnFocus) {
+            event.preventDefault();
+            returnFocus();
+          }
+        }}
+      >
         <DialogTitle>{t("profile.title")}</DialogTitle>
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm onDone={() => onOpenChange(false)} />

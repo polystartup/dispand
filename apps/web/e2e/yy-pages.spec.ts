@@ -13,7 +13,7 @@ test("pages: new page from the sidebar, rename, a widget on it, delete", async (
   await expect(page.getByRole("button", { name: "Add widget" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Page options" })).toHaveCount(0);
 
-  await nav.getByRole("button", { name: "New page" }).click();
+  await nav.getByRole("button", { name: "Add page" }).click();
   await nav.getByLabel("New page title").fill("Projects");
   await nav.getByLabel("New page title").press("Enter");
   await expect(page).toHaveURL(/\/p\/page_/);
@@ -29,6 +29,22 @@ test("pages: new page from the sidebar, rename, a widget on it, delete", async (
   await expect(page.getByRole("heading", { name: "Portfolio" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Portfolio" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Projects" })).toHaveCount(0);
+
+  // Live search opens a custom page from Home by keyboard.
+  await nav.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Search workspace" });
+  const input = search.getByRole("combobox");
+  await expect(input).toBeFocused();
+  await input.fill("Portfolio");
+  await expect(search.getByRole("group", { name: "Pages", exact: true }).getByRole("option", { name: "Portfolio", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await input.press("Enter");
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Portfolio" })).toBeVisible();
 
   // A workflow widget there, kept on reload.
   await page.getByRole("button", { name: "Add widget" }).click();

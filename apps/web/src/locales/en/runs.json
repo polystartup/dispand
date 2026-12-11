@@ -90,7 +90,7 @@
   },
   "work": {
     "title": "Your work",
-    "subtitle": "Everything you ran in this workspace: workflow runs, Jobs and chats, newest first.",
+    "subtitle": "Everything you ran in this workspace: workflow runs, Jobs and conversations, newest first.",
     "emptyTitle": "Nothing has run yet",
     "emptyText": "Your workflow runs, your Jobs and your chats show up here once they start.",
     "link": "All your runs, Jobs and chats are in Your work."

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
 import { hydrated } from "./hydrated.ts";
-import { openApp } from "./session.ts";
+import { accountMenu, openApp, openWorkspacePage } from "./session.ts";
 
 // Tests run in order against the same app and owner, and this file starts nothing another spec's fixtures make (Stem, an agent named Writer).
 test.describe.configure({ mode: "serial" });
@@ -13,7 +13,7 @@ test.afterAll(() => runner?.close());
 
 test("an owner revokes an invitation, then hands off a fresh link and sees the recipient join", async ({ page, browser }) => {
   await openApp(page);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
+  await openWorkspacePage(page, "People");
   await expect(page.getByRole("heading", { name: "People", exact: true })).toBeVisible();
   // The workspace's directory comes first; the organization's members list Ada again below it.
   const person = page.getByRole("main").getByRole("listitem").filter({ hasText: "ada@example.com" }).first();
@@ -149,7 +149,9 @@ test("the Runners tab adds, renames and deletes runners, and keeps a runner a ha
   await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Runners" }).click();
   await expect(page).toHaveURL(/\/settings\/harnesses\/runners$/);
   await expect(page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Runners" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Harnesses" })).toHaveAttribute("aria-current", "page");
+  const menu = await accountMenu(page);
+  await expect(menu.getByRole("menuitem", { name: "Harnesses", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
 
   // Workstation still runs the harness: deleting it is refused, after a confirmation.
   await page.getByRole("button", { name: /Workstation/ }).click();
@@ -268,7 +270,7 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
 
 test("the organization's owner sets its data retention under People, kept after a reload", async ({ page }) => {
   await openApp(page);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
+  await openWorkspacePage(page, "People");
   const section = page.getByRole("region", { name: "Data retention" });
   await expect(section).toBeVisible();
   await expect(section.getByLabel("Permanently delete users and their data")).toHaveValue("90");
@@ -292,7 +294,7 @@ test("the organization's owner sets its data retention under People, kept after 
 
 test("the organization's owner deletes a teammate, finds them under Deleted people with their purge date, and restores them", async ({ page }) => {
   await openApp(page);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
+  await openWorkspacePage(page, "People");
   await page.getByRole("button", { name: "Delete Invited teammate from the organization" }).click();
   const dialog = page.getByRole("dialog", { name: "Delete Invited teammate?" });
   await expect(dialog).toContainText("after 90 days");

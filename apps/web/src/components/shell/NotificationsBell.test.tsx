@@ -8,7 +8,7 @@ const { fake } = await import("../../test/fake-api.ts");
 const { questionRow } = await import("../../test/fixtures.ts");
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-const { NotificationsBell, usePendingQuestionsStream } = await import("./NotificationsBell.tsx");
+const { InboxRow, usePendingQuestionsStream } = await import("./NotificationsBell.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
 afterEach(() => {
@@ -70,7 +70,7 @@ function streamed() {
 
 function Bell({ onNavigate = () => {} }: { onNavigate?: () => void }) {
   usePendingQuestionsStream();
-  return <NotificationsBell onNavigate={onNavigate} />;
+  return <InboxRow onNavigate={onNavigate} />;
 }
 
 function renderBell(onNavigate?: () => void) {

@@ -633,7 +633,7 @@ test("the chat picker selects its conversation's harness and model; chat fills d
     expect(continued.steps[0]?.turnStatus).toBe("idle");
     await page.reload();
     await expect(page.getByRole("button", { name: /Stem · sonnet/ })).toBeVisible();
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
     await expect(chat.getByRole("button", { name: "Set up an agent", exact: true })).toBeVisible();
     const defaults = await rpc<{ harnessId: string; model?: string }>(page, "agents/get", { id: ids.assistant });
     expect(defaults.harnessId).toBe(ids.cloud);

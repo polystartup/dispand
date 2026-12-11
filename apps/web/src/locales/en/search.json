@@ -1,0 +1,25 @@
+{
+  "title": "Search workspace",
+  "placeholder": "Search this workspace…",
+  "results": "Search results",
+  "empty": "No matches for “{{query}}”.",
+  "loading": "Searching…",
+  "offline": "Search will resume when you’re back online.",
+  "failed": "Some results couldn’t be loaded.",
+  "retry": "Try again",
+  "groups": {
+    "pages": "Pages",
+    "agents": "Agents",
+    "settings": "Settings",
+    "memories": "Memory",
+    "plugins": "Plugins",
+    "tools": "Tools",
+    "skills": "Skills",
+    "harnesses": "Harnesses",
+    "runners": "Runners",
+    "people": "People",
+    "tables": "Data structures",
+    "personalConversations": "Personal conversations",
+    "workspaceConversations": "Workspace conversations"
+  }
+}

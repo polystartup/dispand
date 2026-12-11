@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createI18n } from "./i18n.ts";
 
-const client = vi.hoisted(() => ({ signOut: vi.fn() }));
+const client = vi.hoisted(() => ({ signOut: vi.fn(), signIn: { email: vi.fn() } }));
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
-const { AuthCallError, authCall, authErrorMessage, signOut } = await import("./auth-call.ts");
+const { AuthCallError, authCall, authErrorMessage, signIn, signOut } = await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
   await expect(authCall(async () => ({ data: { ok: true }, error: null }))).resolves.toEqual({ ok: true });
@@ -55,4 +55,17 @@ test("the Better Auth client is only used inside auth-call.ts", () => {
     .filter((file) => !/auth-call(\.test)?\.ts$/.test(file))
     .filter((file) => /authClient|better-auth\/(react|client)/.test(readFileSync(file, "utf8")));
   expect(offenders).toEqual([]);
+});
+
+test("successful sign-in broadcasts the session change", async () => {
+  const heard = vi.fn();
+  const channel = new BroadcastChannel("dispand-sign-out");
+  channel.onmessage = (event) => heard(event.data);
+  try {
+    client.signIn.email.mockResolvedValueOnce({ data: {}, error: null });
+    await signIn("ada@example.com", "test");
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith("signed-in"));
+  } finally {
+    channel.close();
+  }
 });
