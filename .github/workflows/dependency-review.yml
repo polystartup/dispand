@@ -24,6 +24,8 @@ jobs:
           # Anthropic's packages, whose licence isn't an SPDX one ("SEE LICENSE IN README.md"): Claude
           # Code, which no image holds (the runner installs it at its first start), and the Agent SDK,
           # which the runner bundles.
+          # SonarQube's LGPL actions run on GitHub-hosted CI only. Review their licences again when
+          # updating the pinned revisions.
           allow-dependencies-licenses: >-
             pkg:npm/%40anthropic-ai/claude-code,
             pkg:npm/%40anthropic-ai/claude-code-darwin-arm64,
@@ -42,4 +44,6 @@ jobs:
             pkg:npm/%40anthropic-ai/claude-agent-sdk-linux-x64,
             pkg:npm/%40anthropic-ai/claude-agent-sdk-linux-x64-musl,
             pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-arm64,
-            pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-x64
+            pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-x64,
+            pkg:githubactions/SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad,
+            pkg:githubactions/SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
