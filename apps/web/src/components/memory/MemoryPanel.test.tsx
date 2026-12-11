@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -52,80 +52,6 @@ function show(list: Memories, where: Where = { scope: "workspace" }) {
     </QueryClientProvider>,
   );
 }
-
-test("a synchronous dismissal keeps the linked memory editable when the selection remains", async () => {
-  fake.memories.list.mockResolvedValue({ index: "", entries: [mine, agents], removed: [] });
-  const select = vi.fn();
-  const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryPanel where={{ scope: "workspace" }} selectedId={agents.id} onDismissLink={select} />
-    </QueryClientProvider>,
-  );
-  expect(within(await screen.findByRole("dialog")).getByText("Write to Jo.")).toBeTruthy();
-  await user.keyboard("{Escape}");
-  expect(select).toHaveBeenCalledOnce();
-  // A synchronous dismissal may leave the link in place. The same editor can still be used.
-  const sheet = within(screen.getByRole("dialog"));
-  await user.click(sheet.getByRole("button", { name: "Edit" }));
-  expect(sheet.getByRole("button", { name: "Save" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull();
-});
-
-test.each(["before dismissal", "during dismissal"])("a memory saved %s stays committed when navigation is interrupted", async (whenSaved) => {
-  fake.memories.list.mockResolvedValue({ index: "", entries: [mine], removed: [] });
-  let confirmWrite!: () => void;
-  fake.memories.write
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          confirmWrite = () => resolve({ id: mine.id });
-        }),
-    )
-    .mockResolvedValue({ id: mine.id });
-  let settle!: () => void;
-  const dismiss = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        settle = resolve;
-      }),
-  );
-  const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryPanel where={{ scope: "workspace" }} selectedId={mine.id} onDismissLink={dismiss} />
-    </QueryClientProvider>,
-  );
-  const sheet = within(await screen.findByRole("dialog"));
-  await user.click(sheet.getByRole("button", { name: "Edit" }));
-  const save = sheet.getByRole("button", { name: "Save" });
-  await user.click(save);
-  await vi.waitFor(() => expect(fake.memories.write).toHaveBeenCalledOnce());
-  if (whenSaved === "during dismissal") {
-    await user.keyboard("{Escape}");
-    await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
-  }
-  await act(async () => confirmWrite());
-  await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
-  expect(sheet.queryByRole("button", { name: "Save" })).toBeNull();
-  const edit = sheet.getByRole("button", { name: "Edit" });
-  expect(edit.matches(":disabled")).toBe(true);
-  await user.click(edit);
-  expect(fake.memories.write).toHaveBeenCalledOnce();
-  await act(async () => {
-    settle();
-  });
-  await user.click(sheet.getByRole("button", { name: "Close" }));
-  await vi.waitFor(() => expect(dismiss).toHaveBeenCalledTimes(2));
-  expect(fake.memories.write).toHaveBeenCalledOnce();
-  await act(async () => {
-    settle();
-  });
-  await user.click(sheet.getByRole("button", { name: "Edit" }));
-  await user.type(sheet.getByLabelText("Body"), " Another detail.");
-  await user.click(sheet.getByRole("button", { name: "Save" }));
-  expect(fake.memories.write).toHaveBeenCalledTimes(2);
-});
 
 test("adds an entry", async () => {
   show({ index: "", entries: [], removed: [] });

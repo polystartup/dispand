@@ -26,17 +26,7 @@ export function cliSummary(t: TFunction<"harnesses">, { clis, lastSeenAt }: Runn
 }
 
 /** Adds a runner (no `runner`) or renames and deletes one. Mount it only while open. */
-export function RunnerSheet({
-  runner,
-  closing,
-  onClose,
-  onSaved = onClose,
-}: {
-  runner?: Runner;
-  closing?: boolean;
-  onClose: () => void;
-  onSaved?: () => void;
-}) {
+export function RunnerSheet({ runner, onClose }: { runner?: Runner; onClose: () => void }) {
   const { t } = useTranslation("harnesses");
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -45,15 +35,13 @@ export function RunnerSheet({
           <SheetTitle className="text-[20px] tracking-tight">{runner ? t("runnerSheet.edit") : t("runnerSheet.add")}</SheetTitle>
           <SheetDescription>{t("runnerSheet.description")}</SheetDescription>
         </SheetHeader>
-        <fieldset disabled={closing} className="min-w-0 px-6 pb-6">
-          {runner ? <EditRunner runner={runner} onClose={onClose} onSaved={onSaved} /> : <AddRunner onCancel={onClose} onConnected={onSaved} />}
-        </fieldset>
+        <div className="px-6 pb-6">{runner ? <EditRunner runner={runner} onDone={onClose} /> : <AddRunner onCancel={onClose} onConnected={onClose} />}</div>
       </SheetContent>
     </Sheet>
   );
 }
 
-function EditRunner({ runner, onClose, onSaved }: { runner: Runner; onClose: () => void; onSaved: () => void }) {
+function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) {
   const { t } = useTranslation("harnesses");
   const [name, setName] = useState(runner.name);
   const [confirming, setConfirming] = useState(false);
@@ -75,7 +63,7 @@ function EditRunner({ runner, onClose, onSaved }: { runner: Runner; onClose: () 
     setError(null);
     try {
       await update.mutateAsync({ runnerId: runner.id, name });
-      onSaved();
+      onDone();
     } catch {
       setError(t("runnerSheet.saveFailed"));
     }
@@ -85,7 +73,7 @@ function EditRunner({ runner, onClose, onSaved }: { runner: Runner; onClose: () 
     setError(null);
     try {
       await revoke.mutateAsync({ runnerId: runner.id });
-      onSaved();
+      onDone();
     } catch (e) {
       const used = typeof e === "object" && e !== null && "code" in e && e.code === "CONFLICT";
       setError(used ? t("runnerSheet.inUse") : t("runnerSheet.deleteFailed"));
@@ -163,7 +151,7 @@ function EditRunner({ runner, onClose, onSaved }: { runner: Runner; onClose: () 
           <Button type="submit" disabled={busy || !name.trim()}>
             {t("runnerSheet.save")}
           </Button>
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onDone}>
             {t("runnerSheet.cancel")}
           </Button>
           <Button type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setConfirming(true)}>
