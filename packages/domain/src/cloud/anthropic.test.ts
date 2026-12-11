@@ -83,10 +83,49 @@ describe("anthropic client", () => {
       { type: "text", text: OMITTED_TEXT },
     ]);
     expect(messages[1]).toEqual({ role: "assistant", content: first.raw });
-    // Nothing left out: nothing asked.
-    await client.turn({ system: "", items: [user, ...tail], tools, ...collect() });
-    expect(sent[2]!.headers.get("anthropic-beta")).toBeNull();
-    expect(sent[2]!.body.thinking).toEqual({ type: "adaptive" });
+  });
+
+  it("resumes a chat whose system prompt changed, asking the API to drop the thinking blocks written under the former one", async () => {
+    const { fetch, sent } = fakeFetch("anthropic-tool-use.sse", "anthropic-end.sse");
+    const client = createModelClient(harness, { fetch });
+    const first = await client.turn({ system: "Memory: none yet.", items: [user], tools, ...collect() });
+    const items: ChatItem[] = [
+      user,
+      { role: "assistant", text: first.text, toolCalls: first.toolCalls, raw: first.raw },
+      { role: "tool", callId: "toolu_01", name: "web_search", result: "3 results", isError: false },
+      { role: "user", text: "And now?" },
+    ];
+    // Reopened after going idle: the system prompt now carries the memory the first turn wrote.
+    await client.turn({ system: "Memory: tables made.", items, tools, ...collect() });
+    const resumed = sent[1]!;
+    expect(resumed.body.system).toBe("Memory: tables made.");
+    expect(resumed.headers.get("anthropic-beta")).toBe("thinking-binding-controls-2026-08-01");
+    expect(resumed.body.thinking).toEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+    // The former answer still goes back unchanged, thinking block and signature included: the API decides whether it holds.
+    expect((resumed.body.messages as { content: unknown }[])[1]).toEqual({ role: "assistant", content: first.raw });
+    expect(resumed.text).toContain('"signature":"EqQBCkYIBxgCKkDu3sig+/=="');
+  });
+
+  it("never sends an empty assistant message: the user content around it shares one message", async () => {
+    const { fetch, sent } = fakeFetch("anthropic-end.sse");
+    const items: ChatItem[] = [
+      user,
+      { role: "assistant", text: "", toolCalls: [], raw: [] },
+      { role: "user", text: "Hello?" },
+      { role: "assistant", text: " \n", toolCalls: [] },
+      { role: "user", text: "Still there?" },
+    ];
+    await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });
+    expect(sent[0]!.body.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Find dispand" },
+          { type: "text", text: "Hello?" },
+          { type: "text", text: "Still there?" },
+        ],
+      },
+    ]);
   });
 
   it("maps a refusal to stop refusal", async () => {

@@ -133,6 +133,19 @@ describe("openai-compatible chat client", () => {
     ]);
   });
 
+  it("never sends an empty assistant message", async () => {
+    const { fetch, sent } = fakeFetch("chat-end.sse");
+    const items: ChatItem[] = [
+      user,
+      { role: "assistant", text: "", toolCalls: [], raw: { role: "assistant", content: "" } },
+      { role: "user", text: "Hello?" },
+      { role: "assistant", text: "", toolCalls: [] },
+      { role: "user", text: "Still there?" },
+    ];
+    await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });
+    expect((sent[0]!.body.messages as { role: string }[]).map((m) => m.role)).toEqual(["user", "user", "user"]);
+  });
+
   it("replays interrupted text before the next user message without inventing tool calls", async () => {
     const { fetch, sent } = fakeFetch("chat-end.sse");
     const items: ChatItem[] = [user, { role: "assistant", text: "Partial answer", toolCalls: [] }, { role: "user", text: "Continue differently" }];

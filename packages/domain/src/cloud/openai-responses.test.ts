@@ -62,6 +62,16 @@ describe("openai responses client", () => {
     expect(sent.map((b) => "max_output_tokens" in b)).toEqual([true, false, true, false]);
   });
 
+  it("never sends an empty assistant message", async () => {
+    const { fetch, sent } = fakeFetch("responses-end.sse");
+    const items: ChatItem[] = [user, { role: "assistant", text: "", toolCalls: [] }, { role: "user", text: "Hello?" }];
+    await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });
+    expect(sent[0]!.body.input).toEqual([
+      { role: "user", content: "Find dispand" },
+      { role: "user", content: "Hello?" },
+    ]);
+  });
+
   it("replays interrupted text before the next user message without inventing tool calls", async () => {
     const { fetch, sent } = fakeFetch("responses-end.sse");
     const items: ChatItem[] = [user, { role: "assistant", text: "Partial answer", toolCalls: [] }, { role: "user", text: "Continue differently" }];

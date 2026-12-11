@@ -31,10 +31,6 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
   });
   return {
     async turn({ system, items, tools, signal, onText, onUsage }) {
-      // A thinking block holds only after the very messages it was written after: once some are left
-      // out (`budgetContext`), the API is asked to drop the blocks that no longer hold, rather than
-      // refuse the call. Only then: it costs the model's thinking again.
-      const trimmed = items.some((x) => x.role === "user" && x.omission);
       const stream = client.messages.stream(
         {
           model: h.model,
@@ -52,14 +48,15 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
                 tool_choice: { type: "auto" as const },
               }
             : {}),
-          // `block_binding` is in the SDK's beta types only.
-          thinking: trimmed
-            ? ({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } as Anthropic.ThinkingConfigAdaptive)
-            : { type: "adaptive" },
+          // A thinking block holds only after the very system prompt, tools and messages it was written
+          // after. Those change between calls (memory and skills in the system prompt, history left out by
+          // `budgetContext`), so the API is always asked to drop the blocks that no longer hold rather than
+          // refuse the call. A block that still holds is kept. `block_binding` is in the SDK's beta types only.
+          thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } as Anthropic.ThinkingConfigAdaptive,
           ...(h.effort ? { output_config: { effort: h.effort } } : {}),
           cache_control: { type: "ephemeral" },
         },
-        { signal, ...(trimmed ? { headers: { "anthropic-beta": BINDING_BETA } } : {}) },
+        { signal, headers: { "anthropic-beta": BINDING_BETA } },
       );
       // Tool input as the model wrote it, so a cut or malformed one is seen as such (the SDK's
       // own parse is tolerant and would hand back a partial object).
@@ -149,9 +146,12 @@ function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
     return content;
   };
   for (const item of items) {
-    if (item.role === "assistant")
-      messages.push({ role: "assistant", content: item.raw === undefined ? [{ type: "text", text: item.text }] : (item.raw as Anthropic.ContentBlockParam[]) });
-    else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
+    if (item.role === "assistant") {
+      const content =
+        item.raw === undefined ? (item.text.trim() ? [{ type: "text" as const, text: item.text }] : []) : (item.raw as Anthropic.ContentBlockParam[]);
+      // An empty answer is refused on replay: left out, the user content around it shares one message.
+      if (content.length > 0) messages.push({ role: "assistant", content });
+    } else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
     else userBlocks().push({ type: "tool_result", tool_use_id: item.callId, content: item.result, is_error: item.isError });
   }
   return messages;

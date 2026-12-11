@@ -2,7 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { expect, test } from "vitest";
 import { SecretError } from "../secrets.ts";
+import { stored } from "../messages/index.ts";
 import { contextTooLong, MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
+import { providerError } from "./runner.ts";
 
 const failure = (status: number | undefined, headers: Record<string, string> = {}) =>
   Object.assign(new Error("provider"), { status, headers: new Headers(headers) });
@@ -72,4 +74,20 @@ test("a provider's context-length refusal is told from any other 400", () => {
   expect(contextTooLong(anthropic(429, "prompt is too long"))).toBe(false);
   expect(contextTooLong(failure(400))).toBe(false);
   expect(contextTooLong(Object.assign(new Error("prompt is too long"), { status: 400 }))).toBe(false);
+});
+
+test("a provider's error is told by its status and known type, never its message", () => {
+  const h = { kind: "anthropic" as const };
+  const refused = new Anthropic.APIError(
+    400,
+    { type: "error", error: { type: "invalid_request_error", message: "messages.1.content: secret words" } },
+    "secret words",
+    new Headers(),
+  );
+  expect(providerError(refused, h)).toBe(stored("cloud.fail.providerErrorType", { status: 400, type: "invalid_request_error" }));
+  // A type no API is known to send could be anything a gateway echoes: only the status is shown.
+  expect(providerError(Object.assign(new Error("x"), { status: 400, type: "sk-ant-api03-echoed" }), h)).toBe(
+    stored("cloud.fail.providerError", { status: 400 }),
+  );
+  expect(providerError(Object.assign(new Error("x"), { status: 503 }), h)).toBe(stored("cloud.fail.providerError", { status: 503 }));
 });
