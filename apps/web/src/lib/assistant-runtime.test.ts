@@ -170,6 +170,19 @@ test("a chat that starts from the agent's instructions shows the line before any
   expect(work(thread[0]!)).toEqual({ from: at(7).getTime(), to: at(7).getTime(), live: true, steps: [] });
 });
 
+test("a card splitting a running turn leaves the words before it in the work", () => {
+  const messages = [
+    message("u", "user", "Go", 0),
+    message("a", "assistant", "Let me check", 1),
+    message("t", "tool", "Read", 2),
+    message("c", "tool", "artifact_show", 3),
+  ];
+  const card = { ...messages[3]!, result: { artifactId: "art_1" } };
+  const thread = threadMessages(turn("running", at(0), [...messages.slice(0, 3), card]), "s_chat");
+  expect(work(thread[1]!).steps.map((step) => step.text)).toEqual(["Let me check", "Read"]);
+  expect(thread[1]!.content).toHaveLength(1);
+});
+
 test("only the turn at the end is live; earlier ones keep their own span", () => {
   const messages = [
     message("u1", "user", "One", 0),

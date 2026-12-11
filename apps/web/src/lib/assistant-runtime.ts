@@ -222,8 +222,8 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
     const first = rows[0]!;
     const last = rows.at(-1)!;
     const running = tail && live;
-    // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs, only the last row can be it.
-    const answer = running ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
+    // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs a card may only split it, so only the last row can be it.
+    const answer = live ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
     const steps = rows
       .filter((m) => m !== answer)
       .map((m): WorkStep => {
