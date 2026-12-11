@@ -57,7 +57,7 @@ export const conversations = memberProcedure
         .leftJoin(workflowVersions, savedVersion)
         .leftJoin(agents, eq(agents.id, runs.agentId))
         .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), inWorkspace ? workspaceScope : sql`not ${workspaceScope}`))
-        .orderBy(sql`${runs.status} = 'failed' desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
+        .orderBy(sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
         .limit(100);
     const shortlist = filter
       ? undefined
