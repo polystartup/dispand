@@ -181,10 +181,17 @@ test("a stream held back on the way (a buffering proxy) gives way to polling, so
     })(),
   );
   fake.runs.get.mockImplementation(async () => snap("run_h"));
-  const hook = renderHook(() => useRun("run_h"));
+  const interrupted: boolean[] = [];
+  const hook = renderHook(() => {
+    const value = useRunWatch("run_h");
+    interrupted.push(value.interrupted);
+    return value;
+  });
   await vi.advanceTimersByTimeAsync(STREAM_WAIT_MS);
-  await waitFor(() => expect(hook.result.current?.run.id).toBe("run_h"));
+  await waitFor(() => expect(hook.result.current.state?.run.id).toBe("run_h"));
   expect(fake.runs.stream).toHaveBeenCalledTimes(1);
+  // Polling works, so the person never sees "reconnecting".
+  expect(interrupted).not.toContain(true);
 });
 
 test("an active stream that closes keeps its last state and reconnects for both subscribers", async () => {

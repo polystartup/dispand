@@ -107,13 +107,14 @@ async function watch(runId: string, entry: Entry) {
         entry.connection = undefined;
       }
       if (signal.aborted) return;
-      if (connection.signal.reason === YIELD) continue;
+      // Held back or given up for polling: the next pass reads, and only a failed read says nothing comes through.
+      if (connection.signal.reason === YIELD || held) continue;
       const next = afterStream(entry.value.state, Math.max(attempt, 0));
       // The terminal event can precede other changes in its commit. Fetch the final snapshot
       // on the next pass, and keep polling if that read fails.
       if (next.stop) continue;
       lost(entry);
-      if (!held) await sleep(next.delayMs, signal);
+      await sleep(next.delayMs, signal);
     } else {
       try {
         received(entry, await api.runs.get({ runId }, { signal }));
