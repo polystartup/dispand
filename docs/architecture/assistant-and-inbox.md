@@ -349,7 +349,9 @@
   checked at use on the locked run, in the run's own workspace whichever one the request names.
   The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
   acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one
-  made elsewhere shows there. A chat that reopens clears its acknowledgement, so a later
+  made elsewhere shows there. A chat that shows its run failed, in a visible tab, acknowledges it
+  as seen (`lib/seen-failure.ts`, `runs.acknowledge` with `seen`): only for the run's own person,
+  so a manager opening it leaves it to them. A chat that reopens clears its acknowledgement, so a later
   failure needs its person again. Migration `0140` acknowledged, by nobody, the failures stored
   before. A failure, its acknowledgement, and a failed chat reopened (`reopen`, which pushes an
   `attention` event) wake only its person's `questions.stream` (`Engine.attentionChanged`, keyed by

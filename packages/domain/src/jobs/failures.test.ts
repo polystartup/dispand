@@ -137,6 +137,23 @@ test("a manager acknowledges a member's shared Job; no member but its person, an
   expect(await s.count(s.mia)).toEqual({ count: 0 });
 });
 
+test("a failure seen in its chat is acknowledged by its own person only, never by a manager looking on", async () => {
+  const s = await setup();
+  const job = await s.run({ ownerId: "user_mia" });
+  const seen = (as: typeof s.context) => call(router.runs.acknowledge, { runId: job, seen: true }, { context: as });
+  // A manager may acknowledge it by hand, yet seeing it leaves it to its person.
+  expect(await seen(s.max)).toEqual({ acknowledged: false });
+  expect(await seen(s.bob)).toEqual({ acknowledged: false });
+  expect(await s.count(s.mia)).toEqual({ count: 1 });
+  expect(await seen(s.mia)).toEqual({ acknowledged: true });
+  expect(await s.count(s.mia)).toEqual({ count: 0 });
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.failureAcknowledged"), eq(audit.resourceId, job)));
+  expect(rows).toMatchObject([{ actor: { type: "user", userId: "user_mia" }, jobId: job }]);
+});
+
 test("a Job that fails wakes its person's bell with no question changing, and so does their acknowledgement; another member's hears neither", async () => {
   const s = await setup();
   const trigger = await call(

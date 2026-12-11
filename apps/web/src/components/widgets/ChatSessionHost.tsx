@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
 import { refreshRun, useRunWatch } from "../../lib/run-watch.ts";
+import { useSeenFailure } from "../../lib/seen-failure.ts";
 import { StoppedWork } from "../chat/StoppedWork.tsx";
 import { ChatThread, turnActionKey } from "../chat/Thread.tsx";
 import { useStored } from "@/lib/message";
@@ -330,6 +331,8 @@ function AfterChat({ run, chatStepId, def }: { run: RunSnapshot | null; chatStep
   const stored = useStored();
   const chatStep = run?.steps.find((s) => s.id === chatStepId);
   const followUps = run?.steps.filter((s) => s.id !== chatStepId) ?? [];
+  // Shown failed in the open chat (only an active session watches its run): its person has seen it.
+  useSeenFailure(run?.run.status === "failed" ? run.run.id : null);
   return (
     <>
       {chatStep?.status === "failed" && (
