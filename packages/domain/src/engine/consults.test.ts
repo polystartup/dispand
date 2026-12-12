@@ -530,6 +530,8 @@ test("restarts: a consult with no Job yet is opened, one whose Job ended is answ
   const sessionId = await s.sessionOf(consultedId);
   await s.emit(sessionId, { type: "result", text: "Plan E." });
   await s.answered(asker.sessionId);
+  // Its delivery still marks the answer delivered after the adapter has it: that mark must land before the reset below, or it outlives it.
+  await s.engine().idle();
   await s.context.db
     .update(questions)
     .set({ status: "pending", answer: null, answeredAt: null, answeredBy: null, deliveredAt: null })
