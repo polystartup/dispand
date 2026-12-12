@@ -144,19 +144,23 @@ test("a proposal in the Assistant's chat: approved or revised on its card while 
     await expect(card.getByText("Change how many sessions of a harness work at once")).toBeVisible();
     return card;
   };
+  // Room for the message above the card: the quote toolbar shows over a selection in view.
+  await page.setViewportSize({ width: 1280, height: 1000 });
   const first = await ask(2, 1);
-  // The card below may push the message out of view: the quote toolbar shows over a visible selection.
   const said = chat.getByText("Let the Assistant box run two sessions at once.", { exact: true });
-  await said.scrollIntoViewIfNeeded();
-  await said.evaluate((element) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    document.dispatchEvent(new Event("selectionchange"));
-  });
-  await page.getByRole("button", { name: "Quote in reply", exact: true }).click();
+  // Selected again until the toolbar takes it: the thread may still scroll to its end meanwhile.
+  await expect(async () => {
+    await said.scrollIntoViewIfNeeded();
+    await said.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await page.getByRole("button", { name: "Quote in reply", exact: true }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(chat.getByLabel("Quoted text")).toContainText("Let the Assistant box run two sessions at once.");
   await box.fill("Which cases would this affect?");
   await box.press("Enter");
@@ -170,7 +174,6 @@ test("a proposal in the Assistant's chat: approved or revised on its card while 
   const second = await ask(5, 2);
   await second.getByRole("button", { name: "Request changes" }).click();
   await second.getByRole("textbox", { name: "What should change?" }).fill("Approve it, but three at most");
-  await page.setViewportSize({ width: 1280, height: 1000 });
   await second.evaluate((card) => card.scrollIntoView({ block: "start" }));
   await second.screenshot({ path: test.info().outputPath("proposal-revision.png"), animations: "disabled" });
   await second.getByRole("button", { name: "Send feedback" }).click();
