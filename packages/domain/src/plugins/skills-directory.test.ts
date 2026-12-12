@@ -45,6 +45,8 @@ test("search › sends only the given words, keeps audited GitHub skills, and le
           hit("lost/skills/review", 800),
           hit("fresh/skills/review", 300),
           hit("blank/skills/review", 700),
+          // An id whose skill segment isn't a slug never shapes an audit path.
+          { id: "acme/skills/../../../admin", name: "admin", source: "acme/skills", installs: 9000 },
           { id: "docs.example.com/review", name: "review", source: "docs.example.com", installs: 4000 },
         ],
       },

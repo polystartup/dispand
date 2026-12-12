@@ -30,6 +30,8 @@ export class DirectoryError extends Error {
 
 /** A skill's repository on GitHub (`owner/repo`): what `marketplaces_add` reads. A directory's other kinds of source are left out. */
 const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+/** A skill's own segment of its id: a slug, never `.` or `..`, so its audit path stays where it is built. */
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const text = (max: number) => z.string().min(1).max(max).refine(storable);
 
 const Search = z.object({
@@ -100,7 +102,9 @@ export function searchDirectory(dir: SkillsDirectory, queries: string[]): Promis
       for (const query of queries) {
         const parsed = Search.safeParse(await getJson(dir, `/api/search?${new URLSearchParams({ q: query }).toString()}`, signal));
         if (!parsed.success) throw new DirectoryError("unexpected answer");
-        const kept = parsed.data.skills.filter((s) => GITHUB_REPO.test(s.source) && s.id.startsWith(`${s.source}/`));
+        const kept = parsed.data.skills.filter(
+          (s) => GITHUB_REPO.test(s.source) && s.id.startsWith(`${s.source}/`) && SLUG.test(s.id.slice(s.source.length + 1)),
+        );
         leftOut.fewInstalls += kept.filter((s) => s.installs < MIN_INSTALLS).length;
         found.push({ query, skills: kept.filter((s) => s.installs >= MIN_INSTALLS).slice(0, PER_QUERY) });
       }
