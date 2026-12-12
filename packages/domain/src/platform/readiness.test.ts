@@ -97,6 +97,23 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
     .set({ headersSealed: { authorization: "sealed" }, auth: "headers" })
     .where(eq(tools.id, github!));
   expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { ...needed, steps: [], ready: true } });
+
+  // A key the tool refused when its actions were listed: set, but it still can't run.
+  await w.context.db.update(tools).set({ actionsError: "refused" }).where(eq(tools.id, github!));
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [needed.steps[0]], ready: false } });
+});
+
+test("a trigger the setup makes for an agent it didn't make counts that agent's tools", async () => {
+  const w = await world();
+  const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
+  const clerk = await call(router.agents.create, { name: "Clerk", harnessId: w.harness.id, systemPrompt: "", toolIds: [gmail.id] }, { context: w.context });
+  await w.apply([
+    { tool: "triggers_create", input: { agentId: clerk.id, name: "Ask", instructions: "Read mail.", config: { kind: "manual", placement: "chat" } } },
+  ]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }], ready: false },
+  });
 });
 
 test("a conversation's setup is its person's to read: another member is refused alike, and a Job never reads it as a procedure", async () => {

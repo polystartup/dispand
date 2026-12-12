@@ -72,26 +72,25 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         }
       }
     }
-    // The tools the setup's agents and poll triggers use count, wherever they came from.
-    const [held, polled] = await Promise.all([
-      agentIds.size
-        ? db
-            .select({ toolId: agentTools.toolId })
-            .from(agentTools)
-            .where(inArray(agentTools.agentId, [...agentIds]))
-        : [],
-      triggerIds.size
-        ? db
-            .select({ config: triggers.config })
-            .from(triggers)
-            .where(inArray(triggers.id, [...triggerIds]))
-        : [],
-    ]);
-    for (const h of held) toolIds.add(h.toolId);
-    for (const t of polled) {
+    // The triggers it made: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
+    const createdTriggers = triggerIds.size
+      ? await db
+          .select({ agentId: triggers.agentId, config: triggers.config })
+          .from(triggers)
+          .where(inArray(triggers.id, [...triggerIds]))
+      : [];
+    for (const t of createdTriggers) {
+      agentIds.add(t.agentId);
       const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
       if (toolId) toolIds.add(toolId);
     }
+    const held = agentIds.size
+      ? await db
+          .select({ toolId: agentTools.toolId })
+          .from(agentTools)
+          .where(inArray(agentTools.agentId, [...agentIds]))
+      : [];
+    for (const h of held) toolIds.add(h.toolId);
     const [rows, open] = await Promise.all([
       toolIds.size
         ? db
@@ -106,7 +105,8 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
     ]);
     const steps: SetupStep[] = rows
-      .filter((t) => signInOf(t) === "needed")
+      // Not signed in or set, or set but refused when its actions were listed (a wrong key): either way it can't run.
+      .filter((t) => signInOf(t) === "needed" || t.actionsError !== null)
       .map((t) => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name }));
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });
