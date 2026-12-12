@@ -535,19 +535,30 @@ test("a CLI saved from the setup card while its runner was away wakes its conver
   expect(wakeChat.mock.calls.map((c) => (c[1] as { harnessId: string }).harnessId)).toEqual([codex.id, codex.id, w.harness.id]);
 });
 
-test("a refusal is replaced by an item made after it, even once its proposal goes on later; replacements match in time order", async () => {
+test("a refusal is replaced by another proposal's item made after it, however late its own proposal goes on, and never by its own proposal's", async () => {
   const w = await world();
   await call(router.tables.create, { name: "Issues" }, { context: w.context });
-  // Refused (the name is taken), and the next item not reached.
+  const daily = { agentId: w.builder.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "chat" } };
+  const goOn = async (n: number) => {
+    const ids = await w.context.db.select({ id: proposals.id }).from(proposals).orderBy(asc(proposals.createdAt));
+    expect(await w.tool("proposal_apply", { proposalId: ids[n]!.id })).toMatchObject({ ok: true });
+  };
+  // Refused (the name is taken), and the rest not reached.
   const first = await w.apply([
     { tool: "tables_create", input: { name: "Issues" } },
-    { tool: "triggers_create", input: { agentId: w.builder.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "chat" } } },
+    { tool: "tables_create", input: { name: "Tasks" } },
+    { tool: "triggers_create", input: daily },
   ]);
-  expect(first.items.map((i) => i.outcome)).toEqual(["refused", "not made"]);
-  // Made under another name, after the refusal: it replaces it.
+  expect(first.items.map((i) => i.outcome)).toEqual(["refused", "not made", "not made"]);
+  // Made under another name: it replaces the refusal, even once the first proposal goes on after it.
   await w.apply([{ tool: "tables_create", input: { name: "Bugs" } }]);
-  // The first proposal goes on, as the agent is told to: its trigger, made last, doesn't bring the refusal back.
-  const [proposal] = await w.context.db.select({ id: proposals.id }).from(proposals).orderBy(asc(proposals.createdAt)).limit(1);
-  expect(await w.tool("proposal_apply", { proposalId: proposal!.id })).toMatchObject({ ok: true });
+  await goOn(0);
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
+  // Refused again in a third proposal: going on with that one makes its other table, which doesn't replace its own refusal.
+  await w.apply([
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "tables_create", input: { name: "Notes" } },
+  ]);
+  await goOn(2);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [{ kind: "item-refused", tool: "tables_create", name: "Issues" }] } });
 });

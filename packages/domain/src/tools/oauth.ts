@@ -83,8 +83,8 @@ async function finishFlow(
   const to = pending.runId ? await conversationPath(app.db, ownerId, pending.runId) : null;
   const back = { toolId: row.id, ...(to ? { to } : {}) };
   const fail = async (reason: string) => {
-    // A connected tool whose server refused its listing stays that way: the failed sign-in didn't fix it, so its setup step stays.
-    await app.db.update(toolsTable).set({ actionsError: refusedListing(row.actionsError) ? row.actionsError : reason }).where(eq(toolsTable.id, row.id));
+    // A tool whose server refused its listing keeps what it has: the failed sign-in fixed nothing, so its setup step stays.
+    if (!refusedListing(row.actionsError)) await app.db.update(toolsTable).set({ actionsError: reason }).where(eq(toolsTable.id, row.id));
     return { ...back, ok: false };
   };
   if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
