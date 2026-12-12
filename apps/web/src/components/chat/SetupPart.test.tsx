@@ -15,7 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 const { fake } = await import("../../test/fake-api.ts");
-const { toolRow } = await import("../../test/fixtures.ts");
+const { generatedPlugin, runnerRow, toolRow } = await import("../../test/fixtures.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { ChatThread } = await import("./Thread.tsx");
 
@@ -191,4 +191,35 @@ test("SetupPart › the runner flow stays open as the step turns to set-up, and 
   await waitFor(() => expect(fake.tools.setupReadiness).toHaveBeenCalledTimes(3));
   expect(within(card()).getByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
   expect(within(card()).queryByText("Could not read what the setup needs.")).toBeNull();
+});
+
+test("SetupPart › a draft that can run now opens its plugin's Set up; a connected runner goes straight to its CLI; one model form serves every draft", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [
+      { kind: "set-up", name: "Developer", pluginId: "plugin_1" },
+      { kind: "runner", name: "Tester", draft: true },
+      { kind: "harness", name: "Writer", draft: true },
+      { kind: "harness", name: "Editor", draft: true },
+    ],
+    waiting: 0,
+    ready: false,
+  });
+  fake.plugins.list.mockResolvedValue([generatedPlugin({ id: "plugin_1", name: "Generated: Software factory" })]);
+  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation" })]);
+  fake.harnesses.list.mockResolvedValue([]);
+  const { user } = mount("owner");
+  expect(await within(card()).findByText("Developer is a draft that can run now: set it up.")).toBeTruthy();
+  // One key step for the model both drafts wait for.
+  expect(within(card()).getByText("Editor needs an AI model.")).toBeTruthy();
+  expect(within(card()).getAllByLabelText("API key")).toHaveLength(1);
+
+  await user.click(within(card()).getByRole("button", { name: "Connect a runner" }));
+  expect(await screen.findByRole("dialog", { name: "New CLI harness" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await user.click(within(card()).getByRole("button", { name: "Set up" }));
+  expect(await screen.findByRole("dialog", { name: /Generated: Software factory/ })).toBeTruthy();
+  expect(fake.plugins.list).toHaveBeenCalled();
 });
