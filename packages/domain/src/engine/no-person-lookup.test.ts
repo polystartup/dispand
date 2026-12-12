@@ -269,7 +269,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/readiness.ts",
     "wakeSetupsOnRunner",
-    'const candidates = await inScope(SYSTEM, () => app.db .selectDistinct({ runId: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, harnessId: harnesses.id, name: harnesses.name, createdAt: harnesses.createdAt }) .from(harnesses) .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running"))) .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>\'kind\' = \'setup\'`)) .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli"))) .orderBy(desc(harnesses.createdAt), asc(harnesses.id)), );',
+    'const candidates = await inScope(SYSTEM, () => app.db .selectDistinct({ runId: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, harnessId: harnesses.id, createdAt: harnesses.createdAt }) .from(harnesses) .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running"))) .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>\'kind\' = \'setup\'`)) .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli"))) .orderBy(desc(harnesses.createdAt), asc(harnesses.id)), );',
     1,
     "identity",
   ],

@@ -308,7 +308,6 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
         workspaceId: runs.workspaceId,
         ownerId: runs.ownerId,
         harnessId: harnesses.id,
-        name: harnesses.name,
         createdAt: harnesses.createdAt,
       })
       .from(harnesses)
@@ -338,10 +337,12 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
       if (chat?.placement?.kind === "personal") return;
       const [now, before] = await Promise.all([setupReadiness(app, workspaceId, runId), setupReadiness(offline, workspaceId, runId)]);
       if (runnerSteps(now) >= runnerSteps(before)) return;
-      // Its person is the harness's owner, as the join matched them.
-      await app.engine
-        .wakeChat(runId, { kind: "event", event: "runner-connected", harnessId: harness.harnessId, name: harness.name }, ownerId!)
-        .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
+      // Its name read in the run's scope; deleted meanwhile, there is nothing to announce. Its person is the harness's owner, as the join matched them.
+      const named = await app.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harness.harnessId));
+      for (const { name } of named)
+        await app.engine
+          .wakeChat(runId, { kind: "event", event: "runner-connected", harnessId: harness.harnessId, name }, ownerId!)
+          .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
     });
   }
 }
