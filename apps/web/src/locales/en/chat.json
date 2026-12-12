@@ -24,6 +24,8 @@
   "approved": "You approved it",
   "denied": "You denied it",
   "allowed": "You allowed it",
+  "consultsContinued": "You allowed consults in this conversation",
+  "consultsDeclined": "You declined consults in this conversation",
   "consultAnswered": "Answered by the agent consulted",
   "consultNone": "No answer",
   "goAhead": "You said go ahead",

@@ -181,7 +181,12 @@ Status: Prototype
     predates steered sessions; **Only these** and **None** are the person's to pick). Once an agent without `configure`
     has answered it, the conversation is steered: every change it makes waits for its person's
     approval, it consults no one more, and on Claude Code or Codex it goes on in a new session that
-    asks before every command and file edit. Its questions
+    asks before every command and file edit. Before its first
+    consult in a conversation, its person sees the agent and the exact question, and that people
+    who can read that agent's Jobs will see it (and, when the answer would steer it, that every
+    change asks first from then on). **Continue** lets its consults go for the rest of the
+    conversation (one that would steer it asks again); **Don't consult** refuses them all, and a
+    new conversation asks again. Outside a chat this waits in their Inbox. Its questions
     outside a chat go to its person. Until a person has one, Home
     opens the Assistant's page, a fresh install's first page. It says what Stem is, then asks
     for the one thing it needs. While the workspace has no harness, a person who manages it

@@ -14,6 +14,7 @@ import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { meter } from "../telemetry/index.ts";
 import { addresseeOf } from "./addressee.ts";
+import { decideConfirm, isConfirm } from "./consult-gate.ts";
 import { answerText } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
 import { lapsedEscalation } from "./discovery.ts";
@@ -40,6 +41,7 @@ type Host = {
   syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]): Promise<void>;
   hold(tx: Tx, stepId: string, action: PendingAction, out: Out[]): Promise<void>;
   settleRoot: Checkpoints["settleRoot"];
+  openWaitingConsults(runId: string): Promise<void>;
 };
 
 /** What the engine shares with its questions: its database and its gate. */
@@ -252,6 +254,12 @@ export class QuestionFlow {
         out.push({ type: "question", question: questionView(q) });
         return { q, step: null, root: await this.host.settleRoot(tx, q, answer, actor) };
       }
+      // Stem's consult held for its person: no session waits on it, its consult does, opened or refused once this commits.
+      if (isConfirm(q.payload)) {
+        out.push({ type: "question", question: questionView(q) });
+        await decideConfirm(tx, q, answer, by);
+        return { q, step: null, consults: q.runId };
+      }
       await this.grantFromAnswer(tx, q, answer, by);
       return { q, step: await this.toSession(tx, q, out) };
     });
@@ -270,6 +278,8 @@ export class QuestionFlow {
       this.host.endSessions(root.stopped.sessions);
     }
     if (root?.goOn) await this.host.goOn(root.goOn);
+    const consults = settled && "consults" in settled ? settled.consults : undefined;
+    if (consults) await this.host.openWaitingConsults(consults);
   }
 
   /** What `answer` refuses before its transaction; the question as it was read, if any. */
