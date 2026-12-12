@@ -59,7 +59,10 @@
     },
     "consult": {
       "asked": "Agent consulté",
-      "ended": "Consultation terminée"
+      "ended": "Consultation terminée",
+      "confirmAsked": "Consultation en attente de la réponse de sa personne",
+      "continued": "Consultations autorisées par sa personne",
+      "declined": "Consultations refusées par sa personne"
     },
     "platform": {
       "call": "Outil Dispand appelé"

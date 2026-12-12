@@ -126,6 +126,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`claude.test.ts`](apps/runner/src/claude.test.ts): "a steered session offers no allow-always and grants nothing for the session: Allow always is answered as Allow";
   [`session.test.ts`](apps/runner/src/codex/session.test.ts): "a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember";
   [`session-parts.test.ts`](apps/runner/src/codex/session-parts.test.ts): "a steered start doesn't start on a Codex whose home holds its own command rules: an allow rule there skips every question".
+- **Stem's question leaves its conversation only after its person said so, and Don't consult holds for the whole conversation.**
+  [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "consult confirm › Stem's first consult waits for its person; Continue lets the next go, and a consult that would steer asks again",
+  "consult confirm › Don't consult refuses this consult and every later one in the conversation; a new conversation asks again",
+  "consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 

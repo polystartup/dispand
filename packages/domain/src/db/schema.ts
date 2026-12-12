@@ -456,6 +456,9 @@ export const RUN_SOURCES = ["workflow", "agent"] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 export const RUN_STATUSES = ["running", "waiting", "succeeded", "failed"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
+/** Stem's consults in a Job, as its person decided (`engine/consult-gate.ts`): allowed without steering, allowed even steering, or refused. */
+export const CONSULT_DECISIONS = ["continue", "continue-steering", "decline"] as const;
+export type ConsultDecision = (typeof CONSULT_DECISIONS)[number];
 /** What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC). */
 export type RunTrigger =
   | { type: "manual"; timezone?: string }
@@ -788,6 +791,8 @@ export const runs = pgTable(
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
     // When the Job first received outside text (`engine/steering.ts`): from then on it asks before every change. Written once.
     steeredAt: timestamp("steered_at", { withTimezone: true }),
+    // Its person's answer to Stem's first consult in it (`engine/consult-gate.ts`): null until asked and answered.
+    consultDecision: text("consult_decision", { enum: CONSULT_DECISIONS }),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
@@ -806,6 +811,7 @@ export const runs = pgTable(
     index("runs_owner_idx").on(t.ownerId, t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
+    oneOf(t.consultDecision, CONSULT_DECISIONS),
   ],
 );
 

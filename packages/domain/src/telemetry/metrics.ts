@@ -58,6 +58,8 @@ export const METRICS = {
   "dispand.consults.asked": [],
   "dispand.consults.ended": ["dispand.consult.outcome"],
   "dispand.consult.wait": ["dispand.consult.outcome"],
+  // Stem's first consult in a conversation asks its person (`engine/consult-gate.ts`): asked, continued or declined.
+  "dispand.consults.confirmed": ["dispand.consult.confirm"],
   // A Job that received outside text and asks before every change from then on (`engine/steering.ts`), by what steered it.
   "dispand.jobs.steered": ["dispand.steer.kind"],
   // A steered Job's runner session not started steered, ended to resume its conversation in a steered start (`Engine.steerSession`).
