@@ -136,3 +136,73 @@ test("a poll shows what each call sends, and a trigger turned on when it starts 
   expect(screen.getByText(/every 10 minutes/)).toBeTruthy();
   expect(screen.getByText("Every Monday at 09:00")).toBeTruthy();
 });
+
+test("each kind says what matters for it: recipients, what is lost for good, costs, what a trigger waits for", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_all",
+        status: "asked",
+        plugin: "Generated: Acme",
+        outcome: "Set Acme up",
+        difference: "Acme's work then runs on its own.",
+        groups: null,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 0, kind: "information" },
+          { item: 1, kind: "information" },
+          { item: 2, kind: "loss" },
+          { item: 3, kind: "costs" },
+          { item: 4, kind: "running" },
+          { item: 5, kind: "running" },
+          { item: 6, kind: "unclassified" },
+        ],
+        items: [
+          {
+            tool: "agents_update",
+            input: {
+              id: "agent_1",
+              dataTables: "all",
+              consultMode: "whitelist",
+              consults: [{ agentId: "agent_2" }],
+              escalateMode: "whitelist",
+              escalations: ["Sam"],
+            },
+            refs: ["id", "dataTables"],
+            used: false,
+          },
+          { tool: "memory_add", input: { scope: "workspace", path: "acme.md" }, refs: [], used: false },
+          { tool: "tables_delete", input: { id: "table_1" }, refs: ["id"], used: false },
+          { tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 }, refs: [], used: false },
+          {
+            tool: "triggers_create",
+            input: { agentId: "agent_1", name: "New row", config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
+            refs: ["agentId"],
+            used: false,
+          },
+          { tool: "triggers_update", input: { id: "trigger_1", enabled: true }, refs: ["id"], used: false },
+          { tool: "something_new", input: {}, refs: [], used: false },
+        ],
+        names: {
+          agent_1: { kind: "agent", name: "Clerk" },
+          agent_2: { kind: "agent", name: "Bookkeeper" },
+          table_1: { kind: "table", name: "Orders" },
+          trigger_1: { kind: "trigger", name: "Nightly" },
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
+  expect(screen.getByText("every table")).toBeTruthy();
+  expect(screen.getByText("Only the agents picked")).toBeTruthy();
+  expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
+  expect(screen.getByText("Only the people picked")).toBeTruthy();
+  expect(screen.getByText("Sam")).toBeTruthy();
+  expect(screen.getByText("What it writes steers every agent of the workspace.")).toBeTruthy();
+  expect(screen.getByText("This can't be undone.")).toBeTruthy();
+  expect(screen.getByText(/after 50 Jobs.*\(now 20\)/)).toBeTruthy();
+  expect(screen.getByText("When a row is created")).toBeTruthy();
+  expect(screen.getByText("It turns on.")).toBeTruthy();
+  expect(screen.getByText("Other change")).toBeTruthy();
+  expect(screen.getByText("something_new")).toBeTruthy();
+});

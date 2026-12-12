@@ -156,6 +156,9 @@ test("every write a proposal may list has its consequences classified", () => {
   expect(at("memory_add", { scope: "workspace" })).toEqual(["information"]);
   expect(at("spending_set_budget", {})).toEqual(["costs"]);
   expect(at("tables_delete", {})).toEqual(["loss"]);
+  // Every entry answers with known kinds, whatever input it is given.
+  const kinds = ["access", "information", "running", "costs", "loss"];
+  for (const name of Object.keys(CONSEQUENCES)) for (const kind of at(name, {})) expect(kinds, name).toContain(kind);
   // A write the table doesn't know is shown on its own, never dropped.
   expect(at("something_new", {})).toEqual(["unclassified"]);
 });
