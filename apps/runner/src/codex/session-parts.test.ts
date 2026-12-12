@@ -139,6 +139,12 @@ test("a steered start doesn't start on a Codex whose home holds its own command 
   expect(() => prepareSandbox(steered, join(project, "run"), empty)).not.toThrow();
   await writeFile(join(project, ".codex", "rules", "project.rules"), 'prefix_rule(pattern = ["git"], decision = "allow")\n');
   expect(() => prepareSandbox(steered, join(project, "run"), empty)).toThrow(STEERED_RULES_REFUSED);
+  // A worker mounts the run folder only: a project's rules above it aren't Codex's there, its own folder's are.
+  const worker = { ...empty, launch: {} as never };
+  expect(() => prepareSandbox(steered, join(project, "run"), worker)).not.toThrow();
+  await mkdir(join(project, "run", ".codex", "rules"), { recursive: true });
+  await writeFile(join(project, "run", ".codex", "rules", "run.rules"), 'prefix_rule(pattern = ["git"], decision = "allow")\n');
+  expect(() => prepareSandbox(steered, join(project, "run"), worker)).toThrow(STEERED_RULES_REFUSED);
 });
 
 test("the model, the worker's model route, the skill packages' folder and CODEX_HOME reach the thread", () => {

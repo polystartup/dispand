@@ -4,7 +4,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { runners, runs, stepRuns } from "../db/schema.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
-import { CLOUD_SOURCE, isCloud } from "./harness.ts";
+import { CLOUD_SOURCE, type Harness, isCloud } from "./harness.ts";
 import type { StepRow } from "./views.ts";
 
 // Steered Jobs: a Job that received outside text, text no person or approved proposal of its
@@ -73,12 +73,18 @@ export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harness)));
   if (!started.length) return false;
-  for (const { harness, placement } of started) {
-    if (isCloud(harness!)) continue;
-    // A personal worker pauses rather than resume with an answer it never got (`resumeHere`): no switch can carry the text.
-    if (placement?.kind === "personal" || !(await runnerTakesSteering(db, harness!.runnerId))) return false;
-  }
+  for (const { harness, placement } of started) if (!(await sessionTakesSteering(db, harness!, placement))) return false;
   return true;
+}
+
+/**
+ * Whether a session on `harness`, placed so, may run steered: a cloud one, or one on a runner that takes a steered start and
+ * not on a personal subscription, whose worker pauses rather than resume with an answer it never got (`resumeHere`). The one
+ * check of starts (`launchHere`), ask lists (`openSession`) and steering text (`takesSteering`).
+ */
+export async function sessionTakesSteering(db: Db | Tx, harness: Harness, placement: StepRow["placement"]): Promise<boolean> {
+  if (isCloud(harness)) return true;
+  return placement?.kind !== "personal" && (await runnerTakesSteering(db, harness.runnerId));
 }
 
 /**

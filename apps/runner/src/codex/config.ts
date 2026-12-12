@@ -63,14 +63,15 @@ export const STEERED_RULES_REFUSED =
 
 /**
  * Whether Codex has command rules of its own: in its home (`rules/*.rules`), the machine's (/etc/codex), or a project's
- * (`.codex/rules` in the session folder or any folder above it, which Codex reads for a project it trusts; `cwd` null in a
- * worker, which mounts only the session folder). An allow rule there runs a matching command without any approval request,
- * and no setting turns them off (checked with codex 0.175.0).
+ * (`.codex/rules` in the session folder or, with `above`, any folder above it, which Codex reads for a project it trusts; a
+ * worker mounts only the session folder). An allow rule there runs a matching command without any approval request, and no
+ * setting turns them off (checked with codex 0.175.0).
  */
-export function codexRules(codexHome: string | undefined, cwd: string | null): boolean {
-  const dirs = [join(codexHome || join(homedir(), ".codex"), "rules"), "/etc/codex/rules"];
-  for (let dir = cwd; dir !== null; dir = dirname(dir) === dir ? null : dirname(dir)) {
+export function codexRules(codexHome: string | undefined, cwd: string, above: boolean): boolean {
+  const dirs = [join(codexHome || join(homedir(), ".codex"), "rules"), "/etc/codex/rules", join(cwd, ".codex", "rules")];
+  for (let dir = dirname(cwd); above; dir = dirname(dir)) {
     dirs.push(join(dir, ".codex", "rules"));
+    if (dirname(dir) === dir) break;
   }
   return dirs.some((dir) => {
     try {

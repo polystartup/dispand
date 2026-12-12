@@ -145,7 +145,7 @@ export function prepareSandbox(start: CodexSessionStart, cwd: string, deps: Code
   // A personal session runs only in a worker whose one model route is its grant's relay: never on the machine's own Codex login.
   if (start.grant && (!deps.subscriptionRelay || !deps.launch)) throw new Error("a personal session needs its worker and its relay");
   // A steered session asks before every command: Codex's own allow rules would skip the runner, so it doesn't start.
-  if (start.steered && codexRules((deps.env ?? process.env).CODEX_HOME, deps.launch ? null : cwd)) throw new Told(STEERED_RULES_REFUSED);
+  if (start.steered && codexRules((deps.env ?? process.env).CODEX_HOME, cwd, !deps.launch)) throw new Told(STEERED_RULES_REFUSED);
   /** A limited Job (a Stem Job): `submit_outputs` and the Job's server, nothing else (`config.ts` `RESTRICTED`). */
   const restricted = start.restricted === true;
   const bypass = start.permissionMode === "bypassPermissions" && !restricted;
