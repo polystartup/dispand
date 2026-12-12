@@ -63,16 +63,21 @@ export async function runnerTakesSteering(db: Db | Tx, runnerId: string): Promis
 
 /**
  * Whether steering text may reach the Job now: its one session step (its agent's, or a chat's trigger node), as last
- * started, runs on a cloud harness, or on a runner that takes a steered start (`runnerTakesSteering`). Otherwise the Job
- * keeps the same-side reach and gets no steering text: an older runner would run its session as it was started.
+ * started, runs on a cloud harness, or on a runner that takes a steered start (`runnerTakesSteering`) and not on a personal
+ * subscription. Otherwise the Job keeps the same-side reach and gets no steering text: an older runner would run its session
+ * as it was started.
  */
 export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean> {
   const started = await db
-    .select({ harness: stepRuns.harness })
+    .select({ harness: stepRuns.harness, placement: stepRuns.placement })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harness)));
   if (!started.length) return false;
-  for (const { harness } of started) if (!isCloud(harness!) && !(await runnerTakesSteering(db, harness!.runnerId))) return false;
+  for (const { harness, placement } of started) {
+    if (isCloud(harness!)) continue;
+    // A personal worker pauses rather than resume with an answer it never got (`resumeHere`): no switch can carry the text.
+    if (placement?.kind === "personal" || !(await runnerTakesSteering(db, harness!.runnerId))) return false;
+  }
   return true;
 }
 

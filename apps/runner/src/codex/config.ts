@@ -1,7 +1,7 @@
 // The config overrides every Codex session starts with: Dispand's permission profile.
 import { GRANT_HEADER } from "../subscriptions/relay.ts";
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { realOf } from "../boundary.ts";
 import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
@@ -62,11 +62,17 @@ export const STEERED_RULES_REFUSED =
   "This conversation received outside text, so every command must ask, and Codex's own rules (rules/*.rules in its home) let some run unasked: move them away, or go on with Claude Code";
 
 /**
- * Whether Codex has command rules of its own (`rules/*.rules` in its home, or the machine's in /etc/codex): an allow rule
+ * Whether Codex has command rules of its own: in its home (`rules/*.rules`), the machine's (/etc/codex), or a project's
+ * (`.codex/rules` in the session folder or any folder above it, which Codex reads for a project it trusts). An allow rule
  * there runs a matching command without any approval request, and no setting turns them off (checked with codex 0.175.0).
  */
-export function codexRules(codexHome: string | undefined): boolean {
-  return [join(codexHome || join(homedir(), ".codex"), "rules"), "/etc/codex/rules"].some((dir) => {
+export function codexRules(codexHome: string | undefined, cwd: string): boolean {
+  const dirs = [join(codexHome || join(homedir(), ".codex"), "rules"), "/etc/codex/rules"];
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    dirs.push(join(dir, ".codex", "rules"));
+    if (dirname(dir) === dir) break;
+  }
+  return dirs.some((dir) => {
     try {
       return readdirSync(dir).some((name) => name.endsWith(".rules"));
     } catch {

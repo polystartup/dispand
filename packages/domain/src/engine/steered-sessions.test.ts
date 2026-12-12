@@ -5,6 +5,7 @@ import { runners, runs } from "../db/schema.ts";
 import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { STEERED_ON_CLI } from "./errors.ts";
+import { takesSteering } from "./steering.ts";
 
 // Steered Jobs on a runner (SECURITY.md): only a session started steered (protocol 46) receives anything once its Job is
 // steered. A session started before is ended, and the conversation resumes in a steered start that carries what it was
@@ -83,4 +84,11 @@ test("a steered Job whose runner doesn't take steered starts never gets the text
   await waitFor(async () => expect(await s.row()).toMatchObject({ status: "failed", error: STEERED_ON_CLI }));
   expect(s.machine.took.map((m) => m.type)).toEqual(["session.start"]);
   expect(JSON.stringify(s.machine.seen)).not.toContain("sentinel-never-sent");
+});
+
+test("a Job on a personal subscription takes no steering text: its worker can't resume with an answer it never got", async () => {
+  const s = await startedJob({ personal: true });
+  expect(await takesSteering(s.context.db, s.runId)).toBe(false);
+  const ordinary = await startedJob();
+  expect(await takesSteering(ordinary.context.db, ordinary.runId)).toBe(true);
 });

@@ -131,6 +131,14 @@ test("a steered start doesn't start on a Codex whose home holds its own command 
   expect(() => prepareSandbox(steered, cwd, withHome)).toThrow(STEERED_RULES_REFUSED);
   // Unsteered, as before: the owner's rules are theirs.
   expect(() => prepareSandbox(base, cwd, withHome)).not.toThrow();
+  // A project's rules count too: Codex reads `.codex/rules` of a trusted project above the session folder.
+  const empty = { ...deps, env: { CODEX_HOME: join(home, "none") } };
+  const project = join(home, "project");
+  await mkdir(join(project, ".codex", "rules"), { recursive: true });
+  await mkdir(join(project, "run"));
+  expect(() => prepareSandbox(steered, join(project, "run"), empty)).not.toThrow();
+  await writeFile(join(project, ".codex", "rules", "project.rules"), 'prefix_rule(pattern = ["git"], decision = "allow")\n');
+  expect(() => prepareSandbox(steered, join(project, "run"), empty)).toThrow(STEERED_RULES_REFUSED);
 });
 
 test("the model, the worker's model route, the skill packages' folder and CODEX_HOME reach the thread", () => {
