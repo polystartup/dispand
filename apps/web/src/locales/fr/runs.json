@@ -20,6 +20,8 @@
   "transcript": "Transcription ({{count}})",
   "questions": "Questions ({{count}})",
   "page": {
+    "continue": "Continuer dans le chat",
+    "readOnly": "Vous pouvez lire cette conversation, mais pas la poursuivre.",
     "failed": "Impossible de charger cette exécution.",
     "runs": "Exécutions",
     "agent": "Agent",
