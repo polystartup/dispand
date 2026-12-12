@@ -113,6 +113,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
   "steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
+  "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";
+  [`skills-search.test.ts`](packages/domain/src/platform/skills-search.test.ts): "skills search › runs only with the words its person approved, and its results steer the Job",
+  "skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered";
+  [`skills-directory.test.ts`](packages/domain/src/plugins/skills-directory.test.ts): "search › sends only the given words, keeps audited GitHub skills, and leaves out what a scanner flags, few installs and unread audits";
   [`tooling.test.ts`](packages/domain/src/engine/tooling.test.ts): "steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always";
   [`steered-sessions.test.ts`](packages/domain/src/engine/steered-sessions.test.ts): "a steered Job's answer never reaches its session started unsteered: it ends, and the conversation resumes steered, the answer in its prompt",
   "a steered chat's message waits for the steered start too: the session started unsteered never gets it",

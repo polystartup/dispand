@@ -196,6 +196,8 @@ function Sentence({ item, items, names }: { item: Items[number]; items: Items; n
   const values: Record<string, unknown> = {
     ...input,
     ...(item.tool === "marketplaces_add" && (item.shown as { url?: string } | undefined)?.url ? { url: (item.shown as { url: string }).url } : {}),
+    // Where a search sends its words, as the server read it when it was proposed.
+    ...(item.tool === "skills_search" ? { directory: (item.shown as { directory?: string } | undefined)?.directory ?? "" } : {}),
   };
   if (typeof input.type === "string" && item.tool.startsWith("fields_")) values.type = fieldType(input.type as FieldType);
   return (

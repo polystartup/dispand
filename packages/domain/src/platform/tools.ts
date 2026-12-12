@@ -29,6 +29,8 @@ import { budgetRow } from "../spending/rows.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { readableRun } from "../workspace/access.ts";
 import { setupReadiness } from "./readiness.ts";
+import type { SteerKind } from "../engine/steering.ts";
+import { DirectoryError, MAX_QUERIES, searchDirectory, type SearchResult } from "../plugins/skills-directory.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -85,8 +87,13 @@ export type PlatformTool = {
    * checkpoint): a proposal lists these first, so none is lost among the rest.
    */
   spending?: true;
-  /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input. */
-  details?(input: unknown): { format?: string; bytes?: number };
+  /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input and its output. */
+  details?(input: unknown, output: unknown): { format?: string; bytes?: number; queries?: number; found?: number };
+  /**
+   * Its result is text from outside the workspace (a directory's, a marketplace's): reading it
+   * steers the Job (`engine/steering.ts`), and a Job whose session can't run steered is refused it.
+   */
+  steers?: SteerKind;
 };
 
 /** Whether the Job's rights give the tool: its bundle, or its own rule when it has one. */
@@ -288,7 +295,7 @@ function tool(
   path: string,
   bundle: Bundle,
   description: string,
-  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "direct" | "write" | "shown" | "available" | "spending">,
+  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "direct" | "write" | "shown" | "available" | "spending" | "steers">,
 ): PlatformTool {
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -662,19 +669,19 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "marketplaces.add",
     "configure",
     `Adds a marketplace, where plugins_discover finds plugins: a Git repository (its URL, or GitHub's owner/repo) with a .claude-plugin/marketplace.json or a skills/ folder, or with kind "well-known" a skill site (an https address serving /.well-known/skills/index.json). Nothing is read from it before the owner approves. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, shown: marketplaceAddress },
+    { tables: none, grant: true, shown: marketplaceAddress, steers: "marketplace-add" },
   ),
   tool(
     "plugins.discover",
     "configure",
     "Lists what the owner's marketplaces offer (each entry with its marketplace's id), with whether it is installed; a query narrows them by name or description.",
-    { tables: none, filter: englishStored },
+    { tables: none, filter: englishStored, steers: "plugins-discover" },
   ),
   tool(
     "plugins.preview",
     "configure",
     "Reads a marketplace entry as installing it would: its skills, MCP servers, agents, and definitions (tables, agents with what their Jobs may do, triggers), and the reviewed token an install must carry.",
-    { tables: none },
+    { tables: none, steers: "plugins-preview" },
   ),
   tool("plugins.list", "configure", "Lists the installed plugins with their definitions and which of them are set up.", { tables: none }),
   tool(
@@ -888,6 +895,46 @@ export const SETUP_READINESS: PlatformTool = {
   input: z.object({}),
   tables: none,
   run: async (app, job) => ({ ok: true, output: await setupReadiness(app, job.workspaceId, job.runId) }),
+};
+
+const SearchInput = z.object({
+  queries: z
+    .array(z.string().trim().min(2).max(100))
+    .min(1)
+    .max(MAX_QUERIES)
+    .describe("A few keywords per kind of work, each a search of its own: code review, release notes"),
+});
+const DIRECTORY_OFF = "The skill directory is turned off on this server: write the agent's instructions yourself";
+
+/**
+ * `skills_search`: searches the skill directory (skills.sh unless the server says otherwise) for
+ * community skills. It sends words outside, so it runs only on an item of a proposal its person
+ * approved, with exactly the words they read; what comes back steers the Job.
+ */
+export const SKILLS_SEARCH: PlatformTool = {
+  path: "",
+  name: "skills_search",
+  bundle: "configure",
+  description: `Searches the skill directory for community skills, one search per entry of queries: each result with its name, repository (GitHub's owner/repo, for marketplaces_add), the directory's page, its install count and every scanner's audit. Skills a scanner flags, with fewer than 100 installs, or whose audits can't be read are left out (counted in leftOut). It sends the words outside, so it runs only as an item of an approved proposal: propose it with the exact queries, ask, then call it with them. ${NEEDS_PROPOSAL}`,
+  input: SearchInput,
+  tables: none,
+  grant: true,
+  steers: "skill-search",
+  // Where the words go, read when it is proposed: refused while the search is off.
+  shown: async (app) => (app.skillsDirectory ? { directory: app.skillsDirectory.url } : DIRECTORY_OFF),
+  details: (input, output) => ({
+    queries: (input as z.infer<typeof SearchInput>).queries.length,
+    ...(output ? { found: (output as SearchResult).queries.reduce((n, q) => n + q.skills.length, 0) } : {}),
+  }),
+  run: async (app, _job, input) => {
+    if (!app.skillsDirectory) return { ok: false, error: DIRECTORY_OFF };
+    try {
+      return { ok: true, output: await searchDirectory(app.skillsDirectory, (input as z.infer<typeof SearchInput>).queries) };
+    } catch (e) {
+      if (e instanceof DirectoryError) return { ok: false, error: "The skill directory couldn't be reached or answered unexpectedly: try again later" };
+      throw e;
+    }
+  },
 };
 
 /** Every other procedure: not a tool. A new procedure goes here or above, or the walk test fails. */

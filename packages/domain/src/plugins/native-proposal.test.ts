@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { plugins as pluginsTable, proposals } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { fixtureRepo, lawFirm } from "./test-support.ts";
 
 const HOOKS = (command: string) => JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command }] }] } });
@@ -37,6 +37,8 @@ async function world() {
     workspaceId: context.workspaceId,
     agentId: builder.id,
   };
+  // Its marketplace's text reaches only a session that can run steered.
+  await onCloudSession(context.db, job.runId);
   const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
   /** The Job reads the entry and proposes installing its skill with the token it read. */
   const propose = async () => {

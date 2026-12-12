@@ -32,6 +32,25 @@
   dir, nor another session's folder, and the server names neither. The supervisor removes it once
   the runtime confirms the worker gone. Native installations (Skillshare) are the bare install's
   alone: in a worker every package is written as files, and no alias resolves to a native one.
+- **Community skills come from the skill directory as third-party text: searched only with the
+  words a person approved, scanned, pinned, and steering.** The directory is a server setting
+  (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, off when set empty, an https address with no
+  credentials otherwise, checked when the server starts. In production it is reached through the
+  tools' fetch, which never connects to Dispand's own addresses, and no redirect is followed
+  (`plugins/skills-directory.ts`). `skills_search` sends words outside, so it is a proposal item
+  (`grant`): it runs only on an item a person approved, with exactly the words the card showed
+  them and the directory's address read when it was proposed, once. The directory's answers are
+  parsed to a fixed shape with capped sizes and a capped time; only skills on a GitHub repository
+  (`owner/repo`) with at least 100 installs are kept, and a skill any scanner flags (a verdict
+  other than a pass, or a medium or higher risk) is dropped, as is one whose audits can't be read:
+  Stem never proposes it, though a person can still add its repository by hand. Nothing of a
+  repository is read at search time: its commit, name and description come from
+  `plugins_preview` once its marketplace is approved (`marketplaces_add`, a proposal item), and an
+  install keeps that commit through the reviewed token. A Job never gets a skill's files.
+  Everything these tools return (`skills_search`, `plugins_discover`, `plugins_preview`,
+  `marketplaces_add`) steers the Job that reads it ([agents](agents.md)): it asks before every
+  change from then on, and a Job on a CLI harness is refused them. Its Audit row and telemetry
+  count searches and results, never the words or what came back.
 - **Native plugins are an explicit runner-local opt-in.** `runners.plugins`
   and `runners.workspacePlugin` admit only the manager who registered the runner, and check CLI harness
   membership. Neither is a Job tool. Protocol 15's native requests run only
