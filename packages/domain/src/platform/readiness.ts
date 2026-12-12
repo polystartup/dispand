@@ -71,16 +71,18 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
     let title: string | null = null;
     let first: string | null = null;
     let made = false;
-    const unmade: { tool: string; name: string | null; refused: boolean; at: number }[] = [];
-    const madeTools: { tool: string; at: number }[] = [];
-    for (const [at, proposal] of applied.entries()) {
+    // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
+    const unmade: { tool: string; name: string | null; refused: boolean; since: string }[] = [];
+    const madeItems: { tool: string; usedAt: string }[] = [];
+    for (const proposal of applied) {
       // Applied: one item at least taken, by proposal_apply or a direct call.
-      if (!proposal.items.some((item) => item.usedAt !== undefined)) continue;
+      const since = proposal.items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
+      if (!since) continue;
       // Made: taken and ended without a refusal (an item still being made is `pending`).
       const done = proposal.items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
       for (const item of proposal.items)
-        if (done.includes(item)) madeTools.push({ tool: item.tool, at });
-        else unmade.push({ tool: item.tool, name: id((item.input as { name?: unknown } | null)?.name), refused: item.failed === true, at });
+        if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt! });
+        else unmade.push({ tool: item.tool, name: id((item.input as { name?: unknown } | null)?.name), refused: item.failed === true, since });
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
@@ -139,11 +141,15 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         .from(questions)
         .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
     ]);
+    // An item made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
+    const replacing = [...madeItems];
+    const left = unmade.filter((u) => {
+      const by = replacing.findIndex((m) => m.tool === u.tool && m.usedAt > u.since);
+      if (by >= 0) replacing.splice(by, 1);
+      return by < 0;
+    });
     const steps: SetupStep[] = [
-      // What an apply left unmade, unless a later applied proposal made the same kind of item: how the agent is told to go on after a refusal.
-      ...unmade
-        .filter((u) => !madeTools.some((m) => m.tool === u.tool && m.at > u.at))
-        .map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
+      ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
       ...rows
         // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
         .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))

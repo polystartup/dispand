@@ -133,14 +133,16 @@ test("an item an apply left unmade is a step, until a later proposal makes it", 
     { tool: "tables_create", input: { name: "Tasks" } },
     { tool: "tables_create", input: { name: "Issues" } },
     { tool: "fields_create", input: { tableId: { $item: 1 }, name: "Due", type: "date" } },
+    { tool: "fields_create", input: { tableId: { $item: 1 }, name: "Size", type: "number" } },
   ]);
-  expect(applied.items.map((i) => i.outcome)).toEqual(["made", "refused", "not made"]);
+  expect(applied.items.map((i) => i.outcome)).toEqual(["made", "refused", "not made", "not made"]);
   const partly = {
     made: true,
     title: "Software factory",
     steps: [
       { kind: "item-refused", tool: "tables_create", name: "Issues" },
       { kind: "item-not-made", tool: "fields_create", name: "Due" },
+      { kind: "item-not-made", tool: "fields_create", name: "Size" },
     ],
     waiting: 0,
     ready: false,
@@ -148,11 +150,16 @@ test("an item an apply left unmade is a step, until a later proposal makes it", 
   expect(applied.setup).toEqual(partly);
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toEqual(partly);
 
-  // Proposed again under another name and made: nothing is left.
-  await w.apply([
+  // Proposed again under another name and made: each made item replaces one left unmade, and one only.
+  const bugs = await w.apply([
     { tool: "tables_create", input: { name: "Bugs" } },
     { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Due", type: "date" } },
   ]);
+  expect(await w.tool("setup_readiness", {})).toEqual({
+    ok: true,
+    output: { ...partly, steps: [{ kind: "item-not-made", tool: "fields_create", name: "Size" }] },
+  });
+  await w.apply([{ tool: "fields_create", input: { tableId: bugs.items[0]!.id, name: "Size", type: "number" } }]);
   expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { ...partly, steps: [], ready: true } });
 });
 

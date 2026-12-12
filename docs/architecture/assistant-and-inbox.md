@@ -219,8 +219,8 @@
   changed), the tools of those agents (chosen, and required by their skill packages) and poll
   triggers, and gives `steps` (`tool-sign-in` for an OAuth tool not connected, `tool-settings` for
   a catalog tool without its settings, by `signInOf`; `item-refused` and `item-not-made` for each
-  item of an applied proposal that wasn't made, until a later applied proposal makes an item of
-  the same tool, as the agent is told to propose what is left again), the
+  item of an applied proposal that wasn't made, until an item of the same tool is made after it,
+  each made item replacing one, as the agent is told to propose what is left again), the
   Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
   creates an agent, table or trigger). States only: ids, names and kinds. The Job reads it with
   `setup_readiness` (`configure`) and in `proposal_apply`'s output (`setup`); its person with
