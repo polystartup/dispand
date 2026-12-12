@@ -397,6 +397,7 @@ test("every tool marked as a grant is refused without a proposal", async () => {
   expect(grants.map((t) => t.name).sort()).toEqual([
     "agents_create",
     "agents_delete",
+    "agents_draft",
     "agents_set_tool_permission",
     "agents_update",
     "fields_delete",
@@ -423,6 +424,7 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     fields_delete: { id: field.id },
     fields_retype: { id: field.id, type: "number", dryRun: false },
     agents_delete: { id: s.agent.id },
+    agents_draft: { plugin: "Acme", name: "Developer", harness: "cli", systemPrompt: "Build and test." },
     triggers_create: { agentId: s.agent.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "button" } },
     triggers_update: { id: "trigger_x", enabled: false },
     triggers_delete: { id: "trigger_x" },

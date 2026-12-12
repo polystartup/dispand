@@ -532,7 +532,12 @@ export async function recordInPlugin(db: Db, runId: string, proposalId: string):
     for (const [kind, id, item] of made) {
       const name = kind === "agent" ? (item.input as { name?: unknown }).name : undefined;
       const draft = typeof name === "string" ? plugin.definitions.agents.find((d) => d.name.toLowerCase() === name.toLowerCase()) : undefined;
-      await recordCreated(tx, plugin.id, kind, id, draft ? `agent:${draft.name}` : undefined);
+      // A draft that must run code is set up only by an agent on a CLI: a cloud model has no shell.
+      const fits =
+        draft?.harness !== "cli" ||
+        (await tx.select({ type: harnesses.type }).from(agents).innerJoin(harnesses, eq(harnesses.id, agents.harnessId)).where(eq(agents.id, id)))[0]?.type ===
+          "cli";
+      await recordCreated(tx, plugin.id, kind, id, draft && fits ? `agent:${draft.name}` : undefined);
     }
     return plugin.id;
   });

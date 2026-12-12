@@ -283,4 +283,11 @@ test("a manager sets a code draft up on a CLI only, the agent stays theirs when 
     ok: true,
     output: { steps: [{ kind: "set-up", name: "Developer", pluginId: plugin!.id }], ready: false },
   });
+
+  // Made by a proposal on a cloud harness, it can't do the draft's work: the draft still waits.
+  await w.apply([{ tool: "agents_create", input: { name: "Developer", harnessId: cloud.id, systemPrompt: "Check out, build and test." } }]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ kind: "set-up", name: "Developer", pluginId: plugin!.id }], ready: false },
+  });
 });

@@ -101,6 +101,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // Another person's Assistant memory stays theirs: whose Assistant the Job sees (`privateViewer`) may read it.
   ["memory/tools.ts", "read", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
+  // The generated plugin a draft is kept in, made for the Job's person as `recordInPlugin` makes it.
+  [
+    "plugins/drafts.ts",
+    "draft",
+    "const plugin = await generatedPlugin(tx, { ownerId: job.ownerId, workspaceId: context.access.workspaceId }, business);",
+    1,
+    "copy",
+  ],
   [
     "platform/proposals.ts",
     "generatedPlugin",

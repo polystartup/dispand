@@ -68,7 +68,12 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
           </div>
           {data.steps.map((step) => (
             <div key={`${step.kind}:${"toolId" in step ? step.toolId : step.name}`} className="border-t border-line pt-3">
-              {"toolId" in step ? <ToolStep step={step} runId={runId} /> : <AgentStep step={step} onDone={() => void refetch()} />}
+              {"toolId" in step ? (
+                <ToolStep step={step} runId={runId} />
+              ) : (
+                // One model unblocks every draft waiting for one: its key step shows once.
+                <AgentStep step={step} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
+              )}
             </div>
           ))}
           {data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
@@ -89,7 +94,7 @@ function useManages() {
  * a manager's; anyone else reads that a manager finishes it. A draft may wait for later: its row then
  * says so (this card only: the draft stays a step).
  */
-function AgentStep({ step, onDone }: { step: Exclude<Step, { toolId: string }>; onDone: () => void }) {
+function AgentStep({ step, keyStep, onDone }: { step: Exclude<Step, { toolId: string }>; keyStep: boolean; onDone: () => void }) {
   const { t } = useTranslation("chat");
   const manages = useManages();
   const [open, setOpen] = useState(false);
@@ -109,12 +114,14 @@ function AgentStep({ step, onDone }: { step: Exclude<Step, { toolId: string }>; 
       </p>
     );
   if (step.kind === "harness")
-    return (
+    return keyStep ? (
       <div className="space-y-3">
         <p>{text}</p>
         <CloudConnect onConnected={async () => onDone()} />
         <p className="text-muted">{t("setup.secret")}</p>
       </div>
+    ) : (
+      <p>{text}</p>
     );
   if (step.kind === "set-up")
     return (
