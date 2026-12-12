@@ -55,4 +55,8 @@ export function steeredFree(name: string, input: unknown): boolean {
 
 /** What a steered Job is told when a call needs an approved item. */
 export const STEERED_NEEDS_PROPOSAL =
-  "This conversation received text from an agent that can't change the workspace, so every change now needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it.";
+  "This conversation received text from outside the workspace's settings (an agent that can't change the workspace, a skill directory or a marketplace), so every change now needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it.";
+
+/** What a Job on a CLI harness is told of a tool whose result would steer it (`PlatformTool.steers`). */
+export const STEERING_TOOL_ON_CLI =
+  "This tool reads text from outside the workspace, which can't reach a Claude Code or Codex session yet: use it from a conversation on a cloud harness";

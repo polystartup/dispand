@@ -36,7 +36,11 @@ export type ServerConfig = {
   unlimitedWorkspaces?: boolean;
   /** Where a trace is opened (`DISPAND_TRACE_URL`, an http(s) URL with `{traceId}`): the Audit page links there. */
   traceUrl?: string;
+  /** The skill directory Stem searches (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, `null` (off) when set empty. */
+  skillsDirectory: string | null;
 };
+
+export const DEFAULT_SKILLS_DIRECTORY = "https://skills.sh";
 
 const devDefaults = {
   baseURL: "http://localhost:3000",
@@ -75,6 +79,12 @@ export function loadServerConfig(
   if (traceUrl && (!/^https?:\/\//.test(traceUrl) || !traceUrl.includes("{traceId}") || !URL.canParse(traceUrl.replaceAll("{traceId}", "0")))) {
     throw new Error("DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it");
   }
+  // Unset is the default directory; set empty, the search is off (compose passes it unset unless given).
+  const directory = env.DISPAND_SKILLS_DIRECTORY === undefined ? DEFAULT_SKILLS_DIRECTORY : env.DISPAND_SKILLS_DIRECTORY.trim();
+  const parsed = directory ? URL.parse(directory) : null;
+  if (directory && (parsed?.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash))
+    throw new Error("DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off");
+  const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
   return {
     mode,
     databaseUrl: settings.DATABASE_URL!,
@@ -91,5 +101,6 @@ export function loadServerConfig(
     ...(!production && env.DISPAND_UNLIMITED_WORKSPACES === "1" && settings.DATABASE_URL === "pglite://memory" ? { unlimitedWorkspaces: true } : {}),
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
+    skillsDirectory,
   };
 }

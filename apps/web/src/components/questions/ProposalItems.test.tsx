@@ -212,6 +212,23 @@ test("a marketplace to add shows the address the server will read, whole, its ho
   expect(within(site!).getByText("Skill site")).toBeTruthy();
 });
 
+test("a skill search shows where its words go, and each search on its own line, as sent", () => {
+  const search: ProposalView = {
+    id: "prop_s",
+    status: "asked",
+    items: [
+      { tool: "skills_search", used: false, refs: [], input: { queries: ["code review", "release notes"] }, shown: { directory: "https://skills.example" } },
+    ],
+    names: {},
+  };
+  render(<ProposalItems proposal={search} />);
+  const [item] = screen.getAllByRole("listitem");
+  expect(within(item!).getByText("Search the skill directory: these words are sent to it")).toBeTruthy();
+  expect(within(item!).getByText(/Search https:\/\/skills\.example for community skills/)).toBeTruthy();
+  expect(within(item!).getByText("code review").tagName).toBe("CODE");
+  expect(within(item!).getByText("release notes").tagName).toBe("CODE");
+});
+
 test("a plugin's server to add names its plugin and shows the address calls will go to", () => {
   const tool: ProposalView = {
     id: "prop_5",

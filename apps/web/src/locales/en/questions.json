@@ -238,6 +238,7 @@
       "triggers_delete": "Delete a trigger",
       "plugins_install": "Install a plugin, and set up what it defines",
       "marketplaces_add": "Add a marketplace: where plugins and skills are read from",
+      "skills_search": "Search the skill directory: these words are sent to it",
       "memory_add": "Add an entry to a memory: what later Jobs start from",
       "memory_update": "Rewrite an entry of a memory: what later Jobs start from",
       "fields_retype": "Change a field's type: a value the new type can't hold is cleared",
@@ -329,6 +330,9 @@
         "url": "Address",
         "kind": "Kind"
       },
+      "skills_search": {
+        "queries": "Searches"
+      },
       "agents_set_tool_permission": {
         "agentId": "Agent",
         "toolId": "Tool",
@@ -410,6 +414,7 @@
       "triggers_delete": "Delete the trigger <0/>.",
       "plugins_install": "Install the plugin {{entryName}} and set up what it defines.",
       "marketplaces_add": "Add the marketplace at {{url}}, where plugins and skills are read from.",
+      "skills_search": "Search {{directory}} for community skills with these words. Nothing else is sent, and nothing is installed.",
       "memory_add": "Add the memory entry {{path}}.",
       "memory_add_table": "Add the memory entry {{path}} of <0/>.",
       "memory_update": "Rewrite the memory entry {{path}}.",
