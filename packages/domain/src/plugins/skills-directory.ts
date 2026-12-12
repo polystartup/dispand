@@ -28,8 +28,8 @@ export class DirectoryError extends Error {
   override name = "DirectoryError";
 }
 
-/** A skill's repository on GitHub (`owner/repo`): what `marketplaces_add` reads. A directory's other kinds of source are left out. */
-const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+/** A skill's repository on GitHub (`owner/repo`, in its one spelling: no `.`, `..` or `.git` alias): what `marketplaces_add` reads. A directory's other kinds of source are left out. */
+const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!.*\.git$)[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /** A skill's own segment of its id: a slug, never `.` or `..`, so its audit path stays where it is built. */
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const text = (max: number) => z.string().min(1).max(max).refine(storable);
