@@ -1,6 +1,18 @@
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentTools, messages, proposals, questions, runs, stepRuns, tools, triggers, type ProposalItem } from "../db/schema.ts";
+import {
+  agentSkills,
+  agentTools,
+  messages,
+  proposals,
+  questions,
+  runs,
+  skillPackageTools,
+  stepRuns,
+  tools,
+  triggers,
+  type ProposalItem,
+} from "../db/schema.ts";
 import { messageView } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -18,8 +30,12 @@ import { CREATES } from "./proposals.ts";
 const traces = tracer("platform");
 const counts = meter("platform");
 
-/** One thing that stops the setup from running, with the action that clears it. Harness and runner steps come as more kinds. */
-export type SetupStep = { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string };
+/**
+ * One thing that stops the setup from running, with the action that clears it. Harness and runner steps come as more kinds.
+ * An item of an applied proposal that wasn't made: refused, or not made yet (still being made, or after the one that stopped the apply).
+ */
+export type SetupStep =
+  { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string } | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null };
 
 export type Readiness = {
   /** Whether any proposal of the conversation made something: without one, there is no setup. */
@@ -55,9 +71,18 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
     let title: string | null = null;
     let first: string | null = null;
     let made = false;
+    // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
+    const unmade: { tool: string; name: string | null; refused: boolean; since: string }[] = [];
+    const madeItems: { tool: string; usedAt: string }[] = [];
     for (const proposal of applied) {
+      // Applied: one item at least taken, by proposal_apply or a direct call.
+      const since = proposal.items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
+      if (!since) continue;
       // Made: taken and ended without a refusal (an item still being made is `pending`).
       const done = proposal.items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
+      for (const item of proposal.items)
+        if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt! });
+        else unmade.push({ tool: item.tool, name: id((item.input as { name?: unknown } | null)?.name), refused: item.failed === true, since });
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
@@ -67,31 +92,42 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         if (kind === "agent" && item.createdId) agentIds.add(item.createdId);
         else if (kind === "tool" && item.createdId) toolIds.add(item.createdId);
         else if (kind === "trigger" && item.createdId) triggerIds.add(item.createdId);
-        else if (item.tool === "agents_update" || item.tool === "agents_set_tool_permission") {
+        else if (item.tool === "triggers_update") {
+          const trigger = named(proposal.items, item.input, "id");
+          if (trigger) triggerIds.add(trigger);
+        } else if (item.tool === "agents_update" || item.tool === "agents_set_tool_permission") {
           const agent = named(proposal.items, item.input, "id") ?? named(proposal.items, item.input, "agentId");
           if (agent) agentIds.add(agent);
         }
       }
     }
-    // The triggers it made: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
+    // The triggers it made or changed, while on: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
     const createdTriggers = triggerIds.size
       ? await db
           .select({ agentId: triggers.agentId, config: triggers.config })
           .from(triggers)
-          .where(inArray(triggers.id, [...triggerIds]))
+          .where(and(inArray(triggers.id, [...triggerIds]), eq(triggers.enabled, true)))
       : [];
     for (const t of createdTriggers) {
       agentIds.add(t.agentId);
       const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
       if (toolId) toolIds.add(toolId);
     }
+    // Its agents' tools: chosen, and those their skill packages bring.
     const held = agentIds.size
-      ? await db
-          .select({ toolId: agentTools.toolId })
-          .from(agentTools)
-          .where(inArray(agentTools.agentId, [...agentIds]))
+      ? await Promise.all([
+          db
+            .select({ toolId: agentTools.toolId })
+            .from(agentTools)
+            .where(inArray(agentTools.agentId, [...agentIds])),
+          db
+            .select({ toolId: skillPackageTools.toolId })
+            .from(agentSkills)
+            .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
+            .where(inArray(agentSkills.agentId, [...agentIds])),
+        ])
       : [];
-    for (const h of held) toolIds.add(h.toolId);
+    for (const h of held.flat()) toolIds.add(h.toolId);
     const [rows, open] = await Promise.all([
       toolIds.size
         ? db
@@ -105,10 +141,20 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         .from(questions)
         .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
     ]);
-    const steps: SetupStep[] = rows
-      // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
-      .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
-      .map((t) => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name }));
+    // An item made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
+    const replacing = [...madeItems];
+    const left = unmade.filter((u) => {
+      const by = replacing.findIndex((m) => m.tool === u.tool && m.usedAt > u.since);
+      if (by >= 0) replacing.splice(by, 1);
+      return by < 0;
+    });
+    const steps: SetupStep[] = [
+      ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
+      ...rows
+        // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
+        .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
+        .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
+    ];
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !made ? "none" : ready ? "ready" : "steps" });

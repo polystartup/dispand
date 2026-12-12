@@ -148,7 +148,10 @@ Say in the approval message what the setup does as a whole, then let the items s
 
 Once an item of a proposal is made, the chat shows the setup card: what this conversation's
 proposals made that can't run yet, one step per tool that needs its owner to sign in or enter
-its settings, each with its action in place. `proposal_apply` gives the same state as `setup`,
+its settings, each with its action in place, and one per item of an applied proposal that wasn't
+made. One not made yet goes on with `proposal_apply` (it waits for an item still being made); one
+refused stays a step until a later proposal makes an item of the same kind: propose it again, and
+apply that. `proposal_apply` gives the same state as `setup`,
 and `setup_readiness` reads it again at any time: `ready`, the `steps` left and the Questions
 still `waiting`.
 

@@ -17,6 +17,7 @@ import { errorMessage } from "../settings/ToolSheet.tsx";
 // straight to the tool. Showing it runs nothing.
 
 type Step = { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string };
+type Unmade = { kind: "item-refused" | "item-not-made"; tool: string; name: string | null };
 
 export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, SetupRef> = ({ result }) => {
   const { t } = useTranslation("chat");
@@ -61,15 +62,27 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
               {data.ready ? t("setup.badgeReady") : t("setup.badgeNotReady")}
             </span>
           </div>
-          {data.steps.map((step) => (
-            <SetupStep key={step.toolId} step={step} runId={runId} />
-          ))}
+          {data.steps.map((step, i) =>
+            "toolId" in step ? <SetupStep key={step.toolId} step={step} runId={runId} /> : <UnmadeStep key={`item-${i}`} step={step} />,
+          )}
           {data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
         </>
       )}
     </section>
   );
 };
+
+/** An item of an applied proposal that wasn't made: the agent proposes it again, so the step says what and why. */
+function UnmadeStep({ step }: { step: Unmade }) {
+  const { t } = useTranslation(["chat", "questions"]);
+  const what = t(`questions:proposal.titles.${step.tool}`, { defaultValue: step.tool });
+  return (
+    <div className="border-t border-line pt-3">
+      <p className="break-words font-medium">{step.name ? t("setup.itemNamed", { what, name: step.name }) : what}</p>
+      <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>
+    </div>
+  );
+}
 
 /** One step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
 function SetupStep({ step, runId }: { step: Step; runId: string }) {
