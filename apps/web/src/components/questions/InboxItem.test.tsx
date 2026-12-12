@@ -324,3 +324,25 @@ test("an answer another person gave to the caller's personal action waits for th
   expect(screen.getByRole("button", { name: "Continue with this answer" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
 });
+
+test("Stem's consult in the Inbox shows its card while it waits, then what it asked and the person's decision", () => {
+  const payload = {
+    kind: "permission",
+    toolName: "consult_confirm",
+    input: { consultId: "q_0", agentId: "agent_2", agent: "Expert", question: "Which plan?", steers: false },
+    canAlwaysAllow: false,
+  };
+  const confirm = { ...approval, payload, consultConfirm: true };
+  mount(confirm);
+  expect(screen.getByRole("button", { name: "Don't consult" })).toBeTruthy();
+  cleanup();
+  for (const [decision, line] of [
+    ["allow", "Consults allowed in this conversation"],
+    ["deny", "No consults in this conversation"],
+  ]) {
+    mount({ ...confirm, status: "answered", answer: { kind: "permission", decision }, answeredAt: at, answeredBy: { type: "user", userId: "u" } });
+    expect(screen.getByText("Wanted to ask Expert: Which plan?")).toBeTruthy();
+    expect(screen.getByText(line!)).toBeTruthy();
+    cleanup();
+  }
+});

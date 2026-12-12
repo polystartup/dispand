@@ -188,7 +188,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/consult-gate.ts",
     "audited",
-    'await recordAudit(tx, { ownerId: q.ownerId, actor, jobId: q.runId, action, resource: { type: "consult", id: input.consultId ?? q.id }, details: { questionId: q.id, ...(input.agentId ? { agentId: input.agentId } : {}), ...(input.steers ? { reason: "steers" } : {}) }, });',
+    'await recordAudit(tx, { ownerId: q.ownerId, actor, jobId: q.runId, action: ACTIONS[confirm], resource: { type: "consult", id: input.consultId }, details: { questionId: q.id, agentId: input.agentId, ...(input.steers ? { reason: "steers" } : {}) }, });',
     1,
     "identity",
   ],
