@@ -44,6 +44,7 @@ test("search › sends only the given words, keeps audited GitHub skills, and le
           hit("tiny/skills/review", 12),
           hit("lost/skills/review", 800),
           hit("fresh/skills/review", 300),
+          hit("blank/skills/review", 700),
           { id: "docs.example.com/review", name: "review", source: "docs.example.com", installs: 4000 },
         ],
       },
@@ -52,6 +53,8 @@ test("search › sends only the given words, keeps audited GitHub skills, and le
     "/api/v1/skills/audit/acme/skills/code-review": [200, { id: "acme/skills/code-review", audits: [pass("Socket"), pass("Snyk")] }],
     "/api/v1/skills/audit/bad/skills/review": [200, { audits: [pass("Socket"), { provider: "Snyk", status: "warn", riskLevel: "MEDIUM" }] }],
     "/api/v1/skills/audit/lost/skills/review": [500, { error: "down" }],
+    // A 200 whose body isn't audits is unread, never "not audited yet".
+    "/api/v1/skills/audit/blank/skills/review": [200, null],
   });
   const result = await searchDirectory(dir, ["code review", "release notes"]);
   const kept = {
@@ -68,7 +71,7 @@ test("search › sends only the given words, keeps audited GitHub skills, and le
       { query: "code review", skills: [kept, expect.objectContaining({ id: "fresh/skills/review", audits: [] })] },
       { query: "release notes", skills: [kept] },
     ],
-    leftOut: { flagged: 1, unaudited: 1, fewInstalls: 1 },
+    leftOut: { flagged: 1, unaudited: 2, fewInstalls: 1 },
   });
   // The words, and the found skills' ids for their audits (each once): nothing else, nowhere else.
   expect(dir.asked.filter((u) => u.includes("/api/search"))).toEqual([`${BASE}/api/search?q=code+review`, `${BASE}/api/search?q=release+notes`]);

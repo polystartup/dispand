@@ -56,12 +56,14 @@ export function flagged(audit: Audit): boolean {
   return audit.status.toLowerCase() !== "pass" || ["medium", "high", "critical"].includes((audit.riskLevel ?? "").toLowerCase());
 }
 
-/** GETs a path of the directory as JSON: 200 only (404 as null when `missing` allows it), no redirect, a capped body. */
+const NOT_FOUND = Symbol("not found");
+
+/** GETs a path of the directory as JSON: 200 only (404 as `NOT_FOUND` when `missing` allows it), no redirect, a capped body. */
 async function getJson(dir: SkillsDirectory, path: string, signal: AbortSignal, missing = false): Promise<unknown> {
   const res = await dir.fetch(`${dir.url}${path}`, { redirect: "manual", signal, headers: { accept: "application/json" } });
   if (missing && res.status === 404) {
     await res.body?.cancel();
-    return null;
+    return NOT_FOUND;
   }
   if (res.status !== 200 || !res.body) {
     await res.body?.cancel();
@@ -110,7 +112,7 @@ export function searchDirectory(dir: SkillsDirectory, queries: string[]): Promis
           ids.slice(i, i + AUDITS_AT_ONCE).map(async (id) => {
             try {
               const json = await getJson(dir, `/api/v1/skills/audit/${segments(id)}`, signal, true);
-              const parsed = json === null ? { success: true as const, data: { audits: [] } } : Audits.safeParse(json);
+              const parsed = json === NOT_FOUND ? { success: true as const, data: { audits: [] } } : Audits.safeParse(json);
               audits.set(id, parsed.success ? parsed.data.audits : "unreadable");
             } catch {
               // One skill's audits unread: that skill is left out, unless the whole search ran out of time.

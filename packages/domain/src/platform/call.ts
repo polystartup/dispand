@@ -204,10 +204,11 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // shortcut: a steered Job without `propose` can't make such an item; a per-call Approval comes with the first agent that can be steered without it.
     if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) return refuse("steered", STEERED_NEEDS_PROPOSAL);
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
+    // Marked before the call runs: what it reads from outside never reaches an unmarked Job, and a failure to mark makes nothing.
+    await steer(app, job, tool);
     if (tool.run) {
       const result = await tool.run(app, job, parsed.data, rights, taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined);
       seen.details = tool.details?.(parsed.data, result.ok ? result.output : undefined);
-      if (result.ok) await steer(app, job, tool);
       if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
       if (taken && result.ok) await setupCard(app, job, tool);
       return done(result);
@@ -237,7 +238,6 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (taken && created)
       await recordInPlugin(app.db, job.runId, taken.proposalId).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: taken!.proposalId }));
     if (taken) await setupCard(app, job, tool);
-    await steer(app, job, tool);
     seen.output = output;
     return { ok: true, output: tool.filter ? tool.filter(output, scope) : output };
   } catch (err) {
@@ -255,7 +255,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
   }
 }
 
-/** A result read from outside steers the Job (`PlatformTool.steers`): marked before it is returned, so a failure to mark returns nothing. */
+/** A result read from outside steers the Job (`PlatformTool.steers`), even when the call then fails: the safe side. */
 async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
   const kind = tool.steers;
   if (kind) await app.db.transaction((tx) => markSteered(tx, job.runId, kind));
