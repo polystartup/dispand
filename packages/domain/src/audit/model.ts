@@ -46,10 +46,15 @@ export const AUDIT_ACTIONS = [
   "poll.itemRetried",
   "event.recorded",
   "memory.written",
+  "trigger.created",
+  "trigger.updated",
+  "trigger.deleted",
   "plugin.decided",
   "plugin.nativeGranted",
   "plugin.nativeApproved",
   "plugin.nativeWanted",
+  "plugin.nativeDeclined",
+  "plugin.nativeDeclineCleared",
   "workspace.created",
   "workspace.renamed",
   "workspace.runnerRegistered",
@@ -196,6 +201,8 @@ export const AuditDetails = z
     /** A workspace role given: `manager` or `member`. */
     role: kind,
     elementKind: kind,
+    /** A trigger's kind (`manual`, `schedule`, `primitive`, `poll`): never its config. */
+    triggerKind: kind,
     /** A generated artifact's format (`html`, `svg`). */
     format: kind,
     item: n,

@@ -3,6 +3,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import {
+  audit,
   harnesses,
   marketplaces,
   plugins,
@@ -448,6 +449,12 @@ test("a native removal records the runner and CLI as declined, and a native inst
           },
   }));
   const declined = async () => (await call(router.runners.workspaceSkills, undefined, { context }))[0]!.nativeDeclined;
+  // The preference's Audit rows: the runner and the harness, by id.
+  const rows = async () =>
+    (await context.db.select({ action: audit.action, resourceId: audit.resourceId, details: audit.details }).from(audit).orderBy(audit.id)).filter((r) =>
+      r.action.startsWith("plugin.nativeDecline"),
+    );
+  const row = (action: string) => ({ action, resourceId: "plugin_1", details: { runnerId: "runner_1", harnessId: "harness_1" } });
   const remove = { ...base, action: "remove" as const };
   // A preview changes nothing.
   await call(router.runners.workspacePlugin, remove, { context });
@@ -455,9 +462,15 @@ test("a native removal records the runner and CLI as declined, and a native inst
   // An update's removal, before it installs again, is no choice.
   await call(router.runners.workspacePlugin, { ...remove, dryRun: false, revision: "preview123", remember: false }, { context });
   expect(await declined()).toEqual([]);
+  expect(await rows()).toEqual([]);
   await call(router.runners.workspacePlugin, { ...remove, dryRun: false, revision: "preview123" }, { context });
   expect(await declined()).toEqual([{ runnerId: "runner_1", kind: "codex" }]);
+  expect(await rows()).toEqual([row("plugin.nativeDeclined")]);
   bound = false;
   await call(router.runners.workspacePlugin, { ...base, dryRun: false, revision: "preview123" }, { context });
   expect(await declined()).toEqual([]);
+  expect(await rows()).toEqual([row("plugin.nativeDeclined"), row("plugin.nativeDeclineCleared")]);
+  // Installed again where nothing was declined: no change, no row.
+  await call(router.runners.workspacePlugin, { ...base, dryRun: false, revision: "preview123" }, { context });
+  expect(await rows()).toHaveLength(2);
 });

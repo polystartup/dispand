@@ -97,7 +97,7 @@
   revision check still rejects changed state. A native install asked for when no CLI harness could
   take it is only a recorded wish (`plugins.native_wanted`, an Audit row): it ticks the plugin by
   default in a CLI harness's review, except on a runner and CLI the person left out at install or removed it from natively
-  (`plugins.native_declined`; a native install there clears it), which the review lists unticked. The review installs nothing until that manager confirms it under
+  (`plugins.native_declined`; a native install there clears it; each change of it is an Audit row, `plugin.nativeDeclined` or `plugin.nativeDeclineCleared`, with the runner's and a harness's ids, and none when it didn't change), which the review lists unticked. The review installs nothing until that manager confirms it under
   the same warning, through the same path and source key. Workspace imports and native execution remain separate.
   Skillshare config, data and state directories join the machine paths excluded from roots and session access. Custom
   account config directories must be outside roots and protected locally like CLI homes. Native

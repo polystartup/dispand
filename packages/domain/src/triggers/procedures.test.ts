@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, audit, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -49,6 +49,75 @@ test("creates a manual chat trigger on the owner's agent", async () => {
   expect(await call(router.triggers.list, { agentId: agent.id }, { context })).toEqual([created]);
   await call(router.triggers.delete, { id: created.id }, { context });
   expect(await call(router.triggers.list, { agentId: agent.id }, { context })).toEqual([]);
+});
+
+const auditRows = (context: Awaited<ReturnType<typeof setup>>["context"], action: "trigger.created" | "trigger.updated" | "trigger.deleted") =>
+  context.db
+    .select({ actor: audit.actor, workspaceId: audit.workspaceId, resourceType: audit.resourceType, resourceId: audit.resourceId, details: audit.details })
+    .from(audit)
+    .where(eq(audit.action, action));
+const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } as const;
+
+test("creating a trigger writes its Audit row: its agent, name and kind, never its config or instructions", async () => {
+  const { context, agent } = await setup();
+  const created = await call(router.triggers.create, { agentId: agent.id, name: "Weekly", instructions: "Sum up the week.", config: schedule }, { context });
+  expect(await auditRows(context, "trigger.created")).toEqual([
+    {
+      actor: { type: "user", userId: context.ownerId },
+      workspaceId: context.workspaceId,
+      resourceType: "trigger",
+      resourceId: created.id,
+      details: { agentId: agent.id, triggerName: "Weekly", triggerKind: "schedule" },
+    },
+  ]);
+});
+
+test("changing a trigger writes its Audit row with how many settings changed, never their values", async () => {
+  const { context, agent } = await setup();
+  const created = await call(router.triggers.create, { agentId: agent.id, name: "Weekly", instructions: "Sum up the week.", config: schedule }, { context });
+  await call(router.triggers.update, { id: created.id, name: "Monday", config: { ...schedule, cron: "0 8 * * 1" } }, { context });
+  expect(await auditRows(context, "trigger.updated")).toEqual([
+    {
+      actor: { type: "user", userId: context.ownerId },
+      workspaceId: context.workspaceId,
+      resourceType: "trigger",
+      resourceId: created.id,
+      details: { agentId: agent.id, triggerName: "Monday", triggerKind: "schedule", fields: 2 },
+    },
+  ]);
+});
+
+test("deleting a trigger writes its Audit row, with its name then", async () => {
+  const { context, agent } = await setup();
+  const created = await call(router.triggers.create, { agentId: agent.id, name: "Weekly", instructions: "Sum up the week.", config: schedule }, { context });
+  await call(router.triggers.delete, { id: created.id }, { context });
+  expect(await auditRows(context, "trigger.deleted")).toEqual([
+    {
+      actor: { type: "user", userId: context.ownerId },
+      workspaceId: context.workspaceId,
+      resourceType: "trigger",
+      resourceId: created.id,
+      details: { agentId: agent.id, triggerName: "Weekly", triggerKind: "schedule" },
+    },
+  ]);
+});
+
+test("a person's Assistant's trigger is recorded by its kind alone: managers read the Audit", async () => {
+  const { context, harness } = await setup();
+  const { agentId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const created = await call(router.triggers.create, { agentId, name: "My mornings", instructions: "Plan my day.", config: schedule }, { context });
+  await call(router.triggers.update, { id: created.id, name: "My days" }, { context });
+  await call(router.triggers.delete, { id: created.id }, { context });
+  for (const action of ["trigger.created", "trigger.updated", "trigger.deleted"] as const)
+    expect(await auditRows(context, action)).toEqual([
+      {
+        actor: { type: "user", userId: context.ownerId },
+        workspaceId: context.workspaceId,
+        resourceType: "trigger",
+        resourceId: null,
+        details: { triggerKind: "schedule" },
+      },
+    ]);
 });
 
 test("refuses another workspace's agent and triggers", async () => {
