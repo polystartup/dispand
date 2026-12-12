@@ -19,10 +19,11 @@ import type { StepRow } from "./views.ts";
 const counts = meter("engine");
 
 /**
- * What steered a Job. Today a consult's answer (`Consulting.deliverConsult`); a skill search's,
- * a marketplace's or a community skill's text mark it the same way when they come.
+ * What steered a Job: a consult's answer (`Consulting.deliverConsult`), or a tool's result read
+ * from outside (`PlatformTool.steers`): a skill search, a marketplace's entries, one entry's
+ * contents, a marketplace added. A community skill's text will mark it the same way.
  */
-export type SteerKind = "consult-answer";
+export type SteerKind = "consult-answer" | "skill-search" | "plugins-discover" | "plugins-preview" | "marketplace-add";
 
 /** Whether the Job received outside text: read at each call, never kept anywhere else. */
 export async function isSteered(db: Db | Tx, runId: string): Promise<boolean> {
@@ -75,6 +76,19 @@ export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean
   if (!started.length) return false;
   for (const { harness, placement } of started) if (!(await sessionTakesSteering(db, harness!, placement))) return false;
   return true;
+}
+
+/**
+ * Whether the Job's session runs on a cloud harness now: its one session step (its agent's, or a chat's trigger node), as last
+ * started. A tool's result goes straight back into the session that called it, so a tool whose result steers (`callPlatformTool`)
+ * runs only there: a runner session started unsteered would read it before the engine could end it (`Engine.steerSession`).
+ */
+export async function onCloudHarness(db: Db | Tx, runId: string): Promise<boolean> {
+  const started = await db
+    .select({ harness: stepRuns.harness })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harness)));
+  return started.length > 0 && started.every((s) => isCloud(s.harness!));
 }
 
 /**

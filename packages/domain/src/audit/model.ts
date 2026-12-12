@@ -201,6 +201,8 @@ export const AuditDetails = z
     fields: n,
     events: n,
     found: n,
+    /** How many searches a skill directory search sent (`skills_search`): never their words. */
+    queries: n,
     /** A size in bytes. */
     bytes: n,
     /** A platform tool's name. */

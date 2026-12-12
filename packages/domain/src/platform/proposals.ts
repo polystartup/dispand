@@ -316,6 +316,9 @@ export async function createProposal(
   if (!parsed.success) return { error: `propose needs items, each a tool's name and its input: ${issues(parsed.error)}` };
   if (parsed.data.items.length === 0) return { error: "A proposal lists at least one write" };
   if (parsed.data.items.length > MAX_ITEMS) return { error: `A proposal lists at most ${MAX_ITEMS} writes: make several` };
+  // A skill search reaches outside and sets nothing up: it is approved on its own, all its words in one item.
+  if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("skills_search")))
+    return { error: "A skill search is a proposal of its own: one skills_search item with every query, and nothing else" };
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));

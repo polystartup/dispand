@@ -43,6 +43,7 @@ import {
   type PlaceGate,
   type RunnerAdmission,
   type SecretBox,
+  type SkillsDirectory,
   type ToolConnector,
 } from "@dispand/domain";
 import type { BetterAuthRateLimitStorage } from "better-auth";
@@ -65,6 +66,8 @@ export type App = {
   files: FileStore;
   gitFileUrls: boolean;
   traceUrl?: string;
+  /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
+  skillsDirectory?: SkillsDirectory;
   /** The commit this build was made from, if it recorded one: Settings names the runner image built from it. */
   commit?: string;
   /** The app's public URL: OAuth tools' callback and client metadata document are there. */
@@ -161,6 +164,10 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     files,
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,
+    // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
+    ...(config.skillsDirectory
+      ? { skillsDirectory: { url: config.skillsDirectory, fetch: config.mode === "production" ? guardedFetch(ownAddresses()) : fetch } }
+      : {}),
     commit: COMMIT,
     appUrl: config.baseURL,
     // Polls call HTTP tools through the same connector, and runner tools through their runner.

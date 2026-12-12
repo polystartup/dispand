@@ -22,7 +22,7 @@ import {
   workspaceMembers,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, approveAs, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, approveAs, asCli, onCloudSession, ownerContext } from "../runners/test-support.ts";
 import { fakeSite, fixtureRepo, lawFirm, lawFirmMarket, removePlugin, skillMd } from "../plugins/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { Bundle } from "./bundles.ts";
@@ -51,6 +51,8 @@ async function setup(bundles: Bundle[] = ["configure"]) {
     agentId: agent.id,
   });
   const job = await start();
+  /** Its session as a cloud harness runs it: what may read a marketplace's text (`PlatformTool.steers`). */
+  const onCloud = (as = job) => onCloudSession(context.db, as.runId);
   let seq = 0;
   /** The session asks with `request_approval`, as the runner sends it; gives the question's id. */
   const ask = async (input: Record<string, unknown>, as = job) => {
@@ -82,7 +84,7 @@ async function setup(bundles: Bundle[] = ["configure"]) {
       : context.db.update(proposals).set({ status }).where(eq(proposals.id, proposalId));
   const idOf = (result: unknown) => (result as { output: { proposalId: string } }).output.proposalId;
   const newAgent = { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief.", skillPackageIds: [], toolIds: [], bundles: ["data"], dataTables: "all" };
-  return { context, harness, agent, trigger, base, job, start, tool, propose, settle, idOf, newAgent, ask, answer, statusOf };
+  return { context, harness, agent, trigger, base, job, start, tool, propose, settle, idOf, newAgent, ask, answer, statusOf, onCloud };
 }
 
 test("withdrawing an unanswered approval releases its proposal without authorizing it", async () => {
@@ -393,6 +395,7 @@ test("an agent turns its own trigger off directly; turning it on, any other chan
 
 test("every tool marked as a grant is refused without a proposal", async () => {
   const s = await setup(["data", "configure"]);
+  await s.onCloud();
   const grants = PLATFORM_TOOLS.filter((t) => t.grant);
   expect(grants.map((t) => t.name).sort()).toEqual([
     "agents_create",
@@ -1353,6 +1356,7 @@ test("workspace availability filters proposals and invalidates previously review
 
 test("the Assistant proposes a plugin's install with a pick: approved, it makes the plugin's elements; a commit pushed meanwhile refuses it", async () => {
   const s = await setup();
+  await s.onCloud();
   Object.assign(s.context, { gitFileUrls: true });
   const fx = lawFirmMarket();
   onTestFinished(() => fx.remove());
@@ -1414,6 +1418,7 @@ test("the Assistant proposes a plugin's install with a pick: approved, it makes 
 
 test("an agent adds a marketplace or a skill site only on an approved item: read only after the owner's yes, once, and at the address approved", async () => {
   const s = await setup();
+  await s.onCloud();
   Object.assign(s.context, { gitFileUrls: true });
   const repo = fixtureRepo({ "skills/plain-words/SKILL.md": skillMd("plain-words") });
   const other = fixtureRepo({ "skills/loud-words/SKILL.md": skillMd("loud-words") });
