@@ -1802,6 +1802,8 @@ export const plugins = pgTable(
     nativeDigest: text("native_digest"),
     /** The commit `native_digest` was read at: behind `sha` once a Job's own update moved the code without its pin. */
     nativeSha: text("native_sha"),
+    /** Installed with "Install the complete native plugin": its native install waits for a CLI harness, ticked by default on each new one's review. */
+    nativeWanted: boolean("native_wanted").notNull().default(false),
     installedAt: timestamp("installed_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

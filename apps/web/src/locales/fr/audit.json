@@ -79,7 +79,8 @@
     "plugin": {
       "decided": "Modification de plugin décidée",
       "nativeGranted": "Plugins natifs accordés à un agent",
-      "nativeApproved": "Révision native d’un plugin approuvée"
+      "nativeApproved": "Révision native d’un plugin approuvée",
+      "nativeWanted": "Installation native d’un plugin demandée"
     },
     "workspace": {
       "created": "Espace de travail créé",

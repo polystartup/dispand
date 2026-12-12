@@ -21,6 +21,7 @@ import {
   CREATED_KINDS,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
@@ -162,11 +163,21 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           url,
           sha,
           nativeRoot: nativeRoot ?? null,
+          nativeWanted: input.nativeInstall,
           layout: contents.layout,
           components: componentsOf(contents),
           definitions: contents.definitions,
           notImported: contents.notImported,
         });
+        // The native part installs on a CLI harness's review, now or once one is added: what was asked is kept for it.
+        if (input.nativeInstall)
+          await recordAudit(tx, {
+            workspaceId,
+            ownerId: context.actorId,
+            actor: { type: "user", userId: context.actorId },
+            action: "plugin.nativeWanted",
+            resource: { type: "plugin", id: pluginId },
+          });
         // A native revision only from a person's call or an approved proposal item (`movesNativePin`).
         await tx
           .update(pluginsTable)

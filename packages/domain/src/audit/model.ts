@@ -44,6 +44,7 @@ export const AUDIT_ACTIONS = [
   "plugin.decided",
   "plugin.nativeGranted",
   "plugin.nativeApproved",
+  "plugin.nativeWanted",
   "workspace.created",
   "workspace.renamed",
   "workspace.runnerRegistered",

@@ -69,7 +69,10 @@
   plugins may execute their native hooks, commands and MCP integrations: the manager who registered the
   runner approves that native lifecycle by selecting its targets and clicking Install after the whole-plugin warning.
   The sheet then previews and applies that selected scope without reconfirmation; Skillshare’s
-  revision check still rejects changed state. Workspace imports and native execution remain separate.
+  revision check still rejects changed state. A native install asked for when no CLI harness could
+  take it is only a recorded wish (`plugins.native_wanted`, an Audit row): it ticks the plugin by
+  default in a CLI harness's review, which installs nothing until that manager confirms it under
+  the same warning, through the same path and source key. Workspace imports and native execution remain separate.
   Skillshare config, data and state directories join the machine paths excluded from roots and session access. Custom
   account config directories must be outside roots and protected locally like CLI homes. Native
   replies expose a bounded projection, never raw paths, identifiers or error text. One operation

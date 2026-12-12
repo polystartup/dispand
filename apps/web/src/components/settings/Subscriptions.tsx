@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { cliLabels, type Runner } from "./HarnessSheet.tsx";
-import { CopyField, RunnerCommand } from "./parts.tsx";
+import type { Runner } from "./HarnessSheet.tsx";
+import { cliLabels, CopyField, RunnerCommand } from "./parts.tsx";
 
 export type Enrollment = Awaited<ReturnType<typeof api.runners.subscriptions>>[number];
 

@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
-import { messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
+import { audit, messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
@@ -886,7 +886,7 @@ test("a plugin with neither definitions nor a pick installs nothing", async () =
   repo.remove();
 });
 
-test("native-only registration requires a reviewed source and imports no workspace components", async () => {
+test("native-only registration requires a reviewed source, imports no workspace components and keeps the native wish for a CLI harness", async () => {
   const ctx = await context();
   const plugin = superpowers();
   const repo = marketplace(plugin);
@@ -900,7 +900,11 @@ test("native-only registration requires a reviewed source and imports no workspa
     expect((await call(router.runners.workspaceSkills, undefined, { context: ctx })).find((r) => r.resource.id === pluginId)).toMatchObject({
       resource: { kind: "plugin", id: pluginId },
       skills: [],
+      nativeWanted: true,
     });
+    // No CLI harness in this workspace: the install went through, and its native part waits, audited by ids alone.
+    const rows = await ctx.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "plugin.nativeWanted"));
+    expect(rows).toEqual([{ resourceId: pluginId, details: {} }]);
   } finally {
     plugin.remove();
     repo.remove();
@@ -1002,6 +1006,7 @@ test("mixed native and workspace installs require the displayed source review", 
     const installed = await call(router.plugins.install, { ...ref, reviewed }, { context: ctx });
     const [row] = await ctx.db.select().from(pluginsTable).where(eq(pluginsTable.id, installed.pluginId));
     expect(row!.nativeRoot).toBe(".");
+    expect(row!.nativeWanted).toBe(true);
   } finally {
     fx.remove();
     repo.remove();

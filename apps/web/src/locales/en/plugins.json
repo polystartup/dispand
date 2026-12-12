@@ -87,7 +87,8 @@
     "notImportedNote": "Dispand never brings in what would run code you haven't approved, nor files a skill can't hold.",
     "installing": "Installing…",
     "submit": "Install",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "nativeWaits": "Nothing can take the native part now: it waits for a CLI harness, and you'll review it when you add one or from the harness later."
   },
   "discover": {
     "title": "Discover",
