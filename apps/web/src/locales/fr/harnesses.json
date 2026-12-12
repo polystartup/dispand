@@ -351,6 +351,7 @@
     "waiting": "Plugins en attente d’installation native",
     "nothingWaiting": "Aucun plugin n’attend d’installation native sur ce harnais.",
     "wanted": "Installé avec le plugin natif complet : coché pour vous.",
+    "declined": "Exclu de ce runner lors de son installation : non coché.",
     "notWanted": "Installé pour l’espace de travail seulement.",
     "installTicked_one": "Installer {{count}} plugin en natif",
     "installTicked_other": "Installer {{count}} plugins en natif",

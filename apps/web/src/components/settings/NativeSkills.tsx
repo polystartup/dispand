@@ -256,10 +256,13 @@ export function NativePluginReview({
   // The list as first shown, kept: a plugin updated while it is open installs the source it was listed with, or is refused as changed.
   const [shown, setShown] = useState<typeof waiting | null>(null);
   if (!shown && waiting.length) setShown(waiting);
-  // Flipped from what the plugin asked: ticked by default when it wants its native install.
+  // Left out of the native install on this runner and CLI when it was installed: never ticked by default here.
+  const declined = (item: (typeof candidates)[number]) => item.nativeDeclined.some((d) => d.runnerId === harness.runnerId && d.kind === harness.kind);
+  const wanted = (item: (typeof candidates)[number]) => item.nativeWanted && !declined(item);
+  // Flipped from what the plugin asked: ticked by default when it wants its native install here.
   const [flipped, setFlipped] = useState(() => new Set<string>());
   const [progress, setProgress] = useState<Progress[] | null>(null);
-  const ticked = (shown ?? []).filter((item) => item.nativeWanted !== flipped.has(item.resource.id));
+  const ticked = (shown ?? []).filter((item) => wanted(item) !== flipped.has(item.resource.id));
   const nothing = !shown && (workspace.isError || (workspace.isFetchedAfterMount && candidates.length === 0) || (ready && waiting.length === 0));
   const told = useRef(false);
   useEffect(() => {
@@ -301,7 +304,7 @@ export function NativePluginReview({
                 checked={ticked.includes(item)}
                 onChange={() => setFlipped((prev) => toggled(prev, item.resource.id))}
                 label={item.name}
-                detail={item.nativeWanted ? t("native.wanted") : t("native.notWanted")}
+                detail={t(declined(item) ? "native.declined" : item.nativeWanted ? "native.wanted" : "native.notWanted")}
               />
             </li>
           ))}

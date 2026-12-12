@@ -1810,6 +1810,8 @@ export const plugins = pgTable(
     nativeSha: text("native_sha"),
     /** Installed with "Install the complete native plugin": its native install waits for a CLI harness, ticked by default on each new one's review. */
     nativeWanted: boolean("native_wanted").notNull().default(false),
+    /** The runner / CLI pairs the person left out of that native install: never ticked by default in their review. */
+    nativeDeclined: jsonb("native_declined").$type<{ runnerId: string; kind: string }[]>().notNull().default([]),
     installedAt: timestamp("installed_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

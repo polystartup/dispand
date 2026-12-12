@@ -351,6 +351,7 @@
     "waiting": "Plugins waiting for native install",
     "nothingWaiting": "No plugin is waiting for a native install on this harness.",
     "wanted": "Installed with the complete native plugin: ticked for you.",
+    "declined": "Left out on this runner when it was installed: not ticked.",
     "notWanted": "Installed for the workspace only.",
     "installTicked_one": "Install {{count}} plugin natively",
     "installTicked_other": "Install {{count}} plugins natively",
