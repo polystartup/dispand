@@ -1198,6 +1198,13 @@
       "when": 1797109885036,
       "tag": "0170_audit_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797116965845,
+      "tag": "0171_proposal_outcome",
+      "breakpoints": true
     }
   ]
 }
