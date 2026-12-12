@@ -544,7 +544,7 @@
   },
   "engine": {
     "selectionSkillUnavailable": "This runner cannot load the agent’s “{{skill}}” skill. Choose a harness on a runner with access to that skill.",
-    "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on on a cloud harness only for now.",
+    "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on only on a cloud harness, or on a runner updated since.",
     "selectionNativeUnavailable": "This runner cannot load a native plugin granted to this agent. Choose a harness on a runner with access to the plugin.",
     "selectionChatOnly": "Settings can be changed only for a chat.",
     "selectionWait": "Wait for the current turn or question to finish before changing conversation settings.",
@@ -565,7 +565,7 @@
       "runnerRevoked": "The agent's runner was revoked.",
       "runEnded": "Its run ended before this step could go on.",
       "stateUnreadable": "This step's saved state can't be read, so it can't go on.",
-      "steeredOnCli": "This conversation received text from an agent that can't change the workspace, so it goes on on a cloud harness only for now.",
+      "steeredOnCli": "This conversation received text from an agent that can't change the workspace, so it goes on only on a cloud harness, or on a runner updated since: update this runner.",
       "noOutputs": "The agent finished without its outputs.",
       "toolFailed": "The tool call failed.",
       "agentGone": "The step's agent no longer exists.",

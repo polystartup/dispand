@@ -42,12 +42,14 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
  * change a runner of the previous version can't parse or honor; the hub turns older runners away.
  */
-export const PROTOCOL_VERSION = 45;
+export const PROTOCOL_VERSION = 46;
+/** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
+export const STEERED_START_PROTOCOL = 46;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:abc86ef518b103252afc0964db8b359d03f81e0b64ba23ea68a849db1ae66b54";
+export const PROTOCOL_DIGEST = "sha256:97f3b34c1cedd803969e21d8e914fa7abe07d4126a008db3d6865275acc7a3bf";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -252,6 +254,13 @@ const StartFields = {
    * start holds. The runner enforces it, on Claude Code and on Codex.
    */
   restricted: z.literal(true).optional(),
+  /**
+   * A steered Job's session (protocol 46): its Job received outside text, which only a session started so may read. The
+   * runner starts it the strictest it has, whatever else the start holds: no bypass and no edit-accepting mode, no saved
+   * native rule but denials, no user settings, no native plugin, MCP only through the servers the runner attaches, and
+   * no grant lasting the session. Every call but the CLI's read-only ones asks the owner.
+   */
+  steered: z.literal(true).optional(),
   /** A personal action on its subscriber's own CLI subscription (`subscriptions.ts`); absent for every other session. */
   grant: Grant.optional(),
   /**

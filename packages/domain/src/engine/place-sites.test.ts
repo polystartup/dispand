@@ -60,6 +60,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
+  "engine.ts#Engine.steerSession": [
+    "row",
+    "a steered Job's unsteered session waits for itself: its stop goes through stopSession (forwarded), its resume through resume (gated)",
+  ],
   "engine.ts#Engine.heldTurnEnded": ["holder", "a held session's own turn-end, from its holder; what it gives back goes again through resume (gated)"],
   "delivery.ts#Delivery.heldInputsBack": ["holder", "a held session's turn-end or end, from its holder; what it gives back goes again through resume (gated)"],
   "engine.ts#Engine.handOver": ["gated", "handOver, before what it takes (`pending_action`), its resume and the cloud runner's resumeQueued"],

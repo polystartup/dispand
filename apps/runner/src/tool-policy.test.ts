@@ -140,3 +140,18 @@ test("while its grants may be outdated, a call is refused unless Dispand decides
   current = true;
   expect(tools.check(call("mcp__mail__read"))).toBe("allow");
 });
+
+test("a steered session's tools ask at every call: no always offered, and no remembered yes lasts for the session", async () => {
+  const tools = toolPolicy(
+    { mcpServers: [{ ...mail, unasked: [] }], steered: true },
+    { harness: "codex", jobServer: "job", unasked: [], bypass: false, forbidden: [] },
+  );
+  const o = owner(allow({ remember: "run" }));
+  expect(await tools.decide(call("mcp__mail__send"), o.ask)).toEqual({ allow: true });
+  expect(await tools.decide(call("mcp__mail__send"), owner({ kind: "permission", decision: "allow-always" }).ask)).toEqual({ allow: true });
+  expect(o.asked[0]).toMatchObject({ toolName: "mcp__mail__send", canAlwaysAllow: false });
+  // Still asked: nothing was kept.
+  expect(tools.check(call("mcp__mail__send"))).toBe("ask");
+  // Dispand's own Job server still decides its calls itself.
+  expect(tools.check(call("mcp__job__propose"))).toBe("allow");
+});

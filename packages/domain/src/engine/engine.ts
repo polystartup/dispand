@@ -330,6 +330,7 @@ export class Engine {
         personalUse: (stepId) => this.personal.personalUse(stepId),
         publish: (out) => this.publish(out),
         turn: (tx, step, status, out) => this.turn(tx, step, status, out),
+        steerSession: (step) => this.steerSession(step),
       },
     );
     this.starts = new SessionStarts(
@@ -1677,6 +1678,41 @@ export class Engine {
     return "stop";
   }
 
+  /**
+   * A steered Job's runner session that wasn't started steered (`owesSteeredStart`): it receives nothing more. Its step
+   * waits for it to end, as a held one waits for itself (`endingHeld`), keeping its slot; it is told to end (`resume`), and
+   * once it has (`retired`) the conversation resumes in a steered start (`launchHere`) carrying what it was owed: a
+   * consult's answer its `ask` call waited for goes there as words, as a lost session's answers do (`resumeHere`). Nothing
+   * granted to it for the session outlives it. Never rejects.
+   */
+  private async steerSession(listed: StepRow): Promise<void> {
+    try {
+      const step = await this.db.transaction(async (tx) => {
+        await lockRun(tx, listed.runId);
+        const [now] = await tx
+          .update(stepRuns)
+          .set({ resumeAfterSession: { sessionId: listed.sessionId!, ended: false } })
+          .where(
+            and(
+              eq(stepRuns.id, listed.id),
+              eq(stepRuns.sessionId, listed.sessionId!),
+              inArray(stepRuns.status, ACTIVE_STEP),
+              // Already waiting for a session to end (held, or replaced): the resume that follows starts steered too.
+              isNull(stepRuns.resumeAfterSession),
+            ),
+          )
+          .returning();
+        return now;
+      });
+      if (!step) return;
+      counts.counter("dispand.sessions.steered").add(1);
+      spanEvent("engine.cli", { "dispand.cli.action": "steer", "dispand.step.id": step.id });
+      await this.resumes.resume(step);
+    } catch (err) {
+      logError("steered session switch failed", err, { ref: listed.id });
+    }
+  }
+
   /** Tells a CLI session its step is held at a limit (`holdCli`), without waiting for it. */
   private sendHold(stepId: string, sessionId: string, runnerId: string, reason: Hold) {
     if (!this.adapter.holdSession) return;
@@ -1842,7 +1878,8 @@ export class Engine {
         // worker reports fails nothing and resumes nothing; the step waits for its recovery. A replacement holds a
         // grant of its own, and its errors count.
         if (step.placement?.kind === "personal" && (step.pendingAction as { paused?: unknown } | null)?.paused && !(await stepGrant(tx, step.id))) return null;
-        // A session held at a limit and being ended (`holdCli`): its end fails nothing, it resumes once the limit lets it.
+        // A session being ended to resume (held at a limit, `holdCli`, or switching to a steered start, `steerSession`): its
+        // end fails nothing, and it resumes once the limit lets it, or at once.
         if (!event.kind && endingHeld(step)) return null;
         // A start resent to a session the runner still has: it is live, nothing failed. Its receipt came first.
         if (event.kind === "already-running") return null;

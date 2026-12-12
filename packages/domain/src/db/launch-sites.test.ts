@@ -49,6 +49,8 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   // A step's sender runs each pass in its run's scope, read under SYSTEM (`pass`), whoever asked for it; so does
   // the pass it asks for again once what it waited for settles (`later`).
   ["engine/delivery.ts", "Delivery.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
+  // A pass runs in its run's scope (`Delivery.pass`): the switch it asks for goes on in it.
+  ["engine/delivery.ts", "Delivery.steeredFirst", "this.keep(this.host.steerSession(step));", 1, "inherits"],
   [
     "engine/delivery.ts",
     "Delivery.later",

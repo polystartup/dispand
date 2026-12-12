@@ -1,7 +1,7 @@
 // The config overrides every Codex session starts with: Dispand's permission profile.
 import { GRANT_HEADER } from "../subscriptions/relay.ts";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { realOf } from "../boundary.ts";
 import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
@@ -50,6 +50,39 @@ const RESTRICTED: Record<string, JsonValue> = {
 };
 
 /**
+ * What a steered session (`asRun`) turns off beyond its profile: the user's hooks, Codex's plugins and apps (their hooks,
+ * servers and connectors), and MCP servers a skill would install. Its MCP comes only from the servers the runner attaches.
+ */
+const STEERED: Record<string, JsonValue> = {
+  features: { hooks: false, plugins: false, apps: false, skill_mcp_dependency_install: false, tool_suggest: false },
+};
+
+/** Why a steered session doesn't start on a Codex whose own command rules would let commands run unasked (`codexRules`). */
+export const STEERED_RULES_REFUSED =
+  "This conversation received outside text, so every command must ask, and Codex's own rules let some run unasked: move away the .rules files in its home's rules folder, /etc/codex/rules and any .codex/rules above the run folder, or go on with Claude Code";
+
+/**
+ * Whether Codex has command rules of its own: in its home (`rules/*.rules`), the machine's (/etc/codex), or a project's
+ * (`.codex/rules` in the session folder or, with `above`, any folder above it, which Codex reads for a project it trusts; a
+ * worker mounts only the session folder). An allow rule there runs a matching command without any approval request, and no
+ * setting turns them off (checked with codex 0.175.0).
+ */
+export function codexRules(codexHome: string | undefined, cwd: string, above: boolean): boolean {
+  const dirs = [join(codexHome || join(homedir(), ".codex"), "rules"), "/etc/codex/rules", join(cwd, ".codex", "rules")];
+  for (let dir = dirname(cwd); above; dir = dirname(dir)) {
+    dirs.push(join(dir, ".codex", "rules"));
+    if (dirname(dir) === dir) break;
+  }
+  return dirs.some((dir) => {
+    try {
+      return readdirSync(dir).some((name) => name.endsWith(".rules"));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
  * Overrides for `thread/start` and `thread/resume`. Without bypass, profile `dispand`: the
  * built-in `:workspace` (read everywhere, write in the session folder), minus every path in
  * `denied` (`codexDenied`: the runner's config, the CLIs' user config and credentials, as given,
@@ -65,6 +98,7 @@ export function codexConfig(o: {
   pluginsDir?: string;
   bypass: boolean;
   restricted?: boolean;
+  steered?: boolean;
   mcpServers?: Record<string, JsonValue>;
   modelBaseUrl?: string;
   subscriptionRelay?: { url: string; grant: string };
@@ -119,5 +153,6 @@ export function codexConfig(o: {
     default_permissions: PROFILE,
     permissions: { [PROFILE]: { extends: ":workspace", filesystem, network: { enabled: true } } },
     ...shell,
+    ...(o.steered ? STEERED : {}),
   };
 }

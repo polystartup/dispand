@@ -552,6 +552,29 @@ test("allow-always returns the SDK's suggestions as updatedPermissions, submit_o
   expect(events.filter((e) => e.type === "question")).toHaveLength(1);
 });
 
+test("a steered session offers no allow-always and grants nothing for the session: Allow always is answered as Allow", async () => {
+  const suggestions: PermissionUpdate[] = [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls" }], behavior: "allow", destination: "session" }];
+  const decisions: unknown[] = [];
+  const fake = fakeQuery(async function* ({ next, options }) {
+    await next();
+    decisions.push(await options.canUseTool!("Bash", { command: "ls" }, ctx(suggestions)));
+    decisions.push(await options.canUseTool!("Write", { file_path: "notes.txt", content: "x" }, ctx(suggestions)));
+    yield result();
+  });
+  const steered = { ...start, jobToken: "tok", steered: true } as SessionStart;
+  const { events, session } = run(steered, fake.query, () => ({ kind: "permission", decision: "allow-always" }));
+  await session.done;
+  expect(decisions).toEqual([
+    { behavior: "allow", updatedInput: { command: "ls" } },
+    { behavior: "allow", updatedInput: { file_path: "notes.txt", content: "x" } },
+  ]);
+  const asked = events.flatMap((e) => (e.type === "question" ? [e.payload] : []));
+  expect(asked.map((p) => [(p as { toolName: string }).toolName, (p as { canAlwaysAllow: boolean }).canAlwaysAllow, "remembers" in p])).toEqual([
+    ["Bash", false, false],
+    ["Write", false, false],
+  ]);
+});
+
 test("an MCP tool call is approved one at a time: no allow-always, and the hook asks even where a rule would allow it", async () => {
   const suggestions: PermissionUpdate[] = [{ type: "addRules", rules: [{ toolName: "mcp__github__delete_repo" }], behavior: "allow", destination: "session" }];
   const decisions: unknown[] = [];

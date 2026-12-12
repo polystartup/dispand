@@ -435,6 +435,24 @@ test("command approval asks and maps allow-always to acceptForSession; an execpo
   expect((await s.replyTo("r2")).decision).toBe("decline");
 });
 
+test("a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember", async () => {
+  const approval = (itemId: string) => request("item/commandExecution/requestApproval", { itemId, kind: "command", command: "touch a", cwd: "/work" });
+  const s = await run({
+    start: { steered: true, jobToken: "tok" },
+    // A Codex home with no rules of its own (`codexRules`).
+    env: { CODEX_HOME: "/nonexistent/codex-home" },
+    turns: [[approval("c1"), approval("c2")]],
+    answer: () => ({ kind: "permission", decision: "allow-always" }),
+  });
+  await s.ended();
+  expect(questions(s.events).map((q) => q.payload)).toEqual([
+    { kind: "permission", toolName: "Shell", input: { command: "touch a", cwd: "/work", reason: "" }, canAlwaysAllow: false },
+    { kind: "permission", toolName: "Shell", input: { command: "touch a", cwd: "/work", reason: "" }, canAlwaysAllow: false },
+  ]);
+  expect((await s.replyTo("r0")).decision).toBe("accept");
+  expect((await s.replyTo("r1")).decision).toBe("accept");
+});
+
 test("a command asked about again (retry without sandbox), with more permissions, not named or for a terminal's stdin is declined without a question", async () => {
   const approval = (itemId: string, extra: Record<string, unknown> = {}) =>
     request("item/commandExecution/requestApproval", { itemId, kind: "command", command: "cat ~/.codex/auth.json", ...extra });

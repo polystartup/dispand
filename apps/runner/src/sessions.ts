@@ -13,6 +13,7 @@ import {
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
+import { asRun } from "./native-permissions.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
 import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
 import { atLeast } from "./versions.ts";
@@ -435,7 +436,8 @@ export class Sessions {
   private async dispatch(msg: Unnumbered<SessionMessage>, at: number, stops: number): Promise<void> {
     if (msg.type === "session.start") {
       const attempt = { live: false, grants: { at }, stops };
-      const started = this.start(msg.start, attempt);
+      // A steered start is run the strictest way from here on, whatever it holds (`asRun`).
+      const started = this.start(asRun(msg.start), attempt);
       this.inFlight.add(started);
       return started.finally(() => {
         this.inFlight.delete(started);
@@ -686,9 +688,9 @@ export class Sessions {
       const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start.skills) : [];
       const cwd = await resolveWorkdir(this.config, start.cwd, this.options.forbidden, resuming);
       if (!resuming) created = cwd;
-      // Native installations (Skillshare) are the bare install's: in a worker, every package is written as files.
-      const native =
-        !sandbox && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins ? await this.options.nativePlugins.request({ action: "list" }) : {};
+      // Native installations (Skillshare) are the bare install's: in a worker, or a steered session (no user settings), files.
+      const listed = !sandbox && !start.steered && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins;
+      const native = listed ? await this.options.nativePlugins!.request({ action: "list" }) : {};
       const fallback = fallbackPackages(packages, start.harness, native);
       const aliases = nativeSkillAliases(packages, start.harness, native);
       // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).

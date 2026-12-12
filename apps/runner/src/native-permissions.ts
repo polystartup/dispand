@@ -1,4 +1,4 @@
-import { type Answer, type CliRule, type CliRuleCall, matchesRule, parseRule } from "@dispand/runner-protocol";
+import { type Answer, type CliRule, type CliRuleCall, matchesRule, parseRule, type SessionStart } from "@dispand/runner-protocol";
 import { Told } from "./failure.ts";
 
 export const CODEX_DENIAL_UNSUPPORTED = "Codex cannot enforce remembered native denials on every execution path. This session is refused.";
@@ -56,4 +56,22 @@ export function nativeRuleForCall(call: CliRuleCall, suggestions: string[] = [])
       return rule !== null && matchesRule(rule, call);
     }) ?? null
   );
+}
+
+/**
+ * A start as the runner runs it. A steered one (protocol 46: its Job received outside text) is the strictest the runner has,
+ * whatever else it holds: the CLI's default mode (no bypass, no edit-accepting or plan mode), no saved native rule but
+ * denials, no tool action unasked but Dispand's own Job server's (which the server decides at each call), and no native
+ * plugin. Each CLI and the tool policy add their own part (`claudeOptions`, `codexThreadOptions`, `toolPolicy`): no user
+ * settings, MCP only through the servers the runner attaches, and no grant lasting the session.
+ */
+export function asRun(start: SessionStart): SessionStart {
+  if (!start.steered) return start;
+  const { nativePlugins: _plugins, unasked: _unasked, ...rest } = start;
+  return {
+    ...rest,
+    permissionMode: "default",
+    mcpServers: start.mcpServers.map((ref) => (ref.type === "http" ? ref : { ...ref, unasked: [] })),
+    ...(start.rules ? { rules: { allow: [], deny: start.rules.deny } } : {}),
+  };
 }

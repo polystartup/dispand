@@ -14,6 +14,7 @@ import { deliveryProblem, failed } from "./consults.ts";
 import type { HarnessAdapter } from "./harness.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
+import { owesSteeredStart } from "./steering.ts";
 import { refusedOf, type Refused } from "./slots.ts";
 import { undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
@@ -29,6 +30,7 @@ type Host = {
   personalUse(stepId: string): Promise<boolean>;
   publish(out: Out[]): void;
   turn(tx: Tx, step: StepRow, status: TurnStatus, out: Out[]): Promise<void>;
+  steerSession(step: StepRow): Promise<void>;
 };
 
 /** What the engine shares with its sender: its database, harness adapter and gate, and its `keep`. */
@@ -288,6 +290,7 @@ export class Delivery {
     // In a resume's prompt (`carried_in`), it goes with that start, never as itself; on its runner's connection
     // already, nothing is checked again, rewritten or sent. Either way its receipt says when it arrived.
     if (!row || row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
+    if (await this.steeredFirst(step)) return false;
     const checked = await this.checkedAnswer(runBound(row));
     // A personal step's checks its actor and enrollment again before it goes.
     if (step.placement?.kind === "personal" && checked.stepRunId && !(await this.host.personalAnswer(checked))) return this.held(step, checked.input);
@@ -311,6 +314,17 @@ export class Delivery {
   }
 
   /**
+   * Whether the session may receive nothing now (`owesSteeredStart`): its Job is steered, and it wasn't started steered.
+   * Read after the row it would write, so the mark written with that row is seen. The engine then ends the session and
+   * resumes the conversation in a steered start, which carries what it is owed; the pass stops.
+   */
+  private async steeredFirst(step: StepRow): Promise<boolean> {
+    if (!(await owesSteeredStart(this.db, step))) return false;
+    this.keep(this.host.steerSession(step));
+    return true;
+  }
+
+  /**
    * One chat message the session is owed, in its write turn (`inputs`): read as it is now, then written as a
    * steer while the turn it was queued for runs (`steerQueued`), else as any message. False stops the pass.
    */
@@ -320,6 +334,7 @@ export class Delivery {
     const [row] = await this.owedMessage(listed.id, sessionId);
     // As an answer is (`writeAnswer`): carried, or on its way already.
     if (!row || row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
+    if (await this.steeredFirst(step)) return false;
     // A steer joins the turn it was sent into (`steerQueued`) while that is the session's turn (its end may not be
     // applied yet: the harness then takes it as the next message, and says so); otherwise it goes as any message.
     const [steering] = await this.db

@@ -21,10 +21,10 @@ type Facts = {
 
 const MODES = ClaudePermissionMode.options;
 
-const verdict = (mode: (typeof MODES)[number], name: string, facts: Facts = {}): Promise<ToolVerdict> =>
+const verdict = (mode: (typeof MODES)[number], name: string, facts: Facts = {}, steered = false): Promise<ToolVerdict> =>
   toolVerdict(
     {
-      start: { permissionMode: mode },
+      start: { permissionMode: mode, ...(steered ? { steered: true as const } : {}) },
       tools: {
         check: () => facts.policy ?? (mode === "bypassPermissions" ? "allow" : "ask"),
         decide: () => Promise.reject(new Error("not a verdict's")),
@@ -128,4 +128,15 @@ test("the policy is read after the turn's approval is known: a narrowing that ca
   );
   disabled = true;
   expect(await decided).toEqual(deny(TOOL_DISABLED));
+});
+
+test("a steered session's edit inside the boundary asks the owner, whatever else would allow it; its reads stay free", async () => {
+  const ask = { decision: "ask", reason: "Dispand asks the owner about every file edit in this conversation.", question: "tool" };
+  // Default mode is what a steered start runs in (`asRun`).
+  expect(await verdict("default", "Write", { edit: "allow" }, true)).toEqual(ask);
+  expect(await verdict("default", "Edit", { edit: "allow" }, true)).toEqual(ask);
+  expect(await verdict("default", "Read", { read: "allow" }, true)).toEqual(ALLOW);
+  expect(await verdict("default", "Write", { edit: "deny" }, true)).toEqual(deny(PROTECTED_DENIAL));
+  // Not steered: the CLI's own mode decides, as before.
+  expect(await verdict("default", "Write", { edit: "allow" })).toEqual({ decision: "cli", then: "tool" });
 });

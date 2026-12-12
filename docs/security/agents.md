@@ -178,7 +178,8 @@
   a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto,
   and migration 0164 moved every Stem to auto and turned its escalation off. Stem is the one asker
   whose auto and whitelist reach agents on both sides of `configure` (`crossesSides`), from a cloud
-  harness; an answer from the other side makes its Job steered (below). A runner sends an ask only to someone
+  harness or a runner that takes steered starts (protocol 46, `takesSteering`); an answer from the
+  other side makes its Job steered (below). A runner sends an ask only to someone
   its session's start listed, so a session never names one the server didn't offer. At the call the engine checks that the agent is in
   the Job's snapshot and that the mode allows it now, that the pair still passes the `configure`
   rule and the asking Job's snapshot is on the consulted agent's side of it (an agent crossing
@@ -218,14 +219,22 @@
   refused unless it is that item, and `questions_answer` and `plugin_decide` are refused. Its
   agent's tools (`toolingOf`): every action asks, whatever its saved permission or what the Job
   remembered, and "always allow" isn't offered. Consults: `consultProblem` refuses every ask, and
-  only at the ask, so the answer that steered it is never taken back. A CLI session can't run
-  steered yet, so steering text never reaches one: a Stem Job on a CLI harness keeps the same-side
-  reach (refused at the ask and at delivery, and left out of its session's `ask` list), an answer
-  that would steer a Job whose session is on a CLI harness is refused in its place, and a steered
-  Job never starts or resumes a CLI session (`launchHere`), which would read the conversation.
+  only at the ask, so the answer that steered it is never taken back. On a runner, steering text
+  reaches only a session started steered, the strictest the runner has, so nothing granted before
+  outlives the switch ([sessions.md](sessions.md)): every start of a steered Job's runner session is
+  steered (`launchHere`), a session started before receives nothing more, neither answers, messages
+  nor the Job endpoint's replies, and its conversation resumes in a steered start carrying what it
+  was owed (`owesSteeredStart`, `steerSession`, `jobOfToken`). Only a runner whose protocol, as it
+  last said, takes steered starts gets steering text (`runnerTakesSteering`), and never a personal
+  subscription's worker, which pauses rather than resume with an answer it never got: there, or on an
+  older runner, a Stem
+  Job keeps the same-side reach (refused at the ask and at delivery, and left out of its session's
+  `ask` list), an answer that would steer a Job whose session is there is refused in its place, and
+  a steered Job's session there fails rather than start.
   A consult across the line that fails tells the asker only that it failed, in Dispand's words:
   the reason may be the consulted runner's. Nothing is remembered for a steered Job's approvals
-  (`offerForQuestion`), and a person can't move its conversation to a CLI harness. The agents
+  (`offerForQuestion`), and a person can move its conversation to a CLI harness only on a runner
+  that takes steered starts. The agents
   Stem may ask are listed to it by name and description before any consult: a description is
   written by a person on the agent's page or by an approved proposal, as for any agent, so the
   list doesn't steer the Job.

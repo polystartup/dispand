@@ -24,7 +24,7 @@ export function turnUnderWay(step: StepRow): boolean {
 export const heldAtLimit = (step: StepRow) => step.pendingAction?.paused === "budget" || step.pendingAction?.paused === "jobLimit";
 
 /**
- * A CLI session held at a limit, whose step resumes its transcript once it has ended (`holdCli`): a
- * replacement session has an id of its own, so only a held one waits for itself.
+ * A CLI session being ended, whose step resumes its transcript once it has: held at a limit (`holdCli`), or switching
+ * to a steered start (`steerSession`). A replacement session has an id of its own, so only these wait for themselves.
  */
 export const endingHeld = (step: StepRow) => !!step.sessionId && step.resumeAfterSession?.sessionId === step.sessionId && !step.resumeAfterSession.ended;
