@@ -210,6 +210,13 @@ Status: Prototype
   - The **platform skill** (`dispand-platform`, in Settings › Skills, built in and read-only)
     tells an agent how Dispand works and how to propose a setup. It comes with each version of
     Dispand. The Assistant always has it; any other agent may be given it, which grants nothing.
+  - Before writing an agent from scratch, Stem looks for **community skills** in the skill
+    directory (skills.sh by default; a self-hosted install sets another address or turns it off,
+    `DISPAND_SKILLS_DIRECTORY`). Each search is a proposal showing its exact words, and only those
+    are sent. A skill any scanner flags, or with fewer than 100 installs, is never offered. What
+    the search, a marketplace's list or a plugin's preview returns is outside text: the
+    conversation then asks before every change, and works only on a cloud harness for now.
+    Stem proposes community skills; installing one is a proposal of its own.
   - A button or schedule trigger must say what the agent does (its instructions); a chat starts
     with the owner's words.
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool

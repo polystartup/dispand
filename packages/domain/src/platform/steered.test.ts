@@ -22,3 +22,12 @@ test("steered › every tool is free for a steered Job, or a change it proposes,
       name,
     ).toBe(true);
 });
+
+test("steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them", () => {
+  expect(Object.fromEntries(ALL_TOOLS.filter((t) => t.steers).map((t) => [t.name, t.steers]))).toEqual({
+    marketplaces_add: "marketplace-add",
+    plugins_discover: "plugins-discover",
+    plugins_preview: "plugins-preview",
+    skills_search: "skill-search",
+  });
+});

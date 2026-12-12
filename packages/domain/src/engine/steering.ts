@@ -14,10 +14,11 @@ import { isCloud } from "./harness.ts";
 const counts = meter("engine");
 
 /**
- * What steered a Job. Today a consult's answer (`Consulting.deliverConsult`); a skill search's,
- * a marketplace's or a community skill's text mark it the same way when they come.
+ * What steered a Job: a consult's answer (`Consulting.deliverConsult`), or a tool's result read
+ * from outside (`PlatformTool.steers`): a skill search, a marketplace's entries, one entry's
+ * contents, a marketplace added. A community skill's text will mark it the same way.
  */
-export type SteerKind = "consult-answer";
+export type SteerKind = "consult-answer" | "skill-search" | "plugins-discover" | "plugins-preview" | "marketplace-add";
 
 /** Whether the Job received outside text: read at each call, never kept anywhere else. */
 export async function isSteered(db: Db | Tx, runId: string): Promise<boolean> {

@@ -422,3 +422,14 @@ export function asCli<H extends { type: string }>(harness: H): Extract<H, { type
   return harness as Extract<H, { type: "cli" }>;
 }
 export { openGuardedDb, pgliteClient, recordScopes } from "../db/test-support.ts";
+
+/**
+ * The Job's session as a cloud harness runs it (`onCloudHarness`): what may read text from outside
+ * the workspace (`PlatformTool.steers`) until a CLI session can run steered.
+ */
+export async function onCloudSession(db: Db, runId: string): Promise<void> {
+  await db
+    .update(schema.stepRuns)
+    .set({ harness: { type: "cloud" } as never })
+    .where(eq(schema.stepRuns.runId, runId));
+}

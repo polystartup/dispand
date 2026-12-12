@@ -19,6 +19,7 @@ import type { SecretBox } from "../secrets.ts";
 import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import type { PrimitiveDefinition } from "../plugins/definitions.ts";
+import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 
 /** What the web server gives every request. */
 export type InitialContext = {
@@ -44,6 +45,8 @@ export type InitialContext = {
   gitFileUrls?: boolean;
   /** Calls MCP servers over HTTP (`tools/mcp.ts`); in production, never Dispand's own addresses. */
   tools: ToolConnector;
+  /** The skill directory `skills_search` reaches (`DISPAND_SKILLS_DIRECTORY`); absent, the search is off. */
+  skillsDirectory?: SkillsDirectory;
   /** Where a trace is opened, with `{traceId}` in it (`DISPAND_TRACE_URL`): the Audit page links trace ids there. */
   traceUrl?: string;
   /** The commit this server was built from (`DISPAND_COMMIT`), if its build recorded one: names the runner image Settings gives (`runners/image.ts`). */

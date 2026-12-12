@@ -113,6 +113,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
   "steered › a Stem on a CLI harness keeps the same-side reach: refused at the ask, at delivery and in its ask list";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
+  "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";
+  [`skills-search.test.ts`](packages/domain/src/platform/skills-search.test.ts): "skills search › runs only with the words its person approved, and its results steer the Job",
+  "skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered";
+  [`skills-directory.test.ts`](packages/domain/src/plugins/skills-directory.test.ts): "search › sends only the given words, keeps audited GitHub skills, and leaves out what a scanner flags, few installs and unread audits";
   [`tooling.test.ts`](packages/domain/src/engine/tooling.test.ts): "steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always";
   [`chat-follows-harness.test.ts`](packages/domain/src/engine/chat-follows-harness.test.ts): "a steered Stem chat never starts a CLI session: a CLI session can't run steered yet".
 

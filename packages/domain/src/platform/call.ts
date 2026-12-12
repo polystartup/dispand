@@ -16,8 +16,8 @@ import { addSetupCard, setupReadiness } from "./readiness.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { STEM_SPENDING } from "./stem-spending.ts";
-import { isSteered } from "../engine/steering.ts";
-import { STEERED_NEEDS_PROPOSAL, steeredFree } from "./steered.ts";
+import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
+import { STEERED_NEEDS_PROPOSAL, STEERING_TOOL_ON_CLI, steeredFree } from "./steered.ts";
 import {
   allowed,
   APPLY,
@@ -32,6 +32,7 @@ import {
   type PlatformTool,
   PLUGIN_DECIDE,
   SETUP_READINESS,
+  SKILLS_SEARCH,
 } from "./tools.ts";
 
 // The one way a Job's session calls Dispand's own procedures, for a cloud session (in process)
@@ -54,6 +55,7 @@ export const ALL_TOOLS = [
   ARTIFACT_SHOW,
   JOBS_SHOW,
   SETUP_READINESS,
+  SKILLS_SEARCH,
   ...STEM_SPENDING,
 ];
 const NEEDS_PROPOSAL =
@@ -75,7 +77,14 @@ export async function toolsOf(db: Db, job: JobIdentity): Promise<PlatformTool[]>
 }
 
 /** What a call came to, for its Audit row: never its input or its output's content. */
-type Seen = { reason?: string; failed?: true; tableId?: string; taken?: ItemAt | null; output?: unknown; details?: { format?: string; bytes?: number } };
+type Seen = {
+  reason?: string;
+  failed?: true;
+  tableId?: string;
+  taken?: ItemAt | null;
+  output?: unknown;
+  details?: ReturnType<NonNullable<PlatformTool["details"]>>;
+};
 
 /**
  * Calls one of Dispand's tools for a Job: the tool must be declared, the Job still going, the
@@ -183,6 +192,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       });
     }
     if (tool === APPLY) return done(await applyProposal(app, job, (parsed.data as { proposalId: string }).proposalId));
+    // Text from outside reaches only a session that can run steered: before an item is taken or anything is fetched.
+    // shortcut: a CLI session can't run steered until steered CLI starts ship; then this refusal goes.
+    if (tool.steers && !(await onCloudHarness(app.db, job.runId))) return refuse("steering-on-cli", STEERING_TOOL_ON_CLI);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
     taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
@@ -194,7 +206,8 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     if (tool.run) {
       const result = await tool.run(app, job, parsed.data, rights, taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined);
-      seen.details = tool.details?.(parsed.data);
+      seen.details = tool.details?.(parsed.data, result.ok ? result.output : undefined);
+      if (result.ok) await steer(app, job, tool);
       if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
       if (taken && result.ok) await setupCard(app, job, tool);
       return done(result);
@@ -224,6 +237,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (taken && created)
       await recordInPlugin(app.db, job.runId, taken.proposalId).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: taken!.proposalId }));
     if (taken) await setupCard(app, job, tool);
+    await steer(app, job, tool);
     seen.output = output;
     return { ok: true, output: tool.filter ? tool.filter(output, scope) : output };
   } catch (err) {
@@ -241,13 +255,20 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
   }
 }
 
+/** A result read from outside steers the Job (`PlatformTool.steers`): marked before it is returned, so a failure to mark returns nothing. */
+async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
+  const kind = tool.steers;
+  if (kind) await app.db.transaction((tx) => markSteered(tx, job.runId, kind));
+}
+
 /**
  * The conversation's setup card, once an item that makes or changes what runs (a table, an agent,
  * a tool, a trigger) is made: a spending or memory item sets nothing up. Bookkeeping only, like
  * the generated plugin: a failure never turns the write that was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  if ((!tool.creates && !tool.grant) || tool.spending) return;
+  // A search sets nothing up.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === SKILLS_SEARCH) return;
   await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
 }
 
@@ -257,6 +278,8 @@ type Outcome = {
   outcome: "made" | "made before" | "being made" | "refused" | "refused before" | "not made";
   id?: string;
   error?: string;
+  /** A search's results (`skills_search`): what the item was approved for. */
+  output?: unknown;
 };
 
 /**
@@ -306,7 +329,13 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
           continue;
         }
         const id = ALL_TOOLS.find((t) => t.name === item.tool)?.creates?.id(done.output);
-        outcomes.push({ $item: index, tool: item.tool, outcome: "made", ...(id ? { id } : {}) });
+        outcomes.push({
+          $item: index,
+          tool: item.tool,
+          outcome: "made",
+          ...(id ? { id } : {}),
+          ...(item.tool === SKILLS_SEARCH.name ? { output: done.output } : {}),
+        });
       }
       for (const [index, item] of first.entries()) if (index >= outcomes.length) outcomes.push({ $item: index, tool: item.tool, outcome: "not made" });
       const made = outcomes.filter((o) => o.outcome === "made" || o.outcome === "made before").length;

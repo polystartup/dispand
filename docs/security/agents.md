@@ -207,8 +207,10 @@
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
-  or any answer from a steered Job. An answer on one side of `configure` steers nobody: that is
-  the rule every agent but Stem keeps, so only a Stem Job is steered today. The engine marks the
+  or any answer from a steered Job; and a result of `skills_search`, `plugins_discover`,
+  `plugins_preview` or `marketplaces_add`, third-party text read from a directory or a
+  marketplace (`PlatformTool.steers`, [plugins](plugins.md)). An answer on one side of
+  `configure` steers nobody: that is the rule every agent but Stem keeps. The engine marks the
   Job (`runs.steered_at`, `engine/steering.ts`) in the transaction that records the answer, before
   it can reach the Job, with a `job.steered` Audit row of ids and kinds, and never unmarks it: a
   chat conversation is one Job, steered to its end, and a new one starts unsteered. Every decision
@@ -229,8 +231,10 @@
   Stem may ask are listed to it by name and description before any consult: a description is
   written by a person on the agent's page or by an approved proposal, as for any agent, so the
   list doesn't steer the Job.
-  Skill search, marketplace and community-skill text will mark a Job the same way
-  (`SteerKind`); until then a Job's reads of rows and other Jobs aren't counted as steering.
+  A tool's result marks the Job after it is read and before it is returned (`callPlatformTool`),
+  so a failure to mark returns nothing, and a Job whose session is on a CLI harness is refused
+  those tools before anything is fetched or an item is taken. Community-skill text will mark a Job
+  the same way (`SteerKind`); a Job's reads of rows and other Jobs aren't counted as steering.
 - **Whom an agent may ask outside a chat is a grant, and only members count.** Its "May escalate"
   mode (`agents/escalations.ts`) offers nobody (disabled, a new agent's), every member with a
   profile (auto, at most 50 by name) or the members a person picked (whitelist). Members are read

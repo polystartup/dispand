@@ -22,6 +22,7 @@ test("production loads every setting and turns the rate limit on", () => {
     port: 3000,
     filesDir: "/data/files",
     gitFileUrls: false,
+    skillsDirectory: "https://skills.sh",
   });
   expect(loadServerConfig({ ...full, PORT: "8080", HOST: "0.0.0.0" }, "production")).toMatchObject({
     port: 8080,
@@ -114,4 +115,14 @@ test("DISPAND_TRACE_URL is optional, and an http(s) URL with {traceId} when set"
   );
   expect(() => loadServerConfig({ ...full, DISPAND_TRACE_URL: "https://traces.example.com/trace" }, "production")).toThrow("DISPAND_TRACE_URL");
   expect(() => loadServerConfig({ ...full, DISPAND_TRACE_URL: "javascript:alert({traceId})" }, "production")).toThrow("DISPAND_TRACE_URL");
+});
+
+test("DISPAND_SKILLS_DIRECTORY is skills.sh when unset, off when empty, and an https address without credentials when set", () => {
+  expect(loadServerConfig(full, "production").skillsDirectory).toBe("https://skills.sh");
+  expect(loadServerConfig({ ...full, DISPAND_SKILLS_DIRECTORY: "" }, "production").skillsDirectory).toBeNull();
+  expect(loadServerConfig({ ...full, DISPAND_SKILLS_DIRECTORY: " https://skills.example/dir/ " }, "production").skillsDirectory).toBe(
+    "https://skills.example/dir",
+  );
+  for (const bad of ["http://skills.example", "https://user:pass@skills.example", "https://skills.example/?q=1", "skills.example"])
+    expect(() => loadServerConfig({ ...full, DISPAND_SKILLS_DIRECTORY: bad }, "production"), bad).toThrow("DISPAND_SKILLS_DIRECTORY");
 });

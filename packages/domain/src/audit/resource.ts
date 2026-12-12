@@ -34,6 +34,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   artifact: "artifact",
   // `setup_readiness`: what the Job's own conversation set up.
   setup: "job",
+  // `skills_search`: a search of the skill directory, outside the workspace: no row of its own.
+  skills: "workspace",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */
