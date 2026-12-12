@@ -86,6 +86,7 @@ test("skills search › runs only with the words its person approved, and its re
   ).toMatchObject({ ok: false, error: expect.stringContaining("never a reference") });
   // Nothing the card can't show: an invisible character is refused.
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }] })).toMatchObject({ ok: false });
+  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }] })).toMatchObject({ ok: false });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
@@ -125,9 +126,19 @@ test("skills search › an approved search goes only to the directory its person
   const dir = fakeDirectory();
   const s = await setup(dir);
   await s.onCloud();
-  await s.approved([{ tool: "skills_search", input: search }]);
+  const id = await s.approved([
+    { tool: "skills_search", input: search },
+    { tool: "tables_create", input: { name: "Clients" } },
+  ]);
   s.context.skillsDirectory = { ...dir, url: "https://elsewhere.example" };
-  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  // The apply stops at the search, sends nothing, and what it left unmade still shows as a step of the setup.
+  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
+    ok: true,
+    output: {
+      items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("changed since") }, { outcome: "not made" }],
+      setup: { steps: [{ kind: "item-not-made", tool: "tables_create" }] },
+    },
+  });
   expect(dir.asked).toEqual([]);
 });
 

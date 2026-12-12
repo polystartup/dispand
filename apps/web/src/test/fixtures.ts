@@ -49,6 +49,7 @@ export const runnerRow = (
 type Plugin = Outputs["plugins"]["list"][number];
 type PluginRow<Source extends Plugin["source"]> = Extract<Plugin, { source: Source }>;
 const pluginParts = {
+  packageId: null,
   id: "plugin_1",
   name: "law-firm",
   description: "",

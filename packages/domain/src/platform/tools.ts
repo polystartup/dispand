@@ -899,14 +899,14 @@ export const SETUP_READINESS: PlatformTool = {
 
 const SearchInput = z.object({
   queries: z
-    // Letters, digits, marks, punctuation, symbols and plain spaces: nothing the card can't show.
+    // Letters, digits, marks, punctuation, symbols and plain spaces, none invisible (a variation selector, a joiner): nothing the card can't show.
     .array(
       z
         .string()
         .trim()
         .min(2)
         .max(100)
-        .regex(/^[\p{L}\p{N}\p{M}\p{P}\p{S} ]+$/u, "letters, digits, punctuation and spaces only"),
+        .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M}\p{P}\p{S} ]+$/u, "letters, digits, punctuation and spaces only"),
     )
     .min(1)
     .max(MAX_QUERIES)
