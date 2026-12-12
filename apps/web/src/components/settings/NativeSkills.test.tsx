@@ -414,7 +414,7 @@ const reviewRows = (list: HTMLElement) =>
   Object.fromEntries(
     within(list)
       .getAllByRole<HTMLInputElement>("checkbox")
-      .map((box) => [box.closest("label")!.textContent!.split("Installed")[0], box.checked]),
+      .map((box) => [box.closest("label")!.textContent.split("Installed")[0], box.checked]),
   );
 
 test("the native review lists the plugins waiting on this harness, ticked when they asked for it, and installs only the ticked ones, one after the other", async () => {
