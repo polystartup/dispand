@@ -23,6 +23,8 @@ export type QuestionFormProps = {
     proposalId?: string | null;
     proposal?: ProposalView | null;
     rootId?: string | null;
+    /** Stem's consult, held until the owner says whether it goes (the server's own Approval, never told apart by its tool name). */
+    consultConfirm?: boolean;
   };
   onAnswer: (answer: Answer) => void;
   /** An answer is being sent: the form can't be submitted again. */
@@ -39,8 +41,8 @@ export function QuestionForm({ question, onAnswer, busy, error }: QuestionFormPr
       {question.orphaned && <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">{t("orphaned")}</p>}
       {payload.kind === "choice" && <Choice payload={payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && question.rootId && <Checkpoint payload={payload} onAnswer={onAnswer} busy={busy} />}
-      {payload.kind === "permission" && isConsultConfirm(payload) && <ConsultConfirm payload={payload} onAnswer={onAnswer} busy={busy} />}
-      {payload.kind === "permission" && !question.rootId && !isConsultConfirm(payload) && (
+      {payload.kind === "permission" && question.consultConfirm && <ConsultConfirm payload={payload} onAnswer={onAnswer} busy={busy} />}
+      {payload.kind === "permission" && !question.rootId && !question.consultConfirm && (
         <Permission
           payload={payload}
           offer={question.remember}
@@ -115,8 +117,6 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
 
 /** What the server shows before Stem's consult goes (`engine/consult-gate.ts`): whom it asks, its question, and whether the answer would steer the conversation. */
 export type ConsultConfirmInput = { agent: string; question: string; steers: boolean };
-
-export const isConsultConfirm = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "consult_confirm";
 
 export function consultConfirmInput(payload: QuestionPayload): ConsultConfirmInput {
   const input = (payload.kind === "permission" ? payload.input : null) as Partial<ConsultConfirmInput> | null;

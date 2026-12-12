@@ -156,6 +156,12 @@ export function queuedView(q: QueuedRow) {
  * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
  * `ended` once its step ended before they consented, so nothing continues with it.
  */
+/** The tool name of Stem's consult Approval (`engine/consult-gate.ts`). */
+export const CONSULT_CONFIRM = "consult_confirm";
+/** Whether a question is Stem's consult Approval: the server's own row, with no session; a session's permission of that name is an ordinary one. */
+export const isConsultConfirm = (q: Pick<QuestionRow, "payload" | "sessionId">): boolean =>
+  q.sessionId === null && q.payload.kind === "permission" && q.payload.toolName === CONSULT_CONFIRM;
+
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
   const { id, runId, stepRunId, placement, payload, status, answer, createdAt, about, proposalId, rootId } = q;
@@ -173,6 +179,7 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     proposalId,
     rootId,
     ...(recovery ? { recovery } : {}),
+    ...(isConsultConfirm(q) ? { consultConfirm: true as const } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
     // A steered Job's offer has no scope (`offerForQuestion`): nothing to choose, so none is shown.
