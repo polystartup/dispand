@@ -906,7 +906,9 @@ const SearchInput = z.object({
         .trim()
         .min(2)
         .max(100)
-        .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M}\p{P}\p{S} ]+$/u, "letters, digits, punctuation and spaces only"),
+        .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M}\p{P}\p{S} ]+$/u, "letters, digits, punctuation and spaces only")
+        // One spelling per look: two that render alike (é composed or not) can't carry a difference.
+        .refine((q) => q === q.normalize("NFC"), "in its composed (NFC) form"),
     )
     .min(1)
     .max(MAX_QUERIES)

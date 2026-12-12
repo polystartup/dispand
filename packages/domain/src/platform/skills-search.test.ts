@@ -87,6 +87,7 @@ test("skills search › runs only with the words its person approved, and its re
   // Nothing the card can't show: an invisible character is refused.
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }] })).toMatchObject({ ok: false });
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }] })).toMatchObject({ ok: false });
+  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["cafe\u0301"] } }] })).toMatchObject({ ok: false });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
@@ -130,6 +131,8 @@ test("skills search › an approved search goes only to the directory its person
     { tool: "skills_search", input: search },
     { tool: "tables_create", input: { name: "Clients" } },
   ]);
+  // Approved under the same directory, for a direct call once the apply has taken its own item.
+  await s.approved([{ tool: "skills_search", input: search }]);
   s.context.skillsDirectory = { ...dir, url: "https://elsewhere.example" };
   // The apply stops at the search, sends nothing, and what it left unmade still shows as a step of the setup.
   expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
@@ -139,6 +142,8 @@ test("skills search › an approved search goes only to the directory its person
       setup: { steps: [{ kind: "item-not-made", tool: "tables_create" }] },
     },
   });
+  // Called directly, as the platform skill says: refused too.
+  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
   expect(dir.asked).toEqual([]);
 });
 
