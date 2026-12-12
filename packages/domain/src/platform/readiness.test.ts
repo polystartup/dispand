@@ -467,6 +467,15 @@ test("a drafted agent set up from the setup card wakes its conversation; from Se
   const third = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
   await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed: third.reviewed, runId: unrelated }, { context: w.context });
   expect(wakeChat).toHaveBeenCalledTimes(1);
+
+  // Its runner left again while the sheet was open: the draft it waited on still wakes it, and a wake that fails never fails the setup.
+  await call(router.agents.delete, { id: (await w.context.db.select().from(agents).where(eq(agents.name, "Developer")))[0]!.id }, { context: w.context });
+  const fourth = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
+  w.link.online = false;
+  wakeChat.mockRejectedValueOnce(new Error("engine stopped"));
+  const made = await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed: fourth.reviewed, runId: w.job.runId }, { context: w.context });
+  expect(made.outcomes.find((o) => o.tool === "agents_create")?.outcome).toBe("made");
+  expect(wakeChat).toHaveBeenCalledTimes(2);
 });
 
 test("a CLI saved from the setup card while its runner was away wakes its conversation once that runner connects, once per harness", async () => {
@@ -498,12 +507,30 @@ test("a CLI saved from the setup card while its runner was away wakes its conver
   await wakeSetupsOnRunner(app, other.runnerId);
   expect(wakeChat).not.toHaveBeenCalled();
 
+  // A personal subscription's chat: its turns are its subscriber's to start, so nothing wakes it.
+  const step = (await chatStep(w.context.db, w.job.runId))!;
+  await w.context.db
+    .update(stepRuns)
+    .set({ placement: { kind: "personal", enrollmentId: "enr_1", actorId: w.context.ownerId } })
+    .where(eq(stepRuns.id, step));
+  await wakeSetupsOnRunner(app, runnerId);
+  expect(wakeChat).not.toHaveBeenCalled();
+  await w.context.db
+    .update(stepRuns)
+    .set({ placement: { kind: "workspace" } })
+    .where(eq(stepRuns.id, step));
+
+  // A wake that fails leaves no event, and is logged: the next connection tries again.
+  wakeChat.mockRejectedValueOnce(new Error("engine stopped"));
+  await wakeSetupsOnRunner(app, runnerId);
   // Its runner connects: the conversation wakes, with the newest CLI on it.
   await wakeSetupsOnRunner(app, runnerId);
-  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "runner-connected", harnessId: codex.id, name: "Codex" }, w.context.ownerId]]);
+  expect(wakeChat.mock.calls.slice(1)).toEqual([
+    [w.job.runId, { kind: "event", event: "runner-connected", harnessId: codex.id, name: "Codex" }, w.context.ownerId],
+  ]);
 
   // It reconnects later (an update, a laptop asleep): its earlier CLI wakes the conversation once, then nothing is left.
   await wakeSetupsOnRunner(app, runnerId);
   await wakeSetupsOnRunner(app, runnerId);
-  expect(wakeChat.mock.calls.map((c) => (c[1] as { harnessId: string }).harnessId)).toEqual([codex.id, w.harness.id]);
+  expect(wakeChat.mock.calls.map((c) => (c[1] as { harnessId: string }).harnessId)).toEqual([codex.id, codex.id, w.harness.id]);
 });

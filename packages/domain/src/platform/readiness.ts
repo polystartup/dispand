@@ -303,7 +303,14 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
   // Ids only, across workspaces: the runner's CLI harnesses, newest first, and their owners' running conversations with a setup card.
   const candidates = await inScope(SYSTEM, () =>
     app.db
-      .selectDistinct({ runId: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, harnessId: harnesses.id, createdAt: harnesses.createdAt })
+      .selectDistinct({
+        runId: runs.id,
+        workspaceId: runs.workspaceId,
+        ownerId: runs.ownerId,
+        harnessId: harnesses.id,
+        name: harnesses.name,
+        createdAt: harnesses.createdAt,
+      })
       .from(harnesses)
       .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running")))
       .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
@@ -322,7 +329,7 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
         .from(messages)
         .where(and(eq(messages.runId, runId), eq(messages.role, "user"), sql`${messages.result}->>'event' = 'runner-connected'`));
       const harness = mine.find((c) => !woken.some((w) => w.harnessId === c.harnessId));
-      if (!harness || !ownerId) return;
+      if (!harness) return;
       // A personal subscription's chat takes a new turn only from its subscriber, never from a runner connecting.
       const [chat] = await app.db
         .select({ placement: stepRuns.placement })
@@ -331,10 +338,9 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
       if (chat?.placement?.kind === "personal") return;
       const [now, before] = await Promise.all([setupReadiness(app, workspaceId, runId), setupReadiness(offline, workspaceId, runId)]);
       if (runnerSteps(now) >= runnerSteps(before)) return;
-      const [row] = await app.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harness.harnessId));
-      if (!row) return;
+      // Its person is the harness's owner, as the join matched them.
       await app.engine
-        .wakeChat(runId, { kind: "event", event: "runner-connected", harnessId: harness.harnessId, name: row.name }, ownerId)
+        .wakeChat(runId, { kind: "event", event: "runner-connected", harnessId: harness.harnessId, name: harness.name }, ownerId!)
         .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
     });
   }
