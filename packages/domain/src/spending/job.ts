@@ -76,7 +76,7 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
   for (const id of runIds) {
     const r = found.get(id);
     marks.set(id, {
-      spend: r?.estimated == null ? { estimatedMicros: 0, subscriptionMicros: 0 } : spendOf({ estimated: r.estimated, subscription: r.subscription! }),
+      spend: r?.estimated == null ? { estimatedMicros: 0, subscriptionMicros: 0 } : spendOf({ estimated: r.estimated, subscription: r.subscription }),
       paused: r?.atCheckpoint
         ? "checkpoint"
         : r?.steps?.some((s) => pausedFor({ ...s, queuedAt: s.queuedAt === null ? null : new Date(s.queuedAt) }))
