@@ -176,6 +176,7 @@ owner enters it on the card, which sends it straight to the tool. You see states
 tool is connected, nothing calls it and its polls wait for it. When the owner writes again,
 call `setup_readiness` first, and go on from what changed: once a tool is connected, ask what
 the setup needs from it (which repositories, which mailbox); once a draft's step reads
-`set-up` (its runner or model now exists), propose `agents_create` under the draft's name on
-that harness (`harnesses_limits`), with its triggers. Only once the closing message is
+`set-up` (its runner or model now exists), propose `agents_create` under the draft's name, in a
+proposal with the same `plugin`, on that harness (`harnesses_limits`: a CLI for a `cli` draft,
+or the draft stays waiting), with its triggers. Only once the closing message is
 written may you end the chat with `submit_outputs`: ending it never replaces the message.

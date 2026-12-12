@@ -232,9 +232,9 @@
   with `harness: "cli" | "cloud"`) in the generated plugin the item names, replacing one of the
   same name. A generated plugin's Set up refuses a cloud harness for a `cli` draft, and the agents
   it makes aren't its elements: removing it keeps them. It has no agent id, so no item, trigger or Job can name it. It
-  is set up once the plugin's `created.from` names an agent made for it: a manager's Set up
-  (`runItemsAsOwner`), or an `agents_create` of a proposal of that plugin under the draft's name
-  (`recordInPlugin`). A runner counts as connected as `harnesses_limits` says (`hub.isOnline`).
+  is set up while the plugin's `created.from` names a live agent made for it: a manager's Set up
+  (`runItemsAsOwner`), or an `agents_create` of a proposal with that plugin under the draft's name
+  (`recordInPlugin`), on a CLI harness for a `cli` draft. A runner counts as connected as `harnesses_limits` says (`hub.isOnline`).
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.

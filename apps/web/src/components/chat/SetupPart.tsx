@@ -28,7 +28,12 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const runId = result?.runId ?? "";
   // A row added or a turn ended: a later proposal may have changed what the setup needs, so it is read again.
   const changed = useAuiState((s) => `${s.thread.messages.length}:${s.thread.isRunning}`);
-  const setup = useQuery({ ...orpc.tools.setupReadiness.queryOptions({ input: { runId } }), enabled: !!result });
+  // While an agent waits for a model or a runner, read again now and then: either may connect outside this card.
+  const setup = useQuery({
+    ...orpc.tools.setupReadiness.queryOptions({ input: { runId } }),
+    enabled: !!result,
+    refetchInterval: (q) => (q.state.data?.steps.some((s) => !("toolId" in s)) ? 10_000 : false),
+  });
   const { refetch } = setup;
   const seen = useRef(changed);
   useEffect(() => {
@@ -145,7 +150,8 @@ function AgentStep({ step, keyStep, onDone }: { step: Exclude<Step, { toolId: st
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1">{text}</p>
-        {!open && (
+        {/* A made agent's own runner reconnects on its machine: a new one wouldn't move it. */}
+        {!open && step.draft && (
           <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
             {t("setup.connectRunner")}
           </Button>
