@@ -2,7 +2,10 @@ import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
-import { audit, questions, runs, stepRuns } from "../db/schema.ts";
+import { agentTools, audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { offerForQuestion } from "../agents/remember.ts";
+import { exposedName } from "../platform/exposed.ts";
+import { sessionTooling } from "./tooling.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { STEERED_NEEDS_PROPOSAL } from "../platform/steered.ts";
@@ -69,6 +72,18 @@ test("steered › Stem consults an agent without configure, and its conversation
   ids.expert = s.expert.id;
   const telemetry = await captureTelemetry();
   onTestFinished(() => stopTelemetry());
+  // A tool a person gave Stem, whose action runs unasked.
+  await s.context.db.insert(tools).values({
+    id: "tool_mail",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "Mail",
+    kind: "http",
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http",
+    actions: [{ name: "read", description: "", inputSchema: {} }],
+  });
+  await s.context.db.insert(agentTools).values({ agentId: s.stem.agentId, toolId: "tool_mail", unasked: ["read"] });
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Expert which plan.");
   const run = await whenRun(s.engine, runId, async () => {
@@ -102,6 +117,20 @@ test("steered › Stem consults an agent without configure, and its conversation
   expect(await consultProblem(s.context.db, runId, s.builder.id)).toBe(STEERED);
   expect(await callPlatformTool(s.context, job, "rows_list", { tableId: s.table.id })).toMatchObject({ ok: true });
   expect(await callPlatformTool(s.context, job, "memory_read", { scope: "workspace" })).toMatchObject({ ok: true });
+  const field = { id: name.id, type: "number" };
+  expect(await callPlatformTool(s.context, job, "fields_retype", { ...field, dryRun: true })).toMatchObject({ ok: true });
+  expect(await callPlatformTool(s.context, job, "fields_retype", { ...field, dryRun: false })).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
+  // Its tool's action asks, and an approval offers nothing to remember, for this Job or for good.
+  const session = (await sessionStep(s.context.db, runId))!.sessionId!;
+  expect((await sessionTooling(s.context.db, session)).httpTools.map((t) => [t.id, t.unasked, t.chosen])).toEqual([["tool_mail", [], false]]);
+  const permission = {
+    kind: "permission" as const,
+    toolName: `mcp__job_tools__${exposedName({ id: "tool_mail", name: "Mail" }, "read")}`,
+    input: {},
+    canAlwaysAllow: false,
+  };
+  const offer = await offerForQuestion(s.context.db, { sessionId: session, questionId: "q_offer", payload: permission });
+  expect(offer?.remember).toMatchObject({ scopes: [], subject: { kind: "tool", toolId: "tool_mail", action: "read" } });
   // Proposed and approved, the row and the memory entry are made.
   const proposed = await callPlatformTool(s.context, job, "propose", {
     items: [

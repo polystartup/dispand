@@ -48,6 +48,11 @@ const ASKING = ["propose", "proposal_apply", "artifact_show", "jobs_show"];
 /** The tools a steered Job calls freely. Not listed, so asking: `questions_answer` (its answer would reach another Job), `plugin_decide`. */
 export const STEERED_FREE: ReadonlySet<string> = new Set([...READS, ...ASKING]);
 
+/** Whether a steered Job calls `name` with `input` freely: a free tool, or a call that only reads (`fields_retype`'s dry run). */
+export function steeredFree(name: string, input: unknown): boolean {
+  return STEERED_FREE.has(name) || (name === "fields_retype" && (input as { dryRun?: unknown }).dryRun === true);
+}
+
 /** What a steered Job is told when a call needs an approved item. */
 export const STEERED_NEEDS_PROPOSAL =
   "This conversation received text from an agent that can't change the workspace, so every change now needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it.";

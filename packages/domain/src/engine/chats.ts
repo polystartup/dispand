@@ -182,7 +182,10 @@ export class Chats {
       if (!step || (run.source === "agent" && !run.agentId)) throw new EngineError("CLOSED", message("engine.chatOver"));
       // A steered conversation can't go on in a CLI session yet (`launchHere`): refused here, before the choice is kept.
       if (run.steeredAt) {
-        const [h] = await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, choice.harnessId));
+        const [h] = await tx
+          .select({ runnerId: harnesses.runnerId })
+          .from(harnesses)
+          .where(and(eq(harnesses.id, choice.harnessId), eq(harnesses.workspaceId, run.workspaceId)));
         if (h?.runnerId) throw new EngineError("INVALID", message("engine.selectionSteered"));
       }
       await checkChatSelection(tx, run.workspaceId, def, choice, run.snapshot);

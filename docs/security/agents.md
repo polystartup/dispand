@@ -167,7 +167,8 @@
   in workflow steps and in a restricted Job) names an agent by id; an ask to an agent is a consult. Which agents it lists is the agent's consult
   mode: none (disabled), those a person picked (whitelist), or every agent the pair rule allows in
   its workspace (auto, at most 50 by name); auto widens what an answer may carry, so it is set only
-  on the agent's page or by an approved proposal, which reads it out as every same-side agent, or on
+  on the agent's page or by an approved proposal, which reads it out as every same-side agent (for a
+  Stem, whose auto reaches both sides, the card's words are still those: a known limit), or on
   a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto,
   and migration 0164 moved every Stem to auto and turned its escalation off. Stem is the one asker
   whose auto and whitelist reach agents on both sides of `configure` (`crossesSides`), from a cloud
