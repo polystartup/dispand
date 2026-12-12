@@ -9,13 +9,13 @@ import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { logError } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type Hold } from "../spending/holds.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
-import { inJobTrace, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
+import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harness.ts";
@@ -58,6 +58,56 @@ type Shared = {
   secrets: SecretBox | undefined;
   keep: (work: Promise<void>) => void;
 };
+
+/**
+ * The skill a chat message invokes (`/name`), put in the run's snapshot: whether the session must
+ * start again to load it (`refresh`), and the message's text as the session reads it.
+ */
+async function selectSkill(
+  tx: Tx,
+  runId: string,
+  chat: StepRow,
+  { skillId, moved, previousStatus, text }: { skillId: string; moved: string | null; previousStatus: StepRow["status"]; text: string },
+): Promise<{ refresh: boolean; text: string }> {
+  const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+  if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
+  const selected = await invokedSnapshot(
+    tx,
+    run.workspaceId,
+    run.snapshot,
+    skillId,
+    moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
+  );
+  const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
+  const refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
+  // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this
+  // chat resumes would never get the new ones (#244); lifted once it does (`apps/runner/src/codex/resume-tools.test.ts`).
+  if (adds && !moved && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
+    const [runner] = await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, chat.runnerId));
+    if (runner?.clis.sandboxed) throw new EngineError("INVALID", message("engine.skillCodexTools"));
+  }
+  if (refresh && OPEN_STEP.includes(previousStatus) && chat.sessionId && (chat.working || !chat.cliSessionId))
+    throw new EngineError("INVALID", message("engine.skillWait"));
+  await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
+  // CLI invocations retain their native name; cloud sessions use the skill loader.
+  return { refresh, text: chat.runnerId === CLOUD_SOURCE ? `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}` : text };
+}
+
+/** A setup's wake, audited by ids and kinds: the tool's id and the event's kind, never its name. */
+async function recordWake(tx: Tx, runId: string, stepId: string, wake: { wake: SetupEvent; actorId: string }): Promise<void> {
+  const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
+  await recordAudit(tx, {
+    workspaceId: run!.workspaceId,
+    ownerId: run!.ownerId,
+    actor: { type: "user", userId: wake.actorId },
+    agentId: run!.agentId,
+    jobId: runId,
+    action: "job.woken",
+    resource: { type: "job", id: runId },
+    details: { toolId: wake.wake.toolId, operation: wake.wake.event },
+  });
+  spanEvent("engine.chat.woken", { "dispand.run.id": runId, "dispand.step.id": stepId });
+}
 
 /**
  * Whether a setup step may wake the chat `stepId`: the conversation has a setup card, and its newest input
@@ -353,14 +403,17 @@ export class Chats {
    * not a wake still unanswered) and whose root goes on (not paused, not over budget) wakes; otherwise
    * nothing is written, not even a hold. True when it woke.
    */
-  async wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
-    const result = await this.chatInput(runId, { wake: event, actorId }).catch((err: unknown) => {
-      if (err instanceof EngineError) return { skipped: "gone" as const };
-      throw err;
+  wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
+    return inSpan(traces, "engine.chat.wake", { "dispand.run.id": runId }, errorKind, async (span) => {
+      const result = await this.chatInput(runId, { wake: event, actorId }).catch((err: unknown) => {
+        if (err instanceof EngineError) return { skipped: "gone" as const };
+        throw err;
+      });
+      const woken = !("skipped" in result) || result.skipped === undefined;
+      span.setAttribute("dispand.result", woken ? "woken" : "skipped");
+      counts.counter("dispand.setup.wakes").add(1, { "dispand.result": woken ? "woken" : "skipped" });
+      return woken;
     });
-    const woken = !("skipped" in result) || result.skipped === undefined;
-    counts.counter("dispand.setup.wakes").add(1, { "dispand.result": woken ? "woken" : "skipped" });
-    return woken;
   }
 
   /**
@@ -371,10 +424,7 @@ export class Chats {
    */
   private async chatInput(
     runId: string,
-    input:
-      | { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean }
-      | { queuedId: string }
-      | { wake: SetupEvent; actorId: string },
+    input: { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean } | { queuedId: string } | { wake: SetupEvent; actorId: string },
   ): Promise<{ queuedId?: string; sent?: boolean; skipped?: "busy" | "gone" }> {
     const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
     const wake = "wake" in input ? input : null;
@@ -395,7 +445,8 @@ export class Chats {
       let text: string, skillId: string | undefined, files: MessageFile[] | undefined, id: string | undefined;
       if ("wake" in input) {
         // Under the chat step's lock, so of two wakes at once the second finds the first's row unanswered.
-        if (!going || !OPEN_STEP.includes(chat.status) || chat.chatSelection?.pending || (await this.chatBusy(tx, chat, true)) || !(await wakeable(tx, chat.id)))
+        // Running, never waiting: a Question or an Approval still open is the person's to answer first.
+        if (!going || chat.status !== "running" || chat.chatSelection?.pending || (await this.chatBusy(tx, chat, true)) || !(await wakeable(tx, chat.id)))
           return { skipped: "busy" as const };
         text = WAKE_TEXT;
         files = [];
@@ -459,30 +510,7 @@ export class Chats {
       let refresh = false;
       // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
       const moved = skillId && OPEN_STEP.includes(chat.status) && chat.sessionId ? await movedRunner(tx, chat) : null;
-      if (skillId) {
-        const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
-        if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
-        const selected = await invokedSnapshot(
-          tx,
-          run.workspaceId,
-          run.snapshot,
-          skillId,
-          moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
-        );
-        const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
-        refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
-        // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this
-        // chat resumes would never get the new ones (#244); lifted once it does (`apps/runner/src/codex/resume-tools.test.ts`).
-        if (adds && !moved && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
-          const [runner] = await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, chat.runnerId));
-          if (runner?.clis.sandboxed) throw new EngineError("INVALID", message("engine.skillCodexTools"));
-        }
-        if (refresh && OPEN_STEP.includes(previous.status) && chat.sessionId && (chat.working || !chat.cliSessionId))
-          throw new EngineError("INVALID", message("engine.skillWait"));
-        await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
-        // CLI invocations retain their native name; cloud sessions use the skill loader.
-        if (chat.runnerId === CLOUD_SOURCE) text = `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}`;
-      }
+      if (skillId) ({ refresh, text } = await selectSkill(tx, runId, chat, { skillId, moved, previousStatus: previous.status, text }));
       let followed = false;
       if (refresh && chat.sessionId && !chat.resumeAfterSession && chat.cliSessionId && chat.start) {
         // Moved: the old session is told to end and the new one starts elsewhere at once, with nothing to wait for.
@@ -507,20 +535,7 @@ export class Chats {
           ...(wake ? { result: wake.wake } : {}),
         })
         .returning();
-      if (wake) {
-        const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
-        await recordAudit(tx, {
-          workspaceId: run!.workspaceId,
-          ownerId: run!.ownerId,
-          actor: { type: "user", userId: wake.actorId },
-          agentId: run!.agentId,
-          jobId: runId,
-          action: "job.woken",
-          resource: { type: "job", id: runId },
-          details: { toolId: wake.wake.toolId, operation: wake.wake.event },
-        });
-        spanEvent("engine.chat.woken", { "dispand.run.id": runId, "dispand.step.id": chat.id });
-      }
+      if (wake) await recordWake(tx, runId, chat.id, wake);
       out.push({ type: "message", message: messageView(row!) });
       // Her new input: a personal chat starts a worker again, whatever its last one left owed (`workerSpent`).
       if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));

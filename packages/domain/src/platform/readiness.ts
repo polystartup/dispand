@@ -58,7 +58,8 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
 }
 
 /** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. */
-export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }): boolean => signInOf(t) === "needed" || refusedListing(t.actionsError);
+export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }): boolean =>
+  signInOf(t) === "needed" || refusedListing(t.actionsError);
 
 /** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
 export function setupReadiness(db: Db, workspaceId: string, runId: string): Promise<Readiness> {

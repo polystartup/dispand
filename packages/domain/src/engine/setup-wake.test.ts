@@ -51,7 +51,9 @@ async function world() {
     await answer("first");
     // As `addSetupCard` adds it once an item of an applied proposal is made.
     if (card)
-      await db.insert(messages).values({ id: `msg_card_${runId}`, ownerId, runId, stepRunId: stepId, role: "tool", text: "setup", result: { kind: "setup", runId } });
+      await db
+        .insert(messages)
+        .values({ id: `msg_card_${runId}`, ownerId, runId, stepRunId: stepId, role: "tool", text: "setup", result: { kind: "setup", runId } });
     const events = () =>
       db
         .select()
@@ -105,11 +107,16 @@ test("a step done while the wake is unanswered or a turn runs doesn't wake again
   expect(await c.events()).toHaveLength(1);
 
   expect(await w.engine.wakeChat(c.runId, { ...SIGNED_IN, event: "settings-saved" }, w.ownerId)).toBe(true);
-  await vi.waitFor(() => expect(c.sent()).toEqual([[c.sessionId, WAKE_TEXT], [c.sessionId, WAKE_TEXT]]));
+  await vi.waitFor(() =>
+    expect(c.sent()).toEqual([
+      [c.sessionId, WAKE_TEXT],
+      [c.sessionId, WAKE_TEXT],
+    ]),
+  );
   expect((await c.events()).map((e) => e.result)).toEqual([SIGNED_IN, { ...SIGNED_IN, event: "settings-saved" }]);
 });
 
-test("a paused Job, or a conversation with no setup card, isn't woken: nothing is written, not even a hold", async () => {
+test("a paused Job, a chat waiting on a Question, or a conversation with no setup card, isn't woken: nothing is written, not even a hold", async () => {
   const w = await world();
   const c = await w.conversation();
   const [run] = await w.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, c.runId));
@@ -120,6 +127,12 @@ test("a paused Job, or a conversation with no setup card, isn't woken: nothing i
   // Going again: the next step done wakes it.
   await w.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
   expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(true);
+
+  // Waiting on a Question or an Approval: the person answers it first.
+  const asked = await w.conversation();
+  await w.db.update(stepRuns).set({ status: "waiting" }).where(eq(stepRuns.id, asked.stepId));
+  expect(await w.engine.wakeChat(asked.runId, SIGNED_IN, w.ownerId)).toBe(false);
+  expect(await asked.events()).toEqual([]);
 
   const bare = await w.conversation(false);
   expect(await w.engine.wakeChat(bare.runId, SIGNED_IN, w.ownerId)).toBe(false);
