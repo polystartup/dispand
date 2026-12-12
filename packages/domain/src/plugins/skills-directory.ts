@@ -98,7 +98,7 @@ export function searchDirectory(dir: SkillsDirectory, queries: string[]): Promis
       const leftOut = { flagged: 0, unaudited: 0, fewInstalls: 0 };
       const found: { query: string; skills: z.infer<typeof Search>["skills"] }[] = [];
       for (const query of queries) {
-        const parsed = Search.safeParse(await getJson(dir, `/api/search?${new URLSearchParams({ q: query })}`, signal));
+        const parsed = Search.safeParse(await getJson(dir, `/api/search?${new URLSearchParams({ q: query }).toString()}`, signal));
         if (!parsed.success) throw new DirectoryError("unexpected answer");
         const kept = parsed.data.skills.filter((s) => GITHUB_REPO.test(s.source) && s.id.startsWith(`${s.source}/`));
         leftOut.fewInstalls += kept.filter((s) => s.installs < MIN_INSTALLS).length;
