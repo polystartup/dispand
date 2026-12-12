@@ -102,6 +102,7 @@ export const workspacePlugin = managerProcedure
     let operation: PluginOperation;
     let sourceKey: string | undefined;
     let name: string;
+    let declined: { runnerId: string; kind: string }[] = [];
     if (input.resource.kind === "plugin") {
       const [plugin] = await context.db
         .select()
@@ -109,6 +110,7 @@ export const workspacePlugin = managerProcedure
         .where(and(eq(plugins.id, input.resource.id), eq(plugins.workspaceId, context.access.workspaceId)));
       if (!plugin) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
       name = plugin.name;
+      declined = plugin.nativeDeclined;
       sourceKey = pluginNativeKey(plugin);
       if (input.action === "add") {
         if (!sourceKey || !PluginSource.safeParse(plugin.url).success || !plugin.sha || !plugin.entryName)
@@ -141,6 +143,21 @@ export const workspacePlugin = managerProcedure
     // What is sent was read here, with the key: another manager's update since the review installs nothing the person didn't see.
     if (input.action === "add" && input.sourceKey !== undefined && input.sourceKey !== sourceKey)
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: name }));
+    // A native removal is the same choice as leaving the pair out at install: later reviews there don't tick it. Installing there clears it.
+    const settle = async (report: PluginReport) => {
+      if (input.dryRun || input.resource.kind !== "plugin") return report;
+      const done = new Set<string | undefined>(
+        report.results
+          ?.filter((r) => (input.action === "remove" ? r.status === "removed" : r.status === "installed" || r.status === "already_installed"))
+          .map((r) => r.harness),
+      );
+      const hit: string[] = targets.filter((kind) => done.has(kind));
+      if (!hit.length) return report;
+      const rest = declined.filter((d) => d.runnerId !== runnerId || !hit.includes(d.kind));
+      const next = input.action === "remove" ? [...rest, ...hit.map((kind) => ({ runnerId, kind }))] : rest;
+      await context.db.update(plugins).set({ nativeDeclined: next }).where(eq(plugins.id, input.resource.id));
+      return report;
+    };
     try {
       const inventory = (await context.hub.plugins(runnerId, { type: "plugin.request", requestId: newId("req"), operation: { action: "list" } })).report;
       if (inventory.error) throw new ORPCError("CONFLICT", message("runners.refreshInventory"));
@@ -164,10 +181,10 @@ export const workspacePlugin = managerProcedure
       if (blocked) return PluginReport.parse({ blocked: true, results: already });
       const pending = targets.filter((kind) => !already.some((p) => p.harness === kind));
       if (!pending.length)
-        return PluginReport.parse({ changes: already.map(({ name, harness }) => ({ name, harness, action: "already_installed" })), results: already });
+        return settle(PluginReport.parse({ changes: already.map(({ name, harness }) => ({ name, harness, action: "already_installed" })), results: already }));
       operation = PluginOperation.parse({ ...operation, targets: pending });
       const report = (await context.hub.plugins(runnerId, { type: "plugin.request", requestId: newId("req"), operation })).report;
-      return already.length ? PluginReport.parse({ ...report, results: [...already, ...(report.results ?? [])] }) : report;
+      return settle(already.length ? PluginReport.parse({ ...report, results: [...already, ...(report.results ?? [])] }) : report);
     } catch (error) {
       if (!(error instanceof RunnerRequestFailed)) throw error;
       throw new ORPCError("CONFLICT", message("runners.unavailable"));
