@@ -8,7 +8,7 @@ import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
-import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm } from "./QuestionForm.tsx";
+import { type About, approvalWords, checkpointInput, checkpointKind, consultConfirmInput, QuestionForm } from "./QuestionForm.tsx";
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
@@ -18,13 +18,17 @@ function useInboxText() {
   const format = useFormat();
   const list = (given: string | string[]) => (Array.isArray(given) ? format.list(given) : given);
   /** What was asked, in a line or two, for an item that is done. */
-  const askedText = (payload: QuestionPayload, about?: About | null, rootId?: string | null): string => {
+  const askedText = (payload: QuestionPayload, about?: About | null, rootId?: string | null, consultConfirm?: boolean): string => {
     if (rootId) {
       const c = checkpointInput(payload);
       return t(`asked.checkpoint.${checkpointKind(c)}` as "asked.checkpoint.other", { count: c.jobs });
     }
     if (payload.kind === "choice") return payload.questions.map((q) => q.question).join(" · ");
     if (payload.kind === "consult") return payload.question;
+    if (consultConfirm) {
+      const c = consultConfirmInput(payload);
+      return t("consultConfirm.asked", { agent: c.agent || t("anAgent"), question: c.question });
+    }
     const words = approvalWords(payload);
     if (words !== null) return t("asked.words", { words });
     if (payload.kind === "permission") {
@@ -35,8 +39,9 @@ function useInboxText() {
     return t("asked.confirm");
   };
   /** The answer in the owner's words. */
-  const answerLine = (answer: Answer, payload?: QuestionPayload, rootId?: string | null): string => {
+  const answerLine = (answer: Answer, payload?: QuestionPayload, rootId?: string | null, consultConfirm?: boolean): string => {
     if (rootId && answer.kind === "permission") return t(`answer.checkpoint.${answer.decision}`);
+    if (consultConfirm && answer.kind === "permission") return answer.decision === "deny" ? t("consultConfirm.declined") : t("consultConfirm.continued");
     // An approval asked in words is approved or denied; a tool call is allowed or denied.
     if (payload && approvalWords(payload) !== null && answer.kind === "permission" && answer.decision !== "deny") return t("answer.approved");
     if (answer.kind === "choice") {
@@ -165,10 +170,12 @@ export function InboxItem({
         />
       ) : (
         <div className="space-y-2 text-[14px]">
-          <p className="whitespace-pre-wrap break-words text-muted">{item.update ? updateAsked : askedText(item.payload, item.about, item.rootId)}</p>
+          <p className="whitespace-pre-wrap break-words text-muted">
+            {item.update ? updateAsked : askedText(item.payload, item.about, item.rootId, item.consultConfirm)}
+          </p>
           {item.status === "answered" && item.answer ? (
             <>
-              <p className="font-medium">{item.update ? t("update.answered") : answerLine(item.answer, item.payload, item.rootId)}</p>
+              <p className="font-medium">{item.update ? t("update.answered") : answerLine(item.answer, item.payload, item.rootId, item.consultConfirm)}</p>
               <p className="text-[13px] text-faint">
                 {item.answeredBy?.type === "agent" ? (
                   <>

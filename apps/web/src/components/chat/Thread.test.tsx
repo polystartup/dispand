@@ -605,3 +605,26 @@ test("read-only transcripts use the same work disclosure", async () => {
   expect(screen.getByText("Read")).toBeTruthy();
   expect(screen.getByText("Search")).toBeTruthy();
 });
+
+test("Stem's consult card answers Continue in place, then reads as the person's decision for the conversation", async () => {
+  fake.questions.answer.mockResolvedValue(undefined);
+  const payload = {
+    kind: "permission",
+    toolName: "consult_confirm",
+    input: { consultId: "q_0", agentId: "agent_2", agent: "Expert", question: "Which plan?", steers: true },
+    canAlwaysAllow: false,
+  };
+  const card = (extra: Record<string, unknown> = {}) => question("q1", 2, { payload, consultConfirm: true, ...extra });
+  const { user, update } = mount(run([message("m1", "user", "Ask Expert", 1)], [card()]));
+  expect(screen.getByText("Which plan?")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ questionId: "q1", answer: { kind: "permission", decision: "allow" } });
+  for (const [decision, line] of [
+    ["allow", "You allowed consults in this conversation"],
+    ["deny", "You declined consults in this conversation"],
+  ]) {
+    update(run([message("m1", "user", "Ask Expert", 1)], [card({ status: "answered", answer: { kind: "permission", decision } })]));
+    expect(await screen.findByText(line!)).toBeTruthy();
+  }
+});

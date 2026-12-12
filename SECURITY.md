@@ -115,6 +115,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   [`tooling.test.ts`](packages/domain/src/engine/tooling.test.ts): "steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always";
   [`chat-follows-harness.test.ts`](packages/domain/src/engine/chat-follows-harness.test.ts): "a steered Stem chat never starts a CLI session: a CLI session can't run steered yet".
+- **Stem's question leaves its conversation only after its person said so, and Don't consult holds for the whole conversation.**
+  [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "consult confirm › Stem's first consult waits for its person; Continue lets the next go, and a consult that would steer asks again",
+  "consult confirm › Don't consult refuses this consult and every later one in the conversation; a new conversation asks again",
+  "consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 

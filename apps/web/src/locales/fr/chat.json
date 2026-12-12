@@ -24,6 +24,8 @@
   "approved": "Vous l’avez approuvé",
   "denied": "Vous l’avez refusé",
   "allowed": "Vous l’avez autorisé",
+  "consultsContinued": "Vous avez autorisé les consultations dans cette conversation",
+  "consultsDeclined": "Vous avez refusé les consultations dans cette conversation",
   "consultAnswered": "Réponse de l’agent consulté",
   "consultNone": "Pas de réponse",
   "goAhead": "Vous avez dit d’y aller",
