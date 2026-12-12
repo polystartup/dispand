@@ -382,7 +382,11 @@ test("an action disabled, then enabled again, while the session's turn is held g
 test("enabling another action of the tool revokes an allow remembered for the run, without strict permissions", async () => {
   const s = await startedJob({ tool: { run: ["read"], ask: ["send", "draft"] } });
   const enabled = (on: boolean) => call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "draft", enabled: on }, { context: s.context });
+  const narrowed = [{ name: s.server, unasked: ["read"], denied: ["draft"] }];
+  const update = { type: "session.permissions", sessionId: s.sessionId, servers: narrowed };
   await enabled(false);
+  // Its update reaches the runner after the procedure returns: landed before the mark below, it isn't counted after it.
+  await waitFor(() => expect(s.machine.permissions).toEqual([update]));
   s.runner().emit(s.sessionId, {
     type: "question",
     questionId: "q-send",
@@ -394,8 +398,7 @@ test("enabling another action of the tool revokes an allow remembered for the ru
   // The allow holds for the tool's revision it was remembered under: enabling draft makes a new one, and send asks again.
   const mark = s.machine.permissions.length;
   await enabled(true);
-  const narrowed = [{ name: s.server, unasked: ["read"], denied: ["draft"] }];
-  await waitFor(() => expect(s.machine.permissions.slice(mark)).toEqual([{ type: "session.permissions", sessionId: s.sessionId, servers: narrowed }]));
+  await waitFor(() => expect(s.machine.permissions.slice(mark)).toEqual([update]));
   expect(await stored(s)).toEqual(narrowed);
 });
 
