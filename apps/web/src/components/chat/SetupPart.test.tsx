@@ -160,3 +160,35 @@ test("SetupPart › a draft waiting for a model shows the key step; a member rea
   expect(within(card()).queryByLabelText("API key")).toBeNull();
   expect(within(card()).queryByRole("button")).toBeNull();
 });
+
+test("SetupPart › the runner flow stays open as the step turns to set-up, and a failed later read keeps the card", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [{ kind: "runner", name: "Developer", draft: true }],
+    waiting: 0,
+    ready: false,
+  });
+  fake.runners.list.mockResolvedValue([]);
+  fake.runners.setup.mockResolvedValue({ pairCommand: "dispand-runner pair", image: "ghcr.io/polystartup/dispand-runner:sha-0123456", ref: "main" });
+  const { user, update } = mount("owner");
+  await user.click(await within(card()).findByRole("button", { name: "Connect a runner" }));
+  expect(await within(card()).findByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [{ kind: "set-up", name: "Developer", pluginId: "plugin_1" }],
+    waiting: 0,
+    ready: false,
+  });
+  update(run(message("m2", "assistant", "Waiting for the runner.", 3)));
+  await waitFor(() => expect(fake.tools.setupReadiness).toHaveBeenCalledTimes(2));
+  expect(within(card()).getByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+
+  fake.tools.setupReadiness.mockRejectedValue(new Error("offline"));
+  update(run(message("m2", "assistant", "Waiting for the runner.", 3), message("m3", "assistant", "Still waiting.", 4)));
+  await waitFor(() => expect(fake.tools.setupReadiness).toHaveBeenCalledTimes(3));
+  expect(within(card()).getByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+  expect(within(card()).queryByText("Could not read what the setup needs.")).toBeNull();
+});

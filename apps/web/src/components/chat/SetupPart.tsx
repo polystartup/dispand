@@ -46,7 +46,8 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const left = data ? data.steps.length + data.waiting : 0;
   return (
     <section aria-label={t("setup.label")} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
-      {setup.isError ? (
+      {/* A later read that failed keeps the card as last read: a form in it keeps what was typed. */}
+      {setup.isError && !data ? (
         <div role="alert" className="flex flex-wrap items-center gap-2">
           <p className="text-danger">{t("setup.failed")}</p>
           <Button type="button" size="sm" variant="outline" onClick={() => void setup.refetch()}>
@@ -72,7 +73,8 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
             </span>
           </div>
           {data.steps.map((step) => (
-            <div key={`${step.kind}:${"toolId" in step ? step.toolId : step.name}`} className="border-t border-line pt-3">
+            // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
+            <div key={"toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`} className="border-t border-line pt-3">
               {"toolId" in step ? (
                 <ToolStep step={step} runId={runId} />
               ) : (
@@ -103,6 +105,7 @@ function AgentStep({ step, keyStep, onDone }: { step: Exclude<Step, { toolId: st
   const { t } = useTranslation("chat");
   const manages = useManages();
   const [open, setOpen] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [later, setLater] = useState(false);
   const text =
     step.kind === "harness"
@@ -117,6 +120,19 @@ function AgentStep({ step, keyStep, onDone }: { step: Exclude<Step, { toolId: st
       <p>
         {text} {t("setup.managerFinishes")}
       </p>
+    );
+  // Open until the manager closes it, whatever the step reads meanwhile (its harness's plugin review included).
+  if (connecting)
+    return (
+      <div className="space-y-3">
+        <p>{text}</p>
+        <RunnerConnect
+          onClose={() => {
+            setConnecting(false);
+            onDone();
+          }}
+        />
+      </div>
     );
   if (step.kind === "harness")
     return keyStep ? (
@@ -147,28 +163,18 @@ function AgentStep({ step, keyStep, onDone }: { step: Exclude<Step, { toolId: st
       </div>
     );
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1">{text}</p>
-        {/* A made agent's own runner reconnects on its machine: a new one wouldn't move it. */}
-        {!open && step.draft && (
-          <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
-            {t("setup.connectRunner")}
-          </Button>
-        )}
-        {!open && step.draft && !later && (
-          <Button type="button" size="sm" variant="ghost" onClick={() => setLater(true)}>
-            {t("setup.later")}
-          </Button>
-        )}
-      </div>
-      {open && (
-        <RunnerConnect
-          onClose={() => {
-            setOpen(false);
-            onDone();
-          }}
-        />
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="min-w-0 flex-1">{text}</p>
+      {/* A made agent's own runner reconnects on its machine: a new one wouldn't move it. */}
+      {step.draft && (
+        <Button type="button" size="sm" variant="outline" onClick={() => setConnecting(true)}>
+          {t("setup.connectRunner")}
+        </Button>
+      )}
+      {step.draft && !later && (
+        <Button type="button" size="sm" variant="ghost" onClick={() => setLater(true)}>
+          {t("setup.later")}
+        </Button>
       )}
     </div>
   );
