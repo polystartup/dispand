@@ -1,6 +1,7 @@
 import { openWorkspacePage } from "./session.ts";
 import { expect as baseExpect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
+import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 // Own app and database (see playwright.config.ts): first launch needs a fresh install.
@@ -11,7 +12,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
-test("first launch: setup, the Assistant's page adds a harness and starts it, then Home is Home", async ({ page }) => {
+test("first launch: setup, the Assistant's page adds a harness and Stem starts on it, then Home is Home", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
@@ -22,17 +23,16 @@ test("first launch: setup, the Assistant's page adds a harness and starts it, th
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
 
-  // The first page is the Assistant's: no harness yet, so it asks for one.
+  // The first page is the Assistant's: no harness yet, so it says what Stem is and asks for a model.
   await expect(page).toHaveURL(/\/assistant$/);
-  await expect(page.getByText("Choose where Stem runs")).toBeVisible();
+  await expect(page.getByText(/^Stem is your way into this workspace/)).toBeVisible();
   await expect(page.getByRole("button", { name: /guided tour/ })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("first-launch.png"), animations: "disabled" });
   await hydrated(page);
-  await page.getByRole("button", { name: "Add a harness" }).click();
+  await page.getByRole("button", { name: "Use Claude Code or Codex on your own machine instead" }).click();
 
-  // The harness sheet, through a paired runner.
+  // The harness sheet, on a CLI through a paired runner.
   const sheet = page.getByRole("dialog");
-  await sheet.getByRole("button", { name: /^CLI/ }).click();
   await sheet.getByLabel("Name").fill("Claude on Workstation");
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
@@ -45,13 +45,12 @@ test("first launch: setup, the Assistant's page adds a harness and starts it, th
   await sheet.getByRole("button", { name: "Create harness" }).click();
   await expect(sheet).toHaveCount(0);
 
-  // The new harness is picked, and nothing is made until the owner starts the Assistant.
-  await expect(page.getByRole("combobox", { name: "Harness" })).toHaveValue(/^harness_/);
-  const harnessId = await page.getByRole("combobox", { name: "Harness" }).inputValue();
+  // Stem is made on the new harness at once: no second choice.
   await expect(page).toHaveURL(/\/assistant$/);
-  await page.getByRole("button", { name: "Start Stem" }).click();
   await expect(page.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("assistant-welcome.png"), animations: "disabled" });
+  const [harness] = await rpc<{ id: string }[]>(page, "harnesses/list");
+  const harnessId = harness!.id;
 
   // Its platform skill is there at once, without a restart.
   await openWorkspacePage(page, "Skills");

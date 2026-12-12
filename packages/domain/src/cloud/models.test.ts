@@ -34,12 +34,15 @@ test("openai and compatible list /models with a bearer key", async () => {
   expect(calls[1]!.init.headers).toEqual({});
 });
 
-test("models maps a provider 401 to a clean error", async () => {
+test("models maps a provider 401 or 403 to a clean error", async () => {
   const body = { error: { message: `Incorrect API key provided: ${KEY}` } };
-  for (const status of [401, 403]) {
+  for (const [status, text] of [
+    [401, "The provider refused the key."],
+    [403, "The provider accepted the key but refuses its calls."],
+  ] as const) {
     const error = await listModels("openai", undefined, KEY, fake(status, body)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ModelListError);
-    expect((error as Error).message).toBe("The provider refused the key.");
+    expect((error as Error).message).toBe(text);
   }
   for (const [status, reply] of [
     [500, body],

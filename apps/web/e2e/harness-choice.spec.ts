@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
-// Own app and database (see playwright.config.ts): choosing where Stem runs needs a first launch, and
+// Own app and database (see playwright.config.ts): where Stem is made needs a first launch, and
 // every other chain starts Stem with `stem()`. Nothing here depends on another spec.
 
 const cloud = (name: string) => ({
@@ -14,7 +14,7 @@ const cloud = (name: string) => ({
   systemPrompt: "",
 });
 
-test("with several harnesses, the owner picks the one Stem runs on", async ({ page }) => {
+test("with several harnesses already, Stem is made on the oldest cloud one, with no choice", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await hydrated(page);
@@ -25,14 +25,13 @@ test("with several harnesses, the owner picks the one Stem runs on", async ({ pa
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
 
-  await rpc(page, "harnesses/create", cloud("First"));
-  const second = await rpc<{ id: string }>(page, "harnesses/create", cloud("Second"));
+  const first = await rpc<{ id: string }>(page, "harnesses/create", cloud("First"));
+  await rpc(page, "harnesses/create", cloud("Second"));
   await page.reload();
   await hydrated(page);
-  await page.getByRole("combobox", { name: "Harness" }).selectOption({ label: "Second" });
-  await page.getByRole("button", { name: "Start Stem" }).click();
   await expect(page.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
+  await expect(page.getByText(/^Stem uses First\./)).toBeVisible();
 
   const stem = (await rpc<{ name: string; harnessId: string; builtIn?: string }[]>(page, "agents/list")).find((a) => a.name === "Assistant");
-  expect(stem?.harnessId).toBe(second.id);
+  expect(stem?.harnessId).toBe(first.id);
 });

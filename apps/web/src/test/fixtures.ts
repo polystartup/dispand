@@ -330,3 +330,26 @@ export const widgetRow = (): Outputs["widgets"]["create"] => ({
   title: "Mail",
   layout: placeBelow([], "button"),
 });
+
+type Spending = Outputs["spending"]["workspace"];
+
+/** The workspace's limits as `spending.workspace` reads them, its budget set by a person or not. */
+export const limits = (budgetSet: boolean, budget: Spending["budget"] = { cents: 5000, period: "month" }): Spending => ({
+  timeZone: "UTC",
+  timeZoneSet: true,
+  budget,
+  budgetSet,
+  jobLimitCents: 500,
+  stem: { cents: 500, period: "day" },
+  month: {
+    start: new Date("2026-12-01T00:00:00Z"),
+    end: new Date("2027-01-01T00:00:00Z"),
+    since: null,
+    spentMicros: 0,
+    estimatedMicros: 0,
+    subscriptionMicros: 0,
+    limitMicros: budget ? budget.cents * 10_000 : null,
+    leftMicros: budget ? budget.cents * 10_000 : null,
+    reached: false,
+  },
+});

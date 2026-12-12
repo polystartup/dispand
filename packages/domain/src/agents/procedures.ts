@@ -12,6 +12,7 @@ import {
   agentTools,
   harnesses,
   plugins,
+  runners,
   skillPackages,
   tables as tablesTable,
   tools as toolsTable,
@@ -736,10 +737,31 @@ const people = memberProcedure.handler(async ({ context }) =>
 /** The person's Assistant in the workspace and its chat trigger, or null when they have none there yet. */
 const assistant = memberProcedure.handler(({ context }) => findAssistant(context.db, context.actorId, context.access.workspaceId));
 
-/** Makes the person's Assistant in the workspace on this harness, or gives the one there is (left on its own harness). */
-const ensure = memberProcedure.input(z.object({ harnessId: z.string() })).handler(async ({ input, context }) => {
-  await requireHarness(context.db, context.access.workspaceId, input.harnessId);
-  return ensureAssistant(context.db, context.actorId, input.harnessId, context.access.workspaceId);
+/**
+ * The harness a person's Stem is made on when they name none: the workspace's oldest cloud harness, else its oldest
+ * CLI harness whose runner is connected now, else its oldest harness (ordered and connected as `harnesses.limits` says).
+ */
+async function stemHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">, workspaceId: string): Promise<string> {
+  const rows = await db
+    .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
+    .from(harnesses)
+    .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(eq(harnesses.workspaceId, workspaceId))
+    .orderBy(asc(harnesses.createdAt), asc(harnesses.id));
+  const connected = (r: (typeof rows)[number]) => !!r.runnerId && r.revokedAt === null && hub.isOnline(r.runnerId);
+  const pick = rows.find((r) => r.type === "cloud") ?? rows.find(connected) ?? rows[0];
+  if (!pick) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
+  return pick.id;
+}
+
+/**
+ * Makes the person's Assistant in the workspace on this harness (none named: `stemHarness`), or gives the one there
+ * is (left on its own harness).
+ */
+const ensure = memberProcedure.input(z.object({ harnessId: z.string().optional() })).handler(async ({ input, context }) => {
+  const harnessId = input.harnessId ?? (await stemHarness(context.db, context.hub, context.access.workspaceId));
+  await requireHarness(context.db, context.access.workspaceId, harnessId);
+  return ensureAssistant(context.db, context.actorId, harnessId, context.access.workspaceId);
 });
 
 /**

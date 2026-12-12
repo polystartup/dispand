@@ -160,9 +160,19 @@ Status: Prototype
     role: no name, description, escalation or rights controls (one line says what its rights are),
     native plugins only on a CLI harness on a container runner, and its budget read there, and changed in Settings › Spending. It consults **Every agent** on
     its side by default (**Only these** and **None** are the person's to pick), and its questions
-    outside a chat go to its person. It is made when the owner picks
-    its harness. Until then, Home opens the Assistant's page, a fresh install's first page,
-    which adds a harness when there is none and then starts the Assistant on the one picked.
+    outside a chat go to its person. Until a person has one, Home
+    opens the Assistant's page, a fresh install's first page. It says what Stem is, then asks
+    for the one thing it needs. While the workspace has no harness, a person who manages it
+    pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
+    saves the harness with the values the form would start from: the provider's default model,
+    a name such as "Anthropic (API)" and its icon. It asks for the model only when none is found
+    for the key, and the rest stays editable in Settings › Harnesses. A refused key stays in its
+    field with the provider's reason. A link offers Claude Code or Codex through a runner
+    instead. A member who doesn't manage the workspace is told a manager adds the harness, and
+    the page moves on once one exists. Once there is a harness, the person's Stem is made with
+    no choice to make: on the harness just connected, else on the workspace's oldest cloud
+    harness, else its oldest CLI harness whose runner is connected, else its oldest harness.
+    Until its first conversation, a line above the chat names that harness and where to change it.
     Its conversations are listed beside the chat, newest first, each named by its first
     message; "New conversation" starts another, and the page's address reopens one. The chat fills
     the page beside the sidebar. "Assistant settings" changes its harness and model for new

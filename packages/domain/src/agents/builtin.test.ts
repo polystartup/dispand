@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
 import { agents, agentSkills, memories, proposals, runs, skillPackages, triggers, workspaces } from "../db/schema.ts";
 import { ASSISTANT_PROMPT } from "../engine/job-def.ts";
@@ -101,6 +101,33 @@ test("an Assistant is made only on one of the owner's own harnesses", async () =
   const { context } = await setup();
   await expect(call(router.agents.ensureAssistant, { harnessId: "harness_someone_elses" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await call(router.agents.assistant, undefined, { context })).toBeNull();
+});
+
+test("with no harness named, Stem goes on the oldest cloud harness, else the oldest CLI's whose runner is connected, else the oldest", async () => {
+  const context = await ownerContext();
+  const stemOn = async () => {
+    const { agentId } = await call(router.agents.ensureAssistant, {}, { context });
+    const { harnessId } = await call(router.agents.get, { id: agentId }, { context });
+    // Made again at the next check, on what the workspace holds then.
+    await context.db.delete(agents).where(eq(agents.id, agentId));
+    return harnessId;
+  };
+  await expect(call(router.agents.ensureAssistant, {}, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const cli = async (name: string) => {
+    const { runnerId } = await runnerWithClis(context, name);
+    return asCli(await call(router.harnesses.create, { name, runnerId, kind: "codex", permissionMode: "default" }, { context }));
+  };
+  const offline = await cli("Offline");
+  expect(await stemOn()).toBe(offline.id);
+  const online = await cli("Online");
+  vi.spyOn(context.hub, "isOnline").mockImplementation((runnerId) => runnerId === online.runnerId);
+  expect(await stemOn()).toBe(online.id);
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Cloud", kind: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", model: "m", systemPrompt: "" },
+    { context },
+  );
+  expect(await stemOn()).toBe(cloud.id);
 });
 
 test("no input makes or unmakes an Assistant: builtIn is in no agent schema", async () => {

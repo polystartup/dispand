@@ -631,7 +631,8 @@
     },
     "models": {
       "unreachable": "Impossible de joindre {{host}}.",
-      "keyRefused": "Le fournisseur a refusé la clé."
+      "keyRefused": "Le fournisseur a refusé la clé.",
+      "keyNoAccess": "Le fournisseur accepte la clé mais refuse ses appels."
     }
   },
   "auth": {

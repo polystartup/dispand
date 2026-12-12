@@ -631,7 +631,8 @@
     },
     "models": {
       "unreachable": "Couldn't reach {{host}}.",
-      "keyRefused": "The provider refused the key."
+      "keyRefused": "The provider refused the key.",
+      "keyNoAccess": "The provider accepted the key but refuses its calls."
     }
   },
   "auth": {
