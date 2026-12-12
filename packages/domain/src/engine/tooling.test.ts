@@ -4,7 +4,7 @@ import { call } from "@orpc/server";
 import { McpServerRef } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { runs, tools, user } from "../db/schema.ts";
+import { agentTools, runs, tools, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { serverName, toolingOf } from "./tooling.ts";
@@ -221,4 +221,20 @@ test("a CLI session leaves out the skills past 50 and the runner tools past 20, 
   expect(names(leftOut(named("s", 50), named("t", 20)))).toEqual([[], []]);
   expect(leftOut(named("s", 52), named("t", 21))).toEqual({ skills: { max: 50, names: ["s51", "s52"] }, runnerTools: { max: 20, names: ["t21"] } });
   expect(names(leftOut([{ name: "not a skill name" }, ...named("s", 50)], []))).toEqual([[], []]);
+});
+
+test("steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always", async () => {
+  const { context, agent } = await setup();
+  const actions = [{ name: "read", description: "", inputSchema: {} }];
+  await context.db.update(tools).set({ actions }).where(eq(tools.id, "tool_gh"));
+  await context.db
+    .update(agentTools)
+    .set({ unasked: ["read"] })
+    .where(eq(agentTools.toolId, "tool_gh"));
+  const run = { workspaceId: context.workspaceId, snapshot: null, remembered: { allow: [], deny: [] } };
+  const gh = (t: Awaited<ReturnType<typeof toolingOf>>) => t.httpTools.find((h) => h.id === "tool_gh")!;
+  expect(gh(await toolingOf(context.db, run, agent.id))).toMatchObject({ unasked: ["read"], chosen: true });
+  expect(gh(await toolingOf(context.db, { ...run, steeredAt: new Date() }, agent.id))).toMatchObject({ unasked: [], chosen: false });
+  const steered = await toolingOf(context.db, { ...run, steeredAt: new Date() }, agent.id);
+  expect(steered.runnerTools.every((t) => t.unasked.length === 0 && !t.runUnasked?.length)).toBe(true);
 });

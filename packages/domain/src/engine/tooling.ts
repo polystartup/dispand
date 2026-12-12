@@ -70,7 +70,21 @@ export type Tooling = {
 /** What a runner accepts as a skill's name (the protocol's rule): others are left out, or it would refuse the start. */
 const SKILL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
+/**
+ * What `agentId` gives a session of `run`. A steered Job's (`steeredAt`) asks before every action of
+ * every tool, whatever its saved permission or what the Job remembered, and offers no "always"
+ * (`engine/steering.ts`): read at each call, as every tool list is.
+ */
 export async function toolingOf(
+  db: Db,
+  run: { workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions; steeredAt?: Date | null },
+  agentId: string,
+): Promise<Tooling> {
+  const tooling = await permittedTooling(db, run, agentId);
+  return run.steeredAt ? asksAlways(tooling) : tooling;
+}
+
+async function permittedTooling(
   db: Db,
   run: { workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions },
   agentId: string,
@@ -318,4 +332,13 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
         .where(and(eq(workspaces.id, run.workspaceId), eq(organizationMembers.role, "owner")))
     )[0]?.userId;
   return { ...tooling, jobId: run.id, jobOwnerId: run.ownerId, ...(filesOwnerId ? { filesOwnerId } : {}) };
+}
+
+/** `tooling` with every action asking first: nothing unasked, nothing remembered, no "always" offered. */
+function asksAlways(tooling: Tooling): Tooling {
+  return {
+    ...tooling,
+    httpTools: tooling.httpTools.map((t) => ({ ...t, unasked: [], chosen: false })),
+    runnerTools: tooling.runnerTools.map((t) => ({ ...t, unasked: [], runUnasked: [] })),
+  };
 }

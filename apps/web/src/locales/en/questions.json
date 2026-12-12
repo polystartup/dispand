@@ -244,7 +244,11 @@
       "spending_set_budget": "Change a budget",
       "spending_set_job_limit": "Change a limit per Job",
       "spending_set_price": "Change a model's price",
-      "spending_set_time_zone": "Change the budget time zone"
+      "spending_set_time_zone": "Change the budget time zone",
+      "rows_create": "Add a row to a table",
+      "rows_update": "Change values of a row",
+      "rows_delete": "Delete rows",
+      "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it"
     },
     "labelsOf": {
       "tables_create": {
@@ -354,7 +358,11 @@
       },
       "agents_delete": {
         "id": "Agent"
-      }
+      },
+      "rows_create": { "tableId": "Table", "values": "Values" },
+      "rows_update": { "id": "Row", "values": "New values" },
+      "rows_delete": { "ids": "Rows" },
+      "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" }
     },
     "labels": {
       "id": "Agent",
@@ -406,7 +414,12 @@
       "memory_update_table": "Rewrite the memory entry {{path}} of <0/>.",
       "plugins_add_server_runner": "Add the server {{server}} of <0/> as a tool that runs on a runner.",
       "harnesses_set_limit_one": "Let <0/> work on {{count}} session at once.",
-      "harnesses_set_limit_other": "Let <0/> work on {{count}} sessions at once."
+      "harnesses_set_limit_other": "Let <0/> work on {{count}} sessions at once.",
+      "rows_create": "Add a row to <0/>.",
+      "rows_update": "Change values of the row {{id}}.",
+      "rows_delete": "Delete the rows {{ids}}.",
+      "memory_remove": "Remove the memory entry {{path}}.",
+      "memory_remove_table": "Remove the memory entry {{path}} of <0/>."
     },
     "was": "Was:",
     "becomes": "Becomes:",

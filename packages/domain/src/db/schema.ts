@@ -786,6 +786,8 @@ export const runs = pgTable(
     failureAcknowledgedBy: text("failure_acknowledged_by").references(() => user.id, { onDelete: "set null" }),
     // When retention last removed its content: what the run held before then is gone, its record stays.
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
+    // When the Job first received outside text (`engine/steering.ts`): from then on it asks before every change. Written once.
+    steeredAt: timestamp("steered_at", { withTimezone: true }),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),

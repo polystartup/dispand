@@ -17,6 +17,9 @@ export const RUN_ENDED = stored("engine.fail.runEnded");
 /** Why a step fails when what the engine stored for it (its pending action, its Job's snapshot) doesn't parse. */
 export const STATE_UNREADABLE = stored("engine.fail.stateUnreadable");
 
+/** Why a steered Job's session isn't started on a CLI harness (`engine/steering.ts`): it can't run steered yet. */
+export const STEERED_ON_CLI = stored("engine.fail.steeredOnCli");
+
 export class EngineError extends Error {
   override name = "EngineError";
   /** What the page translates, when its text reaches a person (`message()`). */

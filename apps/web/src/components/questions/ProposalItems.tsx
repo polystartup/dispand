@@ -180,7 +180,7 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "agents_set_tool_permission") return `_${String(input.permission)}`;
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
-  if (item.tool === "memory_add" || item.tool === "memory_update") return input.tableId ? "_table" : "";
+  if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") return input.tableId ? "_table" : "";
   return "";
 }
 

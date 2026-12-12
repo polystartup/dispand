@@ -559,6 +559,7 @@
       "runnerRevoked": "The agent's runner was revoked.",
       "runEnded": "Its run ended before this step could go on.",
       "stateUnreadable": "This step's saved state can't be read, so it can't go on.",
+      "steeredOnCli": "This conversation received text from an agent that can't change the workspace, so it goes on on a cloud harness only for now.",
       "noOutputs": "The agent finished without its outputs.",
       "toolFailed": "The tool call failed.",
       "agentGone": "The step's agent no longer exists.",

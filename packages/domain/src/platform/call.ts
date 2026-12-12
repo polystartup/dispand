@@ -16,6 +16,8 @@ import { addSetupCard, setupReadiness } from "./readiness.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { STEM_SPENDING } from "./stem-spending.ts";
+import { isSteered } from "../engine/steering.ts";
+import { STEERED_FREE, STEERED_NEEDS_PROPOSAL } from "./steered.ts";
 import {
   allowed,
   APPLY,
@@ -186,6 +188,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     seen.taken = taken;
     if (!taken && at) return refuse("item-used", ITEM_USED);
+    // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call.
+    // shortcut: a steered Job without `propose` can't make such an item; a per-call Approval comes with the first agent that can be steered without it.
+    if (!taken && !STEERED_FREE.has(tool.name) && (await isSteered(app.db, job.runId))) return refuse("steered", STEERED_NEEDS_PROPOSAL);
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     if (tool.run) {
       const result = await tool.run(app, job, parsed.data, rights, taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined);

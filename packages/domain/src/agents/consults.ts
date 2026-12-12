@@ -6,7 +6,8 @@ import { type Message, say } from "../messages/index.ts";
 // Consults: an agent asks another agent one question mid-Job. Who may consult whom is listed on
 // the asking agent (`agent_consults`), each entry a grant. A question steers the agent that
 // answers it and an answer steers the one that asked, so a pair stays on one side of
-// `configure`: both agents have it, or neither has.
+// `configure`: both agents have it, or neither has. Stem (the Assistant) is the one asker that
+// reaches both sides: an answer from the other side makes its Job steered (`engine/steering.ts`).
 
 export { ROUTING_MODES, type RoutingMode } from "../db/schema.ts";
 
@@ -20,22 +21,25 @@ export function definedConsultMode(d: { consultMode?: RoutingMode; consults: unk
 /** At most this many agents in a Job's ask tool, as a whitelist holds. */
 export const MAX_CONSULTS = 50;
 
+/** Whether an agent consults on both sides of `configure`: only Stem does. */
+export const crossesSides = (asker: { builtIn: string | null }): boolean => asker.builtIn === "assistant";
+
 /**
  * Why `askerId` may not consult `consultedId`, or null when the pair is allowed: never itself,
- * both in this workspace, and both with `configure` or both without, as the agents are now. Checked
- * when an entry is made, and again at each consult.
+ * both in this workspace, and both with `configure` or both without, as the agents are now, unless
+ * the asker is Stem (`crossesSides`). Checked when an entry is made, and again at each consult.
  */
 export async function pairProblem(db: Db | Tx, workspaceId: string, askerId: string, consultedId: string): Promise<Message | null> {
   if (askerId === consultedId) return say("agent.consult.self");
   const rows = await db
-    .select({ id: agents.id, name: agents.name, bundles: agents.bundles })
+    .select({ id: agents.id, name: agents.name, bundles: agents.bundles, builtIn: agents.builtIn })
     .from(agents)
     .where(and(inArray(agents.id, [askerId, consultedId]), eq(agents.workspaceId, workspaceId)));
   const asker = rows.find((r) => r.id === askerId);
   const consulted = rows.find((r) => r.id === consultedId);
   if (!asker || !consulted) return say("agent.notFound");
   const configures = (a: { bundles: string[] }) => a.bundles.includes("configure");
-  if (configures(asker) !== configures(consulted)) {
+  if (!crossesSides(asker) && configures(asker) !== configures(consulted)) {
     const [has, hasNot] = configures(asker) ? [asker, consulted] : [consulted, asker];
     return say("agent.consult.sides", { changes: has.name, keeps: hasNot.name });
   }
@@ -71,19 +75,25 @@ export async function setConsults(tx: Tx, workspaceId: string, agentId: string, 
 /**
  * The agents `agentId` may consult now, as its mode says: those listed (whitelist), every agent
  * `pairProblem` allows it (auto), or none (disabled). By name, at most `MAX_CONSULTS`; with `only`, that agent if it may.
+ * `sameSide`: on its own side of `configure` only, even for Stem (a Job on a CLI harness, until it can run steered).
  * `shortcut: name order is arbitrary above 50; rank by use when a workspace hits it.`
  */
-export async function consultRights(db: Db | Tx, agentId: string, only?: string): Promise<{ id: string; name: string; description: string }[]> {
+export async function consultRights(
+  db: Db | Tx,
+  agentId: string,
+  only?: string,
+  sameSide = false,
+): Promise<{ id: string; name: string; description: string }[]> {
   const [asker] = await db.select().from(agents).where(eq(agents.id, agentId));
   if (!asker || asker.consultMode === "disabled") return [];
   const target = { id: agents.id, name: agents.name, description: agents.description };
-  // pairProblem's rules as a query: in the workspace, on the asker's side of `configure`, never itself.
+  // pairProblem's rules as a query: in the workspace, on the asker's side of `configure` (Stem on both), never itself.
   const allowed = and(
     eq(agents.workspaceId, asker.workspaceId),
     ne(agents.id, asker.id),
     // Nothing consults a Stem (`engine/consults.ts`): never listed, so another person's never shows or takes a place under the cap.
     isNull(agents.builtIn),
-    sql`(${agents.bundles} ? 'configure') = ${asker.bundles.includes("configure")}`,
+    crossesSides(asker) && !sameSide ? undefined : sql`(${agents.bundles} ? 'configure') = ${asker.bundles.includes("configure")}`,
     // One agent's right is checked whatever the cap: an agent created or renamed elsewhere never takes it back.
     only === undefined ? undefined : eq(agents.id, only),
   );

@@ -294,9 +294,9 @@ const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
         ? Object.entries(value).every(([k, v]) => ok(k) && everyString(v, ok))
         : true;
 
-/** Whether a tool's call may be an item: a configuration write, or a memory write (`bundle: null`). */
+/** Whether a tool's call may be an item: a configuration write, a row write (what a steered Job proposes), or a memory write (`bundle: null`). */
 export const proposable = (tool: PlatformTool): boolean =>
-  (tool.bundle === "configure" || tool.bundle === null) && (tool.grant === true || tool.write === true);
+  (tool.bundle === "configure" || tool.bundle === "data" || tool.bundle === null) && (tool.grant === true || tool.write === true);
 
 /**
  * Stores the writes a Job's agent proposes, as a draft. Each must be a configuration write the
@@ -617,6 +617,8 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   plugins_add_server: { pluginId: "plugin" },
   memory_add: { tableId: "table" },
   memory_update: { tableId: "table" },
+  memory_remove: { tableId: "table" },
+  rows_create: { tableId: "table" },
 };
 
 /** The fields of an agent an update shows before and after. */

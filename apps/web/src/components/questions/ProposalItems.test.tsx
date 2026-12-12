@@ -620,6 +620,11 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["memory_add", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of Clients t1."],
   ["memory_update", { scope: "workspace", path: "rules.md" }, [], "Rewrite the memory entry rules.md."],
   ["memory_update", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Rewrite the memory entry rules.md of Clients t1."],
+  ["memory_remove", { scope: "workspace", path: "rules.md" }, [], "Remove the memory entry rules.md."],
+  ["memory_remove", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Remove the memory entry rules.md of Clients t1."],
+  ["rows_create", { tableId: "t1", values: {} }, ["tableId"], "Add a row to Clients t1."],
+  ["rows_update", { id: "r1", values: {} }, [], "Change values of the row r1."],
+  ["rows_delete", { ids: ["r1"] }, [], "Delete the rows r1."],
 ];
 
 test("every kind of item reads as one whole sentence, its references by name", () => {

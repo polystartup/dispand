@@ -171,8 +171,11 @@ Status: Prototype
     every table), its platform skill or its chat, by the owner or through a proposal; its
     harness, model and instructions are the owner's to change. Its page shows only what fits its
     role: no name, description, escalation or rights controls (one line says what its rights are),
-    native plugins only on a CLI harness on a container runner, and its budget read there, and changed in Settings › Spending. It consults **Every agent** on
-    its side by default (**Only these** and **None** are the person's to pick), and its questions
+    native plugins only on a CLI harness on a container runner, and its budget read there, and changed in Settings › Spending. It consults **Every agent**
+    by default, on both sides of `configure` from a cloud harness and on its own side from a CLI
+    one (**Only these** and **None** are the person's to pick). Once an agent without `configure`
+    has answered it, the conversation is steered: every change it makes waits for its person's
+    approval, it consults no one more, and it goes on on a cloud harness only. Its questions
     outside a chat go to its person. Until a person has one, Home
     opens the Assistant's page, a fresh install's first page. It says what Stem is, then asks
     for the one thing it needs. While the workspace has no harness, a person who manages it

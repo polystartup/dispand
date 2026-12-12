@@ -35,6 +35,7 @@
       "turnInterrupt": "Stop requested for a Job response",
       "chatSelection": "Conversation settings changed",
       "woken": "Conversation woken by a setup step",
+      "steered": "Job steered: it asks before every change",
       "reopened": "Job reopened",
       "waiting": "Job waiting for an answer",
       "finished": "Job finished",
