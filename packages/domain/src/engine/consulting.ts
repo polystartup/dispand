@@ -185,16 +185,16 @@ export class Consulting {
     // Stem asks its person first: until they answer, the question goes nowhere, not even to an inbox.
     const confirm = await mustConfirm(tx, asker!, consultedId);
     if (confirm) {
-      // Opened before (its root was paused then), it left the agent's inbox: only its person lets it go now.
+      // One addressed by an older engine while its root was paused leaves the agent's inbox: only its person lets it go now.
       if (q.addresseeAgentId) await tx.update(questions).set({ addresseeAgentId: null }).where(eq(questions.id, q.id));
       await askConfirm(tx, q, confirm.steers, out);
       return;
     }
-    // Allowed: it is in the consulted agent's inbox from now on (`questions/inbox.ts`).
-    await tx.update(questions).set({ addresseeAgentId: consultedId }).where(eq(questions.id, q.id));
     const root = await lockRoot(tx, asker!.rootId!);
-    // Its organization refused: it waits as for a paused root, opened once allowed (`redrain`).
+    // Its organization refused: it waits as for a paused root, opened once allowed (`redrain`), and checked again then.
     if (root?.state !== "going" || (await refusedRun(tx, q.runId, this.refused))) return;
+    // Allowed and opened: it is in the consulted agent's inbox from now on (`questions/inbox.ts`).
+    await tx.update(questions).set({ addresseeAgentId: consultedId }).where(eq(questions.id, q.id));
     const askingAgent = asker!.snapshot?.name ?? (await agentName(tx, asker!.agentId!));
     let runId: string;
     try {
