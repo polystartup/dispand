@@ -28,6 +28,7 @@ import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
   JOB_TOOL,
+  SETUP_TOOL,
   heldAttachments,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -47,6 +48,7 @@ import { AgentText } from "./AgentText.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
+import { SetupPart } from "./SetupPart.tsx";
 import { WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 
@@ -390,6 +392,7 @@ const toolConfig = AuiConfig({
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
       [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
+      [SETUP_TOOL]: { type: "backend", display: "standalone", render: SetupPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },
       [CONSULT_TOOL]: { type: "backend", display: "standalone", render: ConsultPart },
     },

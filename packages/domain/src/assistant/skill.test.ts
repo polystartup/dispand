@@ -58,6 +58,14 @@ test("the skill names the built-in agent by its shown name, never as the Assista
   expect(text).not.toMatch(/\{\{assistant\}\}|the Assistant/);
 });
 
+test("the skill says a setup is done only once it can run, and keeps credentials out of the chat", () => {
+  const setup = build[`${PLATFORM_SKILL}/references/setup.md`]!;
+  expect(setup).toContain("## Done means it can run");
+  expect(setup).toMatch(/when `ready` is true, that it is ready[\s\S]*Never say the setup is\s+done, ready, set up or all set while a step is left/);
+  expect(setup).toMatch(/Never ask for a key, a token or a password in the chat/);
+  expect(setup).toContain("call `setup_readiness` first");
+});
+
 test("the skill tells the Assistant to give times in the owner's time zone, never in UTC", () => {
   expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(/times in their own time zone[\s\S]*never in UTC/);
 });

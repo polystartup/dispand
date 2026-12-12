@@ -170,5 +170,22 @@
     "estimated": "Cette conversation : environ {{amount}}",
     "subscription": "Cette conversation : {{amount}} d’usage d’abonnement",
     "both": "Cette conversation : environ {{amount}} ({{split}})"
+  },
+  "setup": {
+    "label": "Mise en place",
+    "untitled": "Votre mise en place",
+    "steps_one": "{{count}} étape avant de pouvoir fonctionner",
+    "steps_other": "{{count}} étapes avant de pouvoir fonctionner",
+    "ready": "Prêt à fonctionner",
+    "badgeReady": "Prêt",
+    "badgeNotReady": "Pas prêt",
+    "loading": "Lecture de ce qu’il reste à faire…",
+    "failed": "Impossible de lire ce qu’il reste à faire.",
+    "retry": "Réessayer",
+    "settings": "{{tool}} a besoin de ses réglages",
+    "manager": "{{tool}} a besoin de ses réglages. Un responsable de l’espace de travail s’en charge.",
+    "secret": "Envoyé directement à l’outil : l’agent ne le voit jamais.",
+    "waiting_one": "{{count}} question attend votre réponse dans cette conversation.",
+    "waiting_other": "{{count}} questions attendent votre réponse dans cette conversation."
   }
 }

@@ -28,6 +28,7 @@ import { limitsOf, triggerLimitsOf } from "../spending/limits.ts";
 import { budgetRow } from "../spending/rows.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { readableRun } from "../workspace/access.ts";
+import { setupReadiness } from "./readiness.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -862,6 +863,22 @@ export const JOBS_SHOW: PlatformTool = {
   run: (app, job, input) => showJob(app, job, input as never),
 };
 
+/**
+ * What the conversation's applied proposals made that can't run yet (`platform/readiness.ts`): the
+ * same state its setup card shows. States only: a tool's sign-in or settings are its owner's to
+ * give, on the card, never through the agent.
+ */
+export const SETUP_READINESS: PlatformTool = {
+  path: "",
+  name: "setup_readiness",
+  bundle: "configure",
+  description:
+    "Tells whether what this conversation's applied proposals made can run: ready, or the steps left (a tool that needs its owner to sign in, a tool that needs its settings) and the Questions still waiting. The setup card in the chat shows the same steps, each with its action: the owner signs in or enters a key there, never in a message to you. Say a setup is done or ready only when ready is true.",
+  input: z.object({}),
+  tables: none,
+  run: async (app, job) => ({ ok: true, output: await setupReadiness(app.db, job.workspaceId, job.runId) }),
+};
+
 /** Every other procedure: not a tool. A new procedure goes here or above, or the walk test fails. */
 export const NOT_TOOLS: string[] = [
   "assistantCommands",
@@ -907,6 +924,8 @@ export const NOT_TOOLS: string[] = [
   "tools.update",
   "tools.refresh",
   "tools.authorize",
+  // A conversation's setup card, read by its person: a Job reads its own through `setup_readiness`.
+  "tools.setupReadiness",
   "tools.installFromCatalog",
   "tools.fillSettings",
   // What polls may read: the owner's choice, never an agent's.

@@ -78,7 +78,9 @@
     "clientSecret": "Client secret",
     "secretSet": "Set: leave empty to keep.",
     "secretHint": "If the server gave one.",
-    "enterClient": "Enter a client id"
+    "enterClient": "Enter a client id",
+    "needed": "{{tool}} needs you to sign in",
+    "signInTo": "Sign in to {{tool}}"
   },
   "sheet": {
     "signInKind": {

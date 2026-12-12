@@ -127,6 +127,10 @@ Status: Prototype
     the business it sets up: what it creates is then listed in the workspace's plugin
     "Generated: <business name>" (Settings, Plugins, Installed), which later proposals of that
     business add to. That plugin only lists: removing it keeps everything it lists.
+    Once a change of a proposal is made, the chat shows a setup card: what the conversation's
+    proposals made that can't run yet (a tool to sign in to, a tool's key), each with its action
+    in place. A sign-in comes back to the conversation, a key goes straight to the tool, and the
+    agent says the setup is ready only once the card does.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and

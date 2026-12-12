@@ -170,5 +170,22 @@
     "estimated": "This conversation: about {{amount}}",
     "subscription": "This conversation: {{amount}} of subscription use",
     "both": "This conversation: about {{amount}} ({{split}})"
+  },
+  "setup": {
+    "label": "Setup",
+    "untitled": "Your setup",
+    "steps_one": "{{count}} step before it can run",
+    "steps_other": "{{count}} steps before it can run",
+    "ready": "Ready to run",
+    "badgeReady": "Ready",
+    "badgeNotReady": "Not ready",
+    "loading": "Reading what the setup needs…",
+    "failed": "Could not read what the setup needs.",
+    "retry": "Try again",
+    "settings": "{{tool}} needs its settings",
+    "manager": "{{tool}} needs its settings. A workspace manager finishes this.",
+    "secret": "Sent straight to the tool: the agent never sees it.",
+    "waiting_one": "{{count}} Question waits for your answer in this conversation.",
+    "waiting_other": "{{count}} Questions wait for your answer in this conversation."
   }
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,8 @@ type Props = {
   askClient?: boolean;
   /** Starts the sign-in, with the client the owner entered (or `null` to remove it); the page then leaves for the server's. */
   onConnect: (client?: { clientId: string; clientSecret?: string } | null) => void;
+  /** The tool's name, for a sign-in shown outside its page (a setup card): its heading and action name it, and the client fields open only when the server asks. */
+  name?: string;
 };
 
 // Each status's text and action: `tools:signIn.<status>.text` and `.action`.
@@ -25,8 +27,10 @@ const tones: Record<OAuthStatus, string> = { authorize: "text-muted", connected:
  * an authorization server gave the owner, for one that supports neither metadata documents nor
  * registration.
  */
-export function ToolSignIn({ status, clientId, busy, askClient, onConnect }: Props) {
+export function ToolSignIn({ status, clientId, busy, askClient, onConnect, name }: Props) {
   const { t } = useTranslation("tools");
+  // Several sign-ins may share a page (a setup card's rows): each its own ids.
+  const id_ = useId();
   const [unfolded, setOpen] = useState(clientId !== null);
   const open = unfolded || askClient === true;
   const [id, setId] = useState(clientId ?? "");
@@ -43,29 +47,33 @@ export function ToolSignIn({ status, clientId, busy, askClient, onConnect }: Pro
   }
 
   return (
-    <section aria-labelledby="tool-sign-in" className="space-y-3">
-      <h2 id="tool-sign-in" className="text-[15px] font-medium">
-        {t("signIn.title")}
+    <section aria-labelledby={`${id_}-title`} className="space-y-3">
+      <h2 id={`${id_}-title`} className="text-[15px] font-medium">
+        {name === undefined ? t("signIn.title") : t("signIn.needed", { tool: name })}
       </h2>
-      <p role="status" className={`text-[13px] ${tone}`}>
-        {t(`signIn.${status}.text`)}
-      </p>
+      {(name === undefined || status === "reauthorize") && (
+        <p role="status" className={`text-[13px] ${tone}`}>
+          {t(`signIn.${status}.text`)}
+        </p>
+      )}
       {open ? (
         <div className="space-y-3">
-          <FormField label={t("signIn.clientId")} htmlFor="tool-client-id" hint={t("signIn.clientIdHint")}>
-            <Input id="tool-client-id" value={id} onChange={(e) => setId(e.target.value)} maxLength={500} autoComplete="off" />
+          <FormField label={t("signIn.clientId")} htmlFor={`${id_}-client-id`} hint={t("signIn.clientIdHint")}>
+            <Input id={`${id_}-client-id`} value={id} onChange={(e) => setId(e.target.value)} maxLength={500} autoComplete="off" />
           </FormField>
-          <FormField label={t("signIn.clientSecret")} htmlFor="tool-client-secret" hint={clientId ? t("signIn.secretSet") : t("signIn.secretHint")}>
-            <Input id="tool-client-secret" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} maxLength={2000} autoComplete="off" />
+          <FormField label={t("signIn.clientSecret")} htmlFor={`${id_}-client-secret`} hint={clientId ? t("signIn.secretSet") : t("signIn.secretHint")}>
+            <Input id={`${id_}-client-secret`} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} maxLength={2000} autoComplete="off" />
           </FormField>
         </div>
       ) : (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
-          {t("signIn.enterClient")}
-        </Button>
+        name === undefined && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
+            {t("signIn.enterClient")}
+          </Button>
+        )
       )}
       <Button type="button" disabled={busy} onClick={connect}>
-        {t(`signIn.${status}.action`)}
+        {name === undefined ? t(`signIn.${status}.action`) : t("signIn.signInTo", { tool: name })}
       </Button>
     </section>
   );

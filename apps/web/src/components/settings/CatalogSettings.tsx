@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,18 @@ import type { Tool } from "./ToolSheet.tsx";
  * the tool was added without them (through a proposal, say). Values are sealed on the server and
  * never shown again. Nothing for an entry without settings.
  */
-export function CatalogSettings({ tool, onSaved }: { tool: Tool; onSaved: (tool: Tool) => void }) {
+export function CatalogSettings({
+  tool,
+  onSaved,
+  title,
+}: {
+  tool: Tool;
+  onSaved: (tool: Tool) => void;
+  /** Its heading outside the tool's page (a setup card). */ title?: string;
+}) {
   const { t } = useTranslation("tools");
+  // Several may share a page (a setup card's rows): each its own ids.
+  const id = useId();
   const { list } = useFormat();
   const catalog = useQuery(orpc.tools.catalog.queryOptions({ input: {} }));
   const entry = catalog.data?.find((e) => e.id === tool.catalogId);
@@ -35,9 +45,9 @@ export function CatalogSettings({ tool, onSaved }: { tool: Tool; onSaved: (tool:
   }
 
   return (
-    <section aria-labelledby="tool-settings" className="space-y-3">
-      <h2 id="tool-settings" className="text-[15px] font-medium">
-        {t("settings.title")}
+    <section aria-labelledby={`${id}-title`} className="space-y-3">
+      <h2 id={`${id}-title`} className="text-[15px] font-medium">
+        {title ?? t("settings.title")}
       </h2>
       <p role="status" className={`text-[13px] ${tool.signIn === "needed" ? "text-danger" : "text-muted"}`}>
         {tool.signIn === "needed" ? t("settings.needed", { settings: list(entry.settings.map((s) => s.label)) }) : t("settings.connected")}
@@ -50,9 +60,9 @@ export function CatalogSettings({ tool, onSaved }: { tool: Tool; onSaved: (tool:
         }}
       >
         {entry.settings.map((s) => (
-          <FormField key={s.key} label={s.label} htmlFor={`tool-setting-${s.key}`} hint={t("catalog.settingHint", { help: s.help })}>
+          <FormField key={s.key} label={s.label} htmlFor={`${id}-${s.key}`} hint={t("catalog.settingHint", { help: s.help })}>
             <Input
-              id={`tool-setting-${s.key}`}
+              id={`${id}-${s.key}`}
               type="password"
               autoComplete="off"
               value={values[s.key] ?? ""}

@@ -28,8 +28,15 @@ export type ArtifactRef = { kind: "artifact"; artifactId: string; title: string;
  */
 export type JobRef = { kind: "job"; runId: string };
 
-/** What a tool message may show: a record card, an artifact or a Job. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef;
+/**
+ * A conversation's setup card: its run's id only. Each reader reads its readiness
+ * (`tools.setupReadiness`) with their own access. Only the engine writes one, once per
+ * conversation, when an item of an applied proposal is made (`platform/readiness.ts`).
+ */
+export type SetupRef = { kind: "setup"; runId: string };
+
+/** What a tool message may show: a record card, an artifact, a Job or a setup. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

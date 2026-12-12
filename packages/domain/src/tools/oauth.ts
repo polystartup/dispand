@@ -54,7 +54,7 @@ export async function finishToolAuthorization(
   app: Omit<OAuthApp, "auth">,
   ownerId: string,
   params: URLSearchParams,
-): Promise<{ toolId?: string; ok: boolean }> {
+): Promise<{ toolId?: string; runId?: string; ok: boolean }> {
   const state = params.get("state");
   if (!state || state.length > 200) return { ok: false };
   // The flow's workspace, under SYSTEM; the person's membership there, then the rest in its scope.
@@ -68,13 +68,20 @@ export async function finishToolAuthorization(
   return (await asMember(app.db, ownerId, placed, () => finishFlow(app, ownerId, state, params))) ?? { ok: false };
 }
 
-async function finishFlow(app: Omit<OAuthApp, "auth">, ownerId: string, state: string, params: URLSearchParams): Promise<{ toolId?: string; ok: boolean }> {
+async function finishFlow(
+  app: Omit<OAuthApp, "auth">,
+  ownerId: string,
+  state: string,
+  params: URLSearchParams,
+): Promise<{ toolId?: string; runId?: string; ok: boolean }> {
   const flow = await takeFlow(app.db, app.secrets, ownerId, state);
   if (!flow) return { ok: false };
   const { row, pending } = flow;
+  // Back to the conversation it started from, whatever the outcome: its setup card shows it.
+  const back = { toolId: row.id, ...(pending.runId ? { runId: pending.runId } : {}) };
   const fail = async (reason: string) => {
     await app.db.update(toolsTable).set({ actionsError: reason }).where(eq(toolsTable.id, row.id));
-    return { toolId: row.id, ok: false };
+    return { ...back, ok: false };
   };
   if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
   try {
@@ -87,10 +94,10 @@ async function finishFlow(app: Omit<OAuthApp, "auth">, ownerId: string, state: s
   }
   // Only while the tool still signs in to the server the flow was for: one pointed elsewhere meanwhile isn't connected by it.
   const [connected] = await app.db.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
-  if (!connected) return { toolId: row.id, ok: false };
+  if (!connected) return { ...back, ok: false };
   // A fresh connection, with the tokens just saved.
   await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => logError("tools.refresh failed", error, { ref: row.id }));
-  return { toolId: row.id, ok: true };
+  return { ...back, ok: true };
 }
 
 /**
@@ -106,7 +113,9 @@ export async function handleToolOAuthCallback(request: Request, app: OAuthApp): 
   // An organization its install refuses: its flow is left as it was, to expire.
   if (done instanceof Response) return done;
   if (!done.toolId) return new Response("This sign-in isn't valid any more: connect the tool again from its page.", { status: 400, headers });
-  return new Response(null, { status: 303, headers: { ...headers, location: `/settings/tools?tool=${encodeURIComponent(done.toolId)}` } });
+  // An app path built here from the flow's ids, never read from the request: a sign-in started in a conversation goes back to it.
+  const location = done.runId ? `/assistant?run=${encodeURIComponent(done.runId)}` : `/settings/tools?tool=${encodeURIComponent(done.toolId)}`;
+  return new Response(null, { status: 303, headers: { ...headers, location } });
 }
 
 /**

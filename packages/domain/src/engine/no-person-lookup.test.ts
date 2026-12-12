@@ -226,6 +226,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
+  // The setup card: the person written on its message.
+  [
+    "platform/readiness.ts",
+    "addSetupCard",
+    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step.id, role: "tool", text: "setup", result }).returning();',
+    1,
+    "copy",
+  ],
   // The run's owner chooses its chat settings, checked again under the run lock.
   [
     "engine/chats.ts",
