@@ -475,7 +475,10 @@ const setUp = managerProcedure
     // The drafts of this plugin the conversation waits on: only one of them made wakes it.
     const waiting = input.runId
       ? (await setupReadiness(context, context.access.workspaceId, input.runId)).steps.flatMap((s) =>
-          s.kind === "set-up" && s.pluginId === input.id ? [`agent:${s.name}`.toLowerCase()] : [],
+          // A draft its runner or model left again since the sheet opened still counts.
+          (s.kind === "set-up" && s.pluginId === input.id) || ((s.kind === "runner" || s.kind === "harness") && s.draft)
+            ? [`agent:${s.name}`.toLowerCase()]
+            : [],
         )
       : [];
     const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);

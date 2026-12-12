@@ -471,7 +471,7 @@ test("a drafted agent set up from the setup card wakes its conversation; from Se
 
 test("a CLI saved from the setup card while its runner was away wakes its conversation once that runner connects, once per harness", async () => {
   const w = await world();
-  const runnerId = w.harness.runnerId!;
+  const runnerId = w.harness.runnerId;
   // As `wakeChat` leaves it: the event's row in the conversation.
   const wakeChat = vi.fn(async (runId: string, event: SetupEvent) => {
     await w.context.db.insert(messages).values({
