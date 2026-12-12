@@ -4,7 +4,7 @@ import { agents, harnesses, runs, spending, spendingCalls, stepRuns, triggers } 
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { jobLimitOf } from "./reservations.ts";
-import { agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, stemRow, total, triggerBudgetRows } from "./rows.ts";
+import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, stemRow, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call, under the
@@ -35,10 +35,6 @@ const STEM_FOLD = 3;
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
 
-const add = (a: Spend, b: Spend): Spend => ({
-  estimatedMicros: a.estimatedMicros + b.estimatedMicros,
-  subscriptionMicros: a.subscriptionMicros + b.subscriptionMicros,
-});
 
 /**
  * This month of the workspace, for `reader`: spend by agent (each with its triggers, and the rest
@@ -200,32 +196,4 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
     ],
     jobLimits: await jobLimitRows(db, workspaceId, limits, reader.readable),
   };
-}
-
-/**
- * What one Job spent, by kind, and the limit per Job it runs under, as the gate reads it
- * (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's work, a
- * step on a person's own subscription or a workflow run, whose agent steps each have their own. Only
- * for a reader who may open the run (`readable`), so another person's Stem's Job is never told.
- */
-export async function jobCost(db: Db | Tx, workspaceId: string, runId: string, readable: ReturnType<typeof and>) {
-  const [run] = await db
-    .select({ source: runs.source })
-    .from(runs)
-    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), readable));
-  if (!run) return null;
-  const [step] =
-    run.source === "agent"
-      ? await db
-          .select({ id: stepRuns.id })
-          .from(stepRuns)
-          .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)))
-          .limit(1)
-      : [];
-  const limit = step ? await jobLimitOf(db, step.id) : null;
-  const [spent] = await db
-    .select(spendColumns)
-    .from(spendingCalls)
-    .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)));
-  return { spend: spent ? spendOf(spent) : NONE, limitCents: limit ? limit.limitMicros / MICROS_PER_CENT : null };
 }
