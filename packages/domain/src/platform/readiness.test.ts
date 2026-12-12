@@ -216,6 +216,8 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "chat" } } },
     ],
   });
+  // Only a Job writes a draft, as an approved item: never a person's own call.
+  await expect(call(router.agents.draft, draft as never, { context: w.context })).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(trigger).toEqual({ ok: false, error: 'Item 2 (triggers_create): { "$item": 0 } names agents_draft, which creates nothing to name' });
 
   // Its runner connects: the drafts wait only to be set up, on the harness picked then.

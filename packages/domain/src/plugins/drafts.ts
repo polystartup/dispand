@@ -1,10 +1,12 @@
+import { ORPCError } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AgentFields } from "../agents/procedures.ts";
 import { plugins } from "../db/schema.ts";
-import { meter } from "../telemetry/index.ts";
+import { message } from "../messages/index.ts";
 import { generatedPlugin, MAX_PLUGIN } from "../platform/proposals.ts";
-import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
+import { managerProcedure } from "../rpc/context.ts";
+import { meter } from "../telemetry/index.ts";
 import { AgentFrontmatter } from "./definitions.ts";
 
 // A drafted agent: one a setup needs that can't run yet (it needs Claude Code or Codex on a
@@ -16,7 +18,7 @@ import { AgentFrontmatter } from "./definitions.ts";
 const counts = meter("platform");
 
 /** Its plugin definition, written as the plugin's own files are, with the setup's business name and the kind of harness it needs. */
-export const DraftInput = AgentFrontmatter.extend({
+export const DraftInput = AgentFrontmatter.omit({ skills: true, consults: true }).extend({
   plugin: z
     .string()
     .trim()
@@ -28,26 +30,33 @@ export const DraftInput = AgentFrontmatter.extend({
     .describe('"cli" for an agent that must run code (check out, build, test): Claude Code or Codex on a runner. "cloud" for one waiting for a model.'),
   systemPrompt: AgentFields.shape.systemPrompt,
 });
-export type DraftInput = z.infer<typeof DraftInput>;
 
 /** The most definitions of each kind a plugin holds (`definitions.ts`). */
 const MAX_DRAFTS = 100;
 
-/** Keeps the draft in the generated plugin: a draft of the same name is replaced, so a proposal made again doesn't repeat it. */
-export async function draftAgent(app: PlatformApp, job: JobIdentity, input: DraftInput): Promise<ToolResult> {
+/**
+ * `agents.draft`: keeps the draft in the generated plugin; a draft of the same name is replaced, so a
+ * proposal made again doesn't repeat it. A Job's call only, as an item of an approved proposal
+ * (`platform/tools.ts`, a grant), while the person behind it or the approver manages the workspace,
+ * as any configuration write.
+ */
+export const draft = managerProcedure.input(DraftInput).handler(async ({ input, context }) => {
+  const job = context.job;
+  if (!job) throw new ORPCError("FORBIDDEN", message("workspace.jobOnly"));
   const { plugin: business, systemPrompt, ...frontmatter } = input;
-  const result = await app.db.transaction(async (tx) => {
-    const plugin = await generatedPlugin(tx, job, business);
-    if (!plugin) return { ok: false as const, error: "The setup's plugin was removed meanwhile: propose again" };
+  const result = await context.db.transaction(async (tx) => {
+    const plugin = await generatedPlugin(tx, { ownerId: job.ownerId, workspaceId: context.access.workspaceId }, business);
+    if (!plugin) return null;
     const others = plugin.definitions.agents.filter((d) => d.name.toLowerCase() !== input.name.toLowerCase());
-    if (others.length >= MAX_DRAFTS) return { ok: false as const, error: `A setup holds at most ${MAX_DRAFTS} drafts` };
-    const definitions = { ...plugin.definitions, agents: [...others, { ...frontmatter, systemPrompt }] };
+    if (others.length >= MAX_DRAFTS) return null;
+    const definitions = { ...plugin.definitions, agents: [...others, { ...frontmatter, skills: [], consults: [], systemPrompt }] };
     await tx
       .update(plugins)
       .set({ definitions, updatedAt: sql`now()` })
       .where(eq(plugins.id, plugin.id));
-    return { ok: true as const, output: { draft: input.name, pluginId: plugin.id } };
+    return { draft: input.name, pluginId: plugin.id };
   });
-  counts.counter("dispand.setup.drafts").add(1, { "dispand.result": result.ok ? "ok" : "refused" });
+  counts.counter("dispand.setup.drafts").add(1, { "dispand.result": result ? "ok" : "refused" });
+  if (!result) throw new ORPCError("BAD_REQUEST", message("plugins.draft.refused", { max: MAX_DRAFTS }));
   return result;
-}
+});

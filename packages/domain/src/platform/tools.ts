@@ -29,7 +29,6 @@ import { budgetRow } from "../spending/rows.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { readableRun } from "../workspace/access.ts";
 import { setupReadiness } from "./readiness.ts";
-import { DraftInput, draftAgent } from "../plugins/drafts.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -651,6 +650,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   ),
   tool("agents.update", "configure", `Changes an agent: give every field, as agents_get shows them. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
   tool(
+    "agents.draft",
+    "configure",
+    `Keeps an agent the setup needs that can't run yet as a draft of the setup's plugin, instead of leaving it out: harness "cli" for one that must run code (check out, build, test), which works only through Claude Code or Codex on a runner, when harnesses_limits lists no CLI whose runner is connected; harness "cloud" for one waiting for a model. Write it as agents_create would, with tables by name and tools as "catalog:<id>". A draft runs nothing and starts no Job: the setup card shows what it waits for, with the action that gives it, and once that exists you propose agents_create under the same name. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true },
+  ),
+  tool(
     "marketplaces.add",
     "configure",
     `Adds a marketplace, where plugins_discover finds plugins: a Git repository (its URL, or GitHub's owner/repo) with a .claude-plugin/marketplace.json or a skills/ folder, or with kind "well-known" a skill site (an https address serving /.well-known/skills/index.json). Nothing is read from it before the owner approves. ${NEEDS_PROPOSAL}`,
@@ -878,22 +883,6 @@ export const SETUP_READINESS: PlatformTool = {
   input: z.object({}),
   tables: none,
   run: async (app, job) => ({ ok: true, output: await setupReadiness(app, job.workspaceId, job.runId) }),
-};
-
-/**
- * A drafted agent (`plugins/drafts.ts`): an agent the setup needs that can't run yet, kept as a
- * definition of the setup's generated plugin. It holds no right and starts no Job; its person
- * approves it in the setup's proposal, so the card shows what it waits for.
- */
-export const AGENTS_DRAFT: PlatformTool = {
-  path: "",
-  name: "agents_draft",
-  bundle: "configure",
-  description: `Keeps an agent the setup needs that can't run yet as a draft of the setup's plugin, instead of leaving it out: harness "cli" for one that must run code (check out, build, test), which works only through Claude Code or Codex on a runner, when harnesses_limits lists no CLI whose runner is connected; harness "cloud" for one waiting for a model. Write it as agents_create would, with tables by name and tools as "catalog:<id>". A draft runs nothing and starts no Job: the setup card shows what it waits for, with the action that gives it, and once that exists you propose agents_create under the same name. ${NEEDS_PROPOSAL}`,
-  input: DraftInput,
-  tables: none,
-  grant: true,
-  run: (app, job, input) => draftAgent(app, job, input as DraftInput),
 };
 
 /** Every other procedure: not a tool. A new procedure goes here or above, or the walk test fails. */

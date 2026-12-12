@@ -30,7 +30,6 @@ import {
   type PlatformTool,
   PLUGIN_DECIDE,
   SETUP_READINESS,
-  AGENTS_DRAFT,
 } from "./tools.ts";
 
 // The one way a Job's session calls Dispand's own procedures, for a cloud session (in process)
@@ -53,7 +52,6 @@ export const ALL_TOOLS = [
   ARTIFACT_SHOW,
   JOBS_SHOW,
   SETUP_READINESS,
-  AGENTS_DRAFT,
   ...STEM_SPENDING,
 ];
 const NEEDS_PROPOSAL =

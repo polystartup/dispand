@@ -4,6 +4,7 @@
     "membershipNotFound": "Espace de travail ou adhésion introuvable.",
     "managerOnly": "Seul un responsable de cet espace de travail peut faire cela.",
     "stemOnly": "Seul le Stem d’une personne peut faire cela, comme cette personne l’a approuvé.",
+    "jobOnly": "Seul le Job d’un agent peut faire cela, par une proposition qu’il a faite.",
     "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
     "checkpointMoved": "Le point de contrôle vaut maintenant {{checkpoint}}, pas la valeur que la proposition modifie : proposez à nouveau.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
@@ -168,6 +169,9 @@
     }
   },
   "plugins": {
+    "draft": {
+      "refused": "Ce brouillon n’a pas été gardé : son plugin a été retiré entre-temps, ou il en contient déjà {{max}}. Proposez à nouveau."
+    },
     "stem": {
       "fileText": "Un fichier de compétence se fusionne en donnant tout son texte. Un fichier donné en parties se fusionne avec un objet dont la liste `parts` donne un texte fusionné par partie, dans l’ordre."
     },

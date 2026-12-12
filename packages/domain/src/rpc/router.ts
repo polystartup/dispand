@@ -30,6 +30,7 @@ import { searchResources } from "../search/resources.ts";
 import { runners } from "../runners/procedures.ts";
 import { marketplaces } from "../plugins/marketplace-procedures.ts";
 import { plugins } from "../plugins/procedures.ts";
+import { draft } from "../plugins/drafts.ts";
 import { tools } from "../tools/procedures.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { skills } from "../skills/procedures.ts";
@@ -140,7 +141,8 @@ export const router = {
   auth: { setup, status, me },
   runners,
   harnesses,
-  agents,
+  // `draft`: a Job's drafted agent, kept in its setup's plugin (`plugins/drafts.ts`).
+  agents: { ...agents, draft },
   triggers,
   jobs,
   skills,

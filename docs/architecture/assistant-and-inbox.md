@@ -227,9 +227,11 @@
   it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback
   comes back to the conversation, and `CatalogSettings` for a manager. The platform skill's done
   rule (`references/setup.md`) tells the agent to call a setup ready only when it is.
-  Drafts (`plugins/drafts.ts`): `agents_draft`, a grant tool, keeps an agent definition (the
-  plugin file format, with `harness: "cli" | "cloud"`) in the generated plugin the item names,
-  replacing one of the same name. It has no agent id, so no item, trigger or Job can name it. It
+  Drafts (`plugins/drafts.ts`): `agents_draft` (`agents.draft`, a grant, a Job's call only, under
+  the manager gate as any configuration write) keeps an agent definition (the plugin file format,
+  with `harness: "cli" | "cloud"`) in the generated plugin the item names, replacing one of the
+  same name. A generated plugin's Set up refuses a cloud harness for a `cli` draft, and the agents
+  it makes aren't its elements: removing it keeps them. It has no agent id, so no item, trigger or Job can name it. It
   is set up once the plugin's `created.from` names an agent made for it: a manager's Set up
   (`runItemsAsOwner`), or an `agents_create` of a proposal of that plugin under the draft's name
   (`recordInPlugin`). A runner counts as connected as `harnesses_limits` says (`hub.isOnline`).

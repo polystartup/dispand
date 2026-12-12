@@ -4,6 +4,7 @@
     "membershipNotFound": "Workspace or membership not found.",
     "managerOnly": "Only a manager of this workspace can do this.",
     "stemOnly": "Only a person's Stem can do this, as that person approved it.",
+    "jobOnly": "Only an agent's Job can do this, as a proposal it made.",
     "checkpointBefore": "Give before: the checkpoint now (workspace_checkpoint).",
     "checkpointMoved": "The checkpoint is {{checkpoint}} now, not what the proposal changes it from: propose again.",
     "selfHostedLimit": "Self-hosted version is restricted to one workspace",
@@ -168,6 +169,9 @@
     }
   },
   "plugins": {
+    "draft": {
+      "refused": "This draft wasn't kept: its plugin was removed meanwhile, or it holds {{max}} drafts already. Propose again."
+    },
     "stem": {
       "fileText": "A skill file is merged as its whole text. One given in parts is merged as an object whose `parts` list has one merged text per part, in order."
     },

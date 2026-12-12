@@ -162,7 +162,7 @@
   a warning: after every Codex update, run `codex/restricted-tools.test.ts` on the runner machine, and change the
   switches if it fails.
 - **A drafted agent holds no right and starts no Job.** `agents_draft` (a grant: an item of
-  an approved proposal) keeps an agent definition in the setup's generated plugin, as a
+  an approved proposal, by a Job whose person or approver manages the workspace) keeps an agent definition in the setup's generated plugin, as a
   plugin's own definitions are kept: data with no agent id, so no trigger, consult, item
   (`{ "$item": n }` names only what creates an id) or Job can name it. It becomes an agent only
   through an approved `agents_create` or a manager's Set up, on a harness picked then, each
