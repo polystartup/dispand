@@ -227,7 +227,7 @@ async function recordTrigger(
     details: {
       ...(named ? { agentId: row.agentId, triggerName: row.name } : {}),
       triggerKind: row.kind,
-      ...(fields === undefined ? {} : { fields }),
+      ...(named && fields !== undefined ? { fields } : {}),
     },
   });
 }

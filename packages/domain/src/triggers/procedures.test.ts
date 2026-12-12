@@ -106,8 +106,9 @@ test("a person's Assistant's trigger is recorded by its kind alone: managers rea
   const { context, harness } = await setup();
   const { agentId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
   const created = await call(router.triggers.create, { agentId, name: "My mornings", instructions: "Plan my day.", config: schedule }, { context });
+  await call(router.triggers.update, { id: created.id, name: "My days" }, { context });
   await call(router.triggers.delete, { id: created.id }, { context });
-  for (const action of ["trigger.created", "trigger.deleted"] as const)
+  for (const action of ["trigger.created", "trigger.updated", "trigger.deleted"] as const)
     expect(await auditRows(context, action)).toEqual([
       {
         actor: { type: "user", userId: context.ownerId },
