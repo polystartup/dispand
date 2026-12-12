@@ -404,6 +404,31 @@ test("consult confirm › Don't consult refuses this consult and every later one
   expect((await confirmOf(s, next.runId)).payload).toMatchObject({ input: { question: "Again?" } });
 });
 
+test("consult confirm › a consult waiting behind another's Approval is asked once that one ends without an answer", async () => {
+  const ids = { expert: "", builder: "" };
+  const s = await setup({
+    stem: [ask(() => ids.builder, "First?"), () => ({ text: "Carrying on." }), () => ({ text: "Done." })],
+    expert: [() => ({ text: "Plan B." })],
+  });
+  Object.assign(ids, { expert: s.expert.id, builder: s.builder.id });
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, "Ask around.");
+  // One Approval at a time: the first consult's, the second waits behind it.
+  expect((await confirmOf(s, runId)).payload).toMatchObject({ input: { agentId: s.builder.id } });
+  // A second consult asked meanwhile, as a CLI session's concurrent asks do: pending, with no Job and no Approval of its own.
+  const [first] = await consultRows(s, runId);
+  await s.context.db.insert(questions).values({
+    ...first!,
+    id: "q_second",
+    runnerQuestionId: "cq_second",
+    payload: { ...first!.payload, agentId: s.expert.id, question: "Second?" } as never,
+    createdAt: new Date(first!.createdAt.getTime() + 1),
+  });
+  // Builder deleted: its consult ends and its Approval goes, unanswered. The second is asked now.
+  await call(router.agents.delete, { id: s.builder.id }, { context: s.context });
+  expect((await confirmOf(s, runId)).payload).toMatchObject({ input: { agentId: s.expert.id, question: "Second?" } });
+});
+
 test("consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox", async () => {
   const ids = { builder: "" };
   const s = await setup({ stem: [ask(() => ids.builder, "Which plan?")], expert: [] });

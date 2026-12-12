@@ -185,6 +185,8 @@ export class Consulting {
     // Stem asks its person first: until they answer, the question goes nowhere, not even to an inbox.
     const confirm = await mustConfirm(tx, asker!, consultedId);
     if (confirm) {
+      // Opened before (its root was paused then), it left the agent's inbox: only its person lets it go now.
+      if (q.addresseeAgentId) await tx.update(questions).set({ addresseeAgentId: null }).where(eq(questions.id, q.id));
       await askConfirm(tx, q, confirm.steers, out);
       return;
     }
@@ -312,7 +314,8 @@ export class Consulting {
     const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
     // Its person's Approval, if it still waits: nothing is left for them to decide.
-    await this.expire(tx, confirmsOf([q.id]), out);
+    // Another consult of the Job may wait on that Approval (one at a time, `askConfirm`): checked again once `tx` commits.
+    if ((await this.expire(tx, confirmsOf([q.id]), out)).length) out.push({ type: "consults", runId: q.runId });
     if (steered) await markSteered(tx, q.runId, "consult-answer", { questionId: q.id, consultedJobId: steered });
     const step = await this.host.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
@@ -331,7 +334,7 @@ export class Consulting {
    * root's), in `tx`. A consult that ends so, with no answer, stops its consulted run, and so on
    * down its chain of consults.
    */
-  async expire(tx: Tx, where: SQL, out: Out[], stop?: StopReason): Promise<void> {
+  async expire(tx: Tx, where: SQL, out: Out[], stop?: StopReason): Promise<QuestionRow[]> {
     // The consulted runs first (after their askers, `lockRun`), then the consults: the order a consulted run's end takes them in (`answerConsult`).
     const consulted = await tx
       .select({ id: questions.consultRunId })
@@ -365,6 +368,7 @@ export class Consulting {
       // Stopped for the reason its asker was, if any (a declined checkpoint, a consult taken back).
       if (q.consultRunId && going.includes(q.consultRunId)) out.push({ type: "end", steps: await this.host.stopIn(tx, q.consultRunId, out, stop) });
     }
+    return expired;
   }
 
   /**
