@@ -296,7 +296,8 @@
   so neither their hooks, allow rules nor plugins) and only the servers the runner attaches
   (`strictMcpConfig`); Codex turns off the user's MCP servers, hooks, plugins, apps and skill MCP
   installs, keeps `approvalPolicy: "untrusted"`, and doesn't start at all while its own command rules
-  exist (`rules/*.rules` in its home, or `/etc/codex/rules`: an allow rule there runs a command
+  exist (`rules/*.rules` in its home, `/etc/codex/rules`, or on a bare runner a trusted project's
+  `.codex/rules` above the run folder; a worker mounts none of those: an allow rule there runs a command
   without an approval request, and no setting turns them off; checked with codex 0.175.0). No grant
   lasts the session: Allow always is offered as Allow and taken as Allow, nothing is offered to
   remember, and an MCP approval stays one call. Only the CLI's read-only calls run unasked (Claude

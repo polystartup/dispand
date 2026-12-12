@@ -171,7 +171,8 @@ export class SessionStarts {
     // A Job's session may ask the agents of its snapshot that its agent still has (each call is
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
     const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
-    const steerable = isCloud(harness) || (await runnerTakesSteering(this.db, harness.runnerId));
+    // As `takesSteering` reads it: a personal worker takes no steering text.
+    const steerable = isCloud(harness) || ((step.placement ?? placement)?.kind !== "personal" && (await runnerTakesSteering(this.db, harness.runnerId)));
     const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!, !steerable) : [];
     // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
     const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];

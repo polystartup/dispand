@@ -225,7 +225,9 @@
   steered (`launchHere`), a session started before receives nothing more, neither answers, messages
   nor the Job endpoint's replies, and its conversation resumes in a steered start carrying what it
   was owed (`owesSteeredStart`, `steerSession`, `jobOfToken`). Only a runner whose protocol, as it
-  last said, takes steered starts gets steering text (`runnerTakesSteering`): on an older one a Stem
+  last said, takes steered starts gets steering text (`runnerTakesSteering`), and never a personal
+  subscription's worker, which pauses rather than resume with an answer it never got: there, or on an
+  older runner, a Stem
   Job keeps the same-side reach (refused at the ask and at delivery, and left out of its session's
   `ask` list), an answer that would steer a Job whose session is there is refused in its place, and
   a steered Job's session there fails rather than start.

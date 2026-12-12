@@ -59,18 +59,18 @@ const STEERED: Record<string, JsonValue> = {
 
 /** Why a steered session doesn't start on a Codex whose own command rules would let commands run unasked (`codexRules`). */
 export const STEERED_RULES_REFUSED =
-  "This conversation received outside text, so every command must ask, and Codex's own rules (rules/*.rules in its home) let some run unasked: move them away, or go on with Claude Code";
+  "This conversation received outside text, so every command must ask, and Codex's own rules let some run unasked: move away the .rules files in its home's rules folder, /etc/codex/rules and any .codex/rules above the run folder, or go on with Claude Code";
 
 /**
  * Whether Codex has command rules of its own: in its home (`rules/*.rules`), the machine's (/etc/codex), or a project's
- * (`.codex/rules` in the session folder or any folder above it, which Codex reads for a project it trusts). An allow rule
- * there runs a matching command without any approval request, and no setting turns them off (checked with codex 0.175.0).
+ * (`.codex/rules` in the session folder or any folder above it, which Codex reads for a project it trusts; `cwd` null in a
+ * worker, which mounts only the session folder). An allow rule there runs a matching command without any approval request,
+ * and no setting turns them off (checked with codex 0.175.0).
  */
-export function codexRules(codexHome: string | undefined, cwd: string): boolean {
+export function codexRules(codexHome: string | undefined, cwd: string | null): boolean {
   const dirs = [join(codexHome || join(homedir(), ".codex"), "rules"), "/etc/codex/rules"];
-  for (let dir = cwd; ; dir = dirname(dir)) {
+  for (let dir = cwd; dir !== null; dir = dirname(dir) === dir ? null : dirname(dir)) {
     dirs.push(join(dir, ".codex", "rules"));
-    if (dirname(dir) === dir) break;
   }
   return dirs.some((dir) => {
     try {
