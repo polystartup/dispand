@@ -193,8 +193,9 @@ export class Consulting {
     const root = await lockRoot(tx, asker!.rootId!);
     // Its organization refused: it waits as for a paused root, opened once allowed (`redrain`), and checked again then.
     if (root?.state !== "going" || (await refusedRun(tx, q.runId, this.refused))) return;
-    // Allowed and opened: it is in the consulted agent's inbox from now on (`questions/inbox.ts`).
-    await tx.update(questions).set({ addresseeAgentId: consultedId }).where(eq(questions.id, q.id));
+    // Allowed and opened: it is in the consulted agent's inbox from now on (`questions/inbox.ts`), which is told.
+    const [addressed] = await tx.update(questions).set({ addresseeAgentId: consultedId }).where(eq(questions.id, q.id)).returning();
+    out.push({ type: "question", question: questionView(runBound(addressed!)) });
     const askingAgent = asker!.snapshot?.name ?? (await agentName(tx, asker!.agentId!));
     let runId: string;
     try {
