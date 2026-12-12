@@ -165,7 +165,8 @@ export const isConsultConfirm = (q: Pick<QuestionRow, "payload" | "sessionId">):
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
   const { id, runId, stepRunId, placement, payload, status, answer, createdAt, about, proposalId, rootId } = q;
-  const recovery = status === "answered" && !q.deliveredAt && !!step && pausedFor(step) !== undefined;
+  // A session's answer only: a consult's Approval (no session) is never delivered, and nothing waits to recover.
+  const recovery = status === "answered" && q.sessionId !== null && !q.deliveredAt && !!step && pausedFor(step) !== undefined;
   return {
     id,
     runId,
@@ -228,6 +229,8 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
 export type Out =
   | RowEvent
   | { type: "slot"; runId: string; stepId: string }
+  /** A run's consults waiting on an Approval that just went, to check again (`Consulting.openWaitingConsults`). */
+  | { type: "consults"; runId: string }
   | { type: "job"; runId: string }
   | { type: "end"; steps: StepRow[] }
   | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number }

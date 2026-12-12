@@ -295,7 +295,7 @@ export class Engine {
         complete: (tx, step, outputs, out) => this.complete(tx, step, outputs, out),
         finishRun: (tx, runId, status, error, out) => this.finishRun(tx, runId, status, error, out),
         endSessions: (sessions) => this.endSessions(sessions),
-        expire: (tx, where, out, stop) => this.consults.expire(tx, where, out, stop),
+        expire: async (tx, where, out, stop) => void (await this.consults.expire(tx, where, out, stop)),
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
       },
     );
@@ -2363,6 +2363,12 @@ export class Engine {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
+      else if (e.type === "consults")
+        this.keep(
+          inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) =>
+            logError("waiting consults failed", err, { ref: e.runId }),
+          ),
+        );
       else if (e.type === "reached") {
         const { runId, workspaceId, budgets, need } = e;
         const told = inRunScope(this.db, runId, () =>
