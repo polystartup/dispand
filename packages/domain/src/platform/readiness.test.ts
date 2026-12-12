@@ -458,10 +458,14 @@ test("a drafted agent set up from the setup card wakes its conversation; from Se
   const developer = outcomes.find((o) => o.tool === "agents_create")!.id!;
   expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "agent-set-up", agentId: developer, name: "Developer" }, w.context.ownerId]]);
 
-  // Deleted, it is a draft again; set up from Settings (no conversation), nothing wakes.
+  // Deleted, it is a draft again; set up from Settings (no conversation), or from a conversation that doesn't wait on it, nothing wakes.
   await call(router.agents.delete, { id: developer }, { context: w.context });
   const again = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
   await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed: again.reviewed }, { context: w.context });
+  await call(router.agents.delete, { id: (await w.context.db.select().from(agents).where(eq(agents.name, "Developer")))[0]!.id }, { context: w.context });
+  const { runId: unrelated } = await call(router.jobs.start, { triggerId: w.go.id }, { context: w.context });
+  const third = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
+  await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed: third.reviewed, runId: unrelated }, { context: w.context });
   expect(wakeChat).toHaveBeenCalledTimes(1);
 });
 

@@ -238,11 +238,12 @@
   `harnesses.create` given the card's run calls it once the harness it adds runs now (a cloud
   model, `model-connected`, or a CLI whose runner is connected, `runner-connected`); a CLI saved
   while its runner was away wakes it once that runner connects (`wakeSetupsOnRunner`, from the
-  hub's catch-up): a running conversation of the harness's owner with a setup card, whose
+  hub's catch-up): a running conversation of the harness's owner with a setup card (not a
+  personal subscription's chat, whose turns are its subscriber's to start), whose
   readiness has fewer `runner` steps with that runner connected than without, once per harness
   (a conversation holding that harness's event isn't woken by a later reconnect), its owner as the
   actor; and `plugins.setUp` given the card's run (checked as the caller's own) calls it once it
-  makes a drafted agent (`agent-set-up`, the agent's id and name). It goes
+  makes a drafted agent that conversation waited on (`agent-set-up`, the agent's id and name). It goes
   through the chat's own input path (`chatInput`: the root, the run and the chat step locked, a
   new root for the turn, its slot, `Engine.deliver`), as an input row of Dispand's: `role` `user`
   with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId | harnessId | agentId, name }`. The

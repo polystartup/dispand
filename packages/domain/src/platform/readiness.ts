@@ -296,7 +296,8 @@ export async function addSetupCard(app: PlatformApp, job: JobIdentity): Promise<
 /**
  * Once runner `runnerId` connects, wakes each conversation whose setup card waited on it (`Engine.wakeChat`): a
  * conversation of the person who saved a CLI harness on it, whose readiness had a `runner` step this connection
- * cleared. Once per harness: a conversation its event already woke isn't woken again by a later reconnect.
+ * cleared. Once per harness: a conversation its event already woke isn't woken again by a later reconnect. Not a
+ * personal subscription's chat: its turns are its subscriber's to start.
  */
 export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engine, "wakeChat"> }, runnerId: string): Promise<void> {
   // Ids only, across workspaces: the runner's CLI harnesses, newest first, and their owners' running conversations with a setup card.
@@ -322,6 +323,12 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
         .where(and(eq(messages.runId, runId), eq(messages.role, "user"), sql`${messages.result}->>'event' = 'runner-connected'`));
       const harness = mine.find((c) => !woken.some((w) => w.harnessId === c.harnessId));
       if (!harness || !ownerId) return;
+      // A personal subscription's chat takes a new turn only from its subscriber, never from a runner connecting.
+      const [chat] = await app.db
+        .select({ placement: stepRuns.placement })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
+      if (chat?.placement?.kind === "personal") return;
       const [now, before] = await Promise.all([setupReadiness(app, workspaceId, runId), setupReadiness(offline, workspaceId, runId)]);
       if (runnerSteps(now) >= runnerSteps(before)) return;
       const [row] = await app.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harness.harnessId));
