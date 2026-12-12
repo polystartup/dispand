@@ -920,14 +920,22 @@ export const SKILLS_SEARCH: PlatformTool = {
   tables: none,
   grant: true,
   steers: "skill-search",
-  // Where the words go, read when it is proposed: refused while the search is off.
-  shown: async (app) => (app.skillsDirectory ? { directory: app.skillsDirectory.url } : DIRECTORY_OFF),
+  // Where the words go, read when it is proposed: refused while the search is off, and a query is only words the card shows.
+  shown: async (app, _job, input) =>
+    (input as { queries: unknown[] }).queries.some((q) => typeof q !== "string")
+      ? "Each query is words you write, never a reference to another item"
+      : app.skillsDirectory
+        ? { directory: app.skillsDirectory.url }
+        : DIRECTORY_OFF,
   details: (input, output) => ({
     queries: (input as z.infer<typeof SearchInput>).queries.length,
     ...(output ? { found: (output as SearchResult).queries.reduce((n, q) => n + q.skills.length, 0) } : {}),
   }),
-  run: async (app, _job, input) => {
+  run: async (app, _job, input, _rights, approved) => {
     if (!app.skillsDirectory) return { ok: false, error: DIRECTORY_OFF };
+    // Only to the directory the person read on the card: a setting changed since needs a new approval.
+    if ((approved?.shown as { directory?: string } | undefined)?.directory !== app.skillsDirectory.url)
+      return { ok: false, error: "The skill directory's address changed since this search was approved: propose it again" };
     try {
       return { ok: true, output: await searchDirectory(app.skillsDirectory, (input as z.infer<typeof SearchInput>).queries) };
     } catch (e) {

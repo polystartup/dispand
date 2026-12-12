@@ -39,7 +39,8 @@
   tools' fetch, which never connects to Dispand's own addresses, and no redirect is followed
   (`plugins/skills-directory.ts`). `skills_search` sends words outside, so it is a proposal item
   (`grant`): it runs only on an item a person approved, with exactly the words the card showed
-  them and the directory's address read when it was proposed, once. The directory's answers are
+  them, once, and only to the directory's address read when it was proposed (a setting changed
+  since needs a new approval); a query is words, never a reference to another item. The directory's answers are
   parsed to a fixed shape with capped sizes and a capped time; only skills on a GitHub repository
   (`owner/repo`) with at least 100 installs are kept, and a skill any scanner flags (a verdict
   other than a pass, or a medium or higher risk) is dropped, as is one whose audits can't be read:

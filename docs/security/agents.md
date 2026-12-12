@@ -231,9 +231,9 @@
   Stem may ask are listed to it by name and description before any consult: a description is
   written by a person on the agent's page or by an approved proposal, as for any agent, so the
   list doesn't steer the Job.
-  A tool's result marks the Job after it is read and before it is returned (`callPlatformTool`),
-  so a failure to mark returns nothing, and a Job whose session is on a CLI harness is refused
-  those tools before anything is fetched or an item is taken. Community-skill text will mark a Job
+  Such a tool marks the Job before it runs (`callPlatformTool`), so a failure to mark makes and
+  returns nothing, and a Job whose session is on a CLI harness is refused those tools before
+  anything is fetched or an item is taken. Community-skill text will mark a Job
   the same way (`SteerKind`); a Job's reads of rows and other Jobs aren't counted as steering.
 - **Whom an agent may ask outside a chat is a grant, and only members count.** Its "May escalate"
   mode (`agents/escalations.ts`) offers nobody (disabled, a new agent's), every member with a

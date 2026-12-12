@@ -36,7 +36,7 @@ function fakeDirectory(): SkillsDirectory & { asked: string[] } {
 /** Stem's Job on a CLI harness, its directory given or not; `onCloud` makes its session a cloud one. */
 async function setup(directory: SkillsDirectory | null = fakeDirectory()) {
   const base = await ownerContext();
-  const context = { ...base, ...(directory ? { skillsDirectory: directory } : {}) };
+  const context: typeof base & { skillsDirectory?: SkillsDirectory } = { ...base, ...(directory ? { skillsDirectory: directory } : {}) };
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
@@ -75,6 +75,15 @@ test("skills search › runs only with the words its person approved, and its re
   const id = await s.approved([{ tool: "skills_search", input: search }]);
   // The card shows the words and where they go.
   expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ input: search, shown: { directory: BASE } });
+  // A query is never a reference to what another item creates: only words the card shows.
+  expect(
+    await s.tool("propose", {
+      items: [
+        { tool: "tables_create", input: { name: "Clients" } },
+        { tool: "skills_search", input: { queries: [{ $item: 0 }] } },
+      ],
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("never a reference") });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
@@ -104,6 +113,16 @@ test("skills search › runs only with the words its person approved, and its re
     ok: true,
     output: { items: [{ tool: "skills_search", outcome: "made", output: { queries: [{ query: "code review" }] } }] },
   });
+});
+
+test("skills search › an approved search goes only to the directory its person read: a setting changed since needs a new approval", async () => {
+  const dir = fakeDirectory();
+  const s = await setup(dir);
+  await s.onCloud();
+  await s.approved([{ tool: "skills_search", input: search }]);
+  s.context.skillsDirectory = { ...dir, url: "https://elsewhere.example" };
+  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  expect(dir.asked).toEqual([]);
 });
 
 test("skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered", async () => {
