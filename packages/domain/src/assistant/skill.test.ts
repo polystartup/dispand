@@ -69,6 +69,13 @@ test("the skill says a setup is done only once it can run, and keeps credentials
   expect(setup).toMatch(/While a step is left, keep the chat open/);
 });
 
+test("the skill has an agent that can't run yet drafted on the card, never dropped in prose", () => {
+  const setup = build[`${PLATFORM_SKILL}/references/setup.md`]!;
+  expect(setup).toMatch(/propose such an agent with `agents_draft`/);
+  expect(setup).toMatch(/Never say in prose that you left an agent out because it needs a runner/);
+  expect(setup).toMatch(/"Ready, except\s+Developer, which waits for a runner\."/);
+});
+
 test("the skill tells the Assistant to give times in the owner's time zone, never in UTC", () => {
   expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(/times in their own time zone[\s\S]*never in UTC/);
 });

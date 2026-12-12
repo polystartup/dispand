@@ -101,10 +101,18 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // Another person's Assistant memory stays theirs: whose Assistant the Job sees (`privateViewer`) may read it.
   ["memory/tools.ts", "read", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
+  // The generated plugin a draft is kept in, made for the Job's person as `recordInPlugin` makes it.
+  [
+    "plugins/drafts.ts",
+    "draft",
+    "const plugin = await generatedPlugin(tx, { ownerId: job.ownerId, workspaceId: context.access.workspaceId }, business);",
+    1,
+    "copy",
+  ],
   [
     "platform/proposals.ts",
-    "recordInPlugin",
-    'await tx.insert(plugins).values({ id: newId("plugin"), ownerId: row.ownerId, workspaceId: row.workspaceId, name, description: `What approved proposals created for ${row.plugin}`, source: "generated", components: { skills: [], mcpServers: [], agents: [] } }).onConflictDoNothing();',
+    "generatedPlugin",
+    'await tx.insert(plugins).values({ id: newId("plugin"), ownerId: row.ownerId, workspaceId: row.workspaceId, name, description: `What approved proposals created for ${business}`, source: "generated", components: { skills: [], mcpServers: [], agents: [] } }).onConflictDoNothing();',
     1,
     "copy",
   ],
@@ -253,7 +261,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/chats.ts",
     "recordWake",
-    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { toolId: wake.wake.toolId, operation: wake.wake.event }, });',
+    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { ...("toolId" in wake.wake ? { toolId: wake.wake.toolId } : { harnessId: wake.wake.harnessId }), operation: wake.wake.event }, });',
     1,
     "identity",
   ],

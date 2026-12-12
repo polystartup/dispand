@@ -47,6 +47,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
   expect(of("configure")).toEqual([
     "agents_create",
     "agents_delete",
+    "agents_draft",
     "agents_get",
     "agents_list",
     "agents_set_tool_permission",
@@ -92,7 +93,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(53);
+  expect(PLATFORM_TOOLS).toHaveLength(54);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [
@@ -140,6 +141,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
   ).toEqual([
     "agents_create",
     "agents_delete",
+    "agents_draft",
     "agents_set_tool_permission",
     "agents_update",
     "fields_delete",

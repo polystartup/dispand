@@ -189,12 +189,23 @@
     "waiting_one": "{{count}} question attend votre réponse dans cette conversation.",
     "waiting_other": "{{count}} questions attendent votre réponse dans cette conversation.",
     "openTool": "Ouvrir ses réglages",
+    "harness": "{{agent}} a besoin d’un modèle d’IA.",
+    "runner": "{{agent}} doit exécuter du code : il travaille avec Claude Code ou Codex sur une de vos machines, reliée par un runner.",
+    "runnerAway": "{{agent}} travaille avec Claude Code ou Codex sur un runner qui n’est pas connecté : relancez le runner de cette machine.",
+    "runnerLater": "{{agent}} attend un runner.",
+    "connectRunner": "Connecter un runner",
+    "later": "Le créer plus tard",
+    "setUp": "{{agent}} est un brouillon qui peut désormais fonctionner : mettez-le en place.",
+    "setUpAction": "Mettre en place",
+    "managerFinishes": "Un gestionnaire de l’espace de travail s’en charge.",
     "itemNamed": "{{what}} : {{name}}",
     "itemRefused": "Refusé au moment de le créer. Demandez dans cette conversation de le proposer à nouveau.",
     "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre."
   },
   "event": {
     "signed-in": "{{tool}} est connecté",
-    "settings-saved": "Les réglages de {{tool}} sont enregistrés"
+    "settings-saved": "Les réglages de {{tool}} sont enregistrés",
+    "model-connected": "{{tool}} est connecté",
+    "runner-connected": "{{tool}} est connecté sur son runner"
   }
 }

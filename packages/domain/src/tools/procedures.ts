@@ -453,7 +453,7 @@ const authorize = memberProcedure
   });
 
 /** The caller's own conversation in this workspace, as they may read it; not found otherwise, alike. */
-async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admitted, runId: string): Promise<void> {
+export async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admitted, runId: string): Promise<void> {
   const [row] = await context.db
     .select({ id: runs.id })
     .from(runs)
@@ -478,7 +478,7 @@ const setupReadinessOf = memberProcedure
   .input(z.object({ runId: z.string().max(100) }))
   .handler(async ({ input, context }) => {
     await ownRun(context, input.runId);
-    return setupReadiness(context.db, context.access.workspaceId, input.runId);
+    return setupReadiness(context, context.access.workspaceId, input.runId);
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

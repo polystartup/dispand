@@ -7,6 +7,7 @@ import type { Tx } from "../skills/procedures.ts";
 import {
   agents as agentsTable,
   fields as fieldsTable,
+  harnesses as harnessesTable,
   plugins,
   skillPackages,
   skills as skillsTable,
@@ -101,10 +102,32 @@ export async function setupItems(
       components: plugins.components,
       digest: plugins.digest,
       workspaceId: plugins.workspaceId,
+      source: plugins.source,
     })
     .from(plugins)
     .where(and(eq(plugins.id, pluginId), eq(plugins.workspaceId, workspaceId)));
   if (!plugin) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
+  // A generated plugin's draft that must run code (`agents_draft`) goes on a CLI only: a cloud model has no shell.
+  if (plugin.source === "generated") {
+    const cli = plugin.definitions.agents.filter((d) => d.harness === "cli");
+    const picked = (pick.agents ?? []).filter((p) => cli.some((d) => same(d.name, p.name)));
+    const rows = picked.length
+      ? await db
+          .select({ id: harnessesTable.id, type: harnessesTable.type })
+          .from(harnessesTable)
+          .where(
+            and(
+              eq(harnessesTable.workspaceId, workspaceId),
+              inArray(
+                harnessesTable.id,
+                picked.map((p) => p.harnessId),
+              ),
+            ),
+          )
+      : [];
+    const cloud = picked.find((p) => rows.find((h) => h.id === p.harnessId)?.type !== "cli");
+    if (cloud) refuse("plugins.setup.needsCli", { name: cloud.name });
+  }
   const { primitives } = plugin.definitions;
   const from = plugin.created.from ?? {};
   const waiting: Waiting[] = [];
@@ -587,9 +610,10 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
   return traces.startActiveSpan("plugins.setup", { attributes: { "dispand.plugin.id": pluginId, "dispand.setup.items": items.length } }, async (span) => {
     let result = "done";
     try {
-      const [plugin] = await context.db.select({ definitions: plugins.definitions }).from(plugins).where(eq(plugins.id, pluginId));
-      /** What an item makes from a definition is the plugin's from its insert, under its name there. */
+      const [plugin] = await context.db.select({ definitions: plugins.definitions, source: plugins.source }).from(plugins).where(eq(plugins.id, pluginId));
+      /** What an item makes from a definition is the plugin's from its insert, under its name there; a generated plugin only lists what it made (its drafts'). */
       const elementOf = (item: ProposalItem) => {
+        if (plugin?.source === "generated") return undefined;
         if (!item.from || !/^(primitive|field|agent|trigger):/.test(item.from)) return undefined;
         const component = (item.input as { name: string }).name;
         const definition = item.from.startsWith("primitive:") ? plugin?.definitions.primitives.find((p) => p.name === component) : undefined;

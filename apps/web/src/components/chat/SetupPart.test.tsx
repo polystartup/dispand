@@ -15,7 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 const { fake } = await import("../../test/fake-api.ts");
-const { toolRow } = await import("../../test/fixtures.ts");
+const { generatedPlugin, runnerRow, toolRow } = await import("../../test/fixtures.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { ChatThread } = await import("./Thread.tsx");
 
@@ -121,6 +121,109 @@ test("SetupPart › a member signs in and is told a manager finishes the setting
   expect(open.getAttribute("href")).toBe("/settings/tools?tool=tool_relay");
 });
 
+test("SetupPart › a drafted agent that needs a runner offers to connect one now, with the Add Runner flow inline, or to keep the draft for later", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
+    steps: [{ kind: "runner", name: "Developer", draft: true }],
+    waiting: 0,
+    ready: false,
+  });
+  fake.runners.list.mockResolvedValue([]);
+  fake.runners.setup.mockResolvedValue({ pairCommand: "dispand-runner pair", image: "ghcr.io/polystartup/dispand-runner:sha-0123456", ref: "main" });
+  const { user } = mount("owner");
+  expect(
+    await within(card()).findByText("Developer needs to run code, so it works through Claude Code or Codex on a machine of yours, connected by a runner."),
+  ).toBeTruthy();
+
+  await user.click(within(card()).getByRole("button", { name: "Create it later" }));
+  expect(within(card()).getByText("Developer waits for a runner.")).toBeTruthy();
+  // Still a step: the draft waits, so the setup isn't ready.
+  expect(within(card()).getByText("1 step before it can run")).toBeTruthy();
+
+  await user.click(within(card()).getByRole("button", { name: "Connect a runner" }));
+  // The in-app Add Runner flow, in the card: each target, then the runner's name.
+  expect(await within(card()).findByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+  expect(within(card()).getByLabelText("Runner name")).toBeTruthy();
+});
+
+test("SetupPart › a draft waiting for a model shows the key step; a member reads that a manager finishes it", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [{ kind: "harness", name: "Writer", draft: true }], waiting: 0, ready: false });
+  mount("owner");
+  expect(await within(card()).findByText("Writer needs an AI model.")).toBeTruthy();
+  expect(within(card()).getByLabelText("API key")).toBeTruthy();
+  expect(within(card()).getByRole("button", { name: "Connect" })).toBeTruthy();
+  cleanup();
+
+  mount("member");
+  expect(await within(card()).findByText("Writer needs an AI model. A workspace manager finishes this.")).toBeTruthy();
+  expect(within(card()).queryByLabelText("API key")).toBeNull();
+  expect(within(card()).queryByRole("button")).toBeNull();
+});
+
+test("SetupPart › the runner flow stays open as the step turns to set-up, and a failed later read keeps the card", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [{ kind: "runner", name: "Developer", draft: true }],
+    waiting: 0,
+    ready: false,
+  });
+  fake.runners.list.mockResolvedValue([]);
+  fake.runners.setup.mockResolvedValue({ pairCommand: "dispand-runner pair", image: "ghcr.io/polystartup/dispand-runner:sha-0123456", ref: "main" });
+  const { user, update } = mount("owner");
+  await user.click(await within(card()).findByRole("button", { name: "Connect a runner" }));
+  expect(await within(card()).findByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [{ kind: "set-up", name: "Developer", pluginId: "plugin_1" }],
+    waiting: 0,
+    ready: false,
+  });
+  update(run(message("m2", "assistant", "Waiting for the runner.", 3)));
+  await waitFor(() => expect(fake.tools.setupReadiness).toHaveBeenCalledTimes(2));
+  expect(within(card()).getByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+
+  fake.tools.setupReadiness.mockRejectedValue(new Error("offline"));
+  update(run(message("m2", "assistant", "Waiting for the runner.", 3), message("m3", "assistant", "Still waiting.", 4)));
+  await waitFor(() => expect(fake.tools.setupReadiness).toHaveBeenCalledTimes(3));
+  expect(within(card()).getByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+  expect(within(card()).queryByText("Could not read what the setup needs.")).toBeNull();
+});
+
+test("SetupPart › a draft that can run now opens its plugin's Set up; a connected runner goes straight to its CLI; one model form serves every draft", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [
+      { kind: "set-up", name: "Developer", pluginId: "plugin_1" },
+      { kind: "runner", name: "Tester", draft: true },
+      { kind: "harness", name: "Writer", draft: true },
+      { kind: "harness", name: "Editor", draft: true },
+    ],
+    waiting: 0,
+    ready: false,
+  });
+  fake.plugins.list.mockResolvedValue([generatedPlugin({ id: "plugin_1", name: "Generated: Software factory" })]);
+  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation" })]);
+  fake.harnesses.list.mockResolvedValue([]);
+  const { user } = mount("owner");
+  expect(await within(card()).findByText("Developer is a draft that can run now: set it up.")).toBeTruthy();
+  // One key step for the model both drafts wait for.
+  expect(within(card()).getByText("Editor needs an AI model.")).toBeTruthy();
+  expect(within(card()).getAllByLabelText("API key")).toHaveLength(1);
+
+  await user.click(within(card()).getByRole("button", { name: "Connect a runner" }));
+  expect(await screen.findByRole("dialog", { name: "New CLI harness" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await user.click(within(card()).getByRole("button", { name: "Set up" }));
+  expect(await screen.findByRole("dialog", { name: /Generated: Software factory/ })).toBeTruthy();
+  expect(fake.plugins.list).toHaveBeenCalled();
+});
+
 test("SetupPart › an item a partly applied proposal didn't make is a step, with why", async () => {
   const unmade = [
     { kind: "item-refused" as const, tool: "tables_create", name: "Issues" },
@@ -148,5 +251,13 @@ test("SetupPart › settings saved on the card name its conversation, and the st
   const event = { kind: "event", event: "settings-saved", toolId: "tool_github", name: "GitHub" };
   update(run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
   expect(await screen.findByText("GitHub’s settings are saved")).toBeTruthy();
+  expect(screen.queryByText("[Dispand, not the person] …")).toBeNull();
+});
+
+test("SetupPart › a model or a runner connected from the card shows as Dispand's line", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], waiting: 0, ready: true });
+  const event = { kind: "event", event: "runner-connected", harnessId: "harness_1", name: "Codex" };
+  mount("owner", run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
+  expect(await screen.findByText("Codex is connected on its runner")).toBeTruthy();
   expect(screen.queryByText("[Dispand, not the person] …")).toBeNull();
 });

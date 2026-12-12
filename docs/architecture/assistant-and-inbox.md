@@ -215,12 +215,14 @@
   changes what runs (a `creates` or `grant` tool, never a spending or memory item) is made,
   `callPlatformTool` adds one tool message to the Job's chat, `{ kind: "setup", runId }`, under
   the run's lock so a conversation gets one, whatever the agent writes. `setupReadiness` reads
-  the conversation's applied items (agents created or changed, tools added, triggers created or
-  changed), the tools of those agents (chosen, and required by their skill packages) and poll
-  triggers, and gives `steps` (`tool-sign-in` for an OAuth tool not connected, `tool-settings` for
-  a catalog tool without its settings, by `signInOf`; `item-refused` and `item-not-made` for each
-  item of an applied proposal that wasn't made, until an item of the same tool is made after it,
-  each made item replacing one, as the agent is told to propose what is left again), the
+  the conversation's applied items (agents created or changed, drafts, tools added, triggers
+  created or changed), the tools of those agents (chosen, and required by their skill packages)
+  and poll triggers, and gives `steps` (`runner` for an agent whose CLI's runner isn't connected,
+  `harness` for a cloud draft while no harness runs now, both marked `draft` or not; `set-up` for
+  a draft whose harness exists; `tool-sign-in` for an OAuth tool not connected, `tool-settings`
+  for a catalog tool without its settings, by `signInOf`; `item-refused` and `item-not-made` for
+  each item of an applied proposal that wasn't made, until an item of the same tool is made after
+  it, each made item replacing one, as the agent is told to propose what is left again), the
   Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
   creates an agent, table or trigger). States only: ids, names and kinds. The Job reads it with
   `setup_readiness` (`configure`) and in `proposal_apply`'s output (`setup`); its person with
@@ -228,12 +230,13 @@
   it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback
   comes back to the conversation (`/assistant` for a Job of an enabled chat trigger, the Job's page
   for a button, scheduled or other Job), and `CatalogSettings` for a manager. The platform skill's done
-  rule (`references/setup.md`) tells the agent to call a setup ready only when it is. Harness and
-  runner steps come next, as more `SetupStep` kinds.
+  rule (`references/setup.md`) tells the agent to call a setup ready only when it is.
   A step done from the card wakes the conversation's agent with no message from its person
   (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and
   `tools.fillSettings` given the card's run (checked as the caller's own, as `tools.authorize`
-  does) call it once the tool goes from being a step (`blocksSetup`) to not being one. It goes
+  does) call it once the tool goes from being a step (`blocksSetup`) to not being one;
+  `harnesses.create` given the card's run calls it once the harness it adds runs now (a cloud
+  model, `model-connected`, or a CLI whose runner is connected, `runner-connected`). It goes
   through the chat's own input path (`chatInput`: the root, the run and the chat step locked, a
   new root for the turn, its slot, `Engine.deliver`), as an input row of Dispand's: `role` `user`
   with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId, name }`. The
@@ -247,6 +250,14 @@
   turn or the person's next message). An ended chat isn't woken: the skill keeps it open while
   a step is left. Each wake writes `job.woken` (the tool's id and the event's kind) and counts
   in `dispand.setup.wakes`.
+  Drafts (`plugins/drafts.ts`): `agents_draft` (`agents.draft`, a grant, a Job's call only, under
+  the manager gate as any configuration write) keeps an agent definition (the plugin file format,
+  with `harness: "cli" | "cloud"`) in the generated plugin the item names, replacing one of the
+  same name. A generated plugin's Set up refuses a cloud harness for a `cli` draft, and the agents
+  it makes aren't its elements: removing it keeps them. It has no agent id, so no item, trigger or Job can name it. It
+  is set up while the plugin's `created.from` names a live agent made for it: a manager's Set up
+  (`runItemsAsOwner`), or an `agents_create` of a proposal with that plugin under the draft's name
+  (`recordInPlugin`), on a CLI harness for a `cli` draft. A runner counts as connected as `harnesses_limits` says (`hub.isOnline`).
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.

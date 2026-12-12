@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
-import { audit, messages, tools } from "../db/schema.ts";
+import { agents, audit, messages, plugins, tools } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -17,9 +17,12 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
 
-/** The owner, and a going chat Job of an agent with `configure`, as its session calls its tools. */
+/** The owner, and a going chat Job of an agent with `configure`, as its session calls its tools. Its runner is connected while `link.online` says so. */
 async function world() {
-  const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: APP }) };
+  const base = await ownerContext();
+  const link = { online: true };
+  const hub = Object.assign(Object.create(base.hub) as typeof base.hub, { isOnline: () => link.online });
+  const context = { ...base, hub, tools: createMcpConnector({ appUrl: APP }) };
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const builder = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
@@ -50,7 +53,7 @@ async function world() {
       .select({ result: messages.result })
       .from(messages)
       .where(and(eq(messages.runId, job.runId), sql`${messages.result}->>'kind' = 'setup'`));
-  return { context, harness, builder, go, job, tool, apply, cards };
+  return { context, link, harness, builder, go, job, tool, apply, cards };
 }
 
 test("readiness lists the tools a setup needs signed in or set, and the engine adds one card to the conversation, whatever the agent writes", async () => {
@@ -271,4 +274,157 @@ test("settings saved from the setup card wake its conversation once, only when t
   // Saved again: the step was already clear.
   await call(router.tools.fillSettings, { id: github, settings: { token: "t2" }, runId: w.job.runId }, { context: w.context });
   expect(wakeChat).toHaveBeenCalledTimes(1);
+});
+
+test("an agent that needs a runner is drafted, not dropped: it waits on the card, never starts a Job, and is ready once its runner connects and it is made", async () => {
+  const w = await world();
+  w.link.online = false;
+  const draft = {
+    plugin: "Software factory",
+    name: "Developer",
+    harness: "cli",
+    systemPrompt: "Check out, build and test.",
+    bundles: ["data"],
+    tables: ["Issues"],
+  };
+  const applied = await w.apply([
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "agents_draft", input: draft },
+    { tool: "agents_draft", input: { ...draft, name: "Writer", harness: "cloud", tables: undefined } },
+  ]);
+  expect(applied.items.map((i) => i.outcome)).toEqual(["made", "made", "made"]);
+  // No runner connected and no harness running now: a runner for the CLI draft, a model for the other.
+  expect(await w.tool("setup_readiness", {})).toEqual({
+    ok: true,
+    output: {
+      made: true,
+      title: "Software factory",
+      steps: [
+        { kind: "runner", name: "Developer", draft: true },
+        { kind: "harness", name: "Writer", draft: true },
+      ],
+      waiting: 0,
+      ready: false,
+    },
+  });
+
+  // A draft is a definition of the setup's plugin: no agent, so nothing starts a Job of it, and no item may name it.
+  expect(await w.context.db.select().from(agents).where(eq(agents.name, "Developer"))).toEqual([]);
+  const [plugin] = await w.context.db.select().from(plugins).where(eq(plugins.name, "Generated: Software factory"));
+  expect(plugin!.definitions.agents.map((d) => d.name)).toEqual(["Developer", "Writer"]);
+  const trigger = await w.tool("propose", {
+    items: [
+      { tool: "agents_draft", input: draft },
+      { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "chat" } } },
+    ],
+  });
+  // Only a Job writes a draft, as an approved item: never a person's own call.
+  await expect(call(router.agents.draft, draft as never, { context: w.context })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(trigger).toEqual({ ok: false, error: 'Item 2 (triggers_create): { "$item": 0 } names agents_draft, which creates nothing to name' });
+
+  // Its runner connects: the drafts wait only to be set up, on the harness picked then.
+  w.link.online = true;
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: {
+      steps: [
+        { kind: "set-up", name: "Developer", pluginId: plugin!.id },
+        { kind: "set-up", name: "Writer", pluginId: plugin!.id },
+      ],
+      ready: false,
+    },
+  });
+  const made = await w.apply([
+    { tool: "agents_create", input: { name: "Developer", harnessId: w.harness.id, systemPrompt: "Check out, build and test." } },
+    { tool: "agents_create", input: { name: "Writer", harnessId: w.harness.id, systemPrompt: "Write." } },
+  ]);
+  expect(made.setup).toMatchObject({ steps: [], ready: true });
+  const listed = await call(router.plugins.list, {}, { context: w.context });
+  expect(listed.find((p) => p.id === plugin!.id)?.definitions.agents.map((d) => d.setUp)).toEqual([true, true]);
+
+  // Made on a CLI whose runner went away: it can't run, so the card asks for the runner again.
+  w.link.online = false;
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: {
+      steps: [
+        { kind: "runner", name: "Developer", draft: false },
+        { kind: "runner", name: "Writer", draft: false },
+      ],
+      ready: false,
+    },
+  });
+});
+
+test("a manager sets a code draft up on a CLI only, the agent stays theirs when the plugin goes, and it is a draft again once deleted", async () => {
+  const w = await world();
+  const draft = { plugin: "Software factory", name: "Developer", harness: "cli", systemPrompt: "Check out, build and test.", bundles: [] };
+  await w.apply([{ tool: "agents_draft", input: draft }]);
+  const [plugin] = await w.context.db.select().from(plugins).where(eq(plugins.name, "Generated: Software factory"));
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", apiKey: "sk-test", model: "m", systemPrompt: "" } as never,
+    { context: w.context },
+  );
+  // A cloud model has no shell: a code draft goes on Claude Code or Codex.
+  await expect(
+    call(router.plugins.setupPreview, { id: plugin!.id, pick: { agents: [{ name: "Developer", harnessId: cloud.id }] } }, { context: w.context }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+  const pick = { agents: [{ name: "Developer", harnessId: w.harness.id }] };
+  const { reviewed } = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
+  const { outcomes } = await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed }, { context: w.context });
+  const developer = outcomes.find((o) => o.tool === "agents_create")!.id!;
+  // A generated plugin only lists what it made: the agent isn't its element, so removing the plugin keeps it.
+  const [row] = await w.context.db.select({ pluginId: agents.pluginId }).from(agents).where(eq(agents.id, developer));
+  expect(row!.pluginId).toBeNull();
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
+
+  await call(router.agents.delete, { id: developer }, { context: w.context });
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ kind: "set-up", name: "Developer", pluginId: plugin!.id }], ready: false },
+  });
+
+  // Made by a proposal on a cloud harness, it can't do the draft's work: the draft still waits.
+  await w.apply([{ tool: "agents_create", input: { name: "Developer", harnessId: cloud.id, systemPrompt: "Check out, build and test." } }]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ kind: "set-up", name: "Developer", pluginId: plugin!.id }], ready: false },
+  });
+});
+
+test("a model or a runner's CLI added from the setup card wakes its conversation once it runs; another person's conversation is refused", async () => {
+  const w = await world();
+  const wakeChat = vi.spyOn(w.context.engine, "wakeChat").mockResolvedValue(true);
+  const { runnerId } = await runnerWithClis(w.context, "Builder box");
+  const cli = { name: "Codex", runnerId, kind: "codex", permissionMode: "default", runId: w.job.runId } as const;
+  // Its runner isn't connected: the step isn't done, so nothing wakes.
+  w.link.online = false;
+  await call(router.harnesses.create, cli, { context: w.context });
+  expect(wakeChat).not.toHaveBeenCalled();
+
+  w.link.online = true;
+  const added = await call(router.harnesses.create, { ...cli, name: "Codex 2" }, { context: w.context });
+  const model = await call(
+    router.harnesses.create,
+    {
+      type: "cloud",
+      name: "API",
+      kind: "openai-compatible",
+      baseUrl: "https://llm.test/v1",
+      apiKey: "sk-test",
+      model: "m",
+      systemPrompt: "",
+      runId: w.job.runId,
+    } as never,
+    { context: w.context },
+  );
+  expect(wakeChat.mock.calls).toEqual([
+    [w.job.runId, { kind: "event", event: "runner-connected", harnessId: added.id, name: "Codex 2" }, w.context.ownerId],
+    [w.job.runId, { kind: "event", event: "model-connected", harnessId: model.id, name: "API" }, w.context.ownerId],
+  ]);
+
+  const manager = await personContext(w.context, "user_bob", "manager");
+  await expect(call(router.harnesses.create, { ...cli, name: "Codex 3" }, { context: manager })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

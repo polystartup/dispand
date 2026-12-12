@@ -12,6 +12,8 @@ import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
 import { CloudFields, cloudRefusal, EFFORTS, type CloudKind, isLoopback, Name, withoutCredentials } from "./model.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
+import { logError } from "../log.ts";
+import { ownRun } from "../tools/procedures.ts";
 
 /** A model the CLI is started with (`--model`): an alias like `opus` or a full model id. */
 export const ModelName = StorableText(100).trim().min(1);
@@ -111,21 +113,35 @@ async function find(db: Db, workspaceId: string, id: string) {
   return row;
 }
 
-const create = managerProcedure.input(Fields).handler(async ({ input, context }) => {
+/** The caller's conversation whose setup card adds the harness (`runId`): it wakes once the harness can run. */
+const Woken = z.object({ runId: z.string().max(100).optional() });
+
+const create = managerProcedure.input(z.intersection(Fields, Woken)).handler(async ({ input: { runId, ...input }, context }) => {
+  if (runId !== undefined) await ownRun(context, runId);
   const id = newId("harness");
+  let row: typeof harnessesTable.$inferSelect;
   if (input.type === "cloud") {
-    const [row] = await context.db
+    [row] = (await context.db
       .insert(harnessesTable)
       .values({ ...cloudValues(input, id, context.secrets, null), id, ownerId: context.actorId, workspaceId: context.access.workspaceId })
-      .returning();
-    return toHarness(row!);
+      .returning()) as [typeof row];
+  } else {
+    await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
+    [row] = (await context.db
+      .insert(harnessesTable)
+      .values({ ...input, type: "cli", model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId })
+      .returning()) as [typeof row];
   }
-  await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
-  const [row] = await context.db
-    .insert(harnessesTable)
-    .values({ ...input, type: "cli", model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId })
-    .returning();
-  return toHarness(row!);
+  // A step of the conversation's setup just done (a model, or a runner's CLI, that runs now): its agent carries on. A wake that fails never fails the save.
+  if (runId && (row.type === "cloud" || (row.runnerId !== null && context.hub.isOnline(row.runnerId))))
+    await context.engine
+      .wakeChat(
+        runId,
+        { kind: "event", event: row.type === "cloud" ? "model-connected" : "runner-connected", harnessId: row.id, name: row.name },
+        context.actorId,
+      )
+      .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
+  return toHarness(row);
 });
 
 const update = managerProcedure
