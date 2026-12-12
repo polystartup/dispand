@@ -196,7 +196,31 @@ export async function addNatively(harnessIds: string[], pluginId: string, source
 export const installedOn = (report: Report, kind: CliHarness["kind"]) =>
   report.results?.some((r) => r.harness === kind && (r.status === "installed" || r.status === "already_installed")) ?? false;
 
-type Progress = { id: string; name: string; status: "installing" | "installed" | "failed"; error?: string };
+export type Progress = { id: string; name: string; status: "installing" | "installed" | "failed"; error?: string };
+
+/** Native installs under way or done, one row each, with why one failed. */
+export function NativeProgress({ rows }: { rows: Progress[] }) {
+  const { t } = useTranslation("plugins");
+  return (
+    <ul aria-label={t("install.nativeList")} className="space-y-2 text-[13px]">
+      {rows.map((row) => (
+        <li key={row.id} className="rounded-lg border border-line p-3">
+          <div className="flex items-center justify-between gap-3">
+            <span>{row.name}</span>
+            <span role="status" aria-label={t("install.rowStatus", { name: row.name, status: t(`install.status.${row.status}`) })}>
+              {t(`install.status.${row.status}`)}
+            </span>
+          </div>
+          {row.error && (
+            <p role="alert" className="mt-1 text-danger">
+              {row.error}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * The workspace's plugins not yet installed natively on a CLI harness, to install there in one confirm. Each is ticked when
@@ -217,27 +241,31 @@ export function NativePluginReview({
 }) {
   const { t } = useTranslation(["harnesses", "plugins"]);
   const queryClient = useQueryClient();
-  const [target] = useNativeTargets([harness], runner ? [runner] : []);
   const workspace = useQuery(orpc.runners.workspaceSkills.queryOptions());
+  // Read for this review, not from the cache: a plugin installed since is offered.
+  const candidates = workspace.isFetchedAfterMount
+    ? (workspace.data ?? []).filter((item) => item.resource.kind === "plugin" && !!item.sourceKey && !item.unavailable)
+    : [];
+  // The runner is asked only when a plugin could install natively.
+  const [target] = useNativeTargets(candidates.length ? [harness] : [], runner ? [runner] : []);
+  const ready = !!target && !target.loading;
+  const waiting =
+    ready && target.enabled ? candidates.filter((item) => !target.bindings.some((p) => p.name === item.nativeName || p.sourceKey === item.sourceKey)) : [];
+  // The list as first shown, kept: a plugin updated while it is open installs the source it was listed with, or is refused as changed.
+  const [shown, setShown] = useState<typeof waiting | null>(null);
+  if (!shown && waiting.length) setShown(waiting);
   // Flipped from what the plugin asked: ticked by default when it wants its native install.
   const [flipped, setFlipped] = useState(() => new Set<string>());
   const [progress, setProgress] = useState<Progress[] | null>(null);
-  const waiting = (workspace.data ?? []).filter(
-    (item) =>
-      item.resource.kind === "plugin" &&
-      !!item.sourceKey &&
-      !item.unavailable &&
-      !target!.bindings.some((p) => p.name === item.nativeName || p.sourceKey === item.sourceKey),
-  );
-  const ticked = waiting.filter((item) => item.nativeWanted !== flipped.has(item.resource.id));
-  const nothing = workspace.isError || (!workspace.isPending && !target!.loading && (!target!.enabled || waiting.length === 0));
+  const ticked = (shown ?? []).filter((item) => item.nativeWanted !== flipped.has(item.resource.id));
+  const nothing = !shown && (workspace.isError || (workspace.isFetchedAfterMount && candidates.length === 0) || (ready && waiting.length === 0));
   const told = useRef(false);
   useEffect(() => {
-    if (nothing && onNothing && !progress && !told.current) {
+    if (nothing && onNothing && !told.current) {
       told.current = true;
       onNothing();
     }
-  }, [nothing, onNothing, progress]);
+  }, [nothing, onNothing]);
 
   async function confirm() {
     setProgress(ticked.map((item) => ({ id: item.resource.id, name: item.name, status: "installing" })));
@@ -253,66 +281,54 @@ export function NativePluginReview({
   if (progress) {
     return (
       <div className="space-y-3">
-        <ul aria-label={t("plugins:install.nativeList")} className="space-y-2 text-[13px]">
-          {progress.map((row) => (
-            <li key={row.id} className="rounded-lg border border-line p-3">
-              <div className="flex items-center justify-between gap-3">
-                <span>{row.name}</span>
-                <span role="status">{t(`plugins:install.status.${row.status}`)}</span>
-              </div>
-              {row.error && (
-                <p role="alert" className="mt-1 text-danger">
-                  {row.error}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
+        <NativeProgress rows={progress} />
         <Button type="button" disabled={progress.some((row) => row.status === "installing")} onClick={onDone}>
           {t("plugins:install.close")}
         </Button>
       </div>
     );
   }
+  if (shown) {
+    return (
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted">{t("native.warning")}</p>
+        <ul aria-label={t("native.waiting")} className="space-y-1">
+          {shown.map((item) => (
+            <li key={item.resource.id}>
+              <Check
+                checked={ticked.includes(item)}
+                onChange={() => setFlipped((prev) => toggled(prev, item.resource.id))}
+                label={item.name}
+                detail={item.nativeWanted ? t("native.wanted") : t("native.notWanted")}
+              />
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-2">
+          <Button type="button" disabled={ticked.length === 0} onClick={() => void confirm()}>
+            {t("native.installTicked", { count: ticked.length })}
+          </Button>
+          <Button type="button" variant="ghost" onClick={onDone}>
+            {t("native.skip")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
-      {workspace.isPending || target!.loading ? (
+      {!nothing ? (
         <p className="text-[13px] text-muted">{t("native.readingInventory")}</p>
       ) : workspace.isError ? (
         <p role="alert" className="text-[13px] text-danger">
           {t("native.readFailed")}
         </p>
-      ) : !target!.enabled ? (
-        <p className="text-[13px] text-muted">{target!.reason}</p>
-      ) : waiting.length === 0 ? (
-        <p className="text-[13px] text-muted">{t("native.nothingWaiting")}</p>
       ) : (
-        <>
-          <p className="text-[13px] text-muted">{t("native.warning")}</p>
-          <ul aria-label={t("native.waiting")} className="space-y-1">
-            {waiting.map((item) => (
-              <li key={item.resource.id}>
-                <Check
-                  checked={ticked.includes(item)}
-                  onChange={() => setFlipped((prev) => toggled(prev, item.resource.id))}
-                  label={item.name}
-                  detail={item.nativeWanted ? t("native.wanted") : t("native.notWanted")}
-                />
-              </li>
-            ))}
-          </ul>
-        </>
+        <p className="text-[13px] text-muted">{target && !target.enabled ? target.reason : t("native.nothingWaiting")}</p>
       )}
-      <div className="flex gap-2">
-        {waiting.length > 0 && target!.enabled && (
-          <Button type="button" disabled={ticked.length === 0} onClick={() => void confirm()}>
-            {t("native.installTicked", { count: ticked.length })}
-          </Button>
-        )}
-        <Button type="button" variant="ghost" onClick={onDone}>
-          {waiting.length > 0 && target!.enabled ? t("native.skip") : t("native.close")}
-        </Button>
-      </div>
+      <Button type="button" variant="ghost" onClick={onDone}>
+        {t("native.close")}
+      </Button>
     </div>
   );
 }
@@ -335,7 +351,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
         <Button
           variant="ghost"
           size="sm"
-          disabled={runner?.status !== "online" || inventory.isFetching || !!action}
+          disabled={runner?.status !== "online" || inventory.isFetching || !!action || reviewing}
           onClick={() => {
             void queryClient.invalidateQueries({ queryKey: inventoryKey(harness.runnerId) });
           }}

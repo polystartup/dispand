@@ -9,7 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
-import { addNatively, installedOn, NativeTargetPicker, useNativeTargets } from "./NativeSkills.tsx";
+import { addNatively, installedOn, NativeProgress, NativeTargetPicker, type Progress, useNativeTargets } from "./NativeSkills.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { RunsNatively } from "./PluginNative.tsx";
 
@@ -95,9 +95,7 @@ function InstallForm({
   const targetsLoading = harnesses.isPending || runners.isPending || targets.some((target) => target.loading);
   const nativeTargets = new Set(targets.filter((target) => target.enabled && !excludedTargets.has(target.harness.id)).map((target) => target.harness.id));
   // Workspace installation is committed once; failed native operations never resubmit it.
-  const [nativeProgress, setNativeProgress] = useState<{ id: string; name: string; status: "installing" | "installed" | "failed"; error?: string }[] | null>(
-    null,
-  );
+  const [nativeProgress, setNativeProgress] = useState<Progress[] | null>(null);
   // Server name → `${VAR}` → value. Sent only for the ticked servers, never shown again.
   const [settings, setSettings] = useState<Record<string, Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -187,23 +185,7 @@ function InstallForm({
             </ul>
           </div>
         )}
-        <ul aria-label={t("install.nativeList")} className="space-y-2 text-[13px]">
-          {(nativeProgress ?? []).map((row) => (
-            <li key={row.id} className="rounded-lg border border-line p-3">
-              <div className="flex items-center justify-between gap-3">
-                <span>{row.name}</span>
-                <span role="status" aria-label={t("install.rowStatus", { name: row.name, status: t(`install.status.${row.status}`) })}>
-                  {t(`install.status.${row.status}`)}
-                </span>
-              </div>
-              {row.error && (
-                <p role="alert" className="mt-1 text-danger">
-                  {row.error}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
+        <NativeProgress rows={nativeProgress ?? []} />
         <Button type="button" disabled={!!nativeProgress?.some((row) => row.status === "installing")} onClick={onClose}>
           {t("install.close")}
         </Button>
@@ -248,7 +230,7 @@ function InstallForm({
             {targets.length > 0 && (
               <NativeTargetPicker targets={targets} selected={nativeTargets} onChange={(id) => setExcludedTargets((prev) => toggled(prev, id))} />
             )}
-            {!targetsLoading && nativeTargets.size === 0 && <p className="text-[13px] text-muted">{t("install.nativeWaits")}</p>}
+            {!targetsLoading && !targets.some((target) => target.enabled) && <p className="text-[13px] text-muted">{t("install.nativeWaits")}</p>}
             {(harnesses.error || runners.error) && (
               <p role="alert" className="text-[13px] text-danger">
                 {t("install.targetsFailed")}

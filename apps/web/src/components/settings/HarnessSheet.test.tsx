@@ -173,8 +173,8 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
   expect(screen.getByRole("checkbox", { name: /Mail kit/ })).toHaveProperty("checked", false);
   expect(list).toBeTruthy();
   expect(onSaved).not.toHaveBeenCalled();
-  // Nothing installed natively unless confirmed: "Not now" keeps the harness, saved, and every plugin as it is.
-  await user.click(screen.getByRole("button", { name: "Not now" }));
+  // Nothing installed natively unless confirmed: closing the sheet keeps the harness, saved, and every plugin as it is.
+  await user.keyboard("{Escape}");
   expect(onSaved).toHaveBeenCalledWith(saved, true);
   expect(fake.runners.workspacePlugin).not.toHaveBeenCalled();
 });

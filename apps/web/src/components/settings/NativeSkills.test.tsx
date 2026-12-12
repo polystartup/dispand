@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ORPCError } from "@orpc/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -434,6 +434,12 @@ test("the native review lists the plugins waiting on this harness, ticked when t
   // Already installed natively here: not listed; a standalone skill package isn't a plugin.
   expect(reviewRows(list)).toEqual({ "Review tools": false, "Docs kit": true, "Mail kit": true });
   expect(screen.getByText(/including skills you did not import/)).toBeTruthy();
+  // A plugin updated while the list is open: what was listed is what installs, and the server refuses it as changed.
+  fake.runners.workspaceSkills.mockResolvedValue([plugin, { ...wanted, sourceKey: "docs-moved" }, alsoWanted]);
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await waitFor(() => expect(fake.runners.workspaceSkills).toHaveBeenCalledTimes(2));
+  focusManager.setFocused(undefined);
   await userEvent.click(within(list).getByRole("checkbox", { name: /Mail kit/ }));
   await userEvent.click(screen.getByRole("button", { name: "Install 1 plugin natively" }));
   const results = await screen.findByRole("list", { name: "Native installations" });
@@ -446,13 +452,25 @@ test("the native review lists the plugins waiting on this harness, ticked when t
   expect(done).toHaveBeenCalledTimes(1);
 });
 
-test("the native review says nothing waits, or moves on at once when it is a step of adding a harness", async () => {
+test("the native review says nothing waits, or moves on at once when it is a step of adding a harness, without asking the runner", async () => {
   fake.runners.workspaceSkills.mockResolvedValue([standalone]);
-  fake.runners.plugins.mockResolvedValue({ targets: [target], packages: [] });
+  fake.runners.plugins.mockReturnValue(new Promise(() => {}));
   const nothing = vi.fn();
   mount(<NativePluginReview harness={harness} runner={runner} onDone={vi.fn()} onNothing={nothing} />);
   expect(await screen.findByText("No plugin is waiting for a native install on this harness.")).toBeTruthy();
   expect(nothing).toHaveBeenCalledTimes(1);
+  expect(fake.runners.plugins).not.toHaveBeenCalled();
+});
+
+test("the native review moves on when every plugin with a native source is already installed here", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([wanted]);
+  fake.runners.plugins.mockResolvedValue({
+    targets: [target],
+    packages: [{ name: "dispand-plugin_2", sourceKey: "docs-source", harness: "codex", installed: true, enabled: true, pending: false }],
+  });
+  const nothing = vi.fn();
+  mount(<NativePluginReview harness={harness} runner={runner} onDone={vi.fn()} onNothing={nothing} />);
+  await waitFor(() => expect(nothing).toHaveBeenCalledTimes(1));
 });
 
 test("a harness added before a plugin is reviewed later from its native skills", async () => {
