@@ -169,7 +169,8 @@ export function resumePrompt(
   const answers = answered.filter((q) => fits(answerText(q)));
   const files: SessionFile[] = [];
   const messages = unsent.filter((m) => {
-    if (!m.files?.length) return fits(`The owner wrote: ${m.text}`);
+    // A setup's event that woke the agent carries its own words ("[Dispand, not the person] …"): never the owner's.
+    if (!m.files?.length) return fits(m.result && "kind" in m.result && m.result.kind === "event" ? m.text : `The owner wrote: ${m.text}`);
     // Without `withFiles`, or past the files a start holds, a message with files goes as itself, which carries them: it and the rest follow.
     if (!withFiles || full || files.length + m.files.length > MAX_RESULT_FILES) return ((full = true), false);
     const sent = chatFiles(m.text, m.files);

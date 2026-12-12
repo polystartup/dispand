@@ -6,9 +6,11 @@ import { audit, messages, roots, runs, stepRuns } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { resumePrompt } from "./answers.ts";
 import { WAKE_TEXT } from "./chats.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
+import type { MessageRow } from "./views.ts";
 
 const SIGNED_IN: SetupEvent = { kind: "event", event: "signed-in", toolId: "tool_github", name: "GitHub" };
 
@@ -148,4 +150,12 @@ test("a paused Job, a chat waiting on a Question, or a conversation with no setu
   expect(await w.engine.wakeChat(bare.runId, SIGNED_IN, w.ownerId)).toBe(false);
   expect(await bare.events()).toEqual([]);
   expect(bare.sent()).toEqual([]);
+});
+
+test("a wake carried into a resumed session keeps its own words, never as the owner's", () => {
+  const row = (id: string, text: string, result: MessageRow["result"]) => ({ id, text, result, role: "user", files: null }) as MessageRow;
+  const { prompt } = resumePrompt(null, [], [row("m1", WAKE_TEXT, SIGNED_IN), row("m2", "Thanks", null)], []);
+  expect(prompt).toContain(`\n\n${WAKE_TEXT}`);
+  expect(prompt).not.toContain(`The owner wrote: ${WAKE_TEXT}`);
+  expect(prompt).toContain("The owner wrote: Thanks");
 });
