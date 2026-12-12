@@ -74,6 +74,8 @@ test("a setup step done wakes its conversation once, with an input of Dispand's 
   const woken = await Promise.all([w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId), w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)]);
   expect(woken.toSorted()).toEqual([false, true]);
   await vi.waitFor(() => expect(c.sent()).toEqual([[c.sessionId, WAKE_TEXT]]));
+  // Marked delivered once the send returns, just after it.
+  await vi.waitFor(async () => expect((await c.events())[0]?.deliveredAt).toBeInstanceOf(Date));
   const [event, ...more] = await c.events();
   expect(more).toEqual([]);
   // Not the person's words: no sender, the event's kind and the tool on it; the session reads a fixed sentence.
