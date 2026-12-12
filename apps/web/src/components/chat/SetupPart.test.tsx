@@ -120,3 +120,45 @@ test("SetupPart › a member signs in and is told a manager finishes the setting
   const open = await within(card()).findByRole("link", { name: "Open its settings" });
   expect(open.getAttribute("href")).toBe("/settings/tools?tool=tool_relay");
 });
+
+test("SetupPart › a drafted agent that needs a runner offers to connect one now, with the Add Runner flow inline, or to keep the draft for later", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
+    steps: [{ kind: "runner", name: "Developer", draft: true }],
+    waiting: 0,
+    ready: false,
+  });
+  fake.runners.list.mockResolvedValue([]);
+  fake.runners.setup.mockResolvedValue({ pairCommand: "dispand-runner pair", image: "ghcr.io/polystartup/dispand-runner:sha-0123456", ref: "main" });
+  const { user } = mount("owner");
+  expect(
+    await within(card()).findByText(
+      "Developer needs to run code, so it works through Claude Code or Codex on a machine of yours, connected by a runner.",
+    ),
+  ).toBeTruthy();
+
+  await user.click(within(card()).getByRole("button", { name: "Create it later" }));
+  expect(within(card()).getByText("Developer waits for a runner.")).toBeTruthy();
+  // Still a step: the draft waits, so the setup isn't ready.
+  expect(within(card()).getByText("1 step before it can run")).toBeTruthy();
+
+  await user.click(within(card()).getByRole("button", { name: "Connect a runner" }));
+  // The in-app Add Runner flow, in the card: each target, then the runner's name.
+  expect(await within(card()).findByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
+  expect(within(card()).getByLabelText("Runner name")).toBeTruthy();
+});
+
+test("SetupPart › a draft waiting for a model shows the key step; a member reads that a manager finishes it", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [{ kind: "harness", name: "Writer", draft: true }], waiting: 0, ready: false });
+  mount("owner");
+  expect(await within(card()).findByText("Writer needs an AI model.")).toBeTruthy();
+  expect(within(card()).getByLabelText("API key")).toBeTruthy();
+  expect(within(card()).getByRole("button", { name: "Connect" })).toBeTruthy();
+  cleanup();
+
+  mount("member");
+  expect(await within(card()).findByText("Writer needs an AI model. A workspace manager finishes this.")).toBeTruthy();
+  expect(within(card()).queryByLabelText("API key")).toBeNull();
+  expect(within(card()).queryByRole("button")).toBeNull();
+});

@@ -108,6 +108,15 @@ item naming what earlier ones create.
 - **Agents**, one per kind of work, each with clear instructions, a harness from
   `harnesses_limits`, the tools it needs from `tools_list`, and the fewest bundles and tables
   its work needs.
+- **Agents that can't run yet** are drafted, never left out. A cloud harness has no shell, no
+  files and no code execution: an agent that must check out code, build or run tests works only
+  through Claude Code or Codex on a runner. When `harnesses_limits` lists no CLI whose runner
+  is connected, propose such an agent with `agents_draft` (`harness: "cli"`), written as
+  `agents_create` would be, with its tables by name, its tools as `"catalog:<id>"` and the
+  proposal's `plugin`; use `harness: "cloud"` for an agent waiting for a model. A draft holds
+  no right and starts no Job, and no item can name it: propose its triggers once it is an
+  agent. Never say in prose that you left an agent out because it needs a runner: the setup
+  card offers to connect one now or to keep the draft for later.
 - **Triggers** for each agent: a primitive trigger for work that follows a record's change, a
   schedule for recurring work, a poll for a service's new items, a button or chat for work
   started by hand.
@@ -147,8 +156,9 @@ Say in the approval message what the setup does as a whole, then let the items s
 ## Done means it can run
 
 Once an item of a proposal is made, the chat shows the setup card: what this conversation's
-proposals made that can't run yet, one step per tool that needs its owner to sign in or enter
-its settings, each with its action in place. `proposal_apply` gives the same state as `setup`,
+proposals made that can't run yet, each step with its action in place: an agent that needs a
+model or a runner (whose Claude Code or Codex isn't connected), a draft to set up, a tool that
+needs its owner to sign in or enter its settings. `proposal_apply` gives the same state as `setup`,
 and `setup_readiness` reads it again at any time: `ready`, the `steps` left and the Questions
 still `waiting`.
 
@@ -158,11 +168,14 @@ made, then
 - when `ready` is true, that it is ready, and what now starts its work;
 - otherwise, how many steps are left and that the card above shows them. Never say the setup is
   done, ready, set up or all set while a step is left: the card says otherwise, and the card is
-  right.
+  right. You may say what runs now, and then name each draft that waits: "Ready, except
+  Developer, which waits for a runner."
 
 Never ask for a key, a token or a password in the chat, and never take one given there: the
 owner enters it on the card, which sends it straight to the tool. You see states only. Until a
 tool is connected, nothing calls it and its polls wait for it. When the owner writes again,
 call `setup_readiness` first, and go on from what changed: once a tool is connected, ask what
-the setup needs from it (which repositories, which mailbox). Only once the closing message is
+the setup needs from it (which repositories, which mailbox); once a draft's step reads
+`set-up` (its runner or model now exists), propose `agents_create` under the draft's name on
+that harness (`harnesses_limits`), with its triggers. Only once the closing message is
 written may you end the chat with `submit_outputs`: ending it never replaces the message.

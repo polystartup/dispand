@@ -480,10 +480,38 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export const generatedName = (business: string): string => `Generated: ${business}`;
 
 /**
+ * The workspace's generated plugin of `business`, made on first use and locked against another
+ * writer of its lists until the transaction ends. Null when it was removed meanwhile.
+ */
+export async function generatedPlugin(tx: Tx, row: { ownerId: string | null; workspaceId: string }, business: string) {
+  const name = generatedName(business);
+  // One per name in the workspace (`plugins_workspace_generated_idx`): of two applies at once, one inserts it.
+  await tx
+    .insert(plugins)
+    .values({
+      id: newId("plugin"),
+      ownerId: row.ownerId,
+      workspaceId: row.workspaceId,
+      name,
+      description: `What approved proposals created for ${business}`,
+      source: "generated",
+      components: { skills: [], mcpServers: [], agents: [] },
+    })
+    .onConflictDoNothing();
+  const [plugin] = await tx
+    .select({ id: plugins.id, created: plugins.created, definitions: plugins.definitions })
+    .from(plugins)
+    .where(and(eq(plugins.workspaceId, row.workspaceId), eq(plugins.source, "generated"), eq(plugins.name, name)))
+    .for("no key update");
+  return plugin ?? null;
+}
+
+/**
  * Records in the generated plugin a proposal names what its items created (through
  * `proposal_apply` or a direct call), creating the plugin on first use. Ids are only added: the
- * plugin lists, it never owns, so nothing references it. Null when the proposal names no plugin
- * or nothing was created yet.
+ * plugin lists, it never owns, so nothing references it. An agent made under the name of one of
+ * its drafts (`agents_draft`) sets that draft up. Null when the proposal names no plugin or
+ * nothing was created yet.
  */
 export async function recordInPlugin(db: Db, runId: string, proposalId: string): Promise<string | null> {
   return db.transaction(async (tx) => {
@@ -495,31 +523,17 @@ export async function recordInPlugin(db: Db, runId: string, proposalId: string):
     if (!row?.plugin) return null;
     const made = row.items.flatMap((item) => {
       const kind = createsOf(item.tool);
-      return kind && item.createdId ? [[kind, item.createdId] as const] : [];
+      return kind && item.createdId ? [[kind, item.createdId, item] as const] : [];
     });
     if (made.length === 0) return null;
-    const name = generatedName(row.plugin);
-    // One per name in the workspace (`plugins_workspace_generated_idx`): of two applies at once, one inserts it.
-    await tx
-      .insert(plugins)
-      .values({
-        id: newId("plugin"),
-        ownerId: row.ownerId,
-        workspaceId: row.workspaceId,
-        name,
-        description: `What approved proposals created for ${row.plugin}`,
-        source: "generated",
-        components: { skills: [], mcpServers: [], agents: [] },
-      })
-      .onConflictDoNothing();
-    const [plugin] = await tx
-      .select({ id: plugins.id, created: plugins.created })
-      .from(plugins)
-      .where(and(eq(plugins.workspaceId, row.workspaceId), eq(plugins.source, "generated"), eq(plugins.name, name)))
-      .for("no key update");
+    const plugin = await generatedPlugin(tx, row, row.plugin);
     // Removed by the owner since the insert: the next item made creates it again.
     if (!plugin) return null;
-    for (const [kind, id] of made) await recordCreated(tx, plugin.id, kind, id);
+    for (const [kind, id, item] of made) {
+      const name = kind === "agent" ? (item.input as { name?: unknown }).name : undefined;
+      const draft = typeof name === "string" ? plugin.definitions.agents.find((d) => d.name.toLowerCase() === name.toLowerCase()) : undefined;
+      await recordCreated(tx, plugin.id, kind, id, draft ? `agent:${draft.name}` : undefined);
+    }
     return plugin.id;
   });
 }

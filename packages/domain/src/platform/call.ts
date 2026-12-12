@@ -30,6 +30,7 @@ import {
   type PlatformTool,
   PLUGIN_DECIDE,
   SETUP_READINESS,
+  AGENTS_DRAFT,
 } from "./tools.ts";
 
 // The one way a Job's session calls Dispand's own procedures, for a cloud session (in process)
@@ -52,6 +53,7 @@ export const ALL_TOOLS = [
   ARTIFACT_SHOW,
   JOBS_SHOW,
   SETUP_READINESS,
+  AGENTS_DRAFT,
   ...STEM_SPENDING,
 ];
 const NEEDS_PROPOSAL =
@@ -326,7 +328,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
               ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
               : "Every item is made.",
           // What the conversation's setup still needs, as the card in the chat shows it: the done rule reads it.
-          setup: await setupReadiness(app.db, job.workspaceId, job.runId).catch((e: unknown) => {
+          setup: await setupReadiness(app, job.workspaceId, job.runId).catch((e: unknown) => {
             logError("setup readiness not read", e, { ref: job.runId });
             return null;
           }),

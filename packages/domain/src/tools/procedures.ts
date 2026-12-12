@@ -468,7 +468,7 @@ const setupReadinessOf = memberProcedure
   .input(z.object({ runId: z.string().max(100) }))
   .handler(async ({ input, context }) => {
     await ownRun(context, input.runId);
-    return setupReadiness(context.db, context.access.workspaceId, input.runId);
+    return setupReadiness(context, context.access.workspaceId, input.runId);
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

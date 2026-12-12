@@ -134,9 +134,14 @@ Status: Prototype
     "Generated: <business name>" (Settings, Plugins, Installed), which later proposals of that
     business add to. That plugin only lists: removing it keeps everything it lists.
     Once a change of a proposal is made, the chat shows a setup card: what the conversation's
-    proposals made that can't run yet (a tool to sign in to, a tool's key), each with its action
-    in place. A sign-in comes back to the conversation, a key goes straight to the tool, and the
-    agent says the setup is ready only once the card does.
+    proposals made that can't run yet (an agent that needs a model or a runner, a drafted agent
+    to set up, a tool to sign in to, a tool's key), each with its action in place. A sign-in
+    comes back to the conversation, a key goes straight to the tool, and the agent says the
+    setup is ready only once the card does.
+    An agent a setup needs that can't run yet, such as one that must build and test code while
+    no runner is connected (a cloud model has no shell), is proposed as a draft: it is kept in
+    the setup's generated plugin, runs nothing and starts no Job. The card offers to connect a
+    runner (or a model) now, and the plugin's row lists the draft with Set up once one exists.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and

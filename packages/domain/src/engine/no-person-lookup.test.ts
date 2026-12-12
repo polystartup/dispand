@@ -103,8 +103,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["memory/tools.ts", "read", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   [
     "platform/proposals.ts",
-    "recordInPlugin",
-    'await tx.insert(plugins).values({ id: newId("plugin"), ownerId: row.ownerId, workspaceId: row.workspaceId, name, description: `What approved proposals created for ${row.plugin}`, source: "generated", components: { skills: [], mcpServers: [], agents: [] } }).onConflictDoNothing();',
+    "generatedPlugin",
+    'await tx.insert(plugins).values({ id: newId("plugin"), ownerId: row.ownerId, workspaceId: row.workspaceId, name, description: `What approved proposals created for ${business}`, source: "generated", components: { skills: [], mcpServers: [], agents: [] } }).onConflictDoNothing();',
     1,
     "copy",
   ],

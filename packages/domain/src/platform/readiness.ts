@@ -1,6 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
-import { agentTools, messages, proposals, questions, runs, stepRuns, tools, triggers, type ProposalItem } from "../db/schema.ts";
+import { agents, agentTools, harnesses, messages, plugins, proposals, questions, runners, runs, stepRuns, tools, triggers, type ProposalItem } from "../db/schema.ts";
 import { messageView } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -9,17 +8,28 @@ import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
-import { CREATES } from "./proposals.ts";
+import { CREATES, generatedName } from "./proposals.ts";
 
 // Whether what a conversation's applied proposals made can run (`setup_readiness`, the setup
-// card). Read from the workspace's rows alone, so the card says the same whatever the agent
-// wrote. States only: ids, names and kinds, never a credential, a setting's value or an error's words.
+// card). Read from the workspace's rows and which runners are connected, so the card says the
+// same whatever the agent wrote. States only: ids, names and kinds, never a credential, a setting's value or an error's words.
 
 const traces = tracer("platform");
 const counts = meter("platform");
 
-/** One thing that stops the setup from running, with the action that clears it. Harness and runner steps come as more kinds. */
-export type SetupStep = { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string };
+/**
+ * One thing that stops the setup from running, with the action that clears it: a tool to sign in
+ * to or set; an agent (`name`) that needs a model (`harness`) or Claude Code or Codex on a
+ * connected runner (`runner`), drafted (`draft`) or made; a draft whose harness exists, to set up
+ * (`set-up`, in its plugin).
+ */
+export type SetupStep =
+  | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string }
+  | { kind: "harness" | "runner"; name: string; draft: boolean }
+  | { kind: "set-up"; name: string; pluginId: string };
+
+/** Where Readiness reads what runs now: the rows, and which runners are connected. */
+type ReadinessApp = Pick<PlatformApp, "db" | "hub">;
 
 export type Readiness = {
   /** Whether any proposal of the conversation made something: without one, there is no setup. */
@@ -42,7 +52,8 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
 }
 
 /** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
-export function setupReadiness(db: Db, workspaceId: string, runId: string): Promise<Readiness> {
+export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string): Promise<Readiness> {
+  const { db } = app;
   return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
     const applied = await db
       .select({ items: proposals.items, plugin: proposals.plugin })
@@ -52,6 +63,7 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
     const agentIds = new Set<string>();
     const toolIds = new Set<string>();
     const triggerIds = new Set<string>();
+    const drafts: { plugin: string; name: string; harness: "cli" | "cloud" }[] = [];
     let title: string | null = null;
     let first: string | null = null;
     let made = false;
@@ -61,9 +73,11 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
-      if (title === null && done.some((item) => ["agent", "table", "trigger"].includes(CREATES[item.tool] ?? ""))) title = proposal.plugin;
+      if (title === null && done.some((item) => item.tool === "agents_draft" || ["agent", "table", "trigger"].includes(CREATES[item.tool] ?? "")))
+        title = proposal.plugin;
       for (const item of done) {
         const kind = CREATES[item.tool];
+        if (item.tool === "agents_draft") drafts.push(item.input as (typeof drafts)[number]);
         if (kind === "agent" && item.createdId) agentIds.add(item.createdId);
         else if (kind === "tool" && item.createdId) toolIds.add(item.createdId);
         else if (kind === "trigger" && item.createdId) triggerIds.add(item.createdId);
@@ -72,6 +86,30 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
           if (agent) agentIds.add(agent);
         }
       }
+    }
+    // A draft is set up once its plugin records an agent made for it (by an approved proposal or a manager's setup): that agent counts as made.
+    const draftPlugins = drafts.length
+      ? await db
+          .select({ id: plugins.id, name: plugins.name, created: plugins.created, definitions: plugins.definitions })
+          .from(plugins)
+          .where(
+            and(
+              eq(plugins.workspaceId, workspaceId),
+              eq(plugins.source, "generated"),
+              inArray(plugins.name, [...new Set(drafts.map((d) => generatedName(d.plugin)))]),
+            ),
+          )
+      : [];
+    const waitingDrafts: { name: string; harness: "cli" | "cloud"; pluginId: string }[] = [];
+    for (const draft of drafts) {
+      const plugin = draftPlugins.find((p) => p.name === generatedName(draft.plugin));
+      const definition = plugin?.definitions.agents.find((d) => d.name.toLowerCase() === draft.name.toLowerCase());
+      // Its plugin or definition removed by a manager: nothing waits for it.
+      if (!plugin || !definition) continue;
+      const setUp = plugin.created.from?.[`agent:${definition.name}`];
+      if (setUp) agentIds.add(setUp);
+      else if (!waitingDrafts.some((d) => d.pluginId === plugin.id && d.name === definition.name))
+        waitingDrafts.push({ name: definition.name, harness: draft.harness, pluginId: plugin.id });
     }
     // The triggers it made: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
     const createdTriggers = triggerIds.size
@@ -92,7 +130,7 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
           .where(inArray(agentTools.agentId, [...agentIds]))
       : [];
     for (const h of held) toolIds.add(h.toolId);
-    const [rows, open] = await Promise.all([
+    const [rows, open, models, madeAgents] = await Promise.all([
       toolIds.size
         ? db
             .select()
@@ -104,11 +142,43 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         .select({ id: questions.id })
         .from(questions)
         .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
+      db
+        .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
+        .from(harnesses)
+        .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+        .where(eq(harnesses.workspaceId, workspaceId)),
+      agentIds.size
+        ? db
+            .select({ name: agents.name, harnessId: agents.harnessId })
+            .from(agents)
+            .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, [...agentIds])))
+            .orderBy(asc(agents.name), asc(agents.id))
+        : [],
     ]);
-    const steps: SetupStep[] = rows
+    // A harness runs now when it is a cloud provider's, or a CLI whose runner is connected (as `harnesses_limits` says).
+    const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && app.hub.isOnline(h.runnerId));
+    const cliRuns = models.some((h) => h.type === "cli" && runsNow(h));
+    const anyRuns = models.some(runsNow);
+    const steps: SetupStep[] = [
+      // An agent made on a harness that can't run now: its CLI's runner isn't connected.
+      ...madeAgents.flatMap((a): SetupStep[] => {
+        const harness = models.find((h) => h.id === a.harnessId);
+        return harness && !runsNow(harness) ? [{ kind: "runner", name: a.name, draft: false }] : [];
+      }),
+      ...waitingDrafts.map(
+        (d): SetupStep =>
+          d.harness === "cli" && !cliRuns
+            ? { kind: "runner", name: d.name, draft: true }
+            : d.harness === "cloud" && !anyRuns
+              ? { kind: "harness", name: d.name, draft: true }
+              : { kind: "set-up", name: d.name, pluginId: d.pluginId },
+      ),
+    ];
+    steps.push(...rows
       // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
       .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
-      .map((t) => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name }));
+      .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
+    );
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !made ? "none" : ready ? "ready" : "steps" });

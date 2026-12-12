@@ -57,6 +57,8 @@ type Props = {
   runners: Runner[];
   /** A new harness's kind, when the page chose it already. */
   type?: Harness["type"];
+  /** A new CLI harness's runner, when the page connected one already. */
+  runnerId?: string;
   onClose: () => void;
   onSaved: (harness: Harness, created: boolean) => void;
 };
@@ -64,7 +66,7 @@ type Props = {
 const TYPES = ["cloud", "cli"] as const;
 
 /** The "New harness" sheet (Cloud or CLI), or the editor of an existing harness. Mount it only while open. */
-export function HarnessSheet({ harness, runners, type: chosen, onClose, onSaved }: Props) {
+export function HarnessSheet({ harness, runners, type: chosen, runnerId, onClose, onSaved }: Props) {
   const { t } = useTranslation("harnesses");
   const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? chosen ?? null);
   const [step, setStep] = useState<"form" | "runner">("form");
@@ -129,6 +131,7 @@ export function HarnessSheet({ harness, runners, type: chosen, onClose, onSaved 
             <CliHarnessForm
               harness={harness?.type === "cli" ? harness : undefined}
               runners={runners}
+              runnerId={runnerId}
               step={step}
               setStep={setStep}
               onClose={onClose}
@@ -156,13 +159,13 @@ type CliProps = Omit<Props, "harness"> & {
   setStep: (step: "form" | "runner") => void;
 };
 
-function CliHarnessForm({ harness, runners, step, setStep, onClose, onSaved }: CliProps) {
+function CliHarnessForm({ harness, runners, runnerId: connected, step, setStep, onClose, onSaved }: CliProps) {
   const { t } = useTranslation("harnesses");
   const modelHintId = useId();
   // Read once, as the form mounts: a later read of the harness doesn't change what is being edited.
   const [defaultValues] = useState(() => ({
     name: harness?.name ?? "",
-    runnerId: harness?.runnerId ?? "",
+    runnerId: harness?.runnerId ?? connected ?? "",
     kind: harness?.kind ?? "claude-code",
     permissionMode: harness?.permissionMode ?? "default",
     model: harness?.model ?? "",

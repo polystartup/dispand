@@ -187,6 +187,15 @@
     "secret": "Sent straight to the tool: the agent never sees it.",
     "waiting_one": "{{count}} Question waits for your answer in this conversation.",
     "waiting_other": "{{count}} Questions wait for your answer in this conversation.",
-    "openTool": "Open its settings"
+    "openTool": "Open its settings",
+    "harness": "{{agent}} needs an AI model.",
+    "runner": "{{agent}} needs to run code, so it works through Claude Code or Codex on a machine of yours, connected by a runner.",
+    "runnerAway": "{{agent}} works through Claude Code or Codex on a runner that isn't connected.",
+    "runnerLater": "{{agent}} waits for a runner.",
+    "connectRunner": "Connect a runner",
+    "later": "Create it later",
+    "setUp": "{{agent}} is a draft that can run now: set it up.",
+    "setUpAction": "Set up",
+    "managerFinishes": "A workspace manager finishes this."
   }
 }

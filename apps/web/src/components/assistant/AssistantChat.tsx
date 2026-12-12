@@ -3,18 +3,14 @@ import { Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus, X } from "luci
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useAgentName } from "../../lib/agent-name.ts";
-import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { api, orpc, workspaceHeaders } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { useFormat } from "../../lib/format.ts";
-import { refusal } from "../../lib/refusal.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { cloudInput, NO_EFFORT } from "../settings/cloud-harness-input.ts";
-import { type CloudKey, CloudKeyStep } from "../settings/CloudKeyStep.tsx";
-import { ModelEffortPicker } from "../settings/HarnessModelPicker.tsx";
+import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { useChatSelection, useChatSessions } from "../../lib/chat-sessions.tsx";
 import { ChatPanel } from "../widgets/ChatPanel.tsx";
@@ -302,23 +298,6 @@ function HarnessLine({ agentId, assistantName }: { agentId: string; assistantNam
   );
 }
 
-/** What a refused key step says, in the page's words: the provider's refusal, or a key that looks like another provider's. */
-function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): string {
-  const provider = t(`harnesses:provider.${key.kind}`);
-  const anthropicKey = key.apiKey.startsWith("sk-ant");
-  const elsewhere = key.kind !== "openai-compatible" && anthropicKey !== (key.kind === "anthropic");
-  switch (key.failureKey) {
-    case "harness.models.keyRefused":
-      return elsewhere ? t("otherProvider", { provider }) : t("keyRefused", { provider });
-    case "harness.models.keyNoAccess":
-      return t("keyNoAccess", { provider });
-    case "harness.models.unreachable":
-      return t("unreachable", { provider });
-    default:
-      return key.failure ?? t("connectFailed");
-  }
-}
-
 /**
  * First launch, before the person has a Stem: what Stem is, then the one thing it needs. While the
  * workspace has no harness, a manager connects one in place with the harness form's key step:
@@ -337,54 +316,12 @@ function FirstRun() {
   const harnesses = useQuery({ ...orpc.harnesses.list.queryOptions(), refetchInterval: (q) => (!manages && q.state.data?.length === 0 ? 5000 : false) });
   const spending = useQuery({ ...orpc.spending.workspace.queryOptions(), enabled: manages });
   const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions());
-  const create = useMutation(orpc.harnesses.create.mutationOptions());
-  const [error, setError] = useState<string | null>(null);
-  // The models of a key no default model was found for, and where it goes: the Model field shows until one is picked.
-  const [listed, setListed] = useState<{ target: string; models: NonNullable<CloudKey["models"]> } | null>(null);
-  const [model, setModel] = useState("");
   const [onRunner, setOnRunner] = useState(false);
   const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: onRunner });
   const exists = !!harnesses.data?.length;
   useEffect(() => {
     if (exists && ensure.isIdle && !onRunner) ensure.mutate({});
   }, [exists, ensure, onRunner]);
-
-  async function connect(key: CloudKey) {
-    setError(null);
-    if (key.failure !== null) return setError(keyError(t, key));
-    // A model picked for another key or provider isn't this one's.
-    const target = [key.kind, key.baseUrl, key.apiKey].join("\n");
-    const chosen = key.model ?? (listed?.target === target ? model.trim() : "");
-    if (!chosen) {
-      setModel("");
-      return setListed({ target, models: key.models ?? [] });
-    }
-    // The tab moved to another workspace while the key was checked: the key isn't saved there.
-    if (workspaceHeaders()["dispand-workspace"] !== current?.workspaceId) return;
-    let harnessId: string;
-    try {
-      const { kind, baseUrl, apiKey } = key;
-      // An OpenAI-compatible server has no provider's name: its address names it.
-      const name = key.name || new URL(baseUrl).host;
-      const input = cloudInput({
-        name,
-        kind,
-        baseUrl,
-        apiKey,
-        clearKey: false,
-        model: chosen,
-        systemPrompt: "",
-        maxTokens: "",
-        effort: NO_EFFORT,
-        temperature: "",
-      });
-      harnessId = (await create.mutateAsync(input)).id;
-    } catch (e) {
-      return setError(refusal(e, t("connectFailed"), ["BAD_REQUEST"]));
-    }
-    // Its failure is the page's "connected, but Stem didn't start".
-    await ensure.mutateAsync({ harnessId }).catch(() => undefined);
-  }
 
   const budget = spending.data?.budget;
   let body: ReactNode;
@@ -433,20 +370,8 @@ function FirstRun() {
     body = (
       <div className="space-y-3">
         <div className="rounded-2xl bg-surface p-6 shadow-card">
-          <CloudKeyStep onNext={connect} submitLabel={t("connect")} error={error}>
-            {listed && (
-              <ModelEffortPicker
-                models={listed.models}
-                model={model}
-                effort={null}
-                showEffort={false}
-                modelInputLabel={t("harnesses:cloud.model")}
-                columnTitles={{ models: t("harnesses:cloud.defaultModel") }}
-                onModelChange={setModel}
-                onEffortChange={() => undefined}
-              />
-            )}
-          </CloudKeyStep>
+          {/* Its failure is the page's "connected, but Stem didn't start". */}
+          <CloudConnect onConnected={(harnessId) => ensure.mutateAsync({ harnessId }).catch(() => undefined)} />
           <Button variant="link" className="mt-3 px-0" onClick={() => setOnRunner(true)}>
             {t("useRunner")}
           </Button>
