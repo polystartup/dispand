@@ -1,5 +1,5 @@
-import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import type { Answer } from "@dispand/runner-protocol";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { crossesSides } from "../agents/consults.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
@@ -8,7 +8,7 @@ import { newId } from "../ids.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { addresseeOf } from "./addressee.ts";
 import { recordInteraction } from "./interactions.ts";
-import { type Out, type QuestionRow, questionView, runBound, type RunRow } from "./views.ts";
+import { CONSULT_CONFIRM, type Out, type QuestionRow, questionView, runBound, type RunRow } from "./views.ts";
 
 // Stem's consults ask its person first: before the first one a Stem Job makes, the question isn't
 // sent. Its person gets an Approval, in the conversation or in their Inbox, and the consult waits
@@ -18,16 +18,11 @@ import { type Out, type QuestionRow, questionView, runBound, type RunRow } from 
 
 const counts = meter("engine");
 
-/** The tool name of the Approval that holds Stem's consult: made by the server only. */
-export const CONSULT_CONFIRM = "consult_confirm";
-
 /** What the Approval shows, written by the server: the consult it holds, whom, what, and whether the answer would steer. */
 export type ConfirmInput = { consultId: string; agentId: string; agent: string; question: string; steers: boolean };
 
-export const isConfirm = (payload: QuestionPayload | { kind: string }): payload is Extract<QuestionPayload, { kind: "permission" }> =>
-  payload.kind === "permission" && (payload as { toolName?: string }).toolName === CONSULT_CONFIRM;
-
-const pendingConfirm = and(eq(questions.status, "pending"), sql`${questions.payload}->>'toolName' = ${CONSULT_CONFIRM}`);
+// The server's own rows only (no session): a session's permission of that name is an ordinary one.
+const pendingConfirm = and(eq(questions.status, "pending"), isNull(questions.sessionId), sql`${questions.payload}->>'toolName' = ${CONSULT_CONFIRM}`);
 
 /** The pending Approvals that hold these consults. */
 export const confirmsOf = (consultIds: string[]) => and(pendingConfirm, inArray(sql`${questions.payload}->'input'->>'consultId'`, consultIds))!;

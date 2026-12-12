@@ -198,7 +198,9 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
 test("Stem's consult names the agent and the exact question, says who sees it and when it steers, and answers Continue or Don't consult", async () => {
   const input = { consultId: "q_1", agentId: "agent_1", agent: "Expert", question: "Which plan fits Acme?", steers: false };
   const plain: QuestionPayload = { kind: "permission", toolName: "consult_confirm", input, canAlwaysAllow: false };
-  const { onAnswer, user } = setup(plain);
+  const onAnswer = vi.fn<(a: Answer) => void>();
+  const user = userEvent.setup();
+  render(<QuestionForm question={{ payload: plain, consultConfirm: true }} onAnswer={onAnswer} />);
   expect(screen.getByText(/wants to ask/).textContent).toBe("Stem wants to ask Expert:");
   expect(screen.getByText("Which plan fits Acme?")).toBeTruthy();
   expect(screen.getByText("People who can read Expert's Jobs will see this question.")).toBeTruthy();
@@ -211,12 +213,16 @@ test("Stem's consult names the agent and the exact question, says who sees it an
     { kind: "permission", decision: "deny" },
   ]);
   cleanup();
-  setup({ ...plain, input: { ...input, steers: true } });
+  render(<QuestionForm question={{ payload: { ...plain, input: { ...input, steers: true } }, consultConfirm: true }} onAnswer={() => {}} />);
   expect(screen.getByText(/every change in this conversation will ask you first/)).toBeTruthy();
+  cleanup();
+  // A session's own permission of that name is an ordinary one: only the server's flag makes the card.
+  setup(plain);
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   cleanup();
   render(
     <I18nextProvider i18n={createI18n("fr")}>
-      <QuestionForm question={{ payload: { ...plain, input: { ...input, steers: true } } }} onAnswer={() => {}} />
+      <QuestionForm question={{ payload: { ...plain, input: { ...input, steers: true } }, consultConfirm: true }} onAnswer={() => {}} />
     </I18nextProvider>,
   );
   expect(screen.getByRole("button", { name: "Ne pas consulter" })).toBeTruthy();

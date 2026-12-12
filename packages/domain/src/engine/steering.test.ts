@@ -15,6 +15,7 @@ import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
 import { Scheduler } from "./scheduler.ts";
+import { CONSULT_CONFIRM, isConsultConfirm } from "./views.ts";
 import { CONSULTED_FAILED, consultProblem, DECLINED, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
 
 // Steered Jobs (SECURITY.md): Stem consults agents on both sides of `configure`; an answer from
@@ -337,6 +338,12 @@ test("consult confirm › Stem's first consult waits for its person; Continue le
   expect(JSON.stringify(await s.context.db.select({ details: audit.details }).from(audit))).not.toContain(secret);
   expect(await telemetry.metrics()).toContainEqual({ name: "dispand.consults.confirmed", attributes: { "dispand.consult.confirm": "continued" } });
   expect(await telemetry.all()).not.toContain(secret);
+});
+
+test("consult confirm › only the server's own Approval is one: a session's permission of that name is an ordinary one", () => {
+  const payload = { kind: "permission" as const, toolName: CONSULT_CONFIRM, input: { steers: true }, canAlwaysAllow: false };
+  expect(isConsultConfirm({ payload, sessionId: null })).toBe(true);
+  expect(isConsultConfirm({ payload, sessionId: "session_1" })).toBe(false);
 });
 
 test("consult confirm › Don't consult refuses this consult and every later one in the conversation; a new conversation asks again", async () => {

@@ -14,7 +14,7 @@ import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import { meter } from "../telemetry/index.ts";
 import { addresseeOf } from "./addressee.ts";
-import { decideConfirm, isConfirm } from "./consult-gate.ts";
+import { decideConfirm } from "./consult-gate.ts";
 import { answerText } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
 import { lapsedEscalation } from "./discovery.ts";
@@ -25,7 +25,7 @@ import { rootGoing } from "./roots.ts";
 import { answerBy, nextMove, qualifies } from "./routing.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { lockAgents, lockRun, pushStep } from "./step-rows.ts";
-import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
+import { isConsultConfirm, isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
 
 const counts = meter("engine");
 
@@ -255,7 +255,7 @@ export class QuestionFlow {
         return { q, step: null, root: await this.host.settleRoot(tx, q, answer, actor) };
       }
       // Stem's consult held for its person: no session waits on it, its consult does, opened or refused once this commits.
-      if (isConfirm(q.payload)) {
+      if (isConsultConfirm(q)) {
         out.push({ type: "question", question: questionView(q) });
         await decideConfirm(tx, q, answer, by);
         return { q, step: null, consults: q.runId };

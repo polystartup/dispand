@@ -42,7 +42,7 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 import { RecordedProposalScope } from "../questions/RecordedProposalScope.tsx";
 import { ProposalItems } from "../questions/ProposalItems.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
-import { approvalWords, isConsultConfirm, QuestionForm } from "../questions/QuestionForm.tsx";
+import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
@@ -137,7 +137,7 @@ function useAnsweredText() {
     if (a.kind === "choice") return t("youAnswered", { answers: format.list(Object.values(a.answers).flat()) });
     if (a.kind === "permission" && q.proposalId)
       return a.decision === "deny" ? (a.message ? t("declinedWith", { message: a.message }) : t("declined")) : t("approved");
-    if (a.kind === "permission" && isConsultConfirm(q.payload)) return a.decision === "deny" ? t("consultsDeclined") : t("consultsContinued");
+    if (a.kind === "permission" && q.consultConfirm) return a.decision === "deny" ? t("consultsDeclined") : t("consultsContinued");
     if (a.kind === "permission") return a.decision === "deny" ? t("denied") : t("allowed");
     if (a.kind === "consult") return a.outcome === "answered" ? t("consultAnswered") : t("consultNone");
     return a.confirmed ? t("goAhead") : t("notYet");

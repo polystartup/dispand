@@ -184,6 +184,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // Stem's consult Approval's Audit rows name the person it asks, as the Approval's own rows do.
+  [
+    "engine/consult-gate.ts",
+    "audited",
+    'await recordAudit(tx, { ownerId: q.ownerId, actor, jobId: q.runId, action, resource: { type: "consult", id: input.consultId ?? q.id }, details: { questionId: q.id, ...(input.agentId ? { agentId: input.agentId } : {}), ...(input.steers ? { reason: "steers" } : {}) }, });',
+    1,
+    "identity",
+  ],
   // The run's person, read when a message (decision: assistant and tool messages keep it), a root or an audit row needs it; steps keep no copy.
   ["engine/step-rows.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
   // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
