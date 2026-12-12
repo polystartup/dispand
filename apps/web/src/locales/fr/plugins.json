@@ -87,7 +87,8 @@
     "notImportedNote": "Dispand n’importe jamais ce qui exécuterait du code que vous n’avez pas approuvé, ni des fichiers qu’une compétence ne peut pas contenir.",
     "installing": "Installation…",
     "submit": "Installer",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "nativeWaits": "Aucun harnais ne peut prendre la partie native pour l’instant : elle attend un harnais CLI, et vous la revoyez quand vous en ajoutez un, ou plus tard depuis le harnais."
   },
   "discover": {
     "title": "Découvrir",

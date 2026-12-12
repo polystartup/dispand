@@ -119,3 +119,62 @@ test.each(["fast", "opus"])("HarnessSheet › Codex saves the listed or typed CL
     id: "harness_1",
   });
 });
+
+test("HarnessSheet › a new CLI harness reviews the plugins waiting for a native install, then is saved", async () => {
+  const runner = { ...runnerRow(), clis: { sandboxed: true, codex: { version: "0.5.0", signedIn: true } } };
+  const saved = {
+    id: "harness_new",
+    ownerId: "owner_1",
+    type: "cli" as const,
+    name: "Codex",
+    kind: "codex" as const,
+    runnerId: "runner_1",
+    permissionMode: "default" as const,
+  };
+  fake.harnesses.models.mockResolvedValue([]);
+  fake.harnesses.create.mockResolvedValue(saved);
+  fake.runners.plugins.mockResolvedValue({ targets: [{ harness: "codex", available: true, add: true, remove: true }], packages: [] });
+  fake.runners.workspaceSkills.mockResolvedValue([
+    {
+      resource: { kind: "plugin", id: "plugin_1" },
+      name: "Docs kit",
+      nativeName: "dispand-plugin_1",
+      sourceKey: "docs",
+      skills: [],
+      unavailable: null,
+      nativeWanted: true,
+    },
+    {
+      resource: { kind: "plugin", id: "plugin_2" },
+      name: "Mail kit",
+      nativeName: "dispand-plugin_2",
+      sourceKey: "mail",
+      skills: [],
+      unavailable: null,
+      nativeWanted: false,
+    },
+  ]);
+  const onSaved = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <HarnessSheet runners={[runner]} onClose={() => {}} onSaved={onSaved} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /^CLI/ }));
+  await user.type(screen.getByLabelText("Name"), "Codex");
+  await user.click(screen.getByRole("combobox", { name: "CLI" }));
+  await user.click(await screen.findByRole("option", { name: "Codex" }));
+  await user.click(screen.getByRole("combobox", { name: "Runner" }));
+  await user.click(await screen.findByRole("option", { name: /Workstation/ }));
+  await user.click(screen.getByRole("button", { name: "Create harness" }));
+  const list = await screen.findByRole("list", { name: "Plugins waiting for native install" });
+  expect(screen.getByRole("checkbox", { name: /Docs kit/ })).toHaveProperty("checked", true);
+  expect(screen.getByRole("checkbox", { name: /Mail kit/ })).toHaveProperty("checked", false);
+  expect(list).toBeTruthy();
+  expect(onSaved).not.toHaveBeenCalled();
+  // Nothing installed natively unless confirmed: "Not now" keeps the harness, saved, and every plugin as it is.
+  await user.click(screen.getByRole("button", { name: "Not now" }));
+  expect(onSaved).toHaveBeenCalledWith(saved, true);
+  expect(fake.runners.workspacePlugin).not.toHaveBeenCalled();
+});

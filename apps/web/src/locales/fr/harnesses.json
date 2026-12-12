@@ -96,7 +96,9 @@
     "codexKey": "Codex {{version}}, avec la clé OpenAI de ce runner (pas de connexion nécessaire sur {{runner}}).",
     "keyDescription": "Commencez par votre clé d’API. Nous la vérifions auprès du fournisseur et remplissons le reste.",
     "next": "Suivant",
-    "checking": "Vérification de la clé…"
+    "checking": "Vérification de la clé…",
+    "reviewTitle": "Plugins natifs",
+    "reviewDescription": "Ces plugins peuvent maintenant s’installer en natif sur ce harnais. Cochez ceux que vous voulez ; les autres restent installés sans leur partie native."
   },
   "cloud": {
     "provider": "Fournisseur",
@@ -344,7 +346,15 @@
       "already_installed": "Déjà installé",
       "installed": "Installé",
       "removed": "Désinstallé"
-    }
+    },
+    "review": "Revoir les plugins en attente d’installation native",
+    "waiting": "Plugins en attente d’installation native",
+    "nothingWaiting": "Aucun plugin n’attend d’installation native sur ce harnais.",
+    "wanted": "Installé avec le plugin natif complet : coché pour vous.",
+    "notWanted": "Installé pour l’espace de travail seulement.",
+    "installTicked_one": "Installer {{count}} plugin en natif",
+    "installTicked_other": "Installer {{count}} plugins en natif",
+    "skip": "Pas maintenant"
   },
   "subscription": {
     "title": "Votre abonnement",

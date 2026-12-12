@@ -9,7 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
-import { NativeTargetPicker, useNativeTargets } from "./NativeSkills.tsx";
+import { addNatively, installedOn, NativeTargetPicker, useNativeTargets } from "./NativeSkills.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { RunsNatively } from "./PluginNative.tsx";
 
@@ -91,6 +91,8 @@ function InstallForm({
   const [native, setNative] = useState(preview.nativeAvailable);
   const targets = useNativeTargets(harnesses.data ?? [], runners.data ?? []);
   const [excludedTargets, setExcludedTargets] = useState(() => new Set<string>());
+  // Until every runner has said what it can take, an install would leave out targets it can.
+  const targetsLoading = harnesses.isPending || runners.isPending || targets.some((target) => target.loading);
   const nativeTargets = new Set(targets.filter((target) => target.enabled && !excludedTargets.has(target.harness.id)).map((target) => target.harness.id));
   // Workspace installation is committed once; failed native operations never resubmit it.
   const [nativeProgress, setNativeProgress] = useState<{ id: string; name: string; status: "installing" | "installed" | "failed"; error?: string }[] | null>(
@@ -128,6 +130,7 @@ function InstallForm({
         ...(result.setup?.waiting ?? []).map((w) => t("install.waiting", { definition: w.definition, reason: text(w.reason) })),
       ];
       setSetupNotes(notes);
+      // No target now: the native part waits, recorded with the install, for a CLI harness's review.
       if (!native || !nativeTargets.size) {
         if (!notes.length) onClose();
         return;
@@ -138,22 +141,18 @@ function InstallForm({
       for (const h of selected) groups.set(h.runnerId, [...(groups.get(h.runnerId) ?? []), h]);
       await Promise.all(
         [...groups.values()].map(async (group) => {
-          const request = { harnessIds: group.map((h) => h.id), resource: { kind: "plugin" as const, id: result.pluginId }, action: "add" as const };
-          let report: Awaited<ReturnType<typeof api.runners.workspacePlugin>> = {};
-          try {
-            // With the commit the install's review covered: a plugin updated since isn't installed natively.
-            report = await api.runners.workspacePlugin({ ...request, dryRun: true, sourceKey: result.sourceKey });
-            if (report.revision && !report.blocked && !report.error)
-              report = await api.runners.workspacePlugin({ ...request, dryRun: false, revision: report.revision, sourceKey: result.sourceKey });
-          } catch (e) {
-            report = { ...report, error: refusal(e, t("install.nativeFailed")) };
-          }
+          // With the commit the install's review covered: a plugin updated since isn't installed natively.
+          const report = await addNatively(
+            group.map((h) => h.id),
+            result.pluginId,
+            result.sourceKey,
+            t("install.nativeFailed"),
+          );
           setNativeProgress((progress) =>
             progress!.map((row) => {
               const h = group.find((h) => h.id === row.id);
               if (!h) return row;
-              const outcome = report.results?.find((r) => r.harness === h.kind);
-              const installed = outcome?.status === "installed" || outcome?.status === "already_installed";
+              const installed = installedOn(report, h.kind);
               return {
                 ...row,
                 status: installed ? "installed" : "failed",
@@ -246,7 +245,10 @@ function InstallForm({
         {native && (
           <>
             <p className="text-[13px] text-muted">{t("harnesses:native.warning")}</p>
-            <NativeTargetPicker targets={targets} selected={nativeTargets} onChange={(id) => setExcludedTargets((prev) => toggled(prev, id))} />
+            {targets.length > 0 && (
+              <NativeTargetPicker targets={targets} selected={nativeTargets} onChange={(id) => setExcludedTargets((prev) => toggled(prev, id))} />
+            )}
+            {!targetsLoading && nativeTargets.size === 0 && <p className="text-[13px] text-muted">{t("install.nativeWaits")}</p>}
             {(harnesses.error || runners.error) && (
               <p role="alert" className="text-[13px] text-danger">
                 {t("install.targetsFailed")}
@@ -367,7 +369,7 @@ function InstallForm({
       <div className="flex items-center gap-2">
         <Button
           type="submit"
-          disabled={install.isPending || (picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId) || (native && nativeTargets.size === 0)}
+          disabled={install.isPending || (picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId) || (native && targetsLoading)}
         >
           {install.isPending ? t("install.installing") : t("install.submit")}
         </Button>

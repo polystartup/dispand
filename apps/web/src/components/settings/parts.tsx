@@ -4,6 +4,9 @@ import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/** The CLIs a CLI harness runs, by kind, as their makers name them. */
+export const cliLabels = { "claude-code": "Claude Code", codex: "Codex" } as const;
+
 /** A stable callback ref so a linked row receives focus once, when it appears. */
 export const focusOnMount = (element: HTMLElement | null) => element?.focus();
 

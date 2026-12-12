@@ -1,13 +1,15 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
-import { cliLabels, type Harness, type Runner } from "./HarnessSheet.tsx";
+import type { Harness, Runner } from "./HarnessSheet.tsx";
+import { Check, cliLabels, toggled } from "./parts.tsx";
 import { refusal } from "../../lib/refusal.ts";
 
 type CliHarness = Extract<Harness, { type: "cli" }>;
 type Resource = Parameters<typeof api.runners.workspacePlugin>[0]["resource"];
+type Report = Awaited<ReturnType<typeof api.runners.workspacePlugin>>;
 /**
  * A runner's plugin inventory, under oRPC's key so the writes' table in `lib/query-client.ts` reads it again. Its own
  * fetch ignores the abort signal: a runner reads its plugins one at a time, so a sheet closed mid-read lets the read
@@ -173,6 +175,148 @@ export function NativePluginAction({
   );
 }
 
+/**
+ * Installs a workspace plugin natively on harnesses of one runner: previewed, then applied as previewed, with the native
+ * source the person reviewed (a plugin updated since isn't installed). A failure is reported, never retried.
+ */
+export async function addNatively(harnessIds: string[], pluginId: string, sourceKey: string | undefined, failed: string): Promise<Report> {
+  const request = { harnessIds, resource: { kind: "plugin" as const, id: pluginId }, action: "add" as const, sourceKey };
+  let report: Report = {};
+  try {
+    report = await api.runners.workspacePlugin({ ...request, dryRun: true });
+    if (report.revision && !report.blocked && !report.error)
+      report = await api.runners.workspacePlugin({ ...request, dryRun: false, revision: report.revision });
+  } catch (e) {
+    report = { ...report, error: refusal(e, failed) };
+  }
+  return report;
+}
+
+/** Whether a native report installed it for that CLI. */
+export const installedOn = (report: Report, kind: CliHarness["kind"]) =>
+  report.results?.some((r) => r.harness === kind && (r.status === "installed" || r.status === "already_installed")) ?? false;
+
+type Progress = { id: string; name: string; status: "installing" | "installed" | "failed"; error?: string };
+
+/**
+ * The workspace's plugins not yet installed natively on a CLI harness, to install there in one confirm. Each is ticked when
+ * it was installed with "Install the complete native plugin"; an unticked one stays installed without its native part. One
+ * plugin after the other, as a runner runs one native operation at a time. `onNothing` is called once nothing can be
+ * reviewed here: no plugin waits, or the harness can't take native plugins now (offline, not opted in, not its registrant).
+ */
+export function NativePluginReview({
+  harness,
+  runner,
+  onDone,
+  onNothing,
+}: {
+  harness: CliHarness;
+  runner?: Runner;
+  onDone: () => void;
+  onNothing?: () => void;
+}) {
+  const { t } = useTranslation(["harnesses", "plugins"]);
+  const queryClient = useQueryClient();
+  const [target] = useNativeTargets([harness], runner ? [runner] : []);
+  const workspace = useQuery(orpc.runners.workspaceSkills.queryOptions());
+  // Flipped from what the plugin asked: ticked by default when it wants its native install.
+  const [flipped, setFlipped] = useState(() => new Set<string>());
+  const [progress, setProgress] = useState<Progress[] | null>(null);
+  const waiting = (workspace.data ?? []).filter(
+    (item) =>
+      item.resource.kind === "plugin" &&
+      !!item.sourceKey &&
+      !item.unavailable &&
+      !target!.bindings.some((p) => p.name === item.nativeName || p.sourceKey === item.sourceKey),
+  );
+  const ticked = waiting.filter((item) => item.nativeWanted !== flipped.has(item.resource.id));
+  const nothing = workspace.isError || (!workspace.isPending && !target!.loading && (!target!.enabled || waiting.length === 0));
+  const told = useRef(false);
+  useEffect(() => {
+    if (nothing && onNothing && !progress && !told.current) {
+      told.current = true;
+      onNothing();
+    }
+  }, [nothing, onNothing, progress]);
+
+  async function confirm() {
+    setProgress(ticked.map((item) => ({ id: item.resource.id, name: item.name, status: "installing" })));
+    for (const item of ticked) {
+      const report = await addNatively([harness.id], item.resource.id, item.sourceKey ?? undefined, t("plugins:install.nativeFailed"));
+      const installed = installedOn(report, harness.kind);
+      const error = installed ? undefined : (report.error ?? t(report.blocked ? "plugins:install.nativeBlocked" : "plugins:install.nativeIncomplete"));
+      setProgress((rows) => rows!.map((row) => (row.id === item.resource.id ? { ...row, status: installed ? "installed" : "failed", error } : row)));
+    }
+    await queryClient.invalidateQueries({ queryKey: inventoryKey(harness.runnerId) });
+  }
+
+  if (progress) {
+    return (
+      <div className="space-y-3">
+        <ul aria-label={t("plugins:install.nativeList")} className="space-y-2 text-[13px]">
+          {progress.map((row) => (
+            <li key={row.id} className="rounded-lg border border-line p-3">
+              <div className="flex items-center justify-between gap-3">
+                <span>{row.name}</span>
+                <span role="status">{t(`plugins:install.status.${row.status}`)}</span>
+              </div>
+              {row.error && (
+                <p role="alert" className="mt-1 text-danger">
+                  {row.error}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+        <Button type="button" disabled={progress.some((row) => row.status === "installing")} onClick={onDone}>
+          {t("plugins:install.close")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {workspace.isPending || target!.loading ? (
+        <p className="text-[13px] text-muted">{t("native.readingInventory")}</p>
+      ) : workspace.isError ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("native.readFailed")}
+        </p>
+      ) : !target!.enabled ? (
+        <p className="text-[13px] text-muted">{target!.reason}</p>
+      ) : waiting.length === 0 ? (
+        <p className="text-[13px] text-muted">{t("native.nothingWaiting")}</p>
+      ) : (
+        <>
+          <p className="text-[13px] text-muted">{t("native.warning")}</p>
+          <ul aria-label={t("native.waiting")} className="space-y-1">
+            {waiting.map((item) => (
+              <li key={item.resource.id}>
+                <Check
+                  checked={ticked.includes(item)}
+                  onChange={() => setFlipped((prev) => toggled(prev, item.resource.id))}
+                  label={item.name}
+                  detail={item.nativeWanted ? t("native.wanted") : t("native.notWanted")}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="flex gap-2">
+        {waiting.length > 0 && target!.enabled && (
+          <Button type="button" disabled={ticked.length === 0} onClick={() => void confirm()}>
+            {t("native.installTicked", { count: ticked.length })}
+          </Button>
+        )}
+        <Button type="button" variant="ghost" onClick={onDone}>
+          {waiting.length > 0 && target!.enabled ? t("native.skip") : t("native.close")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness; runner?: Runner }) {
   const { t } = useTranslation("harnesses");
   const queryClient = useQueryClient();
@@ -180,6 +324,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
   const workspace = useQuery({ ...orpc.runners.workspaceSkills.queryOptions(), enabled: expanded });
   const inventory = useQuery(inventoryOptions(harness.runnerId, expanded && runner?.status === "online"));
   const [action, setAction] = useState<{ resource: Resource; name: string; action: "add" | "remove"; sourceKey?: string } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const target = inventory.data?.targets?.find((x) => x.harness === harness.kind);
   const available = runner?.status === "online" && !inventory.error && !inventory.data?.error && target?.available;
   return (
@@ -197,6 +342,10 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
         >
           {t("native.refresh")}
         </Button>
+        <Button variant="ghost" size="sm" disabled={!available || !!action || reviewing} onClick={() => setReviewing(true)}>
+          {t("native.review")}
+        </Button>
+        {reviewing && <NativePluginReview harness={harness} runner={runner} onDone={() => setReviewing(false)} />}
         {runner?.status !== "online" && <p className="text-[13px] text-muted">{t("native.runnerOffline")}</p>}
         {(inventory.error || inventory.data?.error || workspace.error) && (
           <p role="alert" className="text-[13px] text-danger">
@@ -227,7 +376,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={!available || !target?.add || !!binding || !!item.unavailable || !!action}
+                    disabled={!available || !target?.add || !!binding || !!item.unavailable || !!action || reviewing}
                     onClick={() => setAction({ resource: item.resource, name: item.name, action: "add", sourceKey: item.sourceKey })}
                   >
                     {t("native.install")}

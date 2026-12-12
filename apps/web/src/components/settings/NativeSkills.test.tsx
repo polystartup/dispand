@@ -10,7 +10,7 @@ const { fake } = await import("../../test/fake-api.ts");
 type Native = import("../../test/fake-api.ts").Outputs["runners"]["plugins"];
 type Report = import("../../test/fake-api.ts").Outputs["runners"]["workspacePlugin"];
 type Source = import("../../test/fake-api.ts").Outputs["runners"]["workspaceSkills"][number];
-const { NativePluginAction, NativeTargetPicker, NativeWorkspaceSkills, useNativeTargets } = await import("./NativeSkills.tsx");
+const { NativePluginAction, NativePluginReview, NativeTargetPicker, NativeWorkspaceSkills, useNativeTargets } = await import("./NativeSkills.tsx");
 const { PluginInstallSheet } = await import("./PluginInstallSheet.tsx");
 
 // A file's first render loads its components cold: on a busy machine (the suite runs files in
@@ -50,6 +50,7 @@ const plugin: Source = {
   sourceKey: "pinned-source",
   skills: ["review", "check"],
   unavailable: null,
+  nativeWanted: false,
 };
 const standalone: Source = {
   resource: { kind: "skill", id: "skillpkg_1" },
@@ -58,6 +59,7 @@ const standalone: Source = {
   sourceKey: "workspace:content",
   skills: ["writing"],
   unavailable: null,
+  nativeWanted: false,
 };
 
 function mount(node: React.ReactNode) {
@@ -355,4 +357,119 @@ test("skill-only sources do not attempt a complete native installation", async (
   await userEvent.click(screen.getByRole("button", { name: "Install" }));
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(fake.runners.workspacePlugin).not.toHaveBeenCalled();
+});
+
+test("a plugin installed with its native part while no CLI harness exists installs now, and its native part waits", async () => {
+  fake.plugins.preview.mockResolvedValue({
+    runsNatively: [],
+    reviewed: "workspace-preview",
+    nativeAvailable: true,
+    skills: [{ name: "review", description: "Review changes" }],
+    agents: [],
+    mcpServers: [],
+    notImported: [],
+    definitions: { agents: [], primitives: [], triggers: [] },
+  });
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.runners.list.mockResolvedValue([]);
+  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", agentIds: [], toolIds: [], setup: undefined, sourceKey: "installed-source" });
+  const close = vi.fn();
+  mount(<PluginInstallSheet marketplaceId="m1" entryName="reviews" onClose={close} />);
+  expect(await screen.findByRole("checkbox", { name: /Install the complete native plugin/ })).toHaveProperty("checked", true);
+  expect(await screen.findByText(/it waits for a CLI harness/)).toBeTruthy();
+  expect(screen.queryByText(/enable native plugin support on its runner first/)).toBeNull();
+  const install = screen.getByRole<HTMLButtonElement>("button", { name: "Install" });
+  await waitFor(() => expect(install.disabled).toBe(false));
+  await userEvent.click(install);
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(fake.plugins.install.mock.calls[0]![0]).toMatchObject({ nativeInstall: true, skills: ["review"] });
+  expect(fake.runners.workspacePlugin).not.toHaveBeenCalled();
+});
+
+const wanted: Source = {
+  ...plugin,
+  resource: { kind: "plugin", id: "plugin_2" },
+  name: "Docs kit",
+  nativeName: "dispand-plugin_2",
+  sourceKey: "docs-source",
+  nativeWanted: true,
+};
+const alsoWanted: Source = {
+  ...wanted,
+  resource: { kind: "plugin", id: "plugin_3" },
+  name: "Mail kit",
+  nativeName: "dispand-plugin_3",
+  sourceKey: "mail-source",
+};
+const installedHere: Source = {
+  ...wanted,
+  resource: { kind: "plugin", id: "plugin_4" },
+  name: "Here kit",
+  nativeName: "dispand-plugin_4",
+  sourceKey: "here-source",
+};
+
+/** The review's rows: name → ticked. */
+const reviewRows = (list: HTMLElement) =>
+  Object.fromEntries(
+    within(list)
+      .getAllByRole<HTMLInputElement>("checkbox")
+      .map((box) => [box.closest("label")!.textContent!.split("Installed")[0], box.checked]),
+  );
+
+test("the native review lists the plugins waiting on this harness, ticked when they asked for it, and installs only the ticked ones, one after the other", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([plugin, wanted, alsoWanted, installedHere, standalone]);
+  fake.runners.plugins.mockResolvedValue({
+    targets: [target],
+    packages: [{ name: "dispand-plugin_4", sourceKey: "here-source", harness: "codex", installed: true, enabled: true, pending: false }],
+  });
+  fake.runners.workspacePlugin.mockImplementation(async (input) =>
+    input.dryRun
+      ? { revision: `preview-${input.resource.id}`, blocked: false }
+      : { results: [{ harness: "codex", name: `dispand-${input.resource.id}`, status: "installed" }] },
+  );
+  const done = vi.fn();
+  mount(<NativePluginReview harness={harness} runner={runner} onDone={done} />);
+  const list = await screen.findByRole("list", { name: "Plugins waiting for native install" });
+  // Already installed natively here: not listed; a standalone skill package isn't a plugin.
+  expect(reviewRows(list)).toEqual({ "Review tools": false, "Docs kit": true, "Mail kit": true });
+  expect(screen.getByText(/including skills you did not import/)).toBeTruthy();
+  await userEvent.click(within(list).getByRole("checkbox", { name: /Mail kit/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Install 1 plugin natively" }));
+  const results = await screen.findByRole("list", { name: "Native installations" });
+  await waitFor(() => expect(within(results).getByRole("status").textContent).toBe("Installed"));
+  expect(fake.runners.workspacePlugin.mock.calls.map(([input]) => input)).toEqual([
+    { harnessIds: ["h1"], resource: { kind: "plugin", id: "plugin_2" }, action: "add", dryRun: true, sourceKey: "docs-source" },
+    { harnessIds: ["h1"], resource: { kind: "plugin", id: "plugin_2" }, action: "add", dryRun: false, revision: "preview-plugin_2", sourceKey: "docs-source" },
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(done).toHaveBeenCalledTimes(1);
+});
+
+test("the native review says nothing waits, or moves on at once when it is a step of adding a harness", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([standalone]);
+  fake.runners.plugins.mockResolvedValue({ targets: [target], packages: [] });
+  const nothing = vi.fn();
+  mount(<NativePluginReview harness={harness} runner={runner} onDone={vi.fn()} onNothing={nothing} />);
+  expect(await screen.findByText("No plugin is waiting for a native install on this harness.")).toBeTruthy();
+  expect(nothing).toHaveBeenCalledTimes(1);
+});
+
+test("a harness added before a plugin is reviewed later from its native skills", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([wanted]);
+  fake.runners.plugins.mockResolvedValue({ targets: [target], packages: [] });
+  fake.runners.workspacePlugin
+    .mockResolvedValueOnce({ revision: "later", blocked: false })
+    .mockResolvedValueOnce({ results: [{ harness: "codex", name: "dispand-plugin_2", status: "installed" }] });
+  mount(<NativeWorkspaceSkills harness={harness} runner={runner} />);
+  await userEvent.click(screen.getByText("Workspace skills on Review"));
+  const review = screen.getByRole<HTMLButtonElement>("button", { name: "Review plugins waiting for native install" });
+  await waitFor(() => expect(review.disabled).toBe(false));
+  await userEvent.click(review);
+  const list = await screen.findByRole("list", { name: "Plugins waiting for native install" });
+  expect(within(list).getByRole("checkbox", { name: /Docs kit/ })).toHaveProperty("checked", true);
+  await userEvent.click(screen.getByRole("button", { name: "Install 1 plugin natively" }));
+  await waitFor(() =>
+    expect(fake.runners.workspacePlugin).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: false, revision: "later", sourceKey: "docs-source" })),
+  );
 });
