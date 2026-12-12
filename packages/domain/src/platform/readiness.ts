@@ -7,6 +7,7 @@ import { errorKind } from "../log.ts";
 import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
+import { refusedListing } from "../tools/mcp.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES } from "./proposals.ts";
 
@@ -105,8 +106,8 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
     ]);
     const steps: SetupStep[] = rows
-      // Not signed in or set, or set but refused when its actions were listed (a wrong key): either way it can't run.
-      .filter((t) => signInOf(t) === "needed" || t.actionsError !== null)
+      // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
+      .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
       .map((t) => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name }));
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });

@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { audit, messages, tools } from "../db/schema.ts";
+import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
@@ -98,8 +99,16 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
     .where(eq(tools.id, github!));
   expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { ...needed, steps: [], ready: true } });
 
-  // A key the tool refused when its actions were listed: set, but it still can't run.
-  await w.context.db.update(tools).set({ actionsError: "refused" }).where(eq(tools.id, github!));
+  // A listing that timed out isn't a step; a key the tool refused (401) is: set, but it can't run.
+  await w.context.db
+    .update(tools)
+    .set({ actionsError: stored("tools.fail.timeout", { host: "api.example.com" }) })
+    .where(eq(tools.id, github!));
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
+  await w.context.db
+    .update(tools)
+    .set({ actionsError: stored("tools.fail.refusedHeaders", { status: 401 }) })
+    .where(eq(tools.id, github!));
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [needed.steps[0]], ready: false } });
 });
 
