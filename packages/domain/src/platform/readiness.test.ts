@@ -393,3 +393,38 @@ test("a manager sets a code draft up on a CLI only, the agent stays theirs when 
     output: { steps: [{ kind: "set-up", name: "Developer", pluginId: plugin!.id }], ready: false },
   });
 });
+
+test("a model or a runner's CLI added from the setup card wakes its conversation once it runs; another person's conversation is refused", async () => {
+  const w = await world();
+  const wakeChat = vi.spyOn(w.context.engine, "wakeChat").mockResolvedValue(true);
+  const { runnerId } = await runnerWithClis(w.context, "Builder box");
+  const cli = { name: "Codex", runnerId, kind: "codex", permissionMode: "default", runId: w.job.runId } as const;
+  // Its runner isn't connected: the step isn't done, so nothing wakes.
+  w.link.online = false;
+  await call(router.harnesses.create, cli, { context: w.context });
+  expect(wakeChat).not.toHaveBeenCalled();
+
+  w.link.online = true;
+  const added = await call(router.harnesses.create, { ...cli, name: "Codex 2" }, { context: w.context });
+  const model = await call(
+    router.harnesses.create,
+    {
+      type: "cloud",
+      name: "API",
+      kind: "openai-compatible",
+      baseUrl: "https://llm.test/v1",
+      apiKey: "sk-test",
+      model: "m",
+      systemPrompt: "",
+      runId: w.job.runId,
+    } as never,
+    { context: w.context },
+  );
+  expect(wakeChat.mock.calls).toEqual([
+    [w.job.runId, { kind: "event", event: "runner-connected", harnessId: added.id, name: "Codex 2" }, w.context.ownerId],
+    [w.job.runId, { kind: "event", event: "model-connected", harnessId: model.id, name: "API" }, w.context.ownerId],
+  ]);
+
+  const manager = await personContext(w.context, "user_bob", "manager");
+  await expect(call(router.harnesses.create, { ...cli, name: "Codex 3" }, { context: manager })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

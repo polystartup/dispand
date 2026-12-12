@@ -453,7 +453,7 @@ const authorize = memberProcedure
   });
 
 /** The caller's own conversation in this workspace, as they may read it; not found otherwise, alike. */
-async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admitted, runId: string): Promise<void> {
+export async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admitted, runId: string): Promise<void> {
   const [row] = await context.db
     .select({ id: runs.id })
     .from(runs)

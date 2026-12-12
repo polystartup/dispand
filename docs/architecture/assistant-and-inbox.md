@@ -234,7 +234,9 @@
   A step done from the card wakes the conversation's agent with no message from its person
   (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and
   `tools.fillSettings` given the card's run (checked as the caller's own, as `tools.authorize`
-  does) call it once the tool goes from being a step (`blocksSetup`) to not being one. It goes
+  does) call it once the tool goes from being a step (`blocksSetup`) to not being one;
+  `harnesses.create` given the card's run calls it once the harness it adds runs now (a cloud
+  model, `model-connected`, or a CLI whose runner is connected, `runner-connected`). It goes
   through the chat's own input path (`chatInput`: the root, the run and the chat step locked, a
   new root for the turn, its slot, `Engine.deliver`), as an input row of Dispand's: `role` `user`
   with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId, name }`. The

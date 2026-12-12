@@ -261,7 +261,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/chats.ts",
     "recordWake",
-    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { toolId: wake.wake.toolId, operation: wake.wake.event }, });',
+    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { ...("toolId" in wake.wake ? { toolId: wake.wake.toolId } : { harnessId: wake.wake.harnessId }), operation: wake.wake.event }, });',
     1,
     "identity",
   ],

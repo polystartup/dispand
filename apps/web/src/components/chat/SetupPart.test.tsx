@@ -253,3 +253,11 @@ test("SetupPart › settings saved on the card name its conversation, and the st
   expect(await screen.findByText("GitHub’s settings are saved")).toBeTruthy();
   expect(screen.queryByText("[Dispand, not the person] …")).toBeNull();
 });
+
+test("SetupPart › a model or a runner connected from the card shows as Dispand's line", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], waiting: 0, ready: true });
+  const event = { kind: "event", event: "runner-connected", harnessId: "harness_1", name: "Codex" };
+  mount("owner", run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
+  expect(await screen.findByText("Codex is connected on its runner")).toBeTruthy();
+  expect(screen.queryByText("[Dispand, not the person] …")).toBeNull();
+});

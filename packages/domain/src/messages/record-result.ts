@@ -40,7 +40,10 @@ export type SetupRef = { kind: "setup"; runId: string };
  * wakes the conversation's agent: the event's kind and the tool's id and name. The transcript shows it as
  * Dispand's, never as the person's words; the session gets a fixed sentence. Only the engine writes one.
  */
-export type SetupEvent = { kind: "event"; event: "signed-in" | "settings-saved"; toolId: string; name: string };
+export type SetupEvent =
+  | { kind: "event"; event: "signed-in" | "settings-saved"; toolId: string; name: string }
+  /** A model (a cloud harness) or Claude Code or Codex on a connected runner (a CLI harness) added from the card: the harness's id and name. */
+  | { kind: "event"; event: "model-connected" | "runner-connected"; harnessId: string; name: string };
 
 /** What a message may show: a record card, an artifact, a Job, a setup, or a setup's event. */
 export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent;

@@ -82,7 +82,7 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
                   <ToolStep step={step} runId={runId} />
                 ) : (
                   // One model unblocks every draft waiting for one: its key step shows once.
-                  <AgentStep step={step} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
+                  <AgentStep step={step} runId={runId} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
                 )}
               </div>
             ),
@@ -117,7 +117,17 @@ function useManages() {
  * a manager's; anyone else reads that a manager finishes it. A draft may wait for later: its row then
  * says so (this card only: the draft stays a step).
  */
-function AgentStep({ step, keyStep, onDone }: { step: Extract<Step, { kind: "harness" | "runner" | "set-up" }>; keyStep: boolean; onDone: () => void }) {
+function AgentStep({
+  step,
+  runId,
+  keyStep,
+  onDone,
+}: {
+  runId: string;
+  step: Extract<Step, { kind: "harness" | "runner" | "set-up" }>;
+  keyStep: boolean;
+  onDone: () => void;
+}) {
   const { t } = useTranslation("chat");
   const manages = useManages();
   const [open, setOpen] = useState(false);
@@ -143,6 +153,7 @@ function AgentStep({ step, keyStep, onDone }: { step: Extract<Step, { kind: "har
       <div className="space-y-3">
         <p>{text}</p>
         <RunnerConnect
+          runId={runId}
           onClose={() => {
             setConnecting(false);
             onDone();
@@ -154,7 +165,7 @@ function AgentStep({ step, keyStep, onDone }: { step: Extract<Step, { kind: "har
     return keyStep ? (
       <div className="space-y-3">
         <p>{text}</p>
-        <CloudConnect onConnected={async () => onDone()} />
+        <CloudConnect runId={runId} onConnected={async () => onDone()} />
         <p className="text-muted">{t("setup.secret")}</p>
       </div>
     ) : (
@@ -200,13 +211,13 @@ function AgentStep({ step, keyStep, onDone }: { step: Extract<Step, { kind: "har
  * The in-app Add Runner flow in place, then the CLI harness on that runner (the harness sheet, on the
  * runner just connected). A runner already connected skips to its CLI.
  */
-function RunnerConnect({ onClose }: { onClose: () => void }) {
+function RunnerConnect({ runId, onClose }: { runId: string; onClose: () => void }) {
   const runners = useQuery({ ...orpc.runners.list.queryOptions(), refetchInterval: 5000 });
   const [connected, setConnected] = useState<string | null>(null);
   if (!runners.data) return null;
   const runnerId = connected ?? runners.data.find((r) => r.status === "online")?.id;
   if (!runnerId) return <AddRunner onCancel={onClose} onConnected={setConnected} />;
-  return <HarnessSheet type="cli" runners={runners.data} runnerId={runnerId} onClose={onClose} onSaved={onClose} />;
+  return <HarnessSheet type="cli" runners={runners.data} runnerId={runnerId} runId={runId} onClose={onClose} onSaved={onClose} />;
 }
 
 /** The draft's plugin's Set up, as its row in Settings › Plugins opens it. */

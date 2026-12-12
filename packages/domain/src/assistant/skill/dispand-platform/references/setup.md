@@ -183,7 +183,8 @@ the setup needs from it (which repositories, which mailbox); once a draft's step
 proposal with the same `plugin`, on that harness (`harnesses_limits`: a CLI for a `cli` draft,
 or the draft stays waiting), with its triggers.
 
-When the owner finishes a step on the card (signs in, saves settings), Dispand wakes you with a
+When the owner finishes a step on the card (signs in, saves settings, connects a model or a
+runner), Dispand wakes you with a
 message that starts with `[Dispand, not the person]`: the owner didn't write it, so never answer
 it as their words. Call `setup_readiness`, then carry on with what is left, or tell the owner
 the setup is ready. While a step is left, keep the chat open: an ended chat isn't woken. Only

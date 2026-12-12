@@ -30,9 +30,9 @@ function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): stri
  * Connects a model in place, as a card of the page (the first-run page, a setup card): the harness
  * form's key step, then Connect saves the harness with the values the form's next step would start
  * from, without showing it (the model too, unless none was found for the key). The key goes from
- * here to `harnesses.create` only.
+ * here to `harnesses.create` only. From a setup card, `runId` names its conversation, which wakes.
  */
-export function CloudConnect({ onConnected }: { onConnected: (harnessId: string) => Promise<unknown> }) {
+export function CloudConnect({ runId, onConnected }: { runId?: string; onConnected: (harnessId: string) => Promise<unknown> }) {
   const { t } = useTranslation(["assistant", "harnesses"]);
   const { current } = useWorkspaces();
   const create = useMutation(orpc.harnesses.create.mutationOptions());
@@ -70,7 +70,7 @@ export function CloudConnect({ onConnected }: { onConnected: (harnessId: string)
         effort: NO_EFFORT,
         temperature: "",
       });
-      harnessId = (await create.mutateAsync(input)).id;
+      harnessId = (await create.mutateAsync({ ...input, ...(runId ? { runId } : {}) })).id;
     } catch (e) {
       return setError(refusal(e, t("connectFailed"), ["BAD_REQUEST"]));
     }
