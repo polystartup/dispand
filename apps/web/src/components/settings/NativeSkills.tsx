@@ -401,7 +401,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={!available || !target?.remove || !!action}
+                      disabled={!available || !target?.remove || !!action || reviewing}
                       onClick={() => setAction({ resource: item.resource, name: item.name, action: "remove" })}
                     >
                       {t("native.uninstall")}
