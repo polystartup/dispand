@@ -900,7 +900,7 @@ export const SETUP_READINESS: PlatformTool = {
 const SearchInput = z.object({
   queries: z
     // Keywords only: letters and digits of any script (with their marks), plain spaces and a few
-    // ASCII signs, in one spelling (NFC), none invisible. Lookalike letters of other scripts are
+    // ASCII signs, in one spelling (NFKC), none invisible. Lookalike letters of other scripts are
     // not told apart (docs/security/plugins.md).
     .array(
       z
@@ -909,7 +909,7 @@ const SearchInput = z.object({
         .min(2)
         .max(100)
         .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M} .,'&+#/-]+$/u, "letters, digits, spaces and . , ' & + # / - only")
-        .refine((q) => q === q.normalize("NFC"), "in its composed (NFC) form"),
+        .refine((q) => q === q.normalize("NFKC"), "in its normalized (NFKC) form"),
     )
     .min(1)
     .max(MAX_QUERIES)
