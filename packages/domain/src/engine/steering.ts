@@ -79,6 +79,19 @@ export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean
 }
 
 /**
+ * Whether the Job's session runs on a cloud harness now: its one session step (its agent's, or a chat's trigger node), as last
+ * started. A tool's result goes straight back into the session that called it, so a tool whose result steers (`callPlatformTool`)
+ * runs only there: a runner session started unsteered would read it before the engine could end it (`Engine.steerSession`).
+ */
+export async function onCloudHarness(db: Db | Tx, runId: string): Promise<boolean> {
+  const started = await db
+    .select({ harness: stepRuns.harness })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harness)));
+  return started.length > 0 && started.every((s) => isCloud(s.harness!));
+}
+
+/**
  * Whether a session on `harness`, placed so, may run steered: a cloud one, or one on a runner that takes a steered start and
  * not on a personal subscription, whose worker pauses rather than resume with an answer it never got (`resumeHere`). The one
  * check of starts (`launchHere`), ask lists (`openSession`) and steering text (`takesSteering`).

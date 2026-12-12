@@ -193,7 +193,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     }
     if (tool === APPLY) return done(await applyProposal(app, job, (parsed.data as { proposalId: string }).proposalId));
     // Text from outside reaches only a session that can run steered: before an item is taken or anything is fetched.
-    // shortcut: a CLI session can't run steered until steered CLI starts ship; then this refusal goes.
+    // shortcut: a steered CLI start would get the result, but the session that called runs unsteered; until a call can end it first, cloud only.
     if (tool.steers && !(await onCloudHarness(app.db, job.runId))) return refuse("steering-on-cli", STEERING_TOOL_ON_CLI);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
