@@ -2,7 +2,17 @@ import { expect, test } from "vitest";
 import type { RunSnapshot } from "./run-state.ts";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { applyRunEvent } from "./run-state.ts";
-import { ARTIFACT_TOOL, CONSULT_TOOL, JOB_TOOL, QUESTION_TOOL, RECORD_TOOL, threadMessages, WORK_TOOL, type WorkArgs } from "./assistant-runtime.ts";
+import {
+  ARTIFACT_TOOL,
+  CONSULT_TOOL,
+  JOB_TOOL,
+  QUESTION_TOOL,
+  RECORD_TOOL,
+  SETUP_TOOL,
+  threadMessages,
+  WORK_TOOL,
+  type WorkArgs,
+} from "./assistant-runtime.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
 const message = (id: string, role: "assistant" | "user" | "tool", text: string, s: number, stepRunId = "s_chat") => ({
@@ -349,4 +359,25 @@ test("sent image previews require the stored server raster flag; legacy files st
     { id: "att_legacy", type: "file", name: "photo.png", status: { type: "complete" }, content: [] },
     { id: "att_svg", type: "file", name: "image.svg", status: { type: "complete" }, content: [] },
   ]);
+});
+
+test("a setup card stays whole in the thread, outside the turn's work line, and holds the run's id only", () => {
+  const ref = { kind: "setup" as const, runId: "run_1" };
+  const thread = threadMessages(
+    snapshot(
+      [
+        message("m1", "user", "Set up a software factory", 0),
+        message("m2", "tool", "proposal_apply", 1),
+        { ...message("c1", "tool", "setup", 2), result: ref },
+        message("m3", "assistant", "Two steps are left: the card above shows them.", 3),
+      ],
+      [],
+    ),
+    "s_chat",
+  );
+  const card = thread.find((m) => m.id === "c1")!;
+  expect(card.content).toEqual([{ type: "tool-call", toolCallId: "c1", toolName: SETUP_TOOL, args: {}, result: ref }]);
+  // The work line never holds it.
+  const work = thread.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((p) => (p as { toolName?: string }).toolName === WORK_TOOL);
+  expect(JSON.stringify(work)).not.toContain("c1");
 });

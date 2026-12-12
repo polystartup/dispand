@@ -78,7 +78,9 @@
     "clientSecret": "Secret client",
     "secretSet": "Défini : laissez vide pour le garder.",
     "secretHint": "Si le serveur en a donné un.",
-    "enterClient": "Saisir un identifiant client"
+    "enterClient": "Saisir un identifiant client",
+    "needed": "{{tool}} a besoin que vous vous connectiez",
+    "signInTo": "Se connecter à {{tool}}"
   },
   "sheet": {
     "signInKind": {

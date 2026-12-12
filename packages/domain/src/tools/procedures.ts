@@ -4,10 +4,12 @@ import { z } from "zod";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
-import { tools as toolsTable } from "../db/schema.ts";
+import { runs, tools as toolsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { message, type MessageKey } from "../messages/index.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { setupReadiness } from "../platform/readiness.ts";
+import { readableRun } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
 import { oauthStep, oauthStore } from "./oauth-store.ts";
@@ -405,9 +407,12 @@ const authorize = memberProcedure
         })
         .nullable()
         .optional(),
+      /** The caller's conversation the sign-in starts from (a setup card): the callback returns there. */
+      runId: z.string().max(100).optional(),
     }),
   )
   .handler(async ({ input, context }) => {
+    if (input.runId !== undefined) await ownRun(context, input.runId);
     if (input.client !== undefined && context.access.role !== "owner" && context.access.role !== "manager")
       throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const row = await find(context.db, context.access.workspaceId, input.id);
@@ -429,12 +434,41 @@ const authorize = memberProcedure
       const started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
       if (!started) bad("tools.noSignIn", { host: new URL(row.url!).host });
       // The person who started it: the callback takes it only from their session.
-      const pending = { ...started.pending, userId: context.actorId };
+      const pending = { ...started.pending, userId: context.actorId, ...(input.runId ? { runId: input.runId } : {}) };
       await store.change((state) => {
         state.pending = pending;
       });
       return { url: started.url.href };
     });
+  });
+
+/** The caller's own conversation in this workspace, as they may read it; not found otherwise, alike. */
+async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admitted, runId: string): Promise<void> {
+  const [row] = await context.db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.id, runId),
+        eq(runs.workspaceId, context.access.workspaceId),
+        eq(runs.ownerId, context.actorId),
+        readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+      ),
+    );
+  if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+}
+
+/**
+ * A conversation's setup card: what its applied proposals made that can't run yet
+ * (`platform/readiness.ts`), for the person whose conversation it is. A person's read, never a
+ * Job's: a Job reads it through `setup_readiness`.
+ */
+const setupReadinessOf = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string().max(100) }))
+  .handler(async ({ input, context }) => {
+    await ownRun(context, input.runId);
+    return setupReadiness(context.db, context.access.workspaceId, input.runId);
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
@@ -530,6 +564,7 @@ export const tools = {
   get,
   refresh,
   authorize,
+  setupReadiness: setupReadinessOf,
   catalog,
   installFromCatalog,
   addFromCatalog,

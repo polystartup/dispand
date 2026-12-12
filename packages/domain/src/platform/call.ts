@@ -12,6 +12,7 @@ import { router } from "../rpc/router.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { approvedItems, approverOf, createProposal, issues, recordInPlugin, recordOutcome, resolveRefs, takeItem, type ItemAt } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
+import { addSetupCard, setupReadiness } from "./readiness.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { STEM_SPENDING } from "./stem-spending.ts";
@@ -28,6 +29,7 @@ import {
   WHOLE_WORKSPACE,
   type PlatformTool,
   PLUGIN_DECIDE,
+  SETUP_READINESS,
 } from "./tools.ts";
 
 // The one way a Job's session calls Dispand's own procedures, for a cloud session (in process)
@@ -40,7 +42,18 @@ export type PlatformApp = Omit<InitialContext, "headers" | "resHeaders" | "job">
 export type ToolResult = { ok: true; output: unknown } | { ok: false; error: string };
 
 /** Every tool a Job may be given. */
-export const ALL_TOOLS = [...PLATFORM_TOOLS, PROPOSE, APPLY, ...INBOX_TOOLS, ...MEMORY_TOOLS, PLUGIN_DECIDE, ARTIFACT_SHOW, JOBS_SHOW, ...STEM_SPENDING];
+export const ALL_TOOLS = [
+  ...PLATFORM_TOOLS,
+  PROPOSE,
+  APPLY,
+  ...INBOX_TOOLS,
+  ...MEMORY_TOOLS,
+  PLUGIN_DECIDE,
+  ARTIFACT_SHOW,
+  JOBS_SHOW,
+  SETUP_READINESS,
+  ...STEM_SPENDING,
+];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
 const OVER = "This Job is over";
@@ -178,6 +191,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       const result = await tool.run(app, job, parsed.data, rights, taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined);
       seen.details = tool.details?.(parsed.data);
       if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
+      if (taken && result.ok) await setupCard(app, job, tool);
       return done(result);
     }
     const approvedInput = taken?.toolPermissions ? { ...(parsed.data as object), toolPermissions: taken.toolPermissions } : parsed.data;
@@ -204,6 +218,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // Bookkeeping only: a failure here never turns the write that was made into a refusal.
     if (taken && created)
       await recordInPlugin(app.db, job.runId, taken.proposalId).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: taken!.proposalId }));
+    if (taken) await setupCard(app, job, tool);
     seen.output = output;
     return { ok: true, output: tool.filter ? tool.filter(output, scope) : output };
   } catch (err) {
@@ -219,6 +234,16 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     logError("platform tool failed", err, { ref: `${job.runId}:${tool.name}` });
     return { ok: false, error: "The tool failed" };
   }
+}
+
+/**
+ * The conversation's setup card, once an item that makes or changes what runs (a table, an agent,
+ * a tool, a trigger) is made: a spending or memory item sets nothing up. Bookkeeping only, like
+ * the generated plugin: a failure never turns the write that was made into a refusal.
+ */
+async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
+  if ((!tool.creates && !tool.grant) || tool.spending) return;
+  await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
 }
 
 type Outcome = {
@@ -300,6 +325,11 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
             : refusedBefore.length
               ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
               : "Every item is made.",
+          // What the conversation's setup still needs, as the card in the chat shows it: the done rule reads it.
+          setup: await setupReadiness(app.db, job.workspaceId, job.runId).catch((e: unknown) => {
+            logError("setup readiness not read", e, { ref: job.runId });
+            return null;
+          }),
         },
       };
     } finally {

@@ -89,6 +89,9 @@ export const METRICS = {
   "dispand.artifacts.shown": ["dispand.artifact.format", "dispand.result"],
   // A Job's `jobs_show` (`jobs/show.ts`): whether it showed the Job (ok), named none it may read (not-found) or failed.
   "dispand.jobs.shown": ["dispand.result"],
+  // A setup's readiness read (`platform/readiness.ts`): nothing set up (none), steps left, or ready; and a setup card added to a conversation.
+  "dispand.setup.readiness": ["dispand.result"],
+  "dispand.setup.cards": [],
   "dispand.memory.reads": ["dispand.memory.scope", "dispand.result"],
   // A Job's session start with its memory (`memory/read.ts`): none, whole, or cut to its budget.
   "dispand.memory.prompts": ["dispand.result"],

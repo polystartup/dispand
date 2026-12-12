@@ -40,7 +40,12 @@
   or refresh still under way when the tool is pointed elsewhere saves nothing and connects
   nothing. Only
   the session of the person who started a flow finishes it, with the `state` it sealed, once and within
-  10 minutes. A tool whose refresh is refused is marked "re-authorize": its calls fail before
+  10 minutes. A flow started from a setup card keeps, sealed with it, the id of the caller's own
+  conversation (`tools.authorize` checks the run is theirs); the callback builds the app path it
+  goes back to (`/assistant` with the run, its agent and trigger for a chat other than Stem's, and its
+  workspace) from that run's row, never from the request. Credentials go from
+  the person's session to `tools.authorize` and `tools.fillSettings` only: the card shows states,
+  and neither the transcript, the agent nor the Audit gets a value. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What

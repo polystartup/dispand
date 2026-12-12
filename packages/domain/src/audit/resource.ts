@@ -32,6 +32,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   plugin: "plugin",
   // `artifact_show`: the artifact it stored.
   artifact: "artifact",
+  // `setup_readiness`: what the Job's own conversation set up.
+  setup: "job",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */

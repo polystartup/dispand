@@ -211,6 +211,21 @@
   card says it isn't up to date, with the time the Job last came; a refused Job shows one line and
   nothing of it. Only the status, an error and that label are announced, in place: an update moves
   no focus and scrolls nothing. The call's own trace line is left out, as an artifact's is.
+  The setup card (`platform/readiness.ts`): once an item of an approved proposal that makes or
+  changes what runs (a `creates` or `grant` tool, never a spending or memory item) is made,
+  `callPlatformTool` adds one tool message to the Job's chat, `{ kind: "setup", runId }`, under
+  the run's lock so a conversation gets one, whatever the agent writes. `setupReadiness` reads
+  the conversation's applied items (agents created or changed, tools added, triggers created),
+  the tools of those agents and poll triggers, and gives `steps` (`tool-sign-in` for an OAuth tool
+  not connected, `tool-settings` for a catalog tool without its settings, by `signInOf`), the
+  Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
+  creates an agent, table or trigger). States only: ids, names and kinds. The Job reads it with
+  `setup_readiness` (`configure`) and in `proposal_apply`'s output (`setup`); its person with
+  `tools.setupReadiness`, their own run only. The card (`components/chat/SetupPart.tsx`) reads
+  it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback
+  comes back to the conversation, and `CatalogSettings` for a manager. The platform skill's done
+  rule (`references/setup.md`) tells the agent to call a setup ready only when it is. Harness and
+  runner steps come next, as more `SetupStep` kinds.
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.
