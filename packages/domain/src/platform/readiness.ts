@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   agents,
   agentSkills,
@@ -16,9 +16,11 @@ import {
   triggers,
   type ProposalItem,
 } from "../db/schema.ts";
+import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
+import type { Engine } from "../engine/engine.ts";
 import { messageView } from "../engine/views.ts";
 import { newId } from "../ids.ts";
-import { errorKind } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
 import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
@@ -47,7 +49,7 @@ export type SetupStep =
   | { kind: "set-up"; name: string; pluginId: string };
 
 /** Where Readiness reads what runs now: the rows, and which runners are connected. */
-type ReadinessApp = Pick<PlatformApp, "db" | "hub">;
+type ReadinessApp = Pick<PlatformApp, "db"> & { hub: Pick<PlatformApp["hub"], "isOnline"> };
 
 export type Readiness = {
   /** Whether any proposal of the conversation made something: without one, there is no setup. */
@@ -289,4 +291,44 @@ export async function addSetupCard(app: PlatformApp, job: JobIdentity): Promise<
   if (!made) return;
   counts.counter("dispand.setup.cards").add(1);
   app.engine.settled([{ type: "message", message: messageView(made) }]);
+}
+
+/**
+ * Once runner `runnerId` connects, wakes each conversation whose setup card waited on it (`Engine.wakeChat`): a
+ * conversation of the person who saved a CLI harness on it, whose readiness had a `runner` step this connection
+ * cleared. Once per harness: a conversation its event already woke isn't woken again by a later reconnect.
+ */
+export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engine, "wakeChat"> }, runnerId: string): Promise<void> {
+  // Ids only, across workspaces: the runner's CLI harnesses, newest first, and their owners' running conversations with a setup card.
+  const candidates = await inScope(SYSTEM, () =>
+    app.db
+      .selectDistinct({ runId: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, harnessId: harnesses.id, createdAt: harnesses.createdAt })
+      .from(harnesses)
+      .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running")))
+      .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
+      .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli")))
+      .orderBy(desc(harnesses.createdAt), asc(harnesses.id)),
+  );
+  const offline = { ...app, hub: { isOnline: (id: string) => id !== runnerId && app.hub.isOnline(id) } };
+  const runnerSteps = (r: Readiness) => r.steps.filter((s) => s.kind === "runner").length;
+  for (const runId of new Set(candidates.map((c) => c.runId))) {
+    const mine = candidates.filter((c) => c.runId === runId);
+    const { workspaceId, ownerId } = mine[0]!;
+    await inRunScope(app.db, runId, async () => {
+      // The harnesses whose event already woke it: none of them wakes it again.
+      const woken = await app.db
+        .select({ harnessId: sql<string>`${messages.result}->>'harnessId'` })
+        .from(messages)
+        .where(and(eq(messages.runId, runId), eq(messages.role, "user"), sql`${messages.result}->>'event' = 'runner-connected'`));
+      const harness = mine.find((c) => !woken.some((w) => w.harnessId === c.harnessId));
+      if (!harness || !ownerId) return;
+      const [now, before] = await Promise.all([setupReadiness(app, workspaceId, runId), setupReadiness(offline, workspaceId, runId)]);
+      if (runnerSteps(now) >= runnerSteps(before)) return;
+      const [row] = await app.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harness.harnessId));
+      if (!row) return;
+      await app.engine
+        .wakeChat(runId, { kind: "event", event: "runner-connected", harnessId: harness.harnessId, name: row.name }, ownerId)
+        .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
+    });
+  }
 }

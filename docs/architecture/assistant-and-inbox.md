@@ -236,10 +236,16 @@
   `tools.fillSettings` given the card's run (checked as the caller's own, as `tools.authorize`
   does) call it once the tool goes from being a step (`blocksSetup`) to not being one;
   `harnesses.create` given the card's run calls it once the harness it adds runs now (a cloud
-  model, `model-connected`, or a CLI whose runner is connected, `runner-connected`). It goes
+  model, `model-connected`, or a CLI whose runner is connected, `runner-connected`); a CLI saved
+  while its runner was away wakes it once that runner connects (`wakeSetupsOnRunner`, from the
+  hub's catch-up): a running conversation of the harness's owner with a setup card, whose
+  readiness has fewer `runner` steps with that runner connected than without, once per harness
+  (a conversation holding that harness's event isn't woken by a later reconnect), its owner as the
+  actor; and `plugins.setUp` given the card's run (checked as the caller's own) calls it once it
+  makes a drafted agent (`agent-set-up`, the agent's id and name). It goes
   through the chat's own input path (`chatInput`: the root, the run and the chat step locked, a
   new root for the turn, its slot, `Engine.deliver`), as an input row of Dispand's: `role` `user`
-  with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId, name }`. The
+  with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId | harnessId | agentId, name }`. The
   session reads a fixed sentence (`WAKE_TEXT`) that names no tool and says it isn't the person's;
   the thread shows the event as Dispand's line (`EventPart`), and a fresh session's retell
   (`earlierConversation`) leaves it out. It wakes only a chat whose session started and is open,
@@ -248,7 +254,7 @@
   isn't a wake still unanswered, read under the chat step's lock: two steps done at once give
   one turn, and a step done while a turn runs is dropped (the agent reads readiness in that
   turn or the person's next message). An ended chat isn't woken: the skill keeps it open while
-  a step is left. Each wake writes `job.woken` (the tool's id and the event's kind) and counts
+  a step is left. Each wake writes `job.woken` (the tool's, harness's or agent's id and the event's kind) and counts
   in `dispand.setup.wakes`.
   Drafts (`plugins/drafts.ts`): `agents_draft` (`agents.draft`, a grant, a Job's call only, under
   the manager gate as any configuration write) keeps an agent definition (the plugin file format,

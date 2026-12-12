@@ -261,3 +261,10 @@ test("SetupPart › a model or a runner connected from the card shows as Dispand
   expect(await screen.findByText("Codex is connected on its runner")).toBeTruthy();
   expect(screen.queryByText("[Dispand, not the person] …")).toBeNull();
 });
+
+test("SetupPart › a drafted agent set up from the card shows as Dispand's line", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], waiting: 0, ready: true });
+  const event = { kind: "event", event: "agent-set-up", agentId: "agent_1", name: "Developer" };
+  mount("owner", run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
+  expect(await screen.findByText("Developer is set up")).toBeTruthy();
+});

@@ -1,7 +1,9 @@
 import { call } from "@orpc/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
-import { agents, audit, messages, plugins, tools } from "../db/schema.ts";
+import type { Db } from "../db/client.ts";
+import { agents, audit, messages, plugins, stepRuns, tools } from "../db/schema.ts";
+import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -10,12 +12,22 @@ import { handleToolOAuthCallback } from "../tools/oauth.ts";
 import { startFakeAuthServer } from "../tools/test-auth-server.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
+import { wakeSetupsOnRunner } from "./readiness.ts";
 
 const APP = "https://dispand.test";
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
+
+/** The run's chat step: the one with a session. */
+async function chatStep(db: Db, runId: string): Promise<string | undefined> {
+  const [step] = await db
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
+  return step?.id;
+}
 
 /** The owner, and a going chat Job of an agent with `configure`, as its session calls its tools. Its runner is connected while `link.online` says so. */
 async function world() {
@@ -427,4 +439,67 @@ test("a model or a runner's CLI added from the setup card wakes its conversation
 
   const manager = await personContext(w.context, "user_bob", "manager");
   await expect(call(router.harnesses.create, { ...cli, name: "Codex 3" }, { context: manager })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a drafted agent set up from the setup card wakes its conversation; from Settings it doesn't; another person's conversation is refused", async () => {
+  const w = await world();
+  const wakeChat = vi.spyOn(w.context.engine, "wakeChat").mockResolvedValue(true);
+  const draft = { plugin: "Software factory", name: "Developer", harness: "cli", systemPrompt: "Check out, build and test.", bundles: [] };
+  await w.apply([{ tool: "agents_draft", input: draft }]);
+  const [plugin] = await w.context.db.select().from(plugins).where(eq(plugins.name, "Generated: Software factory"));
+  const pick = { agents: [{ name: "Developer", harnessId: w.harness.id }] };
+  const { reviewed } = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
+
+  const manager = await personContext(w.context, "user_bob", "manager");
+  await expect(call(router.plugins.setUp, { id: plugin!.id, pick, reviewed, runId: w.job.runId }, { context: manager })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  const { outcomes } = await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed, runId: w.job.runId }, { context: w.context });
+  const developer = outcomes.find((o) => o.tool === "agents_create")!.id!;
+  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "agent-set-up", agentId: developer, name: "Developer" }, w.context.ownerId]]);
+
+  // Deleted, it is a draft again; set up from Settings (no conversation), nothing wakes.
+  await call(router.agents.delete, { id: developer }, { context: w.context });
+  const again = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
+  await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed: again.reviewed }, { context: w.context });
+  expect(wakeChat).toHaveBeenCalledTimes(1);
+});
+
+test("a CLI saved from the setup card while its runner was away wakes its conversation once that runner connects, once per harness", async () => {
+  const w = await world();
+  const runnerId = w.harness.runnerId!;
+  // As `wakeChat` leaves it: the event's row in the conversation.
+  const wakeChat = vi.fn(async (runId: string, event: SetupEvent) => {
+    await w.context.db.insert(messages).values({
+      id: `msg_wake_${wakeChat.mock.calls.length}`,
+      ownerId: null,
+      runId,
+      stepRunId: (await chatStep(w.context.db, runId))!,
+      role: "user",
+      text: "",
+      result: event,
+    });
+    return true;
+  });
+  const app = { db: w.context.db, hub: w.context.hub, engine: { wakeChat } };
+  w.link.online = false;
+  await w.apply([{ tool: "agents_draft", input: { plugin: "Software factory", name: "Developer", harness: "cli", systemPrompt: "Build.", bundles: [] } }]);
+  const codex = await call(router.harnesses.create, { name: "Codex", runnerId, kind: "codex", permissionMode: "default", runId: w.job.runId } as never, {
+    context: w.context,
+  });
+
+  // Another runner connecting clears nothing the card waits on.
+  const other = await runnerWithClis(w.context, "Other box");
+  w.link.online = true;
+  await wakeSetupsOnRunner(app, other.runnerId);
+  expect(wakeChat).not.toHaveBeenCalled();
+
+  // Its runner connects: the conversation wakes, with the newest CLI on it.
+  await wakeSetupsOnRunner(app, runnerId);
+  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "runner-connected", harnessId: codex.id, name: "Codex" }, w.context.ownerId]]);
+
+  // It reconnects later (an update, a laptop asleep): its earlier CLI wakes the conversation once, then nothing is left.
+  await wakeSetupsOnRunner(app, runnerId);
+  await wakeSetupsOnRunner(app, runnerId);
+  expect(wakeChat.mock.calls.map((c) => (c[1] as { harnessId: string }).harnessId)).toEqual([codex.id, w.harness.id]);
 });

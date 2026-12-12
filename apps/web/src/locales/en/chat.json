@@ -206,6 +206,7 @@
     "signed-in": "{{tool}} is signed in",
     "settings-saved": "{{tool}}’s settings are saved",
     "model-connected": "{{tool}} is connected",
-    "runner-connected": "{{tool}} is connected on its runner"
+    "runner-connected": "{{tool}} is connected on its runner",
+    "agent-set-up": "{{tool}} is set up"
   }
 }

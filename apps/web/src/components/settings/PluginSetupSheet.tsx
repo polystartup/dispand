@@ -27,9 +27,10 @@ function madeFrom(t: TFunction<"plugins">, o: Outcome): string {
 /**
  * Sets a workspace up from a plugin's definitions: the owner ticks its tables and agents (each on a
  * harness), reads the items that will be made (as an Approval shows a proposal's), and makes them.
- * A run that stops keeps what it made; setting up again resumes. Mount it only while open.
+ * A run that stops keeps what it made; setting up again resumes. Mount it only while open. From a
+ * conversation's setup card (`runId`), an agent it makes wakes that conversation.
  */
-export function PluginSetupSheet({ plugin, onClose }: { plugin: Plugin; onClose: () => void }) {
+export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; runId?: string; onClose: () => void }) {
   const { t } = useTranslation("plugins");
   const text = useText();
   const queryClient = useQueryClient();
@@ -56,7 +57,7 @@ export function PluginSetupSheet({ plugin, onClose }: { plugin: Plugin; onClose:
     if (!preview.data) return;
     setError(null);
     try {
-      setOutcomes((await setUp.mutateAsync({ id: plugin.id, pick, reviewed: preview.data.reviewed })).outcomes);
+      setOutcomes((await setUp.mutateAsync({ id: plugin.id, pick, reviewed: preview.data.reviewed, ...(runId ? { runId } : {}) })).outcomes);
     } catch (e) {
       setError(refusal(e, t("setup.failed")));
     }

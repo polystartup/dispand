@@ -206,6 +206,7 @@
     "signed-in": "{{tool}} est connecté",
     "settings-saved": "Les réglages de {{tool}} sont enregistrés",
     "model-connected": "{{tool}} est connecté",
-    "runner-connected": "{{tool}} est connecté sur son runner"
+    "runner-connected": "{{tool}} est connecté sur son runner",
+    "agent-set-up": "{{tool}} est configuré"
   }
 }

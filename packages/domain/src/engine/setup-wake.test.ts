@@ -93,6 +93,14 @@ test("a setup step done wakes its conversation once, with an input of Dispand's 
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ resourceType: "job", details: { toolId: "tool_github", operation: "signed-in" } });
   expect(JSON.stringify(rows)).not.toContain("GitHub");
+
+  // A drafted agent set up: audited by the agent's id and the event's kind, never its name.
+  expect(await w.engine.wakeChat(other.runId, { kind: "event", event: "agent-set-up", agentId: "agent_dev", name: "Developer" }, w.ownerId)).toBe(true);
+  const [setUp] = await w.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, other.runId), eq(audit.action, "job.woken")));
+  expect(setUp!.details).toEqual({ agentId: "agent_dev", operation: "agent-set-up" });
 });
 
 test("a step done while the wake is unanswered or a turn runs doesn't wake again; once the agent answered, the next one does", async () => {

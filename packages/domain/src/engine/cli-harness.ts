@@ -33,6 +33,7 @@ import type { ClientHarness, ModelClient } from "../cloud/model-client.ts";
 import type { SecretBox } from "../secrets.ts";
 import { connectorToolExecutor, InstalledTools } from "../tools/executor.ts";
 import { discoverUnlisted } from "../tools/store.ts";
+import { wakeSetupsOnRunner } from "../platform/readiness.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { type AgentAnswerer, type CliHarness, type HarnessAdapter, type InputRow, type InterruptOutcome, type Renumber, type StartParams } from "./harness.ts";
 import { newId } from "../ids.ts";
@@ -550,6 +551,8 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     await engine.reconcile(runnerId, sessions, connection);
     // Not awaited: its replies come through this connection's receive loop, which waits on this handler.
     void discoverUnlisted(db, hub, engine, runnerId).catch((err: unknown) => logError("runner tools not listed on connect", err, { runnerId }));
+    // A setup card that waited on this runner: its conversation carries on.
+    void wakeSetupsOnRunner({ db, hub, engine }, runnerId).catch((err: unknown) => logError("setup wakes failed on connect", err, { runnerId }));
   });
   cloud.onEvent((sessionId, event, seq) => inSessionRun(sessionId, () => engine.onCloudEvent(sessionId, event, seq)));
   return engine;

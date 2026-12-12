@@ -23,6 +23,8 @@ import {
 import { newId } from "../ids.ts";
 import { recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
+import { logError } from "../log.ts";
+import { ownRun } from "../tools/procedures.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
 import { pluginNativeKey } from "../skills/native.ts";
@@ -464,12 +466,22 @@ const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, c
  * Sets up the definitions picked: the same items an approved proposal would make, made by the
  * owner, who is the person approving. Stops at the first refusal; the next run resumes.
  */
-const setUp = managerProcedure.input(SetupInput.extend({ reviewed: z.string().length(64) })).handler(async ({ input, context }) => {
-  const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
-  if (setupReview(setup.items) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.setup.changed"));
-  const { outcomes } = await runItemsAsOwner(context, input.id, setup.items);
-  return { outcomes, waiting: setup.waiting };
-});
+const setUp = managerProcedure
+  // `runId`: the caller's conversation whose setup card sets up a drafted agent; it wakes once an agent is made.
+  .input(SetupInput.extend({ reviewed: z.string().length(64), runId: z.string().max(100).optional() }))
+  .handler(async ({ input, context }) => {
+    if (input.runId !== undefined) await ownRun(context, input.runId);
+    const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
+    if (setupReview(setup.items) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.setup.changed"));
+    const { outcomes } = await runItemsAsOwner(context, input.id, setup.items);
+    const agent = outcomes.find((o) => o.outcome === "made" && o.tool === "agents_create" && o.id && o.from?.startsWith("agent:"));
+    // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the setup.
+    if (input.runId && agent)
+      await context.engine
+        .wakeChat(input.runId, { kind: "event", event: "agent-set-up", agentId: agent.id!, name: agent.from!.slice("agent:".length) }, context.actorId)
+        .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
+    return { outcomes, waiting: setup.waiting };
+  });
 
 /**
  * Puts a field of a plugin's agent or tool back to the plugin's value, through the element's own
