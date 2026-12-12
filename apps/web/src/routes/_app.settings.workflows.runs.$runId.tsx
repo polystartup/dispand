@@ -67,7 +67,13 @@ function RunPage() {
     }
   }, [finished, refetchSpending]);
   // A chat reached from "View all" continues in the chat as the sidebar's link does; one the viewer may only read says so.
-  const conversation = useQuery({ ...orpc.runs.conversations.queryOptions({ input: { runId } }), enabled: check.isSuccess }).data?.[0];
+  // It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
+  const found = useQuery({
+    ...orpc.runs.conversations.queryOptions({ input: { runId } }),
+    enabled: check.isSuccess,
+    refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
+  }).data?.[0];
+  const conversation = found?.id === runId ? found : undefined;
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
 

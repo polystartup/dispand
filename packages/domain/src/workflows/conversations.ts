@@ -38,7 +38,7 @@ export const conversations = memberProcedure
     z.object({
       query: StorableText(120).trim().min(1).optional(),
       states: z.array(z.enum(states)).max(states.length).optional(),
-      runId: z.string().optional(),
+      runId: z.string().min(1).optional(),
     }),
   )
   .handler(async ({ context, input }) => {
@@ -74,7 +74,12 @@ export const conversations = memberProcedure
     // The hop check and ranking see one snapshot. A failed check hides just that decision.
     const result = await db.transaction(
       async (tx) => {
-        const routed = await listedEscalations(tx, actorId, access.workspaceId, inArray(questions.runId, visibleIds));
+        const routed = await listedEscalations(
+          tx,
+          actorId,
+          access.workspaceId,
+          and(inArray(questions.runId, visibleIds), input.runId ? eq(questions.runId, input.runId) : undefined),
+        );
         const eligible: string[] = [];
         for (const question of routed) {
           if (!question.runId) continue;
