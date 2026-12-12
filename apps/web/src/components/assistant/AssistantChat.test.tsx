@@ -370,6 +370,46 @@ test("first run: a refused key stays in its field with the provider's words, and
   expect(fake.harnesses.create).not.toHaveBeenCalled();
 });
 
+test("first run: each refusal reads in the page's words, and a save the server refuses says why", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  const refused = (key: string) => new ORPCError("BAD_REQUEST", { message: "Refused.", data: { key, values: { host: "api.anthropic.com" } } });
+  fake.harnesses.detect
+    .mockRejectedValueOnce(refused("harness.models.keyNoAccess"))
+    .mockRejectedValueOnce(refused("harness.models.unreachable"))
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue({ models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], model: "claude-opus-5-5" });
+  fake.harnesses.create.mockRejectedValue(new ORPCError("BAD_REQUEST", { message: "This name is taken." }));
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
+  const connectSays = async (text: string) => {
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(text));
+  };
+  await connectSays("The key works, but Anthropic refuses its calls. Check the account's billing or the key's permissions.");
+  await connectSays("Could not reach Anthropic. Try again in a moment.");
+  // Any other failure: the key step's own words.
+  await connectSays("We couldn’t reach the provider.");
+  await connectSays("This name is taken.");
+  expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
+});
+
+test("first run: the models that fail to load can be asked for again, and the runner link opens the CLI harness sheet", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockRejectedValueOnce(new Error("down")).mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  fake.runners.list.mockResolvedValue([]);
+  const { user } = mount(undefined, "owner");
+  expect(await screen.findByText("Could not load this workspace's models.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await user.click(await screen.findByRole("button", { name: "Use Claude Code or Codex on your own machine instead" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "New CLI harness" })).toBeTruthy();
+  // The page's own key field is gone while the sheet is open: one field per id.
+  expect(screen.queryAllByLabelText("API key")).toHaveLength(0);
+});
+
 test("first run: a key checked while the tab moved to another workspace isn't saved there", async () => {
   fake.agents.assistant.mockResolvedValue(null);
   fake.harnesses.list.mockResolvedValue([]);
