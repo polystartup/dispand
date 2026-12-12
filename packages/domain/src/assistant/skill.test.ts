@@ -64,6 +64,9 @@ test("the skill says a setup is done only once it can run, and keeps credentials
   expect(setup).toMatch(/when `ready` is true, that it is ready[\s\S]*Never say the setup is\s+done, ready, set up or all set while a step is left/);
   expect(setup).toMatch(/Never ask for a key, a token or a password in the chat/);
   expect(setup).toContain("call `setup_readiness` first");
+  // A step done on the card wakes the chat with Dispand's message (`WAKE_TEXT`), never the owner's: it stays open for it.
+  expect(setup).toContain("[Dispand, not the person]");
+  expect(setup).toMatch(/While a step is left, keep the chat open/);
 });
 
 test("the skill tells the Assistant to give times in the owner's time zone, never in UTC", () => {

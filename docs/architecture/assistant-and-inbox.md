@@ -230,6 +230,23 @@
   for a button, scheduled or other Job), and `CatalogSettings` for a manager. The platform skill's done
   rule (`references/setup.md`) tells the agent to call a setup ready only when it is. Harness and
   runner steps come next, as more `SetupStep` kinds.
+  A step done from the card wakes the conversation's agent with no message from its person
+  (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and
+  `tools.fillSettings` given the card's run (checked as the caller's own, as `tools.authorize`
+  does) call it once the tool goes from being a step (`blocksSetup`) to not being one. It goes
+  through the chat's own input path (`chatInput`: the root, the run and the chat step locked, a
+  new root for the turn, its slot, `Engine.deliver`), as an input row of Dispand's: `role` `user`
+  with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId, name }`. The
+  session reads a fixed sentence (`WAKE_TEXT`) that names no tool and says it isn't the person's;
+  the thread shows the event as Dispand's line (`EventPart`), and a fresh session's retell
+  (`earlierConversation`) leaves it out. It wakes only a chat whose session started and is open,
+  with a setup card, its root going on (a paused or over-budget Job writes nothing, not even a
+  hold), no turn under way, nothing queued, no new model choice pending, and whose newest input
+  isn't a wake still unanswered, read under the chat step's lock: two steps done at once give
+  one turn, and a step done while a turn runs is dropped (the agent reads readiness in that
+  turn or the person's next message). An ended chat isn't woken: the skill keeps it open while
+  a step is left. Each wake writes `job.woken` (the tool's id and the event's kind) and counts
+  in `dispand.setup.wakes`.
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.

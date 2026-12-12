@@ -122,7 +122,7 @@ function SetupStep({ step, runId }: { step: Step; runId: string }) {
         />
       ) : manages && tool.catalogId ? (
         <>
-          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} onSaved={() => {}} />
+          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} runId={runId} onSaved={() => {}} />
           <p className="mt-2 text-muted">{t("setup.secret")}</p>
         </>
       ) : manages ? (

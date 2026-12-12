@@ -1,7 +1,7 @@
 import type { ChatSelection } from "../harnesses/model.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
-import type { CloudEvent } from "../messages/record-result.ts";
+import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, GRANT_ENDED, type HarnessEvent, type QuestionPayload } from "@dispand/runner-protocol";
@@ -758,6 +758,11 @@ export class Engine {
   /** The owner's next chat message to the run's chat session, queued while the chat is busy (`Chats.sendChat`); returns its id then. */
   sendChat(runId: string, text: string, skillId?: string, attachmentIds: string[] = [], continueChat = false): Promise<{ queuedId?: string }> {
     return this.chats.sendChat(runId, text, skillId, attachmentIds, continueChat);
+  }
+
+  /** Wakes the run's chat once a step of its setup is done, with no message from its person (`Chats.wakeChat`); true when it woke. */
+  wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
+    return this.chats.wakeChat(runId, event, actorId);
   }
 
   /** Sends a pending queued message now, into the turn running (`Chats.steerQueued`). */

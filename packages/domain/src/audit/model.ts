@@ -17,6 +17,7 @@ export const AUDIT_ACTIONS = [
   "job.turnInterrupt",
   "job.reopened",
   "job.chatSelection",
+  "job.woken",
   "job.waiting",
   "job.finished",
   "job.failed",

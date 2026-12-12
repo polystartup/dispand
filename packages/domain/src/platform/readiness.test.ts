@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { audit, messages, tools } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -219,7 +219,8 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   expect(card.steps).toEqual([{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }]);
 
   // The card's Sign in: the browser leaves for the server and comes back to the callback.
-  const app = { db: w.context.db, auth: w.context.auth, secrets: w.context.secrets, tools: w.context.tools };
+  const wakeChat = vi.fn(async () => true);
+  const app = { db: w.context.db, auth: w.context.auth, secrets: w.context.secrets, tools: w.context.tools, engine: { wakeChat } };
   const signIn = async (runId: string) => {
     const { url } = await call(router.tools.authorize, { id: mail.id, runId }, { context: w.context });
     const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!);
@@ -230,6 +231,8 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   // Another agent's chat opens with its agent and trigger, in the conversation's workspace.
   expect(await signIn(w.job.runId)).toBe(`/assistant?run=${w.job.runId}&agent=${w.builder.id}&trigger=${w.go.id}&w=${w.context.workspaceId}`);
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ steps: [], ready: true });
+  // The step it cleared wakes that conversation's agent (`Engine.wakeChat`), as Dispand's event, once.
+  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: "Mail" }, w.context.ownerId]]);
 
   // Stem's opens by its run alone, as the sidebar opens it.
   const { triggerId } = await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
@@ -247,4 +250,25 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   expect(await signIn(pressed)).toBe(jobPage(pressed));
   await call(router.triggers.update, { id: w.go.id, enabled: false }, { context: w.context });
   expect(await signIn(w.job.runId)).toBe(jobPage(w.job.runId));
+  // Signed in already: no step was cleared, so nothing wakes.
+  expect(wakeChat).toHaveBeenCalledTimes(1);
+});
+
+test("settings saved from the setup card wake its conversation once, only when they clear the step; another person's conversation is refused", async () => {
+  const w = await world();
+  // The tool's real server is never reached: its listing is the connector's fake.
+  w.context.tools = { ...w.context.tools, listActions: async () => [{ name: "search", description: "Search", inputSchema: { type: "object" } }] };
+  const wakeChat = vi.spyOn(w.context.engine, "wakeChat").mockResolvedValue(true);
+  const applied = await w.apply([{ tool: "tools_add_from_catalog", input: { catalogId: "github" } }]);
+  const github = applied.items[0]!.id!;
+  const manager = await personContext(w.context, "user_bob", "manager");
+  await expect(call(router.tools.fillSettings, { id: github, settings: { token: "t" }, runId: w.job.runId }, { context: manager })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+
+  await call(router.tools.fillSettings, { id: github, settings: { token: "t" }, runId: w.job.runId }, { context: w.context });
+  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "settings-saved", toolId: github, name: "GitHub" }, w.context.ownerId]]);
+  // Saved again: the step was already clear.
+  await call(router.tools.fillSettings, { id: github, settings: { token: "t2" }, runId: w.job.runId }, { context: w.context });
+  expect(wakeChat).toHaveBeenCalledTimes(1);
 });
