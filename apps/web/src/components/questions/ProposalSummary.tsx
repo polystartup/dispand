@@ -126,13 +126,15 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
           {(input.consultMode === "auto" || input.consultMode === "whitelist") && (
             <div className="mt-1">
               <ConsultMode value={input.consultMode} />
-              {input.consultMode === "whitelist" && <Consults value={input.consults} {...at} />}
+              {input.consultMode === "whitelist" && input.consults !== undefined && <Consults value={input.consults} {...at} />}
             </div>
           )}
           {(input.escalateMode === "auto" || input.escalateMode === "whitelist") && (
             <div className="mt-1">
               <ConsultMode value={input.escalateMode} people />
-              {input.escalateMode === "whitelist" && <Value name="escalations" value={input.escalations ?? []} {...at} isRef={false} address={false} />}
+              {input.escalateMode === "whitelist" && input.escalations !== undefined && (
+                <Value name="escalations" value={input.escalations} {...at} isRef={false} address={false} />
+              )}
             </div>
           )}
         </>

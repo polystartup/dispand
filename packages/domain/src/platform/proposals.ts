@@ -827,10 +827,13 @@ export const CONSEQUENCES: Record<string, (input: Input) => ConsequenceKind[]> =
   spending_set_time_zone: () => ["costs"],
 };
 
+const CLASSIFIED = new Map(Object.entries(CONSEQUENCES));
+
 /** Each item's consequences, by its index; `unclassified` for an item of a tool `CONSEQUENCES` doesn't know. */
 export function consequencesOf(items: ProposalItem[]): { item: number; kind: ConsequenceKind | "unclassified" }[] {
   return items.flatMap((item, index): { item: number; kind: ConsequenceKind | "unclassified" }[] => {
-    const of = CONSEQUENCES[item.tool];
+    // Own entries only: a tool's name is never read as one of Object's.
+    const of = CLASSIFIED.get(item.tool);
     return of ? of((item.input ?? {}) as Input).map((kind) => ({ item: index, kind })) : [{ item: index, kind: "unclassified" as const }];
   });
 }
@@ -868,7 +871,7 @@ async function beforesOf(db: Db, ownerId: string, items: ProposalItem[], workspa
           .innerJoin(agents, eq(agents.id, triggers.agentId))
           .where(and(inArray(triggers.id, retimed), eq(triggers.ownerId, ownerId), eq(agents.workspaceId, workspaceId)))
       : []
-    ).map((t) => [t.id as string, t as Record<string, unknown>]),
+    ).map((t) => [t.id, t as Record<string, unknown>]),
   );
   return (item: ProposalItem): Record<string, unknown> | undefined => {
     const input = (item.input ?? {}) as Record<string, unknown>;
