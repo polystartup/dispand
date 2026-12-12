@@ -179,6 +179,9 @@ test("a trigger the setup changes counts its agent's tools, those its skills bri
     ok: true,
     output: { steps: [{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }], ready: false },
   });
+  // Turned off, it starts nothing: its agent's tools don't hold the setup.
+  await w.apply([{ tool: "triggers_update", input: { id: ask.id, enabled: false } }]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
 });
 
 test("a conversation's setup is its person's to read: another member is refused alike, and a Job never reads it as a procedure", async () => {

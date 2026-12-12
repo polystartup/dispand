@@ -99,12 +99,12 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
         }
       }
     }
-    // The triggers it made: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
+    // The triggers it made or changed, while on: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
     const createdTriggers = triggerIds.size
       ? await db
           .select({ agentId: triggers.agentId, config: triggers.config })
           .from(triggers)
-          .where(inArray(triggers.id, [...triggerIds]))
+          .where(and(inArray(triggers.id, [...triggerIds]), eq(triggers.enabled, true)))
       : [];
     for (const t of createdTriggers) {
       agentIds.add(t.agentId);
