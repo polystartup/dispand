@@ -31,7 +31,17 @@ const node = (): unknown => {
 export const fake = node() as FakeApi;
 
 /** The replacement of `lib/api.ts`: `vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule())`. */
-export const apiModule = () => ({ api: fake, orpc: createTanstackQueryUtils(fake as never), setWorkspace: () => {} });
+export const apiModule = () => {
+  // The workspace the page names, as `lib/api.ts` keeps it for its calls' headers.
+  let workspace: { organizationId: string; workspaceId: string } | null = null;
+  return {
+    api: fake,
+    orpc: createTanstackQueryUtils(fake as never),
+    setWorkspace: (next: typeof workspace) => void (workspace = next),
+    workspaceHeaders: (): Record<string, string> =>
+      workspace ? { "dispand-organization": workspace.organizationId, "dispand-workspace": workspace.workspaceId } : {},
+  };
+};
 
 /** A stream procedure's answer that says nothing until the call is aborted. */
 export const idleStream = async (_input: unknown, options?: { signal?: AbortSignal }) =>

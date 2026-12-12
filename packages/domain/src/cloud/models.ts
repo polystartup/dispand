@@ -105,7 +105,8 @@ export async function listModels(
   } catch {
     throw new ModelListError("harness.models.unreachable", { host: url.host });
   }
-  if (response.status === 401 || response.status === 403) throw new ModelListError("harness.models.keyRefused");
+  if (response.status === 401) throw new ModelListError("harness.models.keyRefused");
+  if (response.status === 403) throw new ModelListError("harness.models.keyNoAccess");
   if (!response.ok) throw new ModelListError("harness.models.unreachable", { host: url.host });
   let body: unknown;
   try {

@@ -9,12 +9,14 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn() }));
 const { fake } = await import("../../test/fake-api.ts");
-const { cloudHarness } = await import("../../test/fixtures.ts");
+const { cloudHarness, limits } = await import("../../test/fixtures.ts");
 const { CloudHarnessForm } = await import("./CloudHarnessForm.tsx");
 const { HarnessSheet } = await import("./HarnessSheet.tsx");
 const { presetName } = await import("./cloud-harness-input.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
+
+type Prices = Awaited<ReturnType<typeof fake.spending.prices>>;
 
 afterEach(() => {
   cleanup();
@@ -123,30 +125,6 @@ test("an address with a user name and password is refused on its field, in the p
     "Retirez l'identifiant et le mot de passe de l'adresse : la clé a son propre champ.",
   );
   expect(fake.harnesses.create).not.toHaveBeenCalled();
-});
-
-type Spending = Awaited<ReturnType<typeof fake.spending.workspace>>;
-type Prices = Awaited<ReturnType<typeof fake.spending.prices>>;
-
-/** The workspace's limits as `spending.workspace` reads them, its budget set by a person or not. */
-const limits = (budgetSet: boolean, budget: Spending["budget"] = { cents: 5000, period: "month" }): Spending => ({
-  timeZone: "UTC",
-  timeZoneSet: true,
-  budget,
-  budgetSet,
-  jobLimitCents: 500,
-  stem: { cents: 500, period: "day" },
-  month: {
-    start: new Date("2026-12-01T00:00:00Z"),
-    end: new Date("2027-01-01T00:00:00Z"),
-    since: null,
-    spentMicros: 0,
-    estimatedMicros: 0,
-    subscriptionMicros: 0,
-    limitMicros: budget ? budget.cents * 10_000 : null,
-    leftMicros: budget ? budget.cents * 10_000 : null,
-    reached: false,
-  },
 });
 
 /** The form, as opened by a person with `role` in the tab's workspace. */

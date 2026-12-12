@@ -1,5 +1,7 @@
+import { ORPCError } from "@orpc/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +31,21 @@ export type CloudKey = {
   models: Detected["models"] | null;
   model: string | null;
   failure: string | null;
+  /** The server's message key for `failure` (`harness.models.keyRefused`…), so a page can say it in its own words. */
+  failureKey: string | null;
+};
+
+type Props = {
+  /** Given what the key step found; the step stays read-only, reading "Checking the key…", until it settles. */
+  onNext: (key: CloudKey) => void | Promise<void>;
+  /** Absent where the step is the page's own card, not a sheet: no Cancel, and focus stays where the page puts it. */
+  onCancel?: () => void;
+  /** The primary action's words, "Next" by default. */
+  submitLabel?: string;
+  /** Why the last try failed, under the key. */
+  error?: string | null;
+  /** Fields the page adds after the provider's, such as a model when none was found. */
+  children?: ReactNode;
 };
 
 /**
@@ -36,7 +53,7 @@ export type CloudKey = {
  * Anthropic), and the base URL of an OpenAI-compatible server. Next asks the provider for its models
  * through the server; the key is saved only with the harness.
  */
-export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => void; onCancel: () => void }) {
+export function CloudKeyStep({ onNext, onCancel, submitLabel, error, children }: Props) {
   const { t } = useTranslation("harnesses");
   const queryClient = useQueryClient();
   const [apiKey, setApiKey] = useState("");
@@ -68,13 +85,23 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
       detect.mutateAsync({ kind, ...(target.baseUrl ? { baseUrl: target.baseUrl } : {}), ...(target.apiKey ? { apiKey: target.apiKey } : {}) }),
       queryClient.query(orpc.harnesses.list.queryOptions()),
     ]);
-    setChecking(false);
     const name = presetName(kind, harnesses.status === "fulfilled" ? harnesses.value.map((h) => h.name) : []);
-    onNext(
-      found.status === "fulfilled"
-        ? { ...target, name, models: found.value.models, model: found.value.model, failure: null }
-        : { ...target, name, models: null, model: null, failure: refusal(found.reason, t("cloud.detectUnknown"), ["BAD_REQUEST"]) },
-    );
+    try {
+      await onNext(
+        found.status === "fulfilled"
+          ? { ...target, name, models: found.value.models, model: found.value.model, failure: null, failureKey: null }
+          : {
+              ...target,
+              name,
+              models: null,
+              model: null,
+              failure: refusal(found.reason, t("cloud.detectUnknown"), ["BAD_REQUEST"]),
+              failureKey: messageKey(found.reason),
+            },
+      );
+    } finally {
+      setChecking(false);
+    }
   }
 
   return (
@@ -86,9 +113,21 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
       }}
     >
       <fieldset disabled={checking} className="space-y-5">
-        <FormField label={compatible ? t("cloud.apiKeyOptional") : t("cloud.apiKey")} htmlFor="harness-api-key" hint={t("cloud.apiKeyHint")}>
-          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-          <Input id="harness-api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => changeKey(e.target.value)} autoFocus />
+        <FormField
+          label={compatible ? t("cloud.apiKeyOptional") : t("cloud.apiKey")}
+          htmlFor="harness-api-key"
+          hint={t("cloud.apiKeyHint")}
+          error={error ?? undefined}
+        >
+          <Input
+            id="harness-api-key"
+            type="password"
+            autoComplete="off"
+            value={apiKey}
+            onChange={(e) => changeKey(e.target.value)}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened
+            autoFocus={!!onCancel}
+          />
         </FormField>
 
         <FormField label={t("cloud.provider")} htmlFor="harness-provider" hint={fromKey && kind === "anthropic" ? t("cloud.providerFromKey") : undefined}>
@@ -118,16 +157,26 @@ export function CloudKeyStep({ onNext, onCancel }: { onNext: (key: CloudKey) => 
             <Input id="harness-base-url" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-required />
           </FormField>
         )}
+        {children}
       </fieldset>
 
       <div className="flex items-center gap-2 pt-1">
         <Button type="submit" disabled={!ready || checking}>
-          {checking ? t("sheet.checking") : t("sheet.next")}
+          {checking && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
+          {checking ? t("sheet.checking") : (submitLabel ?? t("sheet.next"))}
         </Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          {t("sheet.cancel")}
-        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            {t("sheet.cancel")}
+          </Button>
+        )}
       </div>
     </form>
   );
+}
+
+/** The message key of a server refusal (`message()` in the domain), or null for any other failure. */
+function messageKey(e: unknown): string | null {
+  const key = e instanceof ORPCError ? (e.data as { key?: unknown } | undefined)?.key : undefined;
+  return typeof key === "string" ? key : null;
 }

@@ -55,6 +55,8 @@ type Props = {
   /** The harness being edited; absent when creating. */
   harness?: Harness;
   runners: Runner[];
+  /** A new harness's kind, when the page chose it already. */
+  type?: Harness["type"];
   onClose: () => void;
   onSaved: (harness: Harness, created: boolean) => void;
 };
@@ -62,9 +64,9 @@ type Props = {
 const TYPES = ["cloud", "cli"] as const;
 
 /** The "New harness" sheet (Cloud or CLI), or the editor of an existing harness. Mount it only while open. */
-export function HarnessSheet({ harness, runners, onClose, onSaved }: Props) {
+export function HarnessSheet({ harness, runners, type: chosen, onClose, onSaved }: Props) {
   const { t } = useTranslation("harnesses");
-  const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? null);
+  const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? chosen ?? null);
   const [step, setStep] = useState<"form" | "runner">("form");
   // A new cloud harness starts from its key; the form opens once the key step is done.
   const [key, setKey] = useState<CloudKey | null>(null);

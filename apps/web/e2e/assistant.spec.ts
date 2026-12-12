@@ -95,7 +95,7 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
   model = await startFakeModel("scripted-model");
   research = await startFakeMcp([{ name: "search_case_law", description: "Search published decisions", annotations: { readOnlyHint: true } }]);
 
-  // Fresh install: the owner signs up and lands on the Assistant, which asks where it runs.
+  // Fresh install: the owner signs up and lands on the Assistant, which says what it is and asks for a model.
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await hydrated(page);
@@ -106,19 +106,12 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
   await hydrated(page);
-  await page.getByRole("button", { name: "Add a harness" }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("button", { name: /^Cloud/ }).click();
-  await sheet.getByLabel("Provider").click();
+  await expect(page.getByText(/^Stem is your way into this workspace/)).toBeVisible();
+  await page.getByLabel("Provider").click();
   await page.getByRole("option", { name: "OpenAI-compatible" }).click();
-  await sheet.getByLabel("Base URL").fill(model.baseUrl);
-  // Next lists the server's models; the name is the person's for a server of their own.
-  await sheet.getByRole("button", { name: "Next" }).click();
-  await sheet.getByLabel("Name").fill("Cloud model");
-  await sheet.getByRole("button", { name: "scripted-model", exact: true }).click();
-  await sheet.getByRole("button", { name: "Create harness" }).click();
-  await expect(sheet).toHaveCount(0);
-  await page.getByRole("button", { name: "Start Stem" }).click();
+  await page.getByLabel("Base URL").fill(model.baseUrl);
+  // Connect lists the server's one model and saves the harness on it, then makes Stem there: no second choice.
+  await page.getByRole("button", { name: "Connect" }).click();
   const chat = page.getByRole("region", { name: "Stem" });
   await expect(chat.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
 

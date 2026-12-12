@@ -10,13 +10,19 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
-const { agentRow, attachment, chatDef, cliHarness, cloudHarness, runRow, triggerRow } = await import("../../test/fixtures.ts");
+const { agentRow, attachment, chatDef, cliHarness, cloudHarness, limits, runRow, triggerRow } = await import("../../test/fixtures.ts");
 // The harness form reads the tab's workspace (`lib/workspace.tsx`), whose search middleware is made as it loads.
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children, retainSearchParams: () => () => ({}) }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: unknown }) => children,
+  retainSearchParams: () => () => ({}),
+  useNavigate: () => vi.fn(),
+}));
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { I18nextProvider } = await import("react-i18next");
 const { localTimezone } = await import("../agents/TriggerSheet.tsx");
+const { WorkspaceScope } = await import("../../lib/workspace.tsx");
+const { ORPCError } = await import("@orpc/client");
 
 beforeEach(() => {
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" })]);
@@ -49,15 +55,25 @@ function Url({ initial, seen }: { initial?: string; seen: (run: string | undefin
   );
 }
 
-function mount(initial?: string) {
+/** The page as a person with `role` in the tab's workspace opens it (none: no workspace read yet). */
+function mount(initial?: string, role?: "owner" | "member") {
   const opened: (string | undefined)[] = [];
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const page = (
     <QueryClientProvider client={queryClient}>
       <ChatSessionsProvider>
         <Url initial={initial} seen={(run) => opened.push(run)} />
       </ChatSessionsProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  );
+  render(
+    role ? (
+      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role }]} w="w">
+        {page}
+      </WorkspaceScope>
+    ) : (
+      page
+    ),
   );
   return { user: userEvent.setup(), opened, queryClient };
 }
@@ -308,31 +324,156 @@ test("the weekly review is off until the owner turns it on, in their time zone",
   await waitFor(() => expect(fake.triggers.update.mock.calls[1]![0]).toEqual({ id: "trigger_review", enabled: false }));
 });
 
-test("without an Assistant, picking a harness makes it", async () => {
-  fake.agents.assistant.mockResolvedValue(null);
-  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "harness_1", name: "Claude" })]);
-  fake.agents.ensureAssistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
-  const { user } = mount();
-  const start = await screen.findByRole("button", { name: "Start Stem" });
-  expect((start as HTMLButtonElement).disabled).toBe(true);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Harness" }), "harness_1");
-  await user.click(start);
-  await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalled());
-  expect(fake.agents.ensureAssistant.mock.calls[0]![0]).toEqual({ harnessId: "harness_1" });
-});
+const made = { agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null };
 
-test("without an Assistant or a harness, it offers to add one, and the Assistant waits for the owner to start it", async () => {
+test("first run: the page says what Stem is, and a pasted Anthropic key connects it with no harness to pick", async () => {
   fake.agents.assistant.mockResolvedValue(null);
   fake.harnesses.list.mockResolvedValue([]);
-  fake.runners.list.mockResolvedValue([]);
-  const { user } = mount();
-  expect(await screen.findByText("Choose where Stem runs")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Add a harness" }));
-  // The harness sheet: a cloud provider and key, or a runner's CLI.
-  const sheet = await screen.findByRole("dialog");
-  expect(within(sheet).getByRole("button", { name: /^Cloud/ })).toBeTruthy();
-  expect(within(sheet).getByRole("button", { name: /^CLI/ })).toBeTruthy();
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  fake.harnesses.detect.mockResolvedValue({ models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], model: "claude-opus-5-5" });
+  fake.harnesses.create.mockResolvedValue(cloudHarness({ id: "harness_new", name: "Anthropic (API)", kind: "anthropic" }));
+  fake.agents.ensureAssistant.mockResolvedValue(made);
+  const { user } = mount(undefined, "owner");
+  expect(await screen.findByText(/^Stem is your way into this workspace/)).toBeTruthy();
+  expect(await screen.findByText("Stem needs an AI model to think with. Paste an API key to connect one.")).toBeTruthy();
+  expect(await screen.findByText(/This workspace's work pauses at \$50 a month\./)).toBeTruthy();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  // Saved with the values the form's next step starts from, which isn't shown; the budget is left as it is.
+  await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalled());
+  expect(fake.harnesses.create.mock.calls[0]![0]).toEqual({
+    type: "cloud",
+    name: "Anthropic (API)",
+    kind: "anthropic",
+    apiKey: "sk-ant-api03-secret",
+    model: "claude-opus-5-5",
+    systemPrompt: "",
+  });
+  expect(fake.agents.ensureAssistant.mock.calls[0]![0]).toEqual({ harnessId: "harness_new" });
+  expect(fake.spending.setBudget).not.toHaveBeenCalled();
+  expect(screen.queryByRole("combobox", { name: "Harness" })).toBeNull();
+});
+
+test("first run: a refused key stays in its field with the provider's words, and nothing is saved", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(true, null));
+  fake.harnesses.detect.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", { message: "The provider refused the key.", data: { key: "harness.models.keyRefused" } }),
+  );
+  const { user } = mount(undefined, "owner");
+  expect(await screen.findByText(/This workspace has no monthly budget\./)).toBeTruthy();
+  await user.type(screen.getByLabelText("API key"), "sk-ant-api03-typo");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Anthropic refused this key. Check that you copied all of it, or create a new one.");
+  expect(screen.getByLabelText<HTMLInputElement>("API key").value).toBe("sk-ant-api03-typo");
+  expect(fake.harnesses.create).not.toHaveBeenCalled();
+});
+
+test("first run: each refusal reads in the page's words, and a save the server refuses says why", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  const refused = (key: string) => new ORPCError("BAD_REQUEST", { message: "Refused.", data: { key, values: { host: "api.anthropic.com" } } });
+  fake.harnesses.detect
+    .mockRejectedValueOnce(refused("harness.models.keyNoAccess"))
+    .mockRejectedValueOnce(refused("harness.models.unreachable"))
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue({ models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], model: "claude-opus-5-5" });
+  fake.harnesses.create.mockRejectedValue(new ORPCError("BAD_REQUEST", { message: "This name is taken." }));
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
+  const connectSays = async (text: string) => {
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(text));
+  };
+  await connectSays("The key works, but Anthropic refuses its calls. Check the account's billing or the key's permissions.");
+  await connectSays("Could not reach Anthropic. Try again in a moment.");
+  // Any other failure: the key step's own words.
+  await connectSays("We couldn’t reach the provider.");
+  await connectSays("This name is taken.");
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
+});
+
+test("first run: the models that fail to load can be asked for again, and the runner link opens the CLI harness sheet", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockRejectedValueOnce(new Error("down")).mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  fake.runners.list.mockResolvedValue([]);
+  const { user } = mount(undefined, "owner");
+  expect(await screen.findByText("Could not load this workspace's models.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await user.click(await screen.findByRole("button", { name: "Use Claude Code or Codex on your own machine instead" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "New CLI harness" })).toBeTruthy();
+  // The page's own key field is gone while the sheet is open: one field per id.
+  expect(screen.queryAllByLabelText("API key")).toHaveLength(0);
+});
+
+test("first run: a key checked while the tab moved to another workspace isn't saved there", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  const { setWorkspace } = await import("../../lib/api.ts");
+  fake.harnesses.detect.mockImplementation(async () => {
+    setWorkspace({ organizationId: "o", workspaceId: "elsewhere" });
+    return { models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], model: "claude-opus-5-5" };
+  });
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(fake.harnesses.detect).toHaveBeenCalled());
+  await screen.findByRole("button", { name: "Connect" });
+  expect(fake.harnesses.create).not.toHaveBeenCalled();
+});
+
+test("first run: a key no default model is found for shows the Model field before Connect saves", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  fake.harnesses.detect.mockResolvedValue({ models: [{ id: "gpt-x", label: "GPT X" }], model: null });
+  fake.harnesses.create.mockResolvedValue(cloudHarness({ id: "harness_new" }));
+  fake.agents.ensureAssistant.mockResolvedValue(made);
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "GPT X" }));
+  expect(fake.harnesses.create).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalledWith({ harnessId: "harness_new" }, expect.anything()));
+  expect(fake.harnesses.create.mock.calls[0]![0]).toMatchObject({ model: "gpt-x" });
+});
+
+test("a person arriving once a harness exists gets Stem on the workspace's default, with no choice; a failed start offers to try again", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "harness_1", name: "Claude" })]);
+  fake.agents.ensureAssistant.mockRejectedValueOnce(new Error("down")).mockResolvedValue(made);
+  const { user } = mount(undefined, "member");
+  expect(await screen.findByText("Your model is connected, but Stem didn't start.")).toBeTruthy();
+  expect(fake.agents.ensureAssistant.mock.calls[0]![0]).toEqual({});
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("combobox", { name: "Harness" })).toBeNull();
+  expect(screen.queryByLabelText("API key")).toBeNull();
+});
+
+test("first run: a member without a harness is told a manager connects it, with no form", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  mount(undefined, "member");
+  expect(await screen.findByText("A workspace manager connects the AI model Stem uses.")).toBeTruthy();
+  expect(screen.getByText(/^Ask a workspace manager to add one in Settings › Harnesses\./)).toBeTruthy();
+  expect(screen.queryByLabelText("API key")).toBeNull();
+  expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
+});
+
+test("a Stem with no conversation yet names its harness, and the line closes", async () => {
+  fake.agents.assistant.mockResolvedValue(made);
+  fake.runs.list.mockResolvedValue([]);
+  const { user } = mount();
+  expect(await screen.findByText(/^Stem uses Cloud\. Change its model, budget and more in/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByText(/^Stem uses Cloud/)).toBeNull();
 });
 
 test("full page expands and restores the chat without losing the draft", async () => {
@@ -398,21 +539,24 @@ test("the chat names the built-in agent Stem, in French too", async () => {
   expect(screen.getByRole("button", { name: /Réglages de Stem/ })).toBeTruthy();
 });
 
-test("without an Assistant, the harness choice is in French and names Stem", async () => {
+test("first run is in French and names Stem", async () => {
   fake.agents.assistant.mockResolvedValue(null);
-  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "harness_1", name: "Claude" })]);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
   render(
     <I18nextProvider i18n={createI18n("fr")}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ChatSessionsProvider>
-          <AssistantChat run={undefined} onTarget={() => {}} onOpen={() => {}} />
-        </ChatSessionsProvider>
-      </QueryClientProvider>
+      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <ChatSessionsProvider>
+            <AssistantChat run={undefined} onTarget={() => {}} onOpen={() => {}} />
+          </ChatSessionsProvider>
+        </QueryClientProvider>
+      </WorkspaceScope>
     </I18nextProvider>,
   );
-  expect(await screen.findByRole("button", { name: "Démarrer Stem" })).toBeTruthy();
-  expect(screen.getByRole("combobox", { name: "Harnais" })).toBeTruthy();
-  expect(screen.getByText(/Choisissez le harnais sur lequel Stem tourne/)).toBeTruthy();
+  expect(await screen.findByText(/^Stem est votre porte d’entrée dans cet espace de travail/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Connecter" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Utiliser plutôt Claude Code ou Codex sur votre propre machine" })).toBeTruthy();
 });
 
 test("returning to the Assistant restores its selected conversation while explicit URLs still win", async () => {
