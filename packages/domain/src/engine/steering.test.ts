@@ -11,7 +11,7 @@ import { approveAs, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, 
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
-import { consultProblem, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
+import { CONSULTED_FAILED, consultProblem, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
 
 // Steered Jobs (SECURITY.md): Stem consults agents on both sides of `configure`; an answer from
 // an agent without it steers the conversation, which then asks before every change, consults
@@ -117,11 +117,34 @@ test("steered › Stem consults an agent without configure, and its conversation
   // A later answer finds it marked: one row.
   expect(run.steeredAt).toBeInstanceOf(Date);
 
+  // It can't move to a CLI harness: a CLI session can't run steered yet.
+  const { runnerId } = await runnerWithClis(s.context);
+  const cli = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: s.context });
+  await expect(s.engine.setChatSelection(runId, { harnessId: cli.id, model: null, effort: null }, s.context.ownerId)).rejects.toMatchObject({
+    code: "INVALID",
+  });
+
   // A new conversation starts unsteered, and may consult again.
   const next = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   const [fresh] = await s.context.db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, next.runId));
   expect(fresh!.steeredAt).toBeNull();
   expect(await callPlatformTool(s.context, { ...job, runId: next.runId }, "rows_create", row)).toMatchObject({ ok: true });
+});
+
+test("steered › a failed consult across the line tells Stem only that it failed, and steers nothing", async () => {
+  const ids = { expert: "" };
+  // Expert's model has no turn: its Job fails with the provider's error.
+  const s = await setup({ stem: [ask(() => ids.expert), () => ({ text: "Too bad." })], expert: [] });
+  ids.expert = s.expert.id;
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, "Ask Expert.");
+  const answer = await whenRun(s.engine, runId, async () => {
+    const [q] = await s.context.db.select({ status: questions.status, answer: questions.answer }).from(questions).where(eq(questions.runId, runId));
+    return q?.status === "answered" ? q.answer : undefined;
+  });
+  expect(answer).toEqual({ kind: "consult", outcome: "failed", text: CONSULTED_FAILED });
+  const [run] = await s.context.db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, runId));
+  expect(run!.steeredAt).toBeNull();
 });
 
 test("steered › Stem's answer from an agent with configure steers nothing", async () => {

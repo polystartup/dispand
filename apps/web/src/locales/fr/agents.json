@@ -112,6 +112,7 @@
     "disabled": "Cet agent ne consulte aucun agent.",
     "kept": "Passez en {{mode}} pour les utiliser à nouveau.",
     "auto": "Tout agent de cet espace de travail de son côté",
+    "stemAuto": "Tout agent de cet espace de travail",
     "autoCount_one": "{{count}} agent proposé.",
     "autoCount_other": "{{count}} agents proposés.",
     "autoCapped": "Seuls les {{max}} premiers sont proposés. Choisissez-les plutôt."

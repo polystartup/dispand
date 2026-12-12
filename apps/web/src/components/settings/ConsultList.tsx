@@ -44,7 +44,8 @@ export function ConsultList({
 }) {
   const { t } = useTranslation("agents");
   const agentName = useAgentName();
-  const sameSide = (a: OtherAgent) => configures(a.bundles) === configures(bundles);
+  // Stem reaches both sides of `configure`; every other agent its own.
+  const sameSide = (a: OtherAgent) => stem || configures(a.bundles) === configures(bundles);
   // Nothing consults a Stem: the server never offers one.
   const others = agents.filter((a) => a.id !== agentId && !a.builtIn && sameSide(a));
   const addable = others.filter((a) => !entries.some((e) => e.agentId === a.id));
@@ -70,7 +71,7 @@ export function ConsultList({
       </div>
       {mode === "auto" ? (
         <div className="space-y-1 text-[13px]">
-          <p>{t("consults.auto")}</p>
+          <p>{t(stem ? "consults.stemAuto" : "consults.auto")}</p>
           <p className="text-faint">{t("consults.autoCount", { count: Math.min(others.length, AUTO_CAP) })}</p>
           {others.length > AUTO_CAP && <p className="text-faint">{t("consults.autoCapped", { max: AUTO_CAP })}</p>}
         </div>

@@ -175,11 +175,20 @@ export async function offerForQuestion(
 ): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string } | null } | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK].includes(input.payload.toolName)) return null;
   const [run] = await db
-    .select({ source: runs.source, agentId: runs.agentId, status: runs.status, snapshot: runs.snapshot, workspaceId: runs.workspaceId })
+    .select({
+      source: runs.source,
+      agentId: runs.agentId,
+      status: runs.status,
+      snapshot: runs.snapshot,
+      workspaceId: runs.workspaceId,
+      steeredAt: runs.steeredAt,
+    })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(eq(stepRuns.sessionId, input.sessionId));
   if (!run || !["running", "waiting"].includes(run.status)) return null;
+  // A steered Job asks every time: nothing is remembered for it, for this Job or for good (`engine/steering.ts`).
+  if (run.steeredAt) return null;
   if (input.payload.remembers) {
     const subject = await nativeSubject(db, input.sessionId, input.payload);
     return subject

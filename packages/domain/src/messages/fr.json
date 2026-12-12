@@ -539,6 +539,7 @@
   },
   "engine": {
     "selectionSkillUnavailable": "Ce runner ne peut pas charger la compétence « {{skill}} » de cet agent. Choisissez un harnais sur un runner qui y a accès.",
+    "selectionSteered": "Cette conversation a reçu le texte d’un agent qui ne peut pas modifier l’espace de travail : pour l’instant, elle ne continue que sur un harnais cloud.",
     "selectionNativeUnavailable": "Ce runner ne peut pas charger un plugin natif accordé à cet agent. Choisissez un harnais sur un runner qui y a accès.",
     "selectionChatOnly": "Ces réglages concernent uniquement les conversations.",
     "selectionWait": "Attendez la fin du tour ou de la question avant de modifier les réglages de la conversation.",

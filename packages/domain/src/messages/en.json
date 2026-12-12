@@ -539,6 +539,7 @@
   },
   "engine": {
     "selectionSkillUnavailable": "This runner cannot load the agent’s “{{skill}}” skill. Choose a harness on a runner with access to that skill.",
+    "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on on a cloud harness only for now.",
     "selectionNativeUnavailable": "This runner cannot load a native plugin granted to this agent. Choose a harness on a runner with access to the plugin.",
     "selectionChatOnly": "Settings can be changed only for a chat.",
     "selectionWait": "Wait for the current turn or question to finish before changing conversation settings.",

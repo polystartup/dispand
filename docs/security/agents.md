@@ -216,6 +216,12 @@
   reach (refused at the ask and at delivery, and left out of its session's `ask` list), an answer
   that would steer a Job whose session is on a CLI harness is refused in its place, and a steered
   Job never starts or resumes a CLI session (`launchHere`), which would read the conversation.
+  A consult across the line that fails tells the asker only that it failed, in Dispand's words:
+  the reason may be the consulted runner's. Nothing is remembered for a steered Job's approvals
+  (`offerForQuestion`), and a person can't move its conversation to a CLI harness. The agents
+  Stem may ask are listed to it by name and description before any consult: a description is
+  written by a person on the agent's page or by an approved proposal, as for any agent, so the
+  list doesn't steer the Job.
   Skill search, marketplace and community-skill text will mark a Job the same way
   (`SteerKind`); until then a Job's reads of rows and other Jobs aren't counted as steering.
 - **Whom an agent may ask outside a chat is a grant, and only members count.** Its "May escalate"

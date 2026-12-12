@@ -29,6 +29,8 @@ export const STEERING_ON_CLI = "This answer can't reach a Claude Code or Codex s
 /** Why a run that ended without an answer gave none, as the asker reads it. */
 export const CONSULTED_STOPPED = "The consulted Job was stopped";
 export const CONSULTED_STOPPED_AT_CHECKPOINT = "The consulted Job was stopped at a checkpoint";
+/** A failure across the line, in Dispand's words only: its reason may be the consulted runner's. */
+export const CONSULTED_FAILED = "The consulted Job failed";
 
 /**
  * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in

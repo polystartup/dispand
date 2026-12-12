@@ -7,7 +7,7 @@ import { withdrawProposal } from "../platform/proposals.ts";
 import { ownInbox } from "../questions/own-inbox.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { storableText } from "../text.ts";
-import { agentName, consultEnd, consultProblem, deliveryProblem, failed, lockConsults, STEERING_ON_CLI } from "./consults.ts";
+import { agentName, CONSULTED_FAILED, consultEnd, consultProblem, deliveryProblem, failed, lockConsults, STEERING_ON_CLI } from "./consults.ts";
 import { ACTIVE_RUN, waitingConsult } from "./discovery.ts";
 import { EngineError, stoppedByHand } from "./errors.ts";
 import { recordInteractions } from "./interactions.ts";
@@ -238,10 +238,13 @@ export class Consulting {
     out: Out[],
     { by, outcome }: { by: Pick<RunRow, "id" | "agentId" | "snapshot" | "steeredAt">; outcome: "answered" | "failed" | "stopped" },
   ): Promise<boolean> {
-    const steering = answer.outcome === "answered" && (await steers(tx, q.runId, by));
+    const across = await steers(tx, q.runId, by);
+    // Across the line only an answer carries the consulted Job's words: a failure's reason may be its runner's, so it is told in Dispand's.
+    const given = across && outcome === "failed" ? failed(CONSULTED_FAILED) : answer;
+    const steering = across && given.outcome === "answered";
     const problem = (await deliveryProblem(tx, q)) ?? (steering && !(await onCloudHarness(tx, q.runId)) ? STEERING_ON_CLI : null);
     const answeredBy: AnsweredBy = { type: "agent", agentId: by.agentId!, runId: by.id, name: by.snapshot?.name ?? (await agentName(tx, by.agentId!)) };
-    return this.settleConsult(tx, q.id, problem ? failed(problem) : answer, out, {
+    return this.settleConsult(tx, q.id, problem ? failed(problem) : given, out, {
       by: answeredBy,
       outcome: problem && outcome === "answered" ? "failed" : outcome,
       ...(steering && !problem ? { steered: by.id } : {}),

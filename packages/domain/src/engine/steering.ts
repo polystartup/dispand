@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { runs, stepRuns } from "../db/schema.ts";
-import { meter, spanEvent } from "../telemetry/index.ts";
+import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { isCloud } from "./harness.ts";
 
 // Steered Jobs: a Job that received outside text, text no person or approved proposal of its
@@ -47,6 +47,7 @@ export async function markSteered(tx: Tx, runId: string, kind: SteerKind, from: 
   });
   counts.counter("dispand.jobs.steered").add(1, { "dispand.steer.kind": kind });
   spanEvent("engine.job.steered", { "dispand.job.id": runId, "dispand.steer.kind": kind });
+  emitLog("engine", "info", "job steered", { "dispand.job.id": runId, "dispand.steer.kind": kind });
 }
 
 /**

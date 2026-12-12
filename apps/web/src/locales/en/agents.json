@@ -112,6 +112,7 @@
     "disabled": "This agent doesn't ask agents.",
     "kept": "Turn on {{mode}} to use these again.",
     "auto": "Any agent of this workspace on its side",
+    "stemAuto": "Any agent of this workspace",
     "autoCount_one": "{{count}} agent offered.",
     "autoCount_other": "{{count}} agents offered.",
     "autoCapped": "Only the first {{max}} are offered. Pick them instead."

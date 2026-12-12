@@ -216,6 +216,8 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
   ],
+  // The asking run's own row, marked steered as its consult is settled, after its `lockRun` (`Consulting`).
+  "engine/steering.ts": ["update runs"],
   // One run's own row, after its `lockRun`.
   "engine/step-lifecycle.ts": ["update runs", "update runs", "update runs"],
   // The order: `lockAgents`, `lockTriggers`, `lockRuns` (one sorted statement, and `lockRun`'s run), `lockFires`.

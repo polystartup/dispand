@@ -23,7 +23,9 @@ function Harness({
   others = agents,
   onChange = () => {},
   onMode = () => {},
+  stem = false,
 }: {
+  stem?: boolean;
   initial: ConsultEntry[];
   mode?: ConsultMode;
   others?: typeof agents;
@@ -35,7 +37,8 @@ function Harness({
   return (
     <ConsultList
       agentId="agent_self"
-      bundles={["data"]}
+      bundles={stem ? ["data", "configure"] : ["data"]}
+      stem={stem}
       mode={mode}
       entries={entries}
       agents={others}
@@ -100,6 +103,17 @@ describe("ConsultList", () => {
     expect(seen).toHaveBeenLastCalledWith([{ agentId: "agent_asst" }, { agentId: "agent_arch" }]);
     await user.click(screen.getByRole("button", { name: "Remove Assistant" }));
     expect(seen).toHaveBeenLastCalledWith([{ agentId: "agent_arch" }]);
+  });
+
+  test("Stem: every agent on both sides of configure, never a Stem", async () => {
+    render(<Harness initial={[{ agentId: "agent_arch" }]} mode="auto" stem />);
+    expect(screen.getByText("Any agent of this workspace")).toBeTruthy();
+    expect(screen.getByText("3 agents offered.")).toBeTruthy();
+    cleanup();
+    render(<Harness initial={[{ agentId: "agent_arch" }]} stem />);
+    expect(screen.queryByText(/^Inactive:/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("combobox", { name: "Add an agent to consult" }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Security", "Assistant"]);
   });
 
   test("the mode control switches between the three modes and keeps the picks", async () => {
