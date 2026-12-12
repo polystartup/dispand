@@ -17,6 +17,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { applyNative } from "./workspace-plugin.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
 import { jobIdentity, ownerContext } from "./test-support.ts";
 
@@ -457,4 +458,18 @@ test("a native removal records the runner and CLI as declined, and a native inst
   bound = false;
   await call(router.runners.workspacePlugin, { ...base, dryRun: false, revision: "preview123" }, { context });
   expect(await declined()).toEqual([]);
+});
+
+test("a caller outside the procedure still needs the reviewed source to install", async () => {
+  const { context, request } = await setup();
+  await pluginFixture(context);
+  const { sourceKey: _unused, ...unreviewed } = base;
+  await expect(
+    applyNative(
+      { ...unreviewed, dryRun: false, revision: "preview123" },
+      { ...context, actorId: context.ownerId, access: { workspaceId: context.workspaceId } },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(request).not.toHaveBeenCalled();
 });

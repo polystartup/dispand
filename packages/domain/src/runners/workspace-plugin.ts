@@ -80,7 +80,11 @@ type NativeInput = z.infer<typeof NativeInput>;
 export const workspacePlugin = managerProcedure.input(NativeInput).handler(({ input, context }) => applyNative(input, context));
 
 /** `remember: false` for an update's removal before it installs again: that is no choice to leave the runner and CLI out. */
-export async function applyNative(input: NativeInput, context: PluginContext, remember = true) {
+export async function applyNative(raw: NativeInput, context: PluginContext, remember = true) {
+  // The procedure's own checks, for a caller that doesn't go through it.
+  const parsed = NativeInput.safeParse(raw);
+  if (!parsed.success) throw new ORPCError("BAD_REQUEST", { message: parsed.error.issues[0]!.message });
+  const input = parsed.data;
   const selected = await context.db
     .select({ runnerId: runners.id, kind: harnesses.kind, registrant: runners.ownerId })
     .from(harnesses)
