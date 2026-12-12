@@ -899,15 +899,16 @@ export const SETUP_READINESS: PlatformTool = {
 
 const SearchInput = z.object({
   queries: z
-    // Letters, digits, marks, punctuation, symbols and plain spaces, none invisible (a variation selector, a joiner): nothing the card can't show.
+    // Keywords only: letters and digits of any script (with their marks), plain spaces and a few
+    // ASCII signs, in one spelling (NFC), none invisible. Lookalike letters of other scripts are
+    // not told apart (docs/security/plugins.md).
     .array(
       z
         .string()
         .trim()
         .min(2)
         .max(100)
-        .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M}\p{P}\p{S} ]+$/u, "letters, digits, punctuation and spaces only")
-        // One spelling per look: two that render alike (é composed or not) can't carry a difference.
+        .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M} .,'&+#/-]+$/u, "letters, digits, spaces and . , ' & + # / - only")
         .refine((q) => q === q.normalize("NFC"), "in its composed (NFC) form"),
     )
     .min(1)
@@ -930,13 +931,8 @@ export const SKILLS_SEARCH: PlatformTool = {
   tables: none,
   grant: true,
   steers: "skill-search",
-  // Where the words go, read when it is proposed: refused while the search is off, and a query is only words the card shows.
-  shown: async (app, _job, input) =>
-    (input as { queries: unknown[] }).queries.some((q) => typeof q !== "string")
-      ? "Each query is words you write, never a reference to another item"
-      : app.skillsDirectory
-        ? { directory: app.skillsDirectory.url }
-        : DIRECTORY_OFF,
+  // Where the words go, read when it is proposed: refused while the search is off.
+  shown: async (app) => (app.skillsDirectory ? { directory: app.skillsDirectory.url } : DIRECTORY_OFF),
   details: (input, output) => ({
     queries: (input as z.infer<typeof SearchInput>).queries.length,
     ...(output ? { found: (output as SearchResult).queries.reduce((n, q) => n + q.skills.length, 0) } : {}),
