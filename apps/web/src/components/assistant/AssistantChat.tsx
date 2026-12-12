@@ -7,7 +7,7 @@ import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { api, orpc } from "../../lib/api.ts";
+import { api, orpc, workspaceHeaders } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
@@ -339,8 +339,8 @@ function FirstRun() {
   const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions());
   const create = useMutation(orpc.harnesses.create.mutationOptions());
   const [error, setError] = useState<string | null>(null);
-  // The models of a key no default model was found for: the Model field shows until one is picked.
-  const [models, setModels] = useState<CloudKey["models"]>(null);
+  // The models of a key no default model was found for, and where it goes: the Model field shows until one is picked.
+  const [listed, setListed] = useState<{ target: string; models: NonNullable<CloudKey["models"]> } | null>(null);
   const [model, setModel] = useState("");
   const [onRunner, setOnRunner] = useState(false);
   const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: onRunner });
@@ -352,8 +352,15 @@ function FirstRun() {
   async function connect(key: CloudKey) {
     setError(null);
     if (key.failure !== null) return setError(keyError(t, key));
-    const chosen = key.model ?? model.trim();
-    if (!chosen) return setModels(key.models ?? []);
+    // A model picked for another key or provider isn't this one's.
+    const target = [key.kind, key.baseUrl, key.apiKey].join("\n");
+    const chosen = key.model ?? (listed?.target === target ? model.trim() : "");
+    if (!chosen) {
+      setModel("");
+      return setListed({ target, models: key.models ?? [] });
+    }
+    // The tab moved to another workspace while the key was checked: the key isn't saved there.
+    if (workspaceHeaders()["dispand-workspace"] !== current?.workspaceId) return;
     let harnessId: string;
     try {
       const { kind, baseUrl, apiKey } = key;
@@ -427,9 +434,9 @@ function FirstRun() {
       <div className="space-y-3">
         <div className="rounded-2xl bg-surface p-6 shadow-card">
           <CloudKeyStep onNext={connect} submitLabel={t("connect")} error={error}>
-            {models && (
+            {listed && (
               <ModelEffortPicker
-                models={models}
+                models={listed.models}
                 model={model}
                 effort={null}
                 showEffort={false}

@@ -370,6 +370,23 @@ test("first run: a refused key stays in its field with the provider's words, and
   expect(fake.harnesses.create).not.toHaveBeenCalled();
 });
 
+test("first run: a key checked while the tab moved to another workspace isn't saved there", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.spending.workspace.mockResolvedValue(limits(false));
+  const { setWorkspace } = await import("../../lib/api.ts");
+  fake.harnesses.detect.mockImplementation(async () => {
+    setWorkspace({ organizationId: "o", workspaceId: "elsewhere" });
+    return { models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], model: "claude-opus-5-5" };
+  });
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(fake.harnesses.detect).toHaveBeenCalled());
+  await screen.findByRole("button", { name: "Connect" });
+  expect(fake.harnesses.create).not.toHaveBeenCalled();
+});
+
 test("first run: a key no default model is found for shows the Model field before Connect saves", async () => {
   fake.agents.assistant.mockResolvedValue(null);
   fake.harnesses.list.mockResolvedValue([]);
