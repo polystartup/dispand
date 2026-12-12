@@ -83,7 +83,7 @@ export const workspacePlugin = managerProcedure.input(NativeInput).handler(({ in
 export async function applyNative(raw: NativeInput, context: PluginContext, remember = true) {
   // The procedure's own checks, for a caller that doesn't go through it.
   const parsed = NativeInput.safeParse(raw);
-  if (!parsed.success) throw new ORPCError("BAD_REQUEST", { message: parsed.error.issues[0]!.message });
+  if (!parsed.success) throw new ORPCError("BAD_REQUEST", message("runners.noNativeSource"));
   const input = parsed.data;
   const selected = await context.db
     .select({ runnerId: runners.id, kind: harnesses.kind, registrant: runners.ownerId })
