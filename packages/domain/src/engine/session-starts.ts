@@ -20,7 +20,7 @@ import type { WorkflowDef, WorkflowNode } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { earlierConversation, resumePrompt } from "./answers.ts";
 import type { Delivery } from "./delivery.ts";
-import { STATE_UNREADABLE } from "./errors.ts";
+import { STATE_UNREADABLE, STEERED_ON_CLI } from "./errors.ts";
 import { CLOUD_SOURCE, type Harness, type HarnessAdapter, isCloud, type Renumber, type StartParams } from "./harness.ts";
 import { lostScope, withMemory } from "./job-reads.ts";
 import { valuesFor } from "./next-actions.ts";
@@ -30,6 +30,7 @@ import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
+import { isSteered } from "./steering.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
@@ -59,10 +60,15 @@ type Shared = {
   delivery: Delivery;
 };
 
-/** The agents `entries` names that `agentId` may still consult (`consultRights`), as `ask` lists them, with their names and descriptions as they are now. */
-async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string): Promise<AskTarget[]> {
+/**
+ * The agents `entries` names that `agentId` may still consult (`consultRights`), as `ask` lists them, with their names and
+ * descriptions as they are now. `sameSide`: a CLI session's, which gets no answer from the other side of `configure`.
+ */
+async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string, sameSide: boolean): Promise<AskTarget[]> {
   const then = new Set(entries.map((e) => e.agentId));
-  return (await consultRights(db, agentId)).filter((a) => then.has(a.id)).map(({ id, name, description }) => ({ kind: "agent", id, name, description }));
+  return (await consultRights(db, agentId, undefined, sameSide))
+    .filter((a) => then.has(a.id))
+    .map(({ id, name, description }) => ({ kind: "agent", id, name, description }));
 }
 
 /** The people `entries` names that `agentId` may still ask (`escalationRights`), as `ask` lists them, with their names and profiles as they are now. */
@@ -164,7 +170,7 @@ export class SessionStarts {
     // A Job's session may ask the agents of its snapshot that its agent still has (each call is
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
     const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
-    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!) : [];
+    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!, !isCloud(harness)) : [];
     // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
     const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];
     // A runner session lists as many as the protocol carries (sorted by name), and offers only those.
@@ -290,6 +296,9 @@ export class SessionStarts {
       if (await this.adapter.onItsWay?.(step.sessionId!, step.startInput)) return;
       start = await this.startAgain(step);
     }
+    // Every start and resume comes here. A steered Job goes on on a cloud harness only: a CLI session can't
+    // run steered yet, and it would read the steering text (its transcript, or a conversation told again).
+    if (!isCloud(harness) && (await isSteered(this.db, step.runId))) return await this.host.failNow(step, STEERED_ON_CLI);
     const sent = await withMemory(this.db, harness, step, start);
     // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
     if (!sent) return await this.host.failNow(step, STATE_UNREADABLE);

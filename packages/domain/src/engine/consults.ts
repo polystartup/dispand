@@ -2,12 +2,13 @@ import { type Answer, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, roots, runs, stepRuns } from "../db/schema.ts";
-import { consultRights, pairProblem } from "../agents/consults.ts";
+import { consultRights, crossesSides, pairProblem } from "../agents/consults.ts";
 import { sentence, storedSentence } from "../messages/index.ts";
 import { storableText } from "../text.ts";
 import { stoppedByHand } from "./errors.ts";
 import { JOB_STEP } from "./job-def.ts";
 import { ROOT_STOPPED } from "./roots.ts";
+import { onCloudHarness } from "./steering.ts";
 
 // Consults: a Job asks an agent its agent may consult one question, and waits for
 // the answer of a Job of that agent. The wait is a `questions` row of kind `consult`; the engine
@@ -20,28 +21,39 @@ type RunRow = typeof runs.$inferSelect;
 
 export const NOT_LISTED = "Your agent may not consult this agent";
 export const IN_CHAIN = "This agent already waits higher in this chain of consults: consulting it would wait on itself";
+/** A steered Job asks before every change, and consults nobody (`engine/steering.ts`). */
+export const STEERED = "This conversation received text from outside the workspace's settings, so it consults no agent from now on";
+/** An answer that would steer a Job whose session can't run steered yet (a CLI harness). */
+export const STEERING_ON_CLI = "This answer can't reach a Claude Code or Codex session: ask from a cloud harness";
 
 /** Why a run that ended without an answer gave none, as the asker reads it. */
 export const CONSULTED_STOPPED = "The consulted Job was stopped";
 export const CONSULTED_STOPPED_AT_CHECKPOINT = "The consulted Job was stopped at a checkpoint";
+/** A failure across the line, in Dispand's words only: its reason may be the consulted runner's. */
+export const CONSULTED_FAILED = "The consulted Job failed";
 
 /**
  * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in
  * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must be on the
- * consulted agent's side of `configure` too, and the agent's mode must allow it now
- * (`consultRights`). Checked at the call and again before the answer reaches the asker, so a
- * right taken back meanwhile turns the answer into this reason.
+ * consulted agent's side of `configure` too (Stem's on a cloud harness may cross it), and the
+ * agent's mode must allow it now (`consultRights`). Checked at the call and again before the
+ * answer reaches the asker, so a right taken back meanwhile, or a move to a CLI harness, turns the
+ * answer into this reason.
  */
-async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "workspaceId" | "agentId" | "snapshot">, consultedId: string): Promise<string | null> {
+async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId" | "agentId" | "snapshot">, consultedId: string): Promise<string | null> {
   if (!run.agentId || !run.snapshot?.consults?.some((e) => e.agentId === consultedId)) return NOT_LISTED;
   const [consulted] = await db.select({ builtIn: agents.builtIn, bundles: agents.bundles }).from(agents).where(eq(agents.id, consultedId));
   // An Assistant is its person's, and a consult's answer lands in a Job the workspace reads: no Job consults one.
   if (consulted?.builtIn === "assistant") return NOT_LISTED;
   const pair = await pairProblem(db, run.workspaceId, run.agentId, consultedId);
   if (pair) return sentence(pair);
+  // Only from a cloud harness: a CLI session can't run steered yet, so it gets no answer from the other side.
+  const cloud = await onCloudHarness(db, run.id);
+  const [asker] = await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, run.agentId));
+  const crosses = cloud && !!asker && crossesSides(asker);
   // The Job keeps the side of `configure` its snapshot took, as its inbox does (`ownInbox`): its agent crossing since doesn't move it.
-  if ((run.snapshot?.bundles ?? []).includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
-  return (await consultRights(db, run.agentId, consultedId)).length ? null : NOT_LISTED;
+  if (!crosses && (run.snapshot?.bundles ?? []).includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
+  return (await consultRights(db, run.agentId, consultedId, !cloud)).length ? null : NOT_LISTED;
 }
 
 /**
@@ -77,6 +89,8 @@ export async function chainAgents(db: Db | Tx, runId: string): Promise<string[]>
 export async function consultProblem(db: Db | Tx, askingRunId: string, consultedId: string): Promise<string | null> {
   const [run] = await db.select().from(runs).where(eq(runs.id, askingRunId));
   if (!run || run.source !== "agent") return NOT_LISTED;
+  // Checked here, at the ask, and never at delivery: the answer that steered it is not taken back.
+  if (run.steeredAt) return STEERED;
   const rights = await rightsProblem(db, run, consultedId);
   if (rights) return rights;
   if ((await chainAgents(db, askingRunId)).includes(consultedId)) return IN_CHAIN;
@@ -91,7 +105,10 @@ export async function consultProblem(db: Db | Tx, askingRunId: string, consulted
  */
 export async function deliveryProblem(db: Db | Tx, q: Pick<QuestionRow, "runId" | "payload">): Promise<string | null> {
   if (q.payload.kind !== "consult") return null;
-  const [run] = await db.select({ workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot }).from(runs).where(eq(runs.id, q.runId));
+  const [run] = await db
+    .select({ id: runs.id, workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot })
+    .from(runs)
+    .where(eq(runs.id, q.runId));
   return run ? rightsProblem(db, run, q.payload.agentId) : NOT_LISTED;
 }
 

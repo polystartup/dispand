@@ -109,6 +109,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
+- **A steered Job asks before every change, and consults nobody; steering text never reaches a CLI session.**
+  [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
+  "steered › a Stem on a CLI harness keeps the same-side reach: refused at the ask, at delivery and in its ask list";
+  [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
+  [`tooling.test.ts`](packages/domain/src/engine/tooling.test.ts): "steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always";
+  [`chat-follows-harness.test.ts`](packages/domain/src/engine/chat-follows-harness.test.ts): "a steered Stem chat never starts a CLI session: a CLI session can't run steered yet".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 

@@ -49,6 +49,8 @@ export const RUN_ROWS = [
       "failureAcknowledgedAt",
       "failureAcknowledgedBy",
       "contentRemovedAt",
+      // When it became steered: a time, no content.
+      "steeredAt",
     ],
   ),
   rows(

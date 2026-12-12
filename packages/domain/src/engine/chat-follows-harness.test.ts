@@ -7,6 +7,7 @@ import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
 import type { CliHarness } from "./harness.ts";
+import { STEERED_ON_CLI } from "./errors.ts";
 import { FakeAdapter } from "./test-support.ts";
 
 // A chat's next session follows its harness: once the harness names another runner, the chat
@@ -98,6 +99,17 @@ test.each([
   await c.move(c.newRunner);
   await c.engine.sendChat(c.runId, "Third", undefined, [], continueChat);
   await freshOnNewRunner(c, "Third");
+});
+
+test("a steered Stem chat never starts a CLI session: a CLI session can't run steered yet", async () => {
+  const c = await chat({ assistant: true });
+  await finish(c);
+  // Steered meanwhile (as on a cloud harness, by an answer from the other side of `configure`): its next start fails, told why.
+  await c.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, c.runId));
+  await c.move(c.newRunner);
+  await c.engine.sendChat(c.runId, "Third");
+  await vi.waitFor(async () => expect(await c.chatStep()).toMatchObject({ status: "failed", error: STEERED_ON_CLI }));
+  expect(c.adapter.starts).toHaveLength(1);
 });
 
 test("an idle chat whose session was lost, its harness moved since, starts fresh on the harness's runner at its next message", async () => {

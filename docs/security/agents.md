@@ -124,7 +124,8 @@
   the owner is shown every item whole. The agents an agent may consult, and its description
   (which agents that may consult it read), change the same way: a person on the agent's page,
   or an approved `agents_create` or `agents_update` item. An entry pairs only two agents that
-  both have `configure` or neither has, and never an agent with itself.
+  both have `configure` or neither has, and never an agent with itself, but for Stem, which pairs
+  with agents on both sides (below).
   "Let Stem deal with it" hands an update's conflicts to one Job of the Assistant that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new
@@ -172,9 +173,12 @@
   in workflow steps and in a restricted Job) names an agent by id; an ask to an agent is a consult. Which agents it lists is the agent's consult
   mode: none (disabled), those a person picked (whitelist), or every agent the pair rule allows in
   its workspace (auto, at most 50 by name); auto widens what an answer may carry, so it is set only
-  on the agent's page or by an approved proposal, which reads it out as every same-side agent, or on
-  a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto
-  (still same-side), and migration 0164 moved every Stem to auto and turned its escalation off. A runner sends an ask only to someone
+  on the agent's page or by an approved proposal, which reads it out as every same-side agent (for a
+  Stem, whose auto reaches both sides, the card's words are still those: a known limit), or on
+  a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto,
+  and migration 0164 moved every Stem to auto and turned its escalation off. Stem is the one asker
+  whose auto and whitelist reach agents on both sides of `configure` (`crossesSides`), from a cloud
+  harness; an answer from the other side makes its Job steered (below). A runner sends an ask only to someone
   its session's start listed, so a session never names one the server didn't offer. At the call the engine checks that the agent is in
   the Job's snapshot and that the mode allows it now, that the pair still passes the `configure`
   rule and the asking Job's snapshot is on the consulted agent's side of it (an agent crossing
@@ -197,6 +201,36 @@
   Stopping or failing the asker stops its consulted Job, and so on down the chain. Accepted:
   through a pair a person approved, what the asker read can steer the consulted agent within
   what it does without an approval, and the answer can carry what the consulted agent read.
+  Stem's question can carry what Stem read into an agent with fewer tables, whose outward
+  actions stay under its own tool permissions, and it stays visible to whoever reads that
+  agent's Jobs.
+- **A steered Job asks before every change, and consults nobody.** A Job is steered from the
+  moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
+  `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
+  or any answer from a steered Job. An answer on one side of `configure` steers nobody: that is
+  the rule every agent but Stem keeps, so only a Stem Job is steered today. The engine marks the
+  Job (`runs.steered_at`, `engine/steering.ts`) in the transaction that records the answer, before
+  it can reach the Job, with a `job.steered` Audit row of ids and kinds, and never unmarks it: a
+  chat conversation is one Job, steered to its end, and a new one starts unsteered. Every decision
+  reads the mark at use, and nothing copies it. Dispand's own calls (`callPlatformTool`): a
+  steered Job calls without an approved proposal item only the reads and asking tools of
+  `platform/steered.ts`; every other call, a row, table, field or memory write among them, is
+  refused unless it is that item, and `questions_answer` and `plugin_decide` are refused. Its
+  agent's tools (`toolingOf`): every action asks, whatever its saved permission or what the Job
+  remembered, and "always allow" isn't offered. Consults: `consultProblem` refuses every ask, and
+  only at the ask, so the answer that steered it is never taken back. A CLI session can't run
+  steered yet, so steering text never reaches one: a Stem Job on a CLI harness keeps the same-side
+  reach (refused at the ask and at delivery, and left out of its session's `ask` list), an answer
+  that would steer a Job whose session is on a CLI harness is refused in its place, and a steered
+  Job never starts or resumes a CLI session (`launchHere`), which would read the conversation.
+  A consult across the line that fails tells the asker only that it failed, in Dispand's words:
+  the reason may be the consulted runner's. Nothing is remembered for a steered Job's approvals
+  (`offerForQuestion`), and a person can't move its conversation to a CLI harness. The agents
+  Stem may ask are listed to it by name and description before any consult: a description is
+  written by a person on the agent's page or by an approved proposal, as for any agent, so the
+  list doesn't steer the Job.
+  Skill search, marketplace and community-skill text will mark a Job the same way
+  (`SteerKind`); until then a Job's reads of rows and other Jobs aren't counted as steering.
 - **Whom an agent may ask outside a chat is a grant, and only members count.** Its "May escalate"
   mode (`agents/escalations.ts`) offers nobody (disabled, a new agent's), every member with a
   profile (auto, at most 50 by name) or the members a person picked (whitelist). Members are read

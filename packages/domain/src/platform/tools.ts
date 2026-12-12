@@ -440,11 +440,14 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
     filter: referencesWithin,
   }),
-  tool("rows.create", "data", "Creates a row in a table. Values are keyed by field id; fields left out stay empty.", { tables: named("tableId") }),
+  // Row writes need no proposal but may be items of one: a steered Job's must be (`platform/steered.ts`).
+  tool("rows.create", "data", "Creates a row in a table. Values are keyed by field id; fields left out stay empty.", { tables: named("tableId"), write: true }),
   tool("rows.update", "data", "Changes values of a row. Only the fields given change.", {
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
+    write: true,
   }),
   tool("rows.delete", "data", "Deletes rows by their ids.", {
+    write: true,
     tables: (db, workspaceId, input) => {
       const ids = (input as { ids?: unknown } | null)?.ids;
       return withReferring(db, workspaceId, tablesOfRows(db, workspaceId, Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []));
@@ -841,6 +844,8 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     description: "Removes the entry at a path of a memory you may write, once it is wrong or no longer needed. The owner can bring it back.",
     input: RemoveInput,
     tables: tableOfScope,
+    write: true,
+    shown: (app, job, input) => refuseProposedWrite(app, job, input as never),
     run: (app, job, input, rights) => removeMemoryTool(app, job, input as never, rights),
   },
 ];

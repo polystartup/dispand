@@ -7,7 +7,7 @@ import { withdrawProposal } from "../platform/proposals.ts";
 import { ownInbox } from "../questions/own-inbox.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { storableText } from "../text.ts";
-import { agentName, consultEnd, consultProblem, deliveryProblem, failed, lockConsults } from "./consults.ts";
+import { agentName, CONSULTED_FAILED, consultEnd, consultProblem, deliveryProblem, failed, lockConsults, STEERING_ON_CLI } from "./consults.ts";
 import { ACTIVE_RUN, waitingConsult } from "./discovery.ts";
 import { EngineError, stoppedByHand } from "./errors.ts";
 import { recordInteractions } from "./interactions.ts";
@@ -15,6 +15,7 @@ import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
 import { refusedOf, type Refused } from "./slots.ts";
+import { markSteered, onCloudHarness } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
 
@@ -87,6 +88,18 @@ export async function takeBackAnswer(tx: Tx, questionId: string, problem: string
   const q = runBound(replaced);
   if (before?.answer?.kind === "consult" && before.answer.outcome === "answered") await consultEnded(tx, q, "stopped");
   return q;
+}
+
+/**
+ * Whether an answer of the Job `by` steers the Job that asked: an answer from a Job whose snapshot
+ * lacks `configure` reaching one whose snapshot has it, or any answer of a steered Job. On one side
+ * of `configure` an answer steers nobody: that is the rule ordinary agents keep.
+ */
+async function steers(tx: Tx, askerRunId: string, by: Pick<RunRow, "snapshot" | "steeredAt">): Promise<boolean> {
+  if (by.steeredAt) return true;
+  const [asker] = await tx.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, askerRunId));
+  const configures = (snapshot: RunRow["snapshot"]) => (snapshot?.bundles ?? []).includes("configure");
+  return configures(asker?.snapshot ?? null) && !configures(by.snapshot);
 }
 
 /**
@@ -214,20 +227,27 @@ export class Consulting {
   /**
    * The one way a consult is answered by a Job of the consulted agent, its own Job's end
    * (`answerConsult`) or another Job's `questions_answer`: with why the asker may no longer have
-   * it when a right was taken back since, else `answer`, as that Job's. False when it no longer waited.
+   * it when a right was taken back since, else `answer`, as that Job's. An answer that steers the
+   * asker (`steers`) marks it steered as it is recorded, or is refused on a CLI harness, which
+   * can't run steered yet. False when it no longer waited.
    */
   private async deliverConsult(
     tx: Tx,
     q: QuestionRow,
     answer: Extract<Answer, { kind: "consult" }>,
     out: Out[],
-    { by, outcome }: { by: Pick<RunRow, "id" | "agentId" | "snapshot">; outcome: "answered" | "failed" | "stopped" },
+    { by, outcome }: { by: Pick<RunRow, "id" | "agentId" | "snapshot" | "steeredAt">; outcome: "answered" | "failed" | "stopped" },
   ): Promise<boolean> {
-    const problem = await deliveryProblem(tx, q);
+    const across = await steers(tx, q.runId, by);
+    // Across the line only an answer carries the consulted Job's words: a failure's reason may be its runner's, so it is told in Dispand's.
+    const given = across && outcome === "failed" ? failed(CONSULTED_FAILED) : answer;
+    const steering = across && given.outcome === "answered";
+    const problem = (await deliveryProblem(tx, q)) ?? (steering && !(await onCloudHarness(tx, q.runId)) ? STEERING_ON_CLI : null);
     const answeredBy: AnsweredBy = { type: "agent", agentId: by.agentId!, runId: by.id, name: by.snapshot?.name ?? (await agentName(tx, by.agentId!)) };
-    return this.settleConsult(tx, q.id, problem ? failed(problem) : answer, out, {
+    return this.settleConsult(tx, q.id, problem ? failed(problem) : given, out, {
       by: answeredBy,
       outcome: problem && outcome === "answered" ? "failed" : outcome,
+      ...(steering && !problem ? { steered: by.id } : {}),
     });
   }
 
@@ -265,13 +285,16 @@ export class Consulting {
     return done;
   }
 
-  /** Records a consult's answer (once: a row no longer pending is left as it is) and sends it on, like `answer` does in its transaction. */
+  /**
+   * Records a consult's answer (once: a row no longer pending is left as it is) and sends it on, like `answer` does in its
+   * transaction. `steered`: the Job whose answer steers the asker, marked so before the answer can reach it.
+   */
   private async settleConsult(
     tx: Tx,
     questionId: string,
     answer: Answer,
     out: Out[],
-    { by, outcome }: { by: AnsweredBy | null; outcome: "answered" | "refused" | "failed" | "stopped" },
+    { by, outcome, steered }: { by: AnsweredBy | null; outcome: "answered" | "refused" | "failed" | "stopped"; steered?: string },
   ): Promise<boolean> {
     const [settled] = await tx
       .update(questions)
@@ -281,6 +304,7 @@ export class Consulting {
     if (!settled) return false;
     const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
+    if (steered) await markSteered(tx, q.runId, "consult-answer", { questionId: q.id, consultedJobId: steered });
     const step = await this.host.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
     if (step) {

@@ -175,15 +175,25 @@ export async function offerForQuestion(
 ): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string } | null } | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK].includes(input.payload.toolName)) return null;
   const [run] = await db
-    .select({ source: runs.source, agentId: runs.agentId, status: runs.status, snapshot: runs.snapshot, workspaceId: runs.workspaceId })
+    .select({
+      source: runs.source,
+      agentId: runs.agentId,
+      status: runs.status,
+      snapshot: runs.snapshot,
+      workspaceId: runs.workspaceId,
+      steeredAt: runs.steeredAt,
+    })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(eq(stepRuns.sessionId, input.sessionId));
   if (!run || !["running", "waiting"].includes(run.status)) return null;
+  // A steered Job asks every time: nothing is remembered for it, for this Job or for good (`engine/steering.ts`). Its
+  // offer keeps its subject, with no scope: what a one-time answer is checked against still binds the tool's destination.
+  const steered = !!run.steeredAt;
   if (input.payload.remembers) {
     const subject = await nativeSubject(db, input.sessionId, input.payload);
     return subject
-      ? { remember: { scopes: ["run", "always"], subject, ...(subject.cli === "codex" ? { decisions: ["allow" as const] } : {}) }, about: null }
+      ? { remember: { scopes: steered ? [] : ["run", "always"], subject, ...(subject.cli === "codex" ? { decisions: ["allow" as const] } : {}) }, about: null }
       : null;
   }
   const tooling = await sessionTooling(db, input.sessionId);
@@ -217,7 +227,7 @@ export async function offerForQuestion(
   const strictTarget = await reviewedTarget(db, run.workspaceId, tooling.agentId, row, run.snapshot?.revision);
   return {
     remember: {
-      scopes: run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill) ? ["run", "always"] : ["run"],
+      scopes: steered ? [] : run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill) ? ["run", "always"] : ["run"],
       subject: {
         kind: "tool",
         agentId: tooling.agentId,
