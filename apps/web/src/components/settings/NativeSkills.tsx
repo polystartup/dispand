@@ -22,6 +22,8 @@ const inventoryOptions = (runnerId: string, enabled: boolean) => ({
   enabled,
   retry: false,
   staleTime: 5000,
+  // A read on window focus could overlap an install or removal batch on that runner and fail one plugin as busy.
+  refetchOnWindowFocus: false,
 });
 
 /** One target per runner/harness kind: named harnesses can share the same native account. */
