@@ -1,12 +1,12 @@
 import type { PluginContext } from "./common.ts";
 import type { PluginReport } from "@dispand/runner-protocol";
-import { call, ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { harnesses, runners } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { reasonOf, say, type Text } from "../messages/index.ts";
 import { RunnerRequestFailed } from "../runners/hub.ts";
-import { workspacePlugin } from "../runners/workspace-plugin.ts";
+import { applyNative } from "../runners/workspace-plugin.ts";
 
 // A plugin installed natively on a harness follows the plugin: an update moves it to the new
 // commit, as its owner installed it, with nothing of theirs to keep (the native copy is never
@@ -103,9 +103,10 @@ export async function moveNative(
   }
   const step = async (harnessId: string, action: "add" | "remove") => {
     const request = { harnessIds: [harnessId], resource: { kind: "plugin" as const, id: pluginId }, action, ...(action === "add" ? { sourceKey } : {}) };
-    const plan = await call(workspacePlugin, { ...request, dryRun: true }, { context });
+    // The removal is half of a move, not a choice to leave the runner out.
+    const plan = await applyNative({ ...request, dryRun: true }, context, false);
     if (plan.error || plan.blocked || !plan.revision) throw new StepFailed(plan.error ? { text: plan.error } : say("plugins.update.nativeBlocked"));
-    const result = await call(workspacePlugin, { ...request, dryRun: false, revision: plan.revision }, { context });
+    const result = await applyNative({ ...request, dryRun: false, revision: plan.revision }, context, false);
     if (result.error || result.blocked || result.results?.some((r) => r.status === "failed"))
       throw new StepFailed(result.error ? { text: result.error } : say(result.blocked ? "plugins.update.nativeApplyBlocked" : "plugins.update.nativeFailed"));
   };
