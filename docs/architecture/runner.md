@@ -158,6 +158,13 @@
 - **Reasoning effort (protocol 45)** is optional on a session start. Claude Code receives the
   agent's effort as an SDK option and Codex as a thread configuration override, including on
   resume. When the agent inherits its default, the runner leaves the CLI's settings in effect.
+- **Steered starts (protocol 46):** a start may carry `steered`: its Job received outside text, and
+  the runner starts it the strictest way it has, whatever else the start holds (`asRun` in
+  `native-permissions.ts`, then each CLI's options): default mode, denials only, no unasked action
+  but the Job server's, no native plugin, no user settings, MCP only through the servers it attaches,
+  and no grant lasting the session. The server sends one, and any steering text, only to a runner
+  whose protocol is 46 or later; a session of a steered Job started before is ended and resumed
+  steered first ([sessions.md](../security/sessions.md)).
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

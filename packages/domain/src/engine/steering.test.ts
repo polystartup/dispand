@@ -2,7 +2,8 @@ import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
-import { agentTools, audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { agentTools, audit, questions, runners, runs, stepRuns, tools } from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { sessionTooling } from "./tooling.ts";
@@ -18,7 +19,8 @@ import { CONSULTED_FAILED, consultProblem, deliveryProblem, NOT_LISTED, STEERED 
 
 // Steered Jobs (SECURITY.md): Stem consults agents on both sides of `configure`; an answer from
 // an agent without it steers the conversation, which then asks before every change, consults
-// nobody, and reads freely. A CLI Stem keeps the same-side reach, and ordinary agents keep theirs.
+// nobody, and reads freely. A CLI Stem reaches both sides on a runner that takes steered starts (protocol 46), the same side
+// on an older one, and ordinary agents keep theirs.
 
 type Turn = (input: TurnInput) => Partial<ModelTurn>;
 
@@ -146,12 +148,14 @@ test("steered › Stem consults an agent without configure, and its conversation
   // A later answer finds it marked: one row.
   expect(run.steeredAt).toBeInstanceOf(Date);
 
-  // It can't move to a CLI harness: a CLI session can't run steered yet.
+  // It can't move to a runner that hasn't said it takes steered starts; to one that does (protocol 46), steering no longer
+  // stands in the way (this runner can't mount Stem's platform skill, which is refused for its own reason).
   const { runnerId } = await runnerWithClis(s.context);
   const cli = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: s.context });
-  await expect(s.engine.setChatSelection(runId, { harnessId: cli.id, model: null, effort: null }, s.context.ownerId)).rejects.toMatchObject({
-    code: "INVALID",
-  });
+  const move = () => s.engine.setChatSelection(runId, { harnessId: cli.id, model: null, effort: null }, s.context.ownerId).catch((err: unknown) => err);
+  expect(await move()).toMatchObject({ code: "INVALID", data: { key: "engine.selectionSteered" } });
+  await s.context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, runnerId));
+  expect(await move()).not.toMatchObject({ data: { key: "engine.selectionSteered" } });
 
   // A new conversation starts unsteered, and may consult again.
   const next = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
@@ -193,7 +197,7 @@ test("steered › Stem's answer from an agent with configure steers nothing", as
   expect(await callPlatformTool(s.context, job, "tables_create", { name: "Matters" })).toMatchObject({ ok: true });
 });
 
-test("steered › a Stem on a CLI harness keeps the same-side reach: refused at the ask, at delivery and in its ask list", async () => {
+test("steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides", async () => {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
@@ -213,6 +217,33 @@ test("steered › a Stem on a CLI harness keeps the same-side reach: refused at 
   expect(await consultProblem(context.db, runId, builder.id)).toBeNull();
   // An answer from the other side, recorded for it, never reaches it.
   expect(await deliveryProblem(context.db, { runId, payload: { kind: "consult", agentId: expert.id, question: "?" } })).toBe(NOT_LISTED);
+  // Its runner says it takes steered starts (protocol 46): both sides, read at use.
+  await context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, runnerId));
+  expect(await consultProblem(context.db, runId, expert.id)).toBeNull();
+  expect(await deliveryProblem(context.db, { runId, payload: { kind: "consult", agentId: expert.id, question: "?" } })).toBeNull();
+  // Back to an older protocol (a runner downgraded and refused): the other side's answer is refused again.
+  await context.db
+    .update(runners)
+    .set({ protocolVersion: STEERED_START_PROTOCOL - 1 })
+    .where(eq(runners.id, runnerId));
+  expect(await deliveryProblem(context.db, { runId, payload: { kind: "consult", agentId: expert.id, question: "?" } })).toBe(NOT_LISTED);
+});
+
+test("steered › a Stem session on a runner that takes steered starts lists the agents on both sides", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  await context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, runnerId));
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  const builder = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
+  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId: stem.triggerId }, { context });
+  const step = await whenRun(context.engine, runId, async () => {
+    const found = await sessionStep(context.db, runId);
+    return found?.start ? found : undefined;
+  });
+  expect(step.start!.askTargets?.map((t) => t.id).sort()).toEqual([builder.id, expert.id].sort());
+  expect(step.start!.steered).toBeUndefined();
 });
 
 test("steered › an ordinary agent's consult on its own side steers nothing", async () => {

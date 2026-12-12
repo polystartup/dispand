@@ -1,15 +1,20 @@
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, stepRuns } from "../db/schema.ts";
+import { runners, runs, stepRuns } from "../db/schema.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
-import { isCloud } from "./harness.ts";
+import { CLOUD_SOURCE, type Harness, isCloud } from "./harness.ts";
+import type { StepRow } from "./views.ts";
 
 // Steered Jobs: a Job that received outside text, text no person or approved proposal of its
 // workspace wrote for it to act on, asks before every change from then on (SECURITY.md). The mark
 // is written once, in the transaction that records what steered it, before the text can reach the
 // Job; every decision reads it at use (`platform/call.ts`, `engine/tooling.ts`, `consultProblem`),
-// and nothing else copies it. A chat conversation is one Job: it stays steered to its end.
+// and nothing else copies it. A chat conversation is one Job: it stays steered to its end. On a
+// runner, only a session started steered (protocol 46) receives anything once the Job is steered:
+// every start reads the mark (`launchHere`), every write to a session (`owesSteeredStart`) and the
+// Job endpoint (`jobOfToken`) too.
 
 const counts = meter("engine");
 
@@ -50,15 +55,54 @@ export async function markSteered(tx: Tx, runId: string, kind: SteerKind, from: 
   emitLog("engine", "info", "job steered", { "dispand.job.id": runId, "dispand.steer.kind": kind });
 }
 
+/** Whether `runnerId` takes a steered start: its protocol, as it last said, knows them (`STEERED_START_PROTOCOL`). */
+export async function runnerTakesSteering(db: Db | Tx, runnerId: string): Promise<boolean> {
+  const [runner] = await db.select({ protocol: runners.protocolVersion }).from(runners).where(eq(runners.id, runnerId));
+  return (runner?.protocol ?? 0) >= STEERED_START_PROTOCOL;
+}
+
 /**
- * Whether the Job's session runs on a cloud harness now: its one session step (its agent's, or a
- * chat's trigger node), as last started. A CLI session can't run steered yet, so steering text
- * never reaches one: such a Job keeps the same-side reach.
+ * Whether steering text may reach the Job now: its one session step (its agent's, or a chat's trigger node), as last
+ * started, runs on a cloud harness, or on a runner that takes a steered start (`runnerTakesSteering`) and not on a personal
+ * subscription. Otherwise the Job keeps the same-side reach and gets no steering text: an older runner would run its session
+ * as it was started.
  */
-export async function onCloudHarness(db: Db | Tx, runId: string): Promise<boolean> {
+export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean> {
   const started = await db
-    .select({ harness: stepRuns.harness })
+    .select({ harness: stepRuns.harness, placement: stepRuns.placement })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harness)));
-  return started.length > 0 && started.every((s) => isCloud(s.harness!));
+  if (!started.length) return false;
+  for (const { harness, placement } of started) if (!(await sessionTakesSteering(db, harness!, placement))) return false;
+  return true;
+}
+
+/**
+ * Whether a session on `harness`, placed so, may run steered: a cloud one, or one on a runner that takes a steered start and
+ * not on a personal subscription, whose worker pauses rather than resume with an answer it never got (`resumeHere`). The one
+ * check of starts (`launchHere`), ask lists (`openSession`) and steering text (`takesSteering`).
+ */
+export async function sessionTakesSteering(db: Db | Tx, harness: Harness, placement: StepRow["placement"]): Promise<boolean> {
+  if (isCloud(harness)) return true;
+  return placement?.kind !== "personal" && (await runnerTakesSteering(db, harness.runnerId));
+}
+
+/**
+ * A runner session that wasn't started steered (`SessionStarts.launchHere` marks a step's start so): once its Job is
+ * steered, it receives nothing more. As SQL, for the steps of a run (`jobOfToken`).
+ */
+export const UNSTEERED_SESSION = sql`(${stepRuns.runnerId} <> ${CLOUD_SOURCE} and coalesce((${stepRuns.start}->>'steered')::boolean, false) = false)`;
+
+/**
+ * Whether the step's session must not receive anything now: its Job is steered, and its session runs on a runner without
+ * having been started steered. Read at each write to a session (`Delivery`): the engine then ends that session and
+ * resumes the conversation in a steered start, which carries what it was owed (`Engine.steerSession`).
+ */
+export async function owesSteeredStart(db: Db | Tx, step: Pick<StepRow, "id" | "runId">): Promise<boolean> {
+  const [owed] = await db
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(and(eq(stepRuns.id, step.id), isNotNull(runs.steeredAt), UNSTEERED_SESSION));
+  return !!owed;
 }

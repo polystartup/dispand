@@ -144,6 +144,7 @@ const REQUEST_APPROVAL_TOOL = `mcp__dispand__${REQUEST_APPROVAL}`;
 export const DISPAND_TOOL_TIMEOUT_MS = 2_147_483_647;
 const ASK_TOOL = `mcp__dispand__${ASK}`;
 const MCP_ASK = "Dispand asks the owner about every MCP tool call.";
+const STEERED_EDIT_ASK = "Dispand asks the owner about every file edit in this conversation.";
 /** An MCP server's tool, Dispand's own (`submit_outputs`, `request_approval`, `ask`) aside: each call asks the owner. */
 const isMcpTool = (name: string) => name.startsWith("mcp__") && name !== SUBMIT_OUTPUTS && name !== REQUEST_APPROVAL_TOOL && name !== ASK_TOOL;
 
@@ -490,7 +491,7 @@ function dispandTools(ctx: {
 
 /** What the CLI's two permission phases decide with: `canUseTool` and the PreToolUse hook. */
 type PermissionContext = {
-  start: Pick<ClaudeSessionStart, "permissionMode" | "jobToken">;
+  start: Pick<ClaudeSessionStart, "permissionMode" | "jobToken" | "steered">;
   tools: Pick<ReturnType<typeof toolPolicy>, "check" | "decide">;
   boundary: Pick<PermissionBoundary, "editDecision" | "readDecision" | "sessionUpdates">;
   native: Pick<ReturnType<typeof nativePermissions>, "decision" | "remember">;
@@ -535,6 +536,7 @@ const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
  * 8. a path the boundary can't decide on: the owner, never a rule or bypass;
  * 9. `AskUserQuestion`, the owner's choices;
  * 10. a native rule's allowance;
+ * 10b. a steered session's edits inside the boundary (its own CLI rules can't allow one);
  * 11. every shell command, outside bypass (the CLI would auto-approve some);
  * 12. bypass, then the CLI's own mode and rules.
  */
@@ -561,6 +563,8 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   if (unsure) return { decision: "ask", reason: READ_ASK, question: "unsure" };
   if (name === "AskUserQuestion") return { decision: "cli", then: "choices" };
   if (rule === "allow") return { decision: "allow" };
+  // A steered session's edits ask whatever else would allow them (a managed policy the user settings don't hold).
+  if (start.steered && edit === "allow") return { decision: "ask", reason: STEERED_EDIT_ASK, question: "tool" };
   const bypass = start.permissionMode === "bypassPermissions";
   if (SHELL_TOOLS.has(name) && !bypass) return { decision: "ask", reason: SHELL_ASK, question: "tool" };
   return { decision: "cli", then: bypass ? "allow" : "tool" };
@@ -594,7 +598,8 @@ function claudeCanUseTool(ctx: PermissionContext): CanUseTool {
       return { behavior: "allow", updatedInput: { ...toolInput, answers } };
     }
     const call = nativeCall(toolName, toolInput);
-    const updates = boundary.sessionUpdates(suggestions);
+    // A steered session grants nothing for the rest of the session: Allow always is offered as Allow.
+    const updates = start.steered ? [] : boundary.sessionUpdates(suggestions);
     const canAlwaysAllow = updates.length > 0;
     const payload: QuestionPayload = { kind: "permission", toolName, input: toolInput, canAlwaysAllow };
     const suggestionsForCall = updates.flatMap((update) =>
@@ -603,7 +608,7 @@ function claudeCanUseTool(ctx: PermissionContext): CanUseTool {
         : [],
     );
     // A path the runner can't decide on is never remembered as a rule.
-    const remembers = start.jobToken && how === "tool" ? nativeRuleForCall(call, suggestionsForCall) : null;
+    const remembers = start.jobToken && !start.steered && how === "tool" ? nativeRuleForCall(call, suggestionsForCall) : null;
     if (remembers) payload.remembers = remembers;
     // The owner approves exactly what they see: an input that can't be shown whole isn't asked about.
     if (!fitsWhole({ type: "question", questionId: "", payload })) {
@@ -666,14 +671,17 @@ export function claudeOptions(ctx: {
 }): Options {
   const { start, cwd, deps, pluginRoots, nativePlugins, boundary, tools, queryAbort, sdkServers, canUseTool, hook } = ctx;
   const restricted = start.restricted === true;
+  // Steered (`asRun`): no user settings either (their hooks, allow rules and plugins), and only the servers given here.
+  const strict = restricted || start.steered === true;
   return {
     cwd,
     abortController: queryAbort,
     // The user's own settings only: whatever a run folder holds (its .claude/ settings and
     // hooks, .mcp.json) never loads by itself, on start or resume.
     // Restricted: not even the user's settings (their hooks, their MCP servers), no built-in tool, and only the servers given here.
-    settingSources: restricted ? [] : ["user"],
-    ...(restricted ? { tools: [], strictMcpConfig: true } : {}),
+    settingSources: strict ? [] : ["user"],
+    ...(restricted ? { tools: [] } : {}),
+    ...(strict ? { strictMcpConfig: true } : {}),
     systemPrompt: { type: "preset", preset: "claude_code", append: start.systemPrompt },
     ...(start.resumeCliSessionId ? { resume: start.resumeCliSessionId } : {}),
     ...(start.model ? { model: start.model } : {}),

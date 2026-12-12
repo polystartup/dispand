@@ -3,6 +3,7 @@ import type { ClaudeSessionStart } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
 import { type ClaudeDeps, type ClaudeState, claudeOptions, readToEnd, turnEnded } from "./claude.ts";
+import { asRun } from "./native-permissions.ts";
 import { toolPolicy } from "./tool-policy.ts";
 import { PLANS_DIR } from "./workdir.ts";
 
@@ -66,6 +67,19 @@ test.each([
   expect(options.settings).toMatchObject({ plansDirectory: PLANS_DIR, disableSkillShellExecution: true });
   for (const absent of ["resume", "model", "plugins", "env", "pathToClaudeCodeExecutable"]) expect(options).not.toHaveProperty(absent);
 });
+
+test.each(["acceptEdits", "plan", "bypassPermissions"] as const)(
+  "a steered start in %s mode runs in default mode, with no settings of the user's and only its servers, its tools kept",
+  (mode) => {
+    const steered = asRun({ ...start, permissionMode: mode, steered: true }) as ClaudeSessionStart;
+    const { options } = optionsFor(steered);
+    expect(options.permissionMode).toBe("default");
+    expect(options.settingSources).toEqual([]);
+    expect(options.strictMcpConfig).toBe(true);
+    expect(options).not.toHaveProperty("tools");
+    expect(options).not.toHaveProperty("plugins");
+  },
+);
 
 test.each(["default", "bypassPermissions"] as const)(
   "a restricted start in %s mode gets no settings of the user's, no built-in tool, only its servers and no advisor",
