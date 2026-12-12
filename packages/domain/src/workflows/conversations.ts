@@ -34,7 +34,13 @@ type Conversation = {
 /** A person's readable conversations in the selected workspace. Filter and rank before applying each audience's limit. */
 export const conversations = memberProcedure
   .use(notJob)
-  .input(z.object({ query: StorableText(120).trim().min(1).optional(), states: z.array(z.enum(states)).max(states.length).optional() }))
+  .input(
+    z.object({
+      query: StorableText(120).trim().min(1).optional(),
+      states: z.array(z.enum(states)).max(states.length).optional(),
+      runId: z.string().min(1).optional(),
+    }),
+  )
   .handler(async ({ context, input }) => {
     const { db, access, actorId } = context;
     const readable = readableRun({ db, ownerId: actorId });
@@ -59,14 +65,21 @@ export const conversations = memberProcedure
         .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), inWorkspace ? workspaceScope : sql`not ${workspaceScope}`))
         .orderBy(sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
         .limit(100);
-    const shortlist = filter
-      ? undefined
-      : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded(true)), inArray(runs.id, latestEnded(false)));
+    // One run asked by id (a conversation outside the lists) skips the shortlist and the ranking cut.
+    const shortlist =
+      filter || input.runId
+        ? undefined
+        : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded(true)), inArray(runs.id, latestEnded(false)));
     const stale: string[] = [];
     // The hop check and ranking see one snapshot. A failed check hides just that decision.
     const result = await db.transaction(
       async (tx) => {
-        const routed = await listedEscalations(tx, actorId, access.workspaceId, inArray(questions.runId, visibleIds));
+        const routed = await listedEscalations(
+          tx,
+          actorId,
+          access.workspaceId,
+          and(inArray(questions.runId, visibleIds), input.runId ? eq(questions.runId, input.runId) : undefined),
+        );
         const eligible: string[] = [];
         for (const question of routed) {
           if (!question.runId) continue;
@@ -141,17 +154,17 @@ export const conversations = memberProcedure
             bool_or(${idleChatTurn} and (runs.owner_id is distinct from ${actorId} or ${noQueuedChatInput})) as done_reply, greatest(max(started_at), max(finished_at), max(queued_at), max(idle_since)) as latest
           from step_runs where step_runs.run_id = runs.id
         ) steps
-        where ${and(visibleChat, shortlist)}
+        where ${and(visibleChat, shortlist, input.runId ? eq(runs.id, input.runId) : undefined)}
       ), prioritized as (
         select summary.*, case state when 'approval' then 1 when 'question' then 2 when 'failed' then 3
           when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary
       ), ranked as (
         select prioritized.*, row_number() over (partition by scope order by
           ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
-        from prioritized where ${filter ?? sql`priority < 6`}
+        from prioritized where ${input.runId ? sql`true` : (filter ?? sql`priority < 6`)}
       )
       select id, scope, state, title, "agentName", "agentId", "triggerId", "isStem", "canContinue", "activityAt"
-      from ranked where position <= ${filter ? 10 : 3} order by scope, position
+      from ranked where position <= ${input.runId || filter ? 10 : 3} order by scope, position
     `);
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

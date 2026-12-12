@@ -12,6 +12,7 @@ import { StopRun } from "../components/runs/StopRun.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
 import { nodesOf } from "@dispand/domain/workflows/model";
 import { orpc } from "../lib/api.ts";
+import { conversationTarget } from "../lib/conversation-link.ts";
 import { useAgentName } from "../lib/agent-name.ts";
 import { useFormat } from "../lib/format.ts";
 import { POLL_MS, useRun } from "../lib/run-watch.ts";
@@ -65,6 +66,14 @@ function RunPage() {
       void refetchSpending();
     }
   }, [finished, refetchSpending]);
+  // A chat reached from "View all" continues in the chat as the sidebar's link does; one the viewer may only read says so.
+  // It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
+  const found = useQuery({
+    ...orpc.runs.conversations.queryOptions({ input: { runId } }),
+    enabled: check.isSuccess,
+    refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
+  }).data?.[0];
+  const conversation = found?.id === runId ? found : undefined;
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
 
@@ -129,6 +138,16 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
+        {conversation &&
+          (conversation.canContinue ? (
+            <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
+              {t("page.continue")}
+            </Link>
+          ) : (
+            <p role="status" className="mt-3 text-[14px] text-muted">
+              {t("page.readOnly")}
+            </p>
+          ))}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
           <div className="mt-3">

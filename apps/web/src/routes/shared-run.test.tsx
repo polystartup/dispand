@@ -7,6 +7,9 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ to, search, params, children }: { to: string; search?: Record<string, string>; params?: { runId: string }; children: React.ReactNode }) => (
+    <a href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}>{children}</a>
+  ),
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
 }));
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
@@ -128,4 +131,41 @@ test("a Job that finishes while its page is open reads its spend once more: the 
   fake.spending.job.mockResolvedValue(spent(190_000));
   act(() => done());
   expect(await screen.findByText("Estimated cost: $0.19")).toBeTruthy();
+});
+
+const chat = {
+  id: "job",
+  scope: "workspace" as const,
+  state: "completed" as const,
+  title: "Old chat",
+  agentName: "Clerk",
+  agentId: "clerk",
+  triggerId: "mail",
+  isStem: false,
+  activityAt: new Date(0),
+};
+async function openChat(canContinue: boolean) {
+  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
+  streamJob();
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });
+  fake.runs.conversations.mockResolvedValue([{ ...chat, canContinue }]);
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+}
+
+test("a conversation the viewer may continue opens in the chat as the sidebar's link does", async () => {
+  await openChat(true);
+  expect((await screen.findByRole("link", { name: "Continue in the chat" })).getAttribute("href")).toBe("/assistant?run=job&trigger=mail&agent=clerk");
+  expect(fake.runs.conversations).toHaveBeenCalledWith({ runId: "job" }, expect.anything());
+});
+
+test("a conversation the viewer may only read says so", async () => {
+  await openChat(false);
+  expect(await screen.findByText("You can read this conversation but not continue it.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Continue in the chat" })).toBeNull();
 });

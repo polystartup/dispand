@@ -407,3 +407,15 @@ test("without a search, an audience's older failure still outranks a hundred new
   expect(ids).not.toContain("old-success");
   expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });
+
+test("one conversation is found by its id even when 11 newer ones push it out of the list and the search", async () => {
+  const { owner, db, shared, trigger } = await setup();
+  const ids = Array.from({ length: 12 }, (_, i) => `same${i}`);
+  await db
+    .insert(runs)
+    .values(ids.map((id, i) => ({ ...shared, id, status: "succeeded" as const, createdAt: new Date(i * 1000), finishedAt: new Date(i * 1000) })));
+  await db.insert(stepRuns).values(ids.map((id) => ({ id: `${id}-chat`, runId: id, nodeId: trigger.id, status: "succeeded" as const })));
+  const found = (runId: string) => call(router.runs.conversations, { runId }, { context: owner });
+  expect(await found("same0")).toMatchObject([{ id: "same0", canContinue: true }]);
+  expect(await found("nothing")).toEqual([]);
+});
