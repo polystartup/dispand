@@ -400,6 +400,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         url: null,
         sha: null,
         updatedAt: r.updatedAt,
+        packageId: null,
         skills: [],
         tools: named.tool,
         agents: named.agent,
@@ -428,6 +429,8 @@ export const list = memberProcedure.handler(async ({ context }) => {
       sha: r.sha,
       nativeBehind,
       updatedAt: r.updatedAt,
+      // The package its skills were imported as: what an agent's skillPackageIds names.
+      packageId: pkg?.id ?? null,
       skills: imported,
       // Only what is linked to it: a catalog tool its setup added has no plugin_id and is not its own.
       tools: tools.map(({ id, name }) => ({ id, name })),

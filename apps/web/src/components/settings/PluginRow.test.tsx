@@ -36,6 +36,7 @@ const none = { skills: [], mcpServers: [], agents: [] };
 const base = {
   description: "",
   updatedAt: new Date(),
+  packageId: null,
   skills: [],
   tools: [],
   agents: [],

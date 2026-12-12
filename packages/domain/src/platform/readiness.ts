@@ -142,10 +142,10 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     const unmade: { tool: string; name: string | null; refused: boolean; since: string }[] = [];
     const madeItems: { tool: string; usedAt: string }[] = [];
     for (const proposal of applied) {
-      // A skill search sets nothing up: neither made by it nor waiting on it.
+      // A skill search sets nothing up: neither made by it nor waiting on it, though it dates the apply.
       const items = proposal.items.filter((item) => item.tool !== "skills_search");
       // Applied: one item at least taken, by proposal_apply or a direct call.
-      const since = items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
+      const since = proposal.items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
       if (!since) continue;
       // Made: taken and ended without a refusal (an item still being made is `pending`).
       const done = items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
