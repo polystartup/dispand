@@ -46,8 +46,9 @@
   workspace) from that run's row, never from the request. Credentials go from
   the person's session to `tools.authorize` and `tools.fillSettings` only: the card shows states,
   and neither the transcript, the agent nor the Audit gets a value. A step done there wakes only
-  the conversation the card names, the caller's own, with a fixed sentence and the event's kind and
-  tool on a row with no sender (`Engine.wakeChat`), never posted as the person's words, and only
+  the conversation the card names, the caller's own (a runner connecting later wakes only the
+  conversations of the person who saved a CLI on it), with a fixed sentence and the event's kind and
+  tool, harness or agent on a row with no sender (`Engine.wakeChat`), never posted as the person's words, and only
   while that Job's root goes on. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.

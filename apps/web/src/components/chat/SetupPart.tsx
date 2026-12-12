@@ -181,6 +181,7 @@ function AgentStep({
         {open && (
           <DraftSetup
             pluginId={step.pluginId}
+            runId={runId}
             onClose={() => {
               setOpen(false);
               onDone();
@@ -221,10 +222,10 @@ function RunnerConnect({ runId, onClose }: { runId: string; onClose: () => void 
 }
 
 /** The draft's plugin's Set up, as its row in Settings › Plugins opens it. */
-function DraftSetup({ pluginId, onClose }: { pluginId: string; onClose: () => void }) {
+function DraftSetup({ pluginId, runId, onClose }: { pluginId: string; runId: string; onClose: () => void }) {
   const plugins = useQuery(orpc.plugins.list.queryOptions());
   const plugin = plugins.data?.find((p) => p.id === pluginId);
-  return plugin ? <PluginSetupSheet plugin={plugin} onClose={onClose} /> : null;
+  return plugin ? <PluginSetupSheet plugin={plugin} runId={runId} onClose={onClose} /> : null;
 }
 
 /** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */

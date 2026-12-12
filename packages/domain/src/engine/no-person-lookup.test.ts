@@ -261,7 +261,15 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/chats.ts",
     "recordWake",
-    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { ...("toolId" in wake.wake ? { toolId: wake.wake.toolId } : { harnessId: wake.wake.harnessId }), operation: wake.wake.event }, });',
+    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { ...ids, operation: event }, });',
+    1,
+    "identity",
+  ],
+  // The conversations a runner's connection wakes: those of the person who saved a CLI on it, who is the wake's actor.
+  [
+    "platform/readiness.ts",
+    "wakeSetupsOnRunner",
+    'const candidates = await inScope(SYSTEM, () => app.db .selectDistinct({ runId: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, harnessId: harnesses.id, createdAt: harnesses.createdAt }) .from(harnesses) .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running"))) .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>\'kind\' = \'setup\'`)) .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli"))) .orderBy(desc(harnesses.createdAt), asc(harnesses.id)), );',
     1,
     "identity",
   ],

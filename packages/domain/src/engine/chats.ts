@@ -34,7 +34,7 @@ const counts = meter("engine");
  * wrote, saying it is Dispand's and not the person's.
  */
 export const WAKE_TEXT =
-  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, or a model or a runner connected. Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
+  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, a model or a runner connected, or a drafted agent set up. Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
 
 /** What a run's chat calls on the engine and its parts, looked up when called. */
 type Host = {
@@ -93,8 +93,9 @@ async function selectSkill(
   return { refresh, text: chat.runnerId === CLOUD_SOURCE ? `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}` : text };
 }
 
-/** A setup's wake, audited by ids and kinds: the tool's or harness's id and the event's kind, never its name. */
+/** A setup's wake, audited by ids and kinds: the tool's, harness's or agent's id and the event's kind, never its name. */
 async function recordWake(tx: Tx, runId: string, stepId: string, wake: { wake: SetupEvent; actorId: string }): Promise<void> {
+  const { kind: _kind, event, name: _name, ...ids } = wake.wake;
   const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
   await recordAudit(tx, {
     workspaceId: run!.workspaceId,
@@ -104,7 +105,7 @@ async function recordWake(tx: Tx, runId: string, stepId: string, wake: { wake: S
     jobId: runId,
     action: "job.woken",
     resource: { type: "job", id: runId },
-    details: { ...("toolId" in wake.wake ? { toolId: wake.wake.toolId } : { harnessId: wake.wake.harnessId }), operation: wake.wake.event },
+    details: { ...ids, operation: event },
   });
   spanEvent("engine.chat.woken", { "dispand.run.id": runId, "dispand.step.id": stepId });
 }
