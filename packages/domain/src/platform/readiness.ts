@@ -1,5 +1,19 @@
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { agents, agentTools, harnesses, messages, plugins, proposals, questions, runners, runs, stepRuns, tools, triggers, type ProposalItem } from "../db/schema.ts";
+import {
+  agents,
+  agentTools,
+  harnesses,
+  messages,
+  plugins,
+  proposals,
+  questions,
+  runners,
+  runs,
+  stepRuns,
+  tools,
+  triggers,
+  type ProposalItem,
+} from "../db/schema.ts";
 import { messageView } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -63,7 +77,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     const agentIds = new Set<string>();
     const toolIds = new Set<string>();
     const triggerIds = new Set<string>();
-    const drafts: { plugin: string; name: string; harness: "cli" | "cloud" }[] = [];
+    const drafts: { plugin: string; name: unknown }[] = [];
     let title: string | null = null;
     let first: string | null = null;
     let made = false;
@@ -100,16 +114,29 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
             ),
           )
       : [];
+    // Set up while the agent its plugin records for it is there; deleted since, it is a draft again.
+    const recorded = draftPlugins.flatMap((p) => Object.values(p.created.from ?? {}));
+    const live = recorded.length
+      ? new Set(
+          (
+            await db
+              .select({ id: agents.id })
+              .from(agents)
+              .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, recorded)))
+          ).map((a) => a.id),
+        )
+      : new Set<string>();
     const waitingDrafts: { name: string; harness: "cli" | "cloud"; pluginId: string }[] = [];
     for (const draft of drafts) {
       const plugin = draftPlugins.find((p) => p.name === generatedName(draft.plugin));
-      const definition = plugin?.definitions.agents.find((d) => d.name.toLowerCase() === draft.name.toLowerCase());
+      const definition = plugin?.definitions.agents.find((d) => typeof draft.name === "string" && d.name.toLowerCase() === draft.name.toLowerCase());
       // Its plugin or definition removed by a manager: nothing waits for it.
       if (!plugin || !definition) continue;
       const setUp = plugin.created.from?.[`agent:${definition.name}`];
-      if (setUp) agentIds.add(setUp);
+      if (setUp && live.has(setUp)) agentIds.add(setUp);
       else if (!waitingDrafts.some((d) => d.pluginId === plugin.id && d.name === definition.name))
-        waitingDrafts.push({ name: definition.name, harness: draft.harness, pluginId: plugin.id });
+        // What it needs as the definition says now: a later draft of that name replaced it.
+        waitingDrafts.push({ name: definition.name, harness: definition.harness ?? "cloud", pluginId: plugin.id });
     }
     // The triggers it made: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
     const createdTriggers = triggerIds.size
@@ -165,19 +192,19 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
         const harness = models.find((h) => h.id === a.harnessId);
         return harness && !runsNow(harness) ? [{ kind: "runner", name: a.name, draft: false }] : [];
       }),
-      ...waitingDrafts.map(
-        (d): SetupStep =>
-          d.harness === "cli" && !cliRuns
-            ? { kind: "runner", name: d.name, draft: true }
-            : d.harness === "cloud" && !anyRuns
-              ? { kind: "harness", name: d.name, draft: true }
-              : { kind: "set-up", name: d.name, pluginId: d.pluginId },
+      ...waitingDrafts.map((d): SetupStep =>
+        d.harness === "cli" && !cliRuns
+          ? { kind: "runner", name: d.name, draft: true }
+          : d.harness === "cloud" && !anyRuns
+            ? { kind: "harness", name: d.name, draft: true }
+            : { kind: "set-up", name: d.name, pluginId: d.pluginId },
       ),
     ];
-    steps.push(...rows
-      // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
-      .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
-      .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
+    steps.push(
+      ...rows
+        // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
+        .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
+        .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
     );
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });

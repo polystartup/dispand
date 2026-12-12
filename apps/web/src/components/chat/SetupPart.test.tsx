@@ -133,9 +133,7 @@ test("SetupPart › a drafted agent that needs a runner offers to connect one no
   fake.runners.setup.mockResolvedValue({ pairCommand: "dispand-runner pair", image: "ghcr.io/polystartup/dispand-runner:sha-0123456", ref: "main" });
   const { user } = mount("owner");
   expect(
-    await within(card()).findByText(
-      "Developer needs to run code, so it works through Claude Code or Codex on a machine of yours, connected by a runner.",
-    ),
+    await within(card()).findByText("Developer needs to run code, so it works through Claude Code or Codex on a machine of yours, connected by a runner."),
   ).toBeTruthy();
 
   await user.click(within(card()).getByRole("button", { name: "Create it later" }));

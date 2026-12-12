@@ -265,6 +265,7 @@
       "changed": "The setup changed since you reviewed it: look at the updated list before setting it up.",
       "notTable": "“{{name}}” isn't a table definition of this plugin.",
       "notAgent": "“{{name}}” isn't an agent definition of this plugin.",
+      "needsCli": "“{{name}}” must run code: set it up on Claude Code or Codex, on a runner.",
       "notServer": "“{{name}}” isn't an MCP server of this plugin.",
       "notTrigger": "“{{name}}” isn't a trigger definition of this plugin.",
       "pickTable": "“{{table}}” names the table “{{name}}” of this plugin: pick it too.",

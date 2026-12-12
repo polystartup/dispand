@@ -42,7 +42,10 @@ export async function draftAgent(app: PlatformApp, job: JobIdentity, input: Draf
     const others = plugin.definitions.agents.filter((d) => d.name.toLowerCase() !== input.name.toLowerCase());
     if (others.length >= MAX_DRAFTS) return { ok: false as const, error: `A setup holds at most ${MAX_DRAFTS} drafts` };
     const definitions = { ...plugin.definitions, agents: [...others, { ...frontmatter, systemPrompt }] };
-    await tx.update(plugins).set({ definitions, updatedAt: sql`now()` }).where(eq(plugins.id, plugin.id));
+    await tx
+      .update(plugins)
+      .set({ definitions, updatedAt: sql`now()` })
+      .where(eq(plugins.id, plugin.id));
     return { ok: true as const, output: { draft: input.name, pluginId: plugin.id } };
   });
   counts.counter("dispand.setup.drafts").add(1, { "dispand.result": result.ok ? "ok" : "refused" });

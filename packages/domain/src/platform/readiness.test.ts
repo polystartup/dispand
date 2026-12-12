@@ -177,7 +177,14 @@ test("a sign-in started from the setup card comes back to the conversation, and 
 test("an agent that needs a runner is drafted, not dropped: it waits on the card, never starts a Job, and is ready once its runner connects and it is made", async () => {
   const w = await world();
   w.link.online = false;
-  const draft = { plugin: "Software factory", name: "Developer", harness: "cli", systemPrompt: "Check out, build and test.", bundles: ["data"], tables: ["Issues"] };
+  const draft = {
+    plugin: "Software factory",
+    name: "Developer",
+    harness: "cli",
+    systemPrompt: "Check out, build and test.",
+    bundles: ["data"],
+    tables: ["Issues"],
+  };
   const applied = await w.apply([
     { tool: "tables_create", input: { name: "Issues" } },
     { tool: "agents_draft", input: draft },
@@ -209,7 +216,7 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "chat" } } },
     ],
   });
-  expect(trigger).toEqual({ ok: false, error: "Item 2 (triggers_create): { \"$item\": 0 } names agents_draft, which creates nothing to name" });
+  expect(trigger).toEqual({ ok: false, error: 'Item 2 (triggers_create): { "$item": 0 } names agents_draft, which creates nothing to name' });
 
   // Its runner connects: the drafts wait only to be set up, on the harness picked then.
   w.link.online = true;
@@ -242,5 +249,36 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       ],
       ready: false,
     },
+  });
+});
+
+test("a manager sets a code draft up on a CLI only, the agent stays theirs when the plugin goes, and it is a draft again once deleted", async () => {
+  const w = await world();
+  const draft = { plugin: "Software factory", name: "Developer", harness: "cli", systemPrompt: "Check out, build and test.", bundles: [] };
+  await w.apply([{ tool: "agents_draft", input: draft }]);
+  const [plugin] = await w.context.db.select().from(plugins).where(eq(plugins.name, "Generated: Software factory"));
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", apiKey: "sk-test", model: "m", systemPrompt: "" } as never,
+    { context: w.context },
+  );
+  // A cloud model has no shell: a code draft goes on Claude Code or Codex.
+  await expect(
+    call(router.plugins.setupPreview, { id: plugin!.id, pick: { agents: [{ name: "Developer", harnessId: cloud.id }] } }, { context: w.context }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+  const pick = { agents: [{ name: "Developer", harnessId: w.harness.id }] };
+  const { reviewed } = await call(router.plugins.setupPreview, { id: plugin!.id, pick }, { context: w.context });
+  const { outcomes } = await call(router.plugins.setUp, { id: plugin!.id, pick, reviewed }, { context: w.context });
+  const developer = outcomes.find((o) => o.tool === "agents_create")!.id!;
+  // A generated plugin only lists what it made: the agent isn't its element, so removing the plugin keeps it.
+  const [row] = await w.context.db.select({ pluginId: agents.pluginId }).from(agents).where(eq(agents.id, developer));
+  expect(row!.pluginId).toBeNull();
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
+
+  await call(router.agents.delete, { id: developer }, { context: w.context });
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ kind: "set-up", name: "Developer", pluginId: plugin!.id }], ready: false },
   });
 });

@@ -265,6 +265,7 @@
       "changed": "La configuration a changé depuis votre relecture : relisez la liste à jour avant de configurer.",
       "notTable": "« {{name}} » n’est pas une définition de table de ce plugin.",
       "notAgent": "« {{name}} » n’est pas une définition d’agent de ce plugin.",
+      "needsCli": "« {{name}} » doit exécuter du code : mettez-le en place sur Claude Code ou Codex, sur un runner.",
       "notServer": "« {{name}} » n’est pas un serveur MCP de ce plugin.",
       "notTrigger": "« {{name}} » n’est pas une définition de déclencheur de ce plugin.",
       "pickTable": "« {{table}} » désigne la table « {{name}} » de ce plugin : choisissez-la aussi.",
