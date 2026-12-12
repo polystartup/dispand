@@ -502,6 +502,7 @@
       "agentPaused_other": "Ses {{count}} Jobs en pause s’arrêtent."
     },
     "covers": "Approuver couvre toutes les modifications listées, dans tous les groupes : l’agent fait alors exactement celles-là, une fois chacune.",
+    "coversOne": "Approuver permet à l’agent de faire exactement cette modification, une fois.",
     "consequences": {
       "title": "À l’approbation",
       "access": "Qui obtient un accès",

@@ -50,7 +50,7 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
         </p>
       )}
       {!single && <Groups proposal={proposal} />}
-      {proposal.outcome && <p className="text-[13px] text-muted">{t("proposal.covers")}</p>}
+      {proposal.outcome && <p className="text-[13px] text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
     </>
   );
 }
