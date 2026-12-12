@@ -294,15 +294,19 @@ export class SessionStarts {
   ) {
     // A runner session's start numbered and never received: on its runner's connection already, nothing more
     // (no grant, no write; its receipt is on its way); otherwise it goes again under its number, as it was.
+    let again = false;
     if (!renumber && step.startInput !== null && !step.startDeliveredAt) {
       if (await this.adapter.onItsWay?.(step.sessionId!, step.startInput)) return;
       start = await this.startAgain(step);
+      again = true;
     }
     // Every start and resume comes here. A steered Job's runner session starts steered (protocol 46), the strictest the
     // runner has, and its step says so: only such a session receives anything once the Job is steered (`owesSteeredStart`).
     // An older runner, or a personal worker, would read the steering text (its transcript, or a conversation told again)
-    // outside a steered start: the step fails instead (`sessionTakesSteering`).
-    if (!isCloud(harness) && (await isSteered(this.db, step.runId))) {
+    // outside a steered start: the step fails instead (`sessionTakesSteering`). A start sent again goes as it was numbered:
+    // the runner may already run it (its receipt lost), so only a number's first send says what its session is; one that
+    // went unsteered and meets a steered Job is ended and resumed steered (`owesSteeredStart`).
+    if (!again && !isCloud(harness) && (await isSteered(this.db, step.runId))) {
       if (!(await sessionTakesSteering(this.db, harness, step.placement))) return await this.host.failNow(step, STEERED_ON_CLI);
       start = { ...start, steered: true };
       await this.db
