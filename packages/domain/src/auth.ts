@@ -53,6 +53,8 @@ export function createAuth(db: Db, opts: AuthOptions) {
       // The reverse proxy in front of the app sets X-Real-IP to the peer it saw; read nothing
       // else for the rate-limit identity.
       ipAddress: { ipAddressHeaders: ["x-real-ip"] },
+      // One statement per session lookup (session joined to its person), through the relations in `db/schema.ts`.
+      database: { joins: true },
     },
   });
 }
