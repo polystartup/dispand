@@ -79,7 +79,7 @@ test("SetupPart › shows the server's steps, and a sign-in leaves with the conv
   const { user } = mount("owner");
   expect(await screen.findByText("Software factory")).toBeTruthy();
   // Every step and waiting Question counts.
-  expect(within(card()).getByText("3 steps before it can run")).toBeTruthy();
+  expect(within(card()).getByRole("status").textContent).toBe("3 steps before it can run");
   expect(within(card()).getByText("Not ready")).toBeTruthy();
   expect(fake.tools.setupReadiness).toHaveBeenCalledWith({ runId: "run_1" }, expect.anything());
   expect(within(card()).getByText("1 Question waits for your answer in this conversation.")).toBeTruthy();
@@ -98,6 +98,8 @@ test("SetupPart › a later proposal's tool shows up without a reload, as the co
   fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [], waiting: 0, ready: true });
   const { update } = mount("owner");
   expect(await within(card()).findByText("Ready to run")).toBeTruthy();
+  expect(within(card()).getByText("Ready")).toBeTruthy();
+  expect(within(card()).queryByRole("button")).toBeNull();
 
   fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [step(gmail)], waiting: 0, ready: false });
   update(run(message("m2", "tool", "proposal_apply", 3), message("m3", "assistant", "One step is left.", 4)));
