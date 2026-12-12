@@ -81,11 +81,18 @@
     "memory": {
       "written": "Mémoire écrite"
     },
+    "trigger": {
+      "created": "Déclencheur créé",
+      "updated": "Déclencheur modifié",
+      "deleted": "Déclencheur supprimé"
+    },
     "plugin": {
       "decided": "Modification de plugin décidée",
       "nativeGranted": "Plugins natifs accordés à un agent",
       "nativeApproved": "Révision native d’un plugin approuvée",
-      "nativeWanted": "Installation native d’un plugin demandée"
+      "nativeWanted": "Installation native d’un plugin demandée",
+      "nativeDeclined": "Plugin natif retiré d’une CLI : il n’y est plus coché",
+      "nativeDeclineCleared": "Plugin natif réinstallé sur une CLI d’où il avait été retiré"
     },
     "workspace": {
       "created": "Espace de travail créé",
@@ -184,6 +191,7 @@
     "status": "Statut",
     "role": "Rôle",
     "elementKind": "Type d’élément",
+    "triggerKind": "Type de déclencheur",
     "format": "Format",
     "item": "Élément",
     "items": "Éléments",
@@ -252,6 +260,7 @@
     "poll": "Interrogations",
     "event": "Changements de lignes",
     "memory": "Écritures en mémoire",
+    "trigger": "Déclencheurs",
     "plugin": "Changements de plugins",
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",

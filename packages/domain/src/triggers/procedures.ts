@@ -15,6 +15,8 @@ import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
+import { recordAudit } from "../audit/record.ts";
+import type { AuditAction } from "../audit/model.ts";
 import { canonicalJson, Concurrency, JOB, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 
 /** The workspace's agents a person sees: all but other people's Assistants, which stay their own (`viewerOf` for a caller). */
@@ -202,6 +204,25 @@ async function guard(db: Db | Tx, agentId: string, change: Extract<AgentChange, 
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
 }
 
+/** A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. */
+function recordTrigger(
+  tx: Tx,
+  context: Pick<InitialContext, "job"> & Pick<Admitted, "actorId" | "access">,
+  action: Extract<AuditAction, `trigger.${string}`>,
+  row: Pick<Row, "id" | "agentId" | "name" | "kind">,
+  fields?: number,
+) {
+  return recordAudit(tx, {
+    workspaceId: context.access.workspaceId,
+    ownerId: context.actorId,
+    actor: context.job ? { type: "job", runId: context.job.runId } : { type: "user", userId: context.actorId },
+    ...(context.job ? { jobId: context.job.runId } : {}),
+    action,
+    resource: { type: "trigger", id: row.id },
+    details: { agentId: row.agentId, triggerName: row.name, triggerKind: row.kind, ...(fields === undefined ? {} : { fields }) },
+  });
+}
+
 async function find(db: Db, workspaceId: string, actorId: string, id: string) {
   const [row] = await db
     .select()
@@ -217,30 +238,34 @@ const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() 
   checkInstructions(input.config, input.instructions);
   const now = (context.now ?? (() => new Date()))();
   const { agentId, name, instructions, concurrency, rateCap, config } = input;
-  const [row] = await context.db
-    .insert(triggersTable)
-    .values({
-      id: newId("trigger"),
-      ownerId: context.actorId,
-      agentId,
-      kind: config.kind,
-      name,
-      instructions,
-      concurrency,
-      rateCap,
-      config,
-      ...scheduleColumns(config, null, true, now),
-      // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
-      ...(context.pluginElement
-        ? {
-            pluginId: context.pluginElement.pluginId,
-            pluginComponent: context.pluginElement.component,
-            upstream: { name, instructions, concurrency, rateCap, config },
-          }
-        : {}),
-    })
-    .returning();
-  return view(context.db, row!, !!context.job);
+  const row = await context.db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(triggersTable)
+      .values({
+        id: newId("trigger"),
+        ownerId: context.actorId,
+        agentId,
+        kind: config.kind,
+        name,
+        instructions,
+        concurrency,
+        rateCap,
+        config,
+        ...scheduleColumns(config, null, true, now),
+        // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
+        ...(context.pluginElement
+          ? {
+              pluginId: context.pluginElement.pluginId,
+              pluginComponent: context.pluginElement.component,
+              upstream: { name, instructions, concurrency, rateCap, config },
+            }
+          : {}),
+      })
+      .returning();
+    await recordTrigger(tx, context, "trigger.created", created!);
+    return created!;
+  });
+  return view(context.db, row, !!context.job);
 });
 
 const update = memberProcedure
@@ -316,6 +341,14 @@ const update = memberProcedure
         })
         .where(eq(triggersTable.id, input.id))
         .returning();
+      // How many settings the call gave, never their values.
+      await recordTrigger(
+        tx,
+        context,
+        "trigger.updated",
+        updated!,
+        Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
+      );
       return updated!;
     });
     return view(context.db, row, !!context.job);
@@ -326,7 +359,10 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   await refuseOwnDelete(context.db, row.pluginId);
   await guard(context.db, row.agentId, { kind: "trigger", triggerId: row.id, delete: true });
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
-  await context.db.transaction((tx) => deleteTriggers(tx, context.access.workspaceId, [input.id]));
+  await context.db.transaction(async (tx) => {
+    await deleteTriggers(tx, context.access.workspaceId, [input.id]);
+    await recordTrigger(tx, context, "trigger.deleted", row);
+  });
 });
 
 const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {

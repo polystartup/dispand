@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { recordAudit } from "../audit/record.ts";
 import { errorKind } from "../log.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 
@@ -25,7 +26,7 @@ export const firstChatTrigger = (db: Db | Tx, agentId: string | typeof agents.id
 export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<string | null> {
   return inSpan(traces, "agent.chat", { "dispand.agent.id": agentId }, errorKind, (span) =>
     db.transaction(async (tx) => {
-      const [agent] = await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId)).for("update");
+      const [agent] = await tx.select({ id: agents.id, workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId)).for("update");
       if (!agent) return null;
       const [found] = await tx
         .select({ id: triggers.id })
@@ -37,6 +38,14 @@ export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<st
       if (found) return found.id;
       const id = newId("trigger");
       await tx.insert(triggers).values({ id, ownerId, agentId, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } });
+      await recordAudit(tx, {
+        workspaceId: agent.workspaceId,
+        ownerId,
+        actor: { type: "user", userId: ownerId },
+        action: "trigger.created",
+        resource: { type: "trigger", id },
+        details: { agentId, triggerName: "Chat", triggerKind: "manual" },
+      });
       emitLog("agents", "info", "agent.chatCreated", { "dispand.agent.id": agentId, "dispand.trigger.id": id });
       return id;
     }),

@@ -109,7 +109,16 @@
   each memory write (`memory.written`, see Memory): a Job's
   write leaves its call's row and this one, whose event id is the one the Jobs it fires name in
   their `job.created`. A runner session's calls of the runner's own MCP
-  servers never reach the server: their permission prompts are its Approvals' rows. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
+  servers never reach the server: their permission prompts are its Approvals' rows. A trigger's
+  life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
+  (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
+  with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
+  instructions; and the "Chat" trigger `agents.chat` makes for an agent that has none
+  (`ensureChat`), by the person who opened it. A native plugin's preference per runner and CLI
+  (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
+  reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
+  again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it
+  didn't or when an update's move removes it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; `via: stem` when their Stem applied a
   proposal they approved, the person as the actor and no id of the Stem's chat or proposal),

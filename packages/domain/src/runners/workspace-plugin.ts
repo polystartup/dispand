@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { harnesses, plugins, runners, skillFiles, skillPackages, skills } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { recordAudit } from "../audit/record.ts";
 import { managerProcedure } from "../rpc/context.ts";
 import { RunnerRequestFailed } from "./hub.ts";
 import { pluginNativeKey, workspaceNativeKey } from "../skills/native.ts";
@@ -81,7 +82,7 @@ export const workspacePlugin = managerProcedure
   )
   .handler(async ({ input, context }) => {
     const selected = await context.db
-      .select({ runnerId: runners.id, kind: harnesses.kind, registrant: runners.ownerId })
+      .select({ harnessId: harnesses.id, runnerId: runners.id, kind: harnesses.kind, registrant: runners.ownerId })
       .from(harnesses)
       .innerJoin(runners, eq(runners.id, harnesses.runnerId))
       .where(
@@ -161,6 +162,17 @@ export const workspacePlugin = managerProcedure
         const rest = row.declined.filter((d) => d.runnerId !== runnerId || !hit.includes(d.kind));
         const next = input.action === "remove" ? [...rest, ...hit.map((kind) => ({ runnerId, kind }))] : rest;
         await tx.update(plugins).set({ nativeDeclined: next }).where(eq(plugins.id, id));
+        // One row per CLI whose preference changed: a removal declines it, an install clears a decline. Nothing changed, no row.
+        const was = (kind: string) => row.declined.some((d) => d.runnerId === runnerId && d.kind === kind);
+        for (const h of selected.filter((h) => hit.includes(h.kind) && was(h.kind) === (input.action === "add")))
+          await recordAudit(tx, {
+            workspaceId: context.access.workspaceId,
+            ownerId: context.actorId,
+            actor: { type: "user", userId: context.actorId },
+            action: input.action === "remove" ? "plugin.nativeDeclined" : "plugin.nativeDeclineCleared",
+            resource: { type: "plugin", id },
+            details: { runnerId, harnessId: h.harnessId },
+          });
       });
       return report;
     };

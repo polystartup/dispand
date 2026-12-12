@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { triggers, workspaceMembers } from "../db/schema.ts";
+import { audit, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 
@@ -25,6 +25,12 @@ test("a member chats with an agent that has no chat trigger: its chat is made on
   ]);
   expect(second).toEqual(first);
   expect(await chatsOf(owner, agent.id)).toEqual([{ id: first.triggerId, name: "Chat", enabled: true }]);
+  // Made once, recorded once: by the person who opened it, with no config.
+  expect(
+    await owner.db.select({ actor: audit.actor, resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "trigger.created")),
+  ).toEqual([
+    { actor: { type: "user", userId: "user_bo" }, resourceId: first.triggerId, details: { agentId: agent.id, triggerName: "Chat", triggerKind: "manual" } },
+  ]);
   const { runId } = await call(router.jobs.start, { triggerId: first.triggerId }, { context: member });
   expect(runId).toMatch(/^run_/);
 });

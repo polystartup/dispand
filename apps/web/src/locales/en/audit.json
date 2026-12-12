@@ -81,11 +81,18 @@
     "memory": {
       "written": "Memory written"
     },
+    "trigger": {
+      "created": "Trigger created",
+      "updated": "Trigger changed",
+      "deleted": "Trigger deleted"
+    },
     "plugin": {
       "decided": "Plugin change decided",
       "nativeGranted": "Native plugins granted to an agent",
       "nativeApproved": "Native revision of a plugin approved",
-      "nativeWanted": "Native install of a plugin requested"
+      "nativeWanted": "Native install of a plugin requested",
+      "nativeDeclined": "Native plugin removed from a CLI: no longer ticked there",
+      "nativeDeclineCleared": "Native plugin installed again on a CLI it was removed from"
     },
     "workspace": {
       "created": "Workspace created",
@@ -184,6 +191,7 @@
     "status": "Status",
     "role": "Role",
     "elementKind": "Element kind",
+    "triggerKind": "Trigger kind",
     "format": "Format",
     "item": "Item",
     "items": "Items",
@@ -252,6 +260,7 @@
     "poll": "Polls",
     "event": "Row changes",
     "memory": "Memory writes",
+    "trigger": "Triggers",
     "plugin": "Plugin changes",
     "workspace": "Workspace access",
     "profile": "Profile",
