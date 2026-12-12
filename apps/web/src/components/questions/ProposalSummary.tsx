@@ -5,9 +5,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
+import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import {
   ChangeConfig,
   ConsultMode,
+  Consults,
   DeletionHolds,
   Id,
   IRREVERSIBLE,
@@ -96,7 +98,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
   return (
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}
-      {kind === "running" && <Starts input={input} {...at} />}
+      {kind === "running" && <Starts input={input} before={item.before} {...at} />}
       {kind === "loss" && !brief && (
         <>
           <DeletionHolds item={item} />
@@ -111,6 +113,8 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
               <Id value={tool.toolId} {...at} />: {t("proposal.runsWithout", { runs: format.list(tool.runs) })}
             </p>
           ))}
+      {/* The rights its agents get, as the server reviewed them. */}
+      {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}
       {kind === "access" && item.tool.startsWith("agents_") && input.dataTables !== undefined && (
         <p className="mt-1 flex flex-wrap gap-1">
           <span className="text-muted">{t("proposal.labels.dataTables")}:</span>
@@ -119,15 +123,17 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       )}
       {kind === "information" && item.tool.startsWith("agents_") && (
         <>
-          {input.consultMode === "auto" && (
-            <p className="mt-1">
-              <ConsultMode value="auto" />
-            </p>
+          {(input.consultMode === "auto" || input.consultMode === "whitelist") && (
+            <div className="mt-1">
+              <ConsultMode value={input.consultMode} />
+              {input.consultMode === "whitelist" && <Consults value={input.consults} {...at} />}
+            </div>
           )}
-          {input.escalateMode === "auto" && (
-            <p className="mt-1">
-              <ConsultMode value="auto" people />
-            </p>
+          {(input.escalateMode === "auto" || input.escalateMode === "whitelist") && (
+            <div className="mt-1">
+              <ConsultMode value={input.escalateMode} people />
+              {input.escalateMode === "whitelist" && <Value name="escalations" value={input.escalations ?? []} {...at} isRef={false} address={false} />}
+            </div>
           )}
         </>
       )}
@@ -137,24 +143,53 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
 }
 
 /** When a trigger's Jobs start: its schedule, its poll or the change it waits for. */
-function Starts({ input, items, names }: { input: Record<string, unknown>; items: ProposalView["items"]; names: ProposalView["names"] }) {
+function Starts({
+  input,
+  before,
+  items,
+  names,
+}: {
+  input: Record<string, unknown>;
+  before?: Record<string, unknown>;
+  items: ProposalView["items"];
+  names: ProposalView["names"];
+}) {
   const { t } = useTranslation("questions");
   const describeSchedule = useDescribeSchedule();
   const format = useFormat();
-  const config = input.config as
-    | { kind?: string; cron?: string; timezone?: string; interval?: number; toolId?: unknown; tableId?: unknown; operations?: unknown; fields?: unknown }
+  // A trigger turned on starts again as it is set up now.
+  const config = (input.config ?? before?.config) as
+    | {
+        kind?: string;
+        cron?: string;
+        timezone?: string;
+        interval?: number;
+        toolId?: unknown;
+        action?: string;
+        arguments?: unknown;
+        tableId?: unknown;
+        operations?: unknown;
+        fields?: unknown;
+      }
     | undefined;
   if (config?.kind === "schedule") return <p className="mt-1 font-medium">{describeSchedule(config.cron ?? "", config.timezone ?? "")}</p>;
+  // What each poll sends, whole: it goes out on its own, every time.
   if (config?.kind === "poll")
     return (
-      <p className="mt-1 font-medium">
-        <Trans
-          t={t}
-          i18nKey="proposal.pollsEvery"
-          values={{ minutes: format.number(Math.round((config.interval ?? 300) / 60)) }}
-          components={[<Id value={config.toolId} items={items} names={names} />]}
-        />
-      </p>
+      <>
+        <p className="mt-1 font-medium">
+          <Trans
+            t={t}
+            i18nKey="proposal.pollsEvery"
+            values={{ minutes: format.number(Math.round((config.interval ?? 300) / 60)) }}
+            components={[<Id value={config.toolId} items={items} names={names} />]}
+          />
+        </p>
+        <p className="mt-1">{t("proposal.pollSends", { action: String(config.action ?? "") })}</p>
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-mono text-[12.5px]">
+          {JSON.stringify(config.arguments ?? {}, null, 2)}
+        </pre>
+      </>
     );
   if (config?.kind === "primitive")
     return (
@@ -169,7 +204,8 @@ function Starts({ input, items, names }: { input: Record<string, unknown>; items
 const namesForeign = (proposal: ProposalView, index: number) => {
   const item = proposal.items[index]!;
   const input = (item.input ?? {}) as Record<string, unknown>;
-  return item.refs.some((key) => [input[key]].flat().some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]));
+  const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
+  return [...item.refs.map((key) => input[key]), ...consulted].flat().some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
 };
 
 /** The items in the agent's groups, or all in one when it gave none; each group closed until opened. */

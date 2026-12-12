@@ -57,7 +57,7 @@ export function useWord() {
 /** What naming an agent on another's consult list gives each of them (`ConsultList` says it too; its own translation will read `questions:consultLine`). */
 
 /** An agent's consult entries: each agent by name, whether it asks first, and what the pair can do. */
-function Consults({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
+export function Consults({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
   const { t } = useTranslation("questions");
   const entries = Array.isArray(value) ? value.filter((e): e is { agentId: unknown } => typeof e === "object" && e !== null) : [];
   if (entries.length === 0) return <span className="text-faint">{t("proposal.none")}</span>;
@@ -290,8 +290,9 @@ export function Value({
   }
   if (typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "primitive")
     return <ChangeConfig config={value} items={items} names={names} />;
-  if (typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "schedule") {
-    const { cron, timezone } = value as { cron: string; timezone: string };
+  const schedule = value as { kind?: unknown; cron?: unknown; timezone?: unknown } | null;
+  if (typeof value === "object" && schedule?.kind === "schedule" && typeof schedule.cron === "string" && typeof schedule.timezone === "string") {
+    const { cron, timezone } = schedule as { cron: string; timezone: string };
     // In words, and exactly as it will be saved.
     return (
       <span className="flex flex-col">

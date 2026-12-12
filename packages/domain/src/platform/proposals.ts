@@ -733,7 +733,7 @@ const BEFORE_KEYS = [
 ] as const;
 
 /** The fields of a trigger an update shows before and after. */
-const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled"] as const;
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the table item 2 creates". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -756,11 +756,13 @@ const strings = (value: unknown): string[] =>
  * nothing of the owner's: the Inbox says so.
  */
 export async function proposalView(db: Db, ownerId: string, proposalId: string) {
-  const [row] = await db
-    .select()
+  const [found] = await db
+    .select({ row: proposals, workspaceId: runs.workspaceId })
     .from(proposals)
+    .innerJoin(runs, eq(runs.id, proposals.runId))
     .where(and(eq(proposals.id, proposalId), eq(proposals.ownerId, ownerId)));
-  if (!row) return null;
+  if (!found) return null;
+  const { row, workspaceId } = found;
   return {
     id: row.id,
     status: row.status,
@@ -769,7 +771,7 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
     difference: row.difference,
     groups: row.groups,
     consequences: consequencesOf(row.items),
-    ...(await itemsView(db, ownerId, row.items)),
+    ...(await itemsView(db, ownerId, row.items, workspaceId)),
   };
 }
 
@@ -778,8 +780,8 @@ export type ConsequenceKind = "access" | "information" | "running" | "costs" | "
 type Input = Record<string, unknown>;
 const AUTO_STARTS = new Set(["schedule", "poll", "primitive"]);
 const starts = (config: unknown) => AUTO_STARTS.has(String((config as { kind?: unknown } | null)?.kind));
-/** An agent's Jobs ask every agent or every member on their own: information leaves it. */
-const asksOthers = (input: Input) => input.consultMode === "auto" || input.escalateMode === "auto";
+/** An agent's Jobs ask other agents or members on their own: information leaves it. */
+const asksOthers = (input: Input) => [input.consultMode, input.escalateMode].some((mode) => mode === "auto" || mode === "whitelist");
 
 /**
  * For each tool a proposal may list, the consequences an item of it has, read from its input
@@ -844,7 +846,7 @@ function seenOf(tool: string, shown: unknown): unknown {
  * What an item changes, as it is now: an agent's or a trigger's fields the item gives, as they
  * stand. A checkpoint's, against the before it was proposed from: the value its write compares.
  */
-async function beforesOf(db: Db, ownerId: string, items: ProposalItem[]) {
+async function beforesOf(db: Db, ownerId: string, items: ProposalItem[], workspaceId?: string) {
   const updated = strings(items.filter((i) => i.tool === "agents_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const current = new Map(
     (updated.length
@@ -856,20 +858,24 @@ async function beforesOf(db: Db, ownerId: string, items: ProposalItem[]) {
     ).map((a) => [a.id, a]),
   );
   // A trigger's change, against the trigger as it is now: a new schedule reads beside the old one.
+  // Only a trigger of the proposal's workspace: its agent's.
   const retimed = strings(items.filter((i) => i.tool === "triggers_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const currentTriggers = new Map(
-    (retimed.length
+    (retimed.length && workspaceId
       ? await db
-          .select({ id: triggers.id, name: triggers.name, instructions: triggers.instructions, config: triggers.config, enabled: triggers.enabled })
+          .select({ ...Object.fromEntries(TRIGGER_BEFORE_KEYS.map((k) => [k, triggers[k]])), id: triggers.id })
           .from(triggers)
-          .where(and(inArray(triggers.id, retimed), eq(triggers.ownerId, ownerId)))
+          .innerJoin(agents, eq(agents.id, triggers.agentId))
+          .where(and(inArray(triggers.id, retimed), eq(triggers.ownerId, ownerId), eq(agents.workspaceId, workspaceId)))
       : []
-    ).map((t) => [t.id, t]),
+    ).map((t) => [t.id as string, t as Record<string, unknown>]),
   );
   return (item: ProposalItem): Record<string, unknown> | undefined => {
     const input = (item.input ?? {}) as Record<string, unknown>;
     const trigger = item.tool === "triggers_update" && typeof input.id === "string" ? currentTriggers.get(input.id) : undefined;
-    if (trigger) return Object.fromEntries(TRIGGER_BEFORE_KEYS.filter((k) => k in input).map((k) => [k, trigger[k]]));
+    // Turned on, it starts again on its schedule: shown, though the item doesn't give it.
+    if (trigger)
+      return Object.fromEntries(TRIGGER_BEFORE_KEYS.filter((k) => k in input || (k === "config" && input.enabled === true)).map((k) => [k, trigger[k]]));
     const row = item.tool === "agents_update" && typeof input.id === "string" ? current.get(input.id) : undefined;
     if (!row) return item.tool === "workspace_set_checkpoint" && typeof input.before === "number" ? { checkpoint: input.before } : undefined;
     return Object.fromEntries(BEFORE_KEYS.filter((k) => k in input).map((k) => [k, row[k]]));
@@ -877,9 +883,10 @@ async function beforesOf(db: Db, ownerId: string, items: ProposalItem[]) {
 }
 
 /** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
-export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) {
+/** `workspaceId`: the proposal's, which a trigger's before must be of. */
+export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], workspaceId?: string) {
   const wanted = new Map<ProposalName["kind"], Set<string>>();
-  const beforeOf = await beforesOf(db, ownerId, items);
+  const beforeOf = await beforesOf(db, ownerId, items, workspaceId);
   for (const item of items) {
     const before = beforeOf(item);
     if (before) {

@@ -105,3 +105,34 @@ test("a single change shows its before and after directly", () => {
   expect(screen.getByText("What starts running, and when")).toBeTruthy();
   expect(screen.getAllByText(/Change the trigger/)).toHaveLength(1);
 });
+
+test("a poll shows what each call sends, and a trigger turned on when it starts again", () => {
+  const poll = { kind: "poll", toolId: "tool_mail", action: "search_emails", arguments: { query: "from:bank" }, idPath: "id", interval: 600 };
+  render(
+    <ProposalSummary
+      proposal={{
+        ...routing,
+        groups: null,
+        consequences: [
+          { item: 0, kind: "running" },
+          { item: 1, kind: "running" },
+        ],
+        items: [
+          { tool: "triggers_create", input: { agentId: "agent_1", name: "Bank", config: poll }, refs: ["agentId"], used: false },
+          {
+            tool: "triggers_update",
+            input: { id: "trigger_1", enabled: true },
+            before: { enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { ...routing.names, agent_1: { kind: "agent", name: "Clerk" } },
+      }}
+    />,
+  );
+  expect(screen.getByText("Each poll calls search_emails with:")).toBeTruthy();
+  expect(screen.getByText(/"query": "from:bank"/)).toBeTruthy();
+  expect(screen.getByText(/every 10 minutes/)).toBeTruthy();
+  expect(screen.getByText("Every Monday at 09:00")).toBeTruthy();
+});

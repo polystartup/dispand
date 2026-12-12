@@ -228,6 +228,7 @@
     "othersAsk": "Other enabled actions ask",
     "titles": {
       "tables_create": "Create a table",
+      "workspace_set_checkpoint": "Change the checkpoint",
       "tables_rename": "Rename a table",
       "tables_set_primitive": "Make a table primitive, or not",
       "fields_create": "Add a field to a table",
@@ -398,6 +399,7 @@
       "preferAgents": "Prefers agents"
     },
     "sentences": {
+      "workspace_set_checkpoint": "Pause the work one start leads to after {{checkpoint}} Jobs, until someone says it goes on (now {{before}}).",
       "tables_create": "Create a table named {{name}}.",
       "tables_rename": "Rename <0/> to {{name}}.",
       "tables_set_primitive_on": "Make <0/> a primitive table.",
@@ -515,6 +517,7 @@
     "allTables": "every table",
     "pollsEvery": "Polls <0/> every {{minutes}} minutes",
     "turnsOn": "It turns on.",
+    "pollSends": "Each poll calls {{action}} with:",
     "reviewAll_one": "Review {{count}} change",
     "reviewAll_other": "Review {{count}} changes",
     "groupCount_one": "{{count}} change",

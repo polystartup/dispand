@@ -166,6 +166,15 @@ test("a trigger's change shows its fields as they are now beside what they becom
   const id = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: s.trigger.id, config: schedule } }]));
   const view = await proposalView(s.context.db, s.context.ownerId, id);
   expect(view!.items[0]!.before).toEqual({ config: { kind: "manual", placement: "button" } });
+  // Turned on, it shows when it starts again; a trigger outside the proposal's workspace shows nothing.
+  const on = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }]));
+  expect((await proposalView(s.context.db, s.context.ownerId, on))!.items[0]!.before).toEqual({
+    enabled: true,
+    config: { kind: "manual", placement: "button" },
+  });
+  const [view2] = (await itemsView(s.context.db, s.context.ownerId, [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }], "ws_other"))
+    .items;
+  expect(view2!.before).toBeUndefined();
 });
 
 const NEEDS = /needs the owner's approval/;
