@@ -73,7 +73,8 @@ Status: Prototype
     agent stops its active Jobs and keeps their history. Native installations start selected.
     "Install the complete native plugin" never blocks an install: what can install now does, and
     when no CLI harness can take the native part, it waits. Adding a CLI harness then lists the
-    plugins not yet installed natively on it, those that asked for it ticked, and installs the
+    plugins not yet installed natively on it, those that asked for it ticked (unless you left
+    that runner and CLI out when installing), and installs the
     ones you leave ticked once you confirm, under the same warning; the others stay installed
     without their native part. The same review is on each CLI harness's workspace skills, for
     later.

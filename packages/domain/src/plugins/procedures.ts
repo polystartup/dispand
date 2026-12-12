@@ -78,6 +78,8 @@ const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => 
 const InstallInput = EntryRef.extend({
   /** Register the source for an owner-approved native install without importing components. */
   nativeInstall: z.boolean().default(false),
+  /** With `nativeInstall`: the CLI harnesses the person left out, kept by runner and CLI so their review never ticks it there. */
+  nativeDeclined: z.array(z.string().max(64)).max(100).default([]),
   skills: z.array(z.string().max(64)).max(200).default([]),
   mcpServers: z.array(z.string().max(100)).max(100).default([]),
   agents: z.array(z.string().max(100)).max(100).default([]),
@@ -120,6 +122,16 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
       if (!harness) throw new ORPCError("NOT_FOUND", message("plugins.install.harnessNotFound"));
     }
+    // Only the workspace's own harnesses count: an unknown id records nothing.
+    const declined =
+      input.nativeInstall && input.nativeDeclined.length
+        ? (
+            await context.db
+              .selectDistinct({ runnerId: harnesses.runnerId, kind: harnesses.kind })
+              .from(harnesses)
+              .where(and(inArray(harnesses.id, input.nativeDeclined), eq(harnesses.workspaceId, context.access.workspaceId)))
+          ).flatMap((h) => (h.runnerId ? [{ runnerId: h.runnerId, kind: h.kind }] : []))
+        : [];
     const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
     const entry = findEntry(market, input.entryName);
     const { contents, files, nativeFiles, url, sha, nativeRoot } = await readEntry(market, entry, !!context.gitFileUrls);
@@ -164,6 +176,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           sha,
           nativeRoot: nativeRoot ?? null,
           nativeWanted: input.nativeInstall,
+          nativeDeclined: declined,
           layout: contents.layout,
           components: componentsOf(contents),
           definitions: contents.definitions,

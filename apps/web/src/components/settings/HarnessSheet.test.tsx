@@ -143,6 +143,7 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
       skills: [],
       unavailable: null,
       nativeWanted: true,
+      nativeDeclined: [],
     },
     {
       resource: { kind: "plugin", id: "plugin_2" },
@@ -152,6 +153,7 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
       skills: [],
       unavailable: null,
       nativeWanted: false,
+      nativeDeclined: [],
     },
   ]);
   const onSaved = vi.fn();

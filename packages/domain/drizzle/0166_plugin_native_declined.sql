@@ -1,0 +1,1 @@
+ALTER TABLE "plugins" ADD COLUMN "native_declined" jsonb DEFAULT '[]'::jsonb NOT NULL;
