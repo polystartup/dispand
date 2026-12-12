@@ -154,7 +154,14 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       for (const item of items)
         if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt!, proposal: index });
         // A refusal stands as of its own apply; a later item of the proposal applied after it doesn't move it.
-        else unmade.push({ tool: item.tool, name: id((item.input as { name?: unknown } | null)?.name), refused: item.failed === true, since: (item.failed && item.usedAt) || since, proposal: index });
+        else
+          unmade.push({
+            tool: item.tool,
+            name: id((item.input as { name?: unknown } | null)?.name),
+            refused: item.failed === true,
+            since: (item.failed && item.usedAt) || since,
+            proposal: index,
+          });
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
@@ -236,11 +243,13 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     // Matched in time order, each to the earliest replacement after it, so none is used up on a later one; the steps keep the proposals' order.
     const replacing = madeItems.toSorted((a, b) => a.usedAt.localeCompare(b.usedAt));
     const replaced = new Set(
-      unmade.toSorted((a, b) => a.since.localeCompare(b.since)).filter((u) => {
-        const by = replacing.findIndex((m) => m.tool === u.tool && m.proposal !== u.proposal && m.usedAt > u.since);
-        if (by >= 0) replacing.splice(by, 1);
-        return by >= 0;
-      }),
+      unmade
+        .toSorted((a, b) => a.since.localeCompare(b.since))
+        .filter((u) => {
+          const by = replacing.findIndex((m) => m.tool === u.tool && m.proposal !== u.proposal && m.usedAt > u.since);
+          if (by >= 0) replacing.splice(by, 1);
+          return by >= 0;
+        }),
     );
     const left = unmade.filter((u) => !replaced.has(u));
     const steps: SetupStep[] = [

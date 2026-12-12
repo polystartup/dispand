@@ -479,9 +479,7 @@ const setUp = managerProcedure
     const waiting = input.runId
       ? (await setupReadiness(context, context.access.workspaceId, input.runId)).steps.flatMap((s) =>
           // A draft its runner or model left again since the sheet opened still counts.
-          (s.kind === "set-up" || s.kind === "runner" || s.kind === "harness") && s.pluginId === input.id
-            ? [`agent:${s.name}`.toLowerCase()]
-            : [],
+          (s.kind === "set-up" || s.kind === "runner" || s.kind === "harness") && s.pluginId === input.id ? [`agent:${s.name}`.toLowerCase()] : [],
         )
       : [];
     const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
