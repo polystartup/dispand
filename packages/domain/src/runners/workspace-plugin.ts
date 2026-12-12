@@ -72,6 +72,8 @@ export const workspacePlugin = managerProcedure
         revision: z.string().min(1).max(200).optional(),
         /** The native source the person reviewed (`workspaceSkills`' `sourceKey`, or the install's or update's): an install that no longer gives it is refused. */
         sourceKey: z.string().min(1).max(200).optional(),
+        /** An update's removal before it installs again is no choice to leave the runner and CLI out: `false` records nothing. */
+        remember: z.boolean().default(true),
       })
       .refine((input) => input.dryRun || input.revision !== undefined, "Apply requires a native preview revision")
       .refine((input) => input.dryRun || input.action !== "add" || input.sourceKey !== undefined, "Install requires the reviewed native source")
@@ -141,6 +143,27 @@ export const workspacePlugin = managerProcedure
     // What is sent was read here, with the key: another manager's update since the review installs nothing the person didn't see.
     if (input.action === "add" && input.sourceKey !== undefined && input.sourceKey !== sourceKey)
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: name }));
+    // A native removal is the same choice as leaving the pair out at install: later reviews there don't tick it. Installing there clears it.
+    const settle = async (report: PluginReport) => {
+      if (!input.remember || input.dryRun || input.resource.kind !== "plugin") return report;
+      const done = new Set<string | undefined>(
+        report.results
+          ?.filter((r) => (input.action === "remove" ? r.status === "removed" : r.status === "installed" || r.status === "already_installed"))
+          .map((r) => r.harness),
+      );
+      const hit: string[] = targets.filter((kind) => done.has(kind));
+      if (!hit.length) return report;
+      const id = input.resource.id;
+      // Against the row as it is now, locked: another runner's change since the preview stays.
+      await context.db.transaction(async (tx) => {
+        const [row] = await tx.select({ declined: plugins.nativeDeclined }).from(plugins).where(eq(plugins.id, id)).for("update");
+        if (!row) return;
+        const rest = row.declined.filter((d) => d.runnerId !== runnerId || !hit.includes(d.kind));
+        const next = input.action === "remove" ? [...rest, ...hit.map((kind) => ({ runnerId, kind }))] : rest;
+        await tx.update(plugins).set({ nativeDeclined: next }).where(eq(plugins.id, id));
+      });
+      return report;
+    };
     try {
       const inventory = (await context.hub.plugins(runnerId, { type: "plugin.request", requestId: newId("req"), operation: { action: "list" } })).report;
       if (inventory.error) throw new ORPCError("CONFLICT", message("runners.refreshInventory"));
@@ -164,10 +187,10 @@ export const workspacePlugin = managerProcedure
       if (blocked) return PluginReport.parse({ blocked: true, results: already });
       const pending = targets.filter((kind) => !already.some((p) => p.harness === kind));
       if (!pending.length)
-        return PluginReport.parse({ changes: already.map(({ name, harness }) => ({ name, harness, action: "already_installed" })), results: already });
+        return settle(PluginReport.parse({ changes: already.map(({ name, harness }) => ({ name, harness, action: "already_installed" })), results: already }));
       operation = PluginOperation.parse({ ...operation, targets: pending });
       const report = (await context.hub.plugins(runnerId, { type: "plugin.request", requestId: newId("req"), operation })).report;
-      return already.length ? PluginReport.parse({ ...report, results: [...already, ...(report.results ?? [])] }) : report;
+      return settle(already.length ? PluginReport.parse({ ...report, results: [...already, ...(report.results ?? [])] }) : report);
     } catch (error) {
       if (!(error instanceof RunnerRequestFailed)) throw error;
       throw new ORPCError("CONFLICT", message("runners.unavailable"));

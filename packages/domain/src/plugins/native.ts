@@ -102,7 +102,14 @@ export async function moveNative(
     }
   }
   const step = async (harnessId: string, action: "add" | "remove") => {
-    const request = { harnessIds: [harnessId], resource: { kind: "plugin" as const, id: pluginId }, action, ...(action === "add" ? { sourceKey } : {}) };
+    // The removal is half of a move, not a choice to leave the runner out.
+    const request = {
+      harnessIds: [harnessId],
+      resource: { kind: "plugin" as const, id: pluginId },
+      action,
+      remember: false,
+      ...(action === "add" ? { sourceKey } : {}),
+    };
     const plan = await call(workspacePlugin, { ...request, dryRun: true }, { context });
     if (plan.error || plan.blocked || !plan.revision) throw new StepFailed(plan.error ? { text: plan.error } : say("plugins.update.nativeBlocked"));
     const result = await call(workspacePlugin, { ...request, dryRun: false, revision: plan.revision }, { context });
