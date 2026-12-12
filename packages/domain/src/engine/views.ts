@@ -175,7 +175,8 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     ...(recovery ? { recovery } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
-    ...(q.remember
+    // A steered Job's offer has no scope (`offerForQuestion`): nothing to choose, so none is shown.
+    ...(q.remember?.scopes.length
       ? {
           remember: {
             scopes: q.remember.scopes,
