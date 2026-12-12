@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
@@ -77,7 +77,11 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
     const r = found.get(id);
     marks.set(id, {
       spend: r?.estimated == null ? { estimatedMicros: 0, subscriptionMicros: 0 } : spendOf({ estimated: r.estimated, subscription: r.subscription! }),
-      paused: r?.atCheckpoint ? "checkpoint" : r?.steps?.some((s) => pausedFor({ ...s, queuedAt: s.queuedAt === null ? null : new Date(s.queuedAt) })) ? "step" : null,
+      paused: r?.atCheckpoint
+        ? "checkpoint"
+        : r?.steps?.some((s) => pausedFor({ ...s, queuedAt: s.queuedAt === null ? null : new Date(s.queuedAt) }))
+          ? "step"
+          : null,
     });
   }
   return marks;

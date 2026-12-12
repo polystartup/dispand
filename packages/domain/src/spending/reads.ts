@@ -1,9 +1,8 @@
-import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, runs, spending, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
+import { agents, harnesses, spending, spendingCalls, triggers } from "../db/schema.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
-import { jobLimitOf } from "./reservations.ts";
 import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, stemRow, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
 
@@ -31,10 +30,6 @@ const modelOrder = (a: ModelRow, b: ModelRow) =>
 
 /** Below this many other people, the Stems' sum would tell one apart. */
 const STEM_FOLD = 3;
-
-/** Millionths of a dollar in a cent. */
-const MICROS_PER_CENT = 10_000;
-
 
 /**
  * This month of the workspace, for `reader`: spend by agent (each with its triggers, and the rest

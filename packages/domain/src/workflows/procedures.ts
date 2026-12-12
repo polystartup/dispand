@@ -1,6 +1,6 @@
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
 import type { Db } from "../db/client.ts";
@@ -682,7 +682,9 @@ const listRuns = memberProcedure
         at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         workflowName: workflowsTable.name,
         queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
-        title: sql<string | null>`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
+        title: sql<
+          string | null
+        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
       })
       .from(runsTable)
       .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))

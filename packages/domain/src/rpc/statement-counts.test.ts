@@ -8,7 +8,7 @@ import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts
 import { router } from "./router.ts";
 
 /**
- * The owner's Stem and an agent's two chat Jobs, each with two steps, a spend and a question, then the
+ * The owner's Stem's two chat Jobs, each with two steps, a spend and a question, and an ordinary agent's Job, then the
  * procedures a Stem load and a chat open call, as the web app calls them (its workspace named in the
  * headers), on a database that records each statement with its scope.
  */
@@ -27,7 +27,9 @@ async function fixture() {
     await owner.db
       .insert(runs)
       .values({ id, workspaceId, ownerId, source: "agent", agentId: stem.agentId, triggerId: stem.triggerId, version: 1, status: "running", def } as never);
-    await owner.db.insert(stepRuns).values([1, 2].map((n) => ({ id: `${id}_${n}`, runId: id, nodeId: `n${n}`, status: "running" as const, harnessId: harness.id })));
+    await owner.db
+      .insert(stepRuns)
+      .values([1, 2].map((n) => ({ id: `${id}_${n}`, runId: id, nodeId: `n${n}`, status: "running" as const, harnessId: harness.id })));
     await owner.db.insert(messages).values({ id: `${id}_m`, runId: id, stepRunId: `${id}_1`, role: "user", text: "Hello" });
     await owner.db.insert(spendingCalls).values(
       [1, 2].map((n) => ({
@@ -57,6 +59,24 @@ async function fixture() {
       payload: { kind: "free", question: "Which?" },
     } as never);
   }
+  // And a Job of an ordinary agent, whose running step a limit per Job holds as it spends.
+  await owner.db.insert(runs).values({ id: "run_w", workspaceId, ownerId, source: "agent", agentId: "agent_w", version: 1, status: "running" });
+  await owner.db.insert(stepRuns).values({ id: "run_w_1", runId: "run_w", nodeId: "n1", status: "running", harnessId: harness.id });
+  await owner.db.insert(spendingCalls).values({
+    id: "run_w_c",
+    workspaceId,
+    at: new Date(),
+    agentId: "agent_w",
+    model: "m",
+    runId: "run_w",
+    stepRunId: "run_w_1",
+    costMicros: 5,
+    inputTokens: 1,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    cacheWrite1hTokens: 0,
+    outputTokens: 1,
+  });
   const recorder = await recordScopes(owner.db);
   const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: workspaceId });
   const context = { ...owner, headers, db: recorder.db };
@@ -85,5 +105,5 @@ test("a Stem load and a chat open send a set number of statements", { tags: ["pg
     job: await statements(() => call(router.spending.job, { runId: "run_1" }, { context })),
     count: await statements(() => call(router.questions.count, undefined, { context })),
     inbox: await statements(() => call(router.questions.list, { status: "pending" }, { context })),
-  }).toEqual({ assistant: 2, runs: 5, job: 7, count: 20, inbox: 19 });
+  }).toEqual({ assistant: 2, runs: 5, job: 6, count: 10, inbox: 9 });
 });
