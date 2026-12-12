@@ -9,12 +9,13 @@ import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { logError } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type Hold } from "../spending/holds.ts";
-import { inJobTrace, markSpan, spanEvent, tracer } from "../telemetry/index.ts";
+import type { SetupEvent } from "../messages/record-result.ts";
+import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harness.ts";
@@ -26,6 +27,14 @@ import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./
 import { continuationNode, messageView, type Out, queuedView, type StepRow, stepView } from "./views.ts";
 
 const traces = tracer("engine");
+const counts = meter("engine");
+
+/**
+ * What a woken session reads (`wakeChat`): a fixed sentence, never the tool's name or anything a person
+ * wrote, saying it is Dispand's and not the person's.
+ */
+export const WAKE_TEXT =
+  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved. Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
 
 /** What a run's chat calls on the engine and its parts, looked up when called. */
 type Host = {
@@ -49,6 +58,76 @@ type Shared = {
   secrets: SecretBox | undefined;
   keep: (work: Promise<void>) => void;
 };
+
+/**
+ * The skill a chat message invokes (`/name`), put in the run's snapshot: whether the session must
+ * start again to load it (`refresh`), and the message's text as the session reads it.
+ */
+async function selectSkill(
+  tx: Tx,
+  runId: string,
+  chat: StepRow,
+  { skillId, moved, previousStatus, text }: { skillId: string; moved: string | null; previousStatus: StepRow["status"]; text: string },
+): Promise<{ refresh: boolean; text: string }> {
+  const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+  if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
+  const selected = await invokedSnapshot(
+    tx,
+    run.workspaceId,
+    run.snapshot,
+    skillId,
+    moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
+  );
+  const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
+  const refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
+  // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this
+  // chat resumes would never get the new ones (#244); lifted once it does (`apps/runner/src/codex/resume-tools.test.ts`).
+  if (adds && !moved && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
+    const [runner] = await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, chat.runnerId));
+    if (runner?.clis.sandboxed) throw new EngineError("INVALID", message("engine.skillCodexTools"));
+  }
+  if (refresh && OPEN_STEP.includes(previousStatus) && chat.sessionId && (chat.working || !chat.cliSessionId))
+    throw new EngineError("INVALID", message("engine.skillWait"));
+  await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
+  // CLI invocations retain their native name; cloud sessions use the skill loader.
+  return { refresh, text: chat.runnerId === CLOUD_SOURCE ? `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}` : text };
+}
+
+/** A setup's wake, audited by ids and kinds: the tool's id and the event's kind, never its name. */
+async function recordWake(tx: Tx, runId: string, stepId: string, wake: { wake: SetupEvent; actorId: string }): Promise<void> {
+  const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
+  await recordAudit(tx, {
+    workspaceId: run!.workspaceId,
+    ownerId: run!.ownerId,
+    actor: { type: "user", userId: wake.actorId },
+    agentId: run!.agentId,
+    jobId: runId,
+    action: "job.woken",
+    resource: { type: "job", id: runId },
+    details: { toolId: wake.wake.toolId, operation: wake.wake.event },
+  });
+  spanEvent("engine.chat.woken", { "dispand.run.id": runId, "dispand.step.id": stepId });
+}
+
+/**
+ * Whether a setup step may wake the chat `stepId`: the conversation has a setup card, and its newest input
+ * isn't a wake its agent hasn't answered yet, so two steps done at once give one turn.
+ */
+async function wakeable(tx: Tx, stepId: string): Promise<boolean> {
+  const [card] = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
+    .limit(1);
+  if (!card) return false;
+  const [last] = await tx
+    .select({ role: messages.role, result: messages.result })
+    .from(messages)
+    .where(and(eq(messages.stepRunId, stepId), inArray(messages.role, ["user", "assistant"])))
+    .orderBy(desc(messages.position))
+    .limit(1);
+  return !(last?.role === "user" && last.result && "kind" in last.result && last.result.kind === "event");
+}
 
 /** Who a chat message is from: the run's person, until a message names its sender. A run with none takes no message yet. */
 async function senderOf(tx: Tx, runId: string): Promise<string> {
@@ -317,6 +396,27 @@ export class Chats {
   }
 
   /**
+   * Wakes the run's chat without a message from its person, once a step of its setup is done (a tool
+   * signed in, its settings saved): an input row of Dispand's (`SetupEvent`, no sender) gives its agent
+   * a turn, as a message would, under the same locks, root and slot. Only a conversation with a setup
+   * card, whose chat is open and quiet (no turn under way, nothing queued or unanswered, its last input
+   * not a wake still unanswered) and whose root goes on (not paused, not over budget) wakes; otherwise
+   * nothing is written, not even a hold. True when it woke.
+   */
+  wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
+    return inSpan(traces, "engine.chat.wake", { "dispand.run.id": runId }, errorKind, async (span) => {
+      const result = await this.chatInput(runId, { wake: event, actorId }).catch((err: unknown) => {
+        if (err instanceof EngineError) return { skipped: "gone" as const };
+        throw err;
+      });
+      const woken = !("skipped" in result) || result.skipped === undefined;
+      span.setAttribute("dispand.result", woken ? "woken" : "skipped");
+      counts.counter("dispand.setup.wakes").add(1, { "dispand.result": woken ? "woken" : "skipped" });
+      return woken;
+    });
+  }
+
+  /**
    * Sends one message to the run's chat: the owner's (`text`), or a queued one (`queuedId`), which
    * goes only while it is still pending and the chat is idle: its claim and its message are one
    * transaction, under the chat step's lock, so an edit or removal and this dispatch have one
@@ -324,11 +424,14 @@ export class Chats {
    */
   private async chatInput(
     runId: string,
-    input: { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean } | { queuedId: string },
+    input: { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean } | { queuedId: string } | { wake: SetupEvent; actorId: string },
   ): Promise<{ queuedId?: string; sent?: boolean; skipped?: "busy" | "gone" }> {
     const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+    const wake = "wake" in input ? input : null;
+    // A wake goes only to a chat whose session started: it never starts or reopens one.
     const candidate =
-      steps.find((s) => s.start?.interactive && s.sessionId) ?? (await this.unstartedChat(runId, steps, "continueChat" in input && input.continueChat));
+      steps.find((s) => s.start?.interactive && s.sessionId) ??
+      (wake ? undefined : await this.unstartedChat(runId, steps, "continueChat" in input && input.continueChat));
     if (!candidate) throw new EngineError("CLOSED", message("engine.chatOver"));
     const out: Out[] = [];
     const result = await this.db.transaction(async (tx) => {
@@ -340,7 +443,14 @@ export class Chats {
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
       let text: string, skillId: string | undefined, files: MessageFile[] | undefined, id: string | undefined;
-      if ("queuedId" in input) {
+      if ("wake" in input) {
+        // Under the chat step's lock, so of two wakes at once the second finds the first's row unanswered.
+        // Running, never waiting: a Question or an Approval still open is the person's to answer first.
+        if (!going || chat.status !== "running" || chat.chatSelection?.pending || (await this.chatBusy(tx, chat, true)) || !(await wakeable(tx, chat.id)))
+          return { skipped: "busy" as const };
+        text = WAKE_TEXT;
+        files = [];
+      } else if ("queuedId" in input) {
         if (await this.chatBusy(tx, chat, false)) return { skipped: "busy" as const };
         // Locked, read as an edit committed it: an edit or removal still to come finds it dispatched.
         const [item] = await tx
@@ -400,30 +510,7 @@ export class Chats {
       let refresh = false;
       // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
       const moved = skillId && OPEN_STEP.includes(chat.status) && chat.sessionId ? await movedRunner(tx, chat) : null;
-      if (skillId) {
-        const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
-        if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
-        const selected = await invokedSnapshot(
-          tx,
-          run.workspaceId,
-          run.snapshot,
-          skillId,
-          moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
-        );
-        const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
-        refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
-        // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this
-        // chat resumes would never get the new ones (#244); lifted once it does (`apps/runner/src/codex/resume-tools.test.ts`).
-        if (adds && !moved && chat.harness?.kind === "codex" && chat.cliSessionId && chat.runnerId) {
-          const [runner] = await tx.select({ clis: runners.clis }).from(runners).where(eq(runners.id, chat.runnerId));
-          if (runner?.clis.sandboxed) throw new EngineError("INVALID", message("engine.skillCodexTools"));
-        }
-        if (refresh && OPEN_STEP.includes(previous.status) && chat.sessionId && (chat.working || !chat.cliSessionId))
-          throw new EngineError("INVALID", message("engine.skillWait"));
-        await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
-        // CLI invocations retain their native name; cloud sessions use the skill loader.
-        if (chat.runnerId === CLOUD_SOURCE) text = `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}`;
-      }
+      if (skillId) ({ refresh, text } = await selectSkill(tx, runId, chat, { skillId, moved, previousStatus: previous.status, text }));
       let followed = false;
       if (refresh && chat.sessionId && !chat.resumeAfterSession && chat.cliSessionId && chat.start) {
         // Moved: the old session is told to end and the new one starts elsewhere at once, with nothing to wait for.
@@ -431,13 +518,24 @@ export class Chats {
         followed = !!fresh;
         chat = fresh ?? (await replaceSession(tx, { ...chat, sessionId: chat.sessionId, start: chat.start }));
       }
-      // Files held for the owner become the Job's with the message that carries them.
-      const sender = await senderOf(tx, runId);
-      files ??= await takeChatFiles(tx, sender, runId, "attachmentIds" in input ? input.attachmentIds : []);
+      // Files held for the owner become the Job's with the message that carries them. A wake has no sender.
+      const sender = wake ? null : await senderOf(tx, runId);
+      if (sender) files ??= await takeChatFiles(tx, sender, runId, "attachmentIds" in input ? input.attachmentIds : []);
+      files ??= [];
       const [row] = await tx
         .insert(messages)
-        .values({ id: id ?? newId("msg"), ownerId: sender, runId, stepRunId: chat.id, role: "user", text, ...(files.length ? { files } : {}) })
+        .values({
+          id: id ?? newId("msg"),
+          ownerId: sender,
+          runId,
+          stepRunId: chat.id,
+          role: "user",
+          text,
+          ...(files.length ? { files } : {}),
+          ...(wake ? { result: wake.wake } : {}),
+        })
         .returning();
+      if (wake) await recordWake(tx, runId, chat.id, wake);
       out.push({ type: "message", message: messageView(row!) });
       // Her new input: a personal chat starts a worker again, whatever its last one left owed (`workerSpent`).
       if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));

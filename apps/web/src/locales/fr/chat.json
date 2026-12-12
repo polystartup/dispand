@@ -64,6 +64,7 @@
     "finished": "{{name}} : terminé",
     "failed": "{{name}} : arrêté",
     "sent": "Message envoyé",
+    "event": "Une étape de mise en place a été faite",
     "replied": "L’agent a répondu",
     "called": "Outil appelé : {{name}}",
     "calledRemoved": "Outil appelé",
@@ -191,5 +192,9 @@
     "itemNamed": "{{what}} : {{name}}",
     "itemRefused": "Refusé au moment de le créer. Demandez dans cette conversation de le proposer à nouveau.",
     "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre."
+  },
+  "event": {
+    "signed-in": "{{tool}} est connecté",
+    "settings-saved": "Les réglages de {{tool}} sont enregistrés"
   }
 }

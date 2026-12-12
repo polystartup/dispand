@@ -57,6 +57,10 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
   return typeof ref === "number" ? (items[ref]?.createdId ?? null) : id(value);
 }
 
+/** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. */
+export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }): boolean =>
+  signInOf(t) === "needed" || refusedListing(t.actionsError);
+
 /** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
 export function setupReadiness(db: Db, workspaceId: string, runId: string): Promise<Readiness> {
   return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
@@ -150,10 +154,7 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
     });
     const steps: SetupStep[] = [
       ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
-      ...rows
-        // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
-        .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
-        .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
+      ...rows.filter(blocksSetup).map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
     ];
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });

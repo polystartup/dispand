@@ -64,6 +64,7 @@
     "finished": "{{name}} finished",
     "failed": "{{name}} stopped",
     "sent": "Message sent",
+    "event": "A setup step was done",
     "replied": "The agent replied",
     "called": "Tool called: {{name}}",
     "calledRemoved": "Tool called",
@@ -191,5 +192,9 @@
     "itemNamed": "{{what}}: {{name}}",
     "itemRefused": "Refused when it was made. Ask in this conversation to propose it again.",
     "itemNotMade": "Not made yet. Ask in this conversation to go on."
+  },
+  "event": {
+    "signed-in": "{{tool}} is signed in",
+    "settings-saved": "{{tool}}’s settings are saved"
   }
 }

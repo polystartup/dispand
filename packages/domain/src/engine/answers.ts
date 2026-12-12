@@ -106,15 +106,16 @@ function questionText(q: QuestionRow): string {
  * gone, or its harness changed), in at most `room` characters: the newest kept when it doesn't all
  * fit. Empty when there is nothing earlier.
  */
-export function earlierConversation(rows: Pick<MessageRow, "role" | "text">[], room: number): string {
+export function earlierConversation(rows: (Pick<MessageRow, "role" | "text"> & Partial<Pick<MessageRow, "result">>)[], room: number): string {
   const head = "Earlier in this conversation, in a session that has ended (context: don't redo what it already did):";
   const tag = dataTag();
   const rule = dataRule(tag);
   const kept: string[] = [];
   let length = head.length;
   let hasAssistant = false;
-  for (const { role, text } of rows.toReversed()) {
-    if (!text || (role !== "assistant" && role !== "user")) continue;
+  for (const { role, text, result } of rows.toReversed()) {
+    // A setup's event that woke the agent isn't the owner's words, and nothing to carry on from.
+    if (!text || (role !== "assistant" && role !== "user") || (result && "kind" in result && result.kind === "event")) continue;
     const assistant = role === "assistant";
     const line = assistant ? dataBlock(tag, `You answered: ${text}`) : `The owner wrote: ${text}`;
     const added = 2 + line.length + (assistant && !hasAssistant ? 2 + rule.length : 0);

@@ -92,6 +92,8 @@ export const METRICS = {
   // A setup's readiness read (`platform/readiness.ts`): nothing set up (none), steps left, or ready; and a setup card added to a conversation.
   "dispand.setup.readiness": ["dispand.result"],
   "dispand.setup.cards": [],
+  // A setup's step done waking its conversation (`engine/chats.ts`, `wakeChat`): woken, or skipped (busy, held, not its card's).
+  "dispand.setup.wakes": ["dispand.result"],
   "dispand.memory.reads": ["dispand.memory.scope", "dispand.result"],
   // A Job's session start with its memory (`memory/read.ts`): none, whole, or cut to its budget.
   "dispand.memory.prompts": ["dispand.result"],

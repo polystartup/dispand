@@ -245,7 +245,7 @@ test("a callback with a wrong state is refused, and the flow under way stays", a
 
   // Through the route: a session is needed, and a used state can't be used again.
   const request = (headers: Headers) => new Request(`${APP}/oauth/callback?${params.toString()}`, { headers });
-  const app = { db: ctx.db, auth: ctx.auth, secrets: ctx.secrets, tools: ctx.tools };
+  const app = { db: ctx.db, auth: ctx.auth, secrets: ctx.secrets, tools: ctx.tools, engine: ctx.engine };
   expect((await handleToolOAuthCallback(request(new Headers()), app)).status).toBe(401);
   const done = await handleToolOAuthCallback(request(ctx.headers), app);
   expect(done.status).toBe(303);
@@ -265,7 +265,7 @@ test(
     const { url } = await call(router.tools.authorize, { id: tool.id }, { context: ctx });
     const params = await signIn(url);
     const recorder = await recordScopes(ctx.db);
-    const app = { db: recorder.db, auth: ctx.auth, secrets: ctx.secrets, tools: ctx.tools };
+    const app = { db: recorder.db, auth: ctx.auth, secrets: ctx.secrets, tools: ctx.tools, engine: ctx.engine };
     const request = new Request(`${APP}/oauth/callback?${params.toString()}`, { headers: ctx.headers });
     expect((await inScope({ workspaceId: "ws_other" }, () => handleToolOAuthCallback(request, app))).status).toBe(303);
     expect((await row(ctx, tool.id)).oauthStatus).toBe("connected");

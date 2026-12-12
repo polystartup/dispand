@@ -1,0 +1,12 @@
+import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
+import type { SetupEvent } from "@dispand/domain/messages/record-result.ts";
+import { useTranslation } from "react-i18next";
+
+// A step of the conversation's setup its person just did, which woke the agent (`Engine.wakeChat`):
+// one line of Dispand's, never shown as the person's words.
+
+export const EventPart: ToolCallMessagePartComponent<Record<string, never>, SetupEvent> = ({ result }) => {
+  const { t } = useTranslation("chat");
+  if (!result) return null;
+  return <p className="text-center text-[13px] text-muted">{t(`event.${result.event}`, { tool: result.name })}</p>;
+};

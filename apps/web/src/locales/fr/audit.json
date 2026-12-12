@@ -34,6 +34,7 @@
       "turn": "Activité du tour du Job modifiée",
       "turnInterrupt": "Arrêt demandé pour une réponse du Job",
       "chatSelection": "Réglages de conversation modifiés",
+      "woken": "Conversation relancée par une étape de mise en place",
       "reopened": "Job rouvert",
       "waiting": "Job en attente d’une réponse",
       "finished": "Job terminé",

@@ -34,6 +34,8 @@ export const ARTIFACT_TOOL = "artifact_show";
 export const JOB_TOOL = "jobs_show";
 /** A conversation's setup card: its run's id only; its reader reads what the setup still needs. */
 export const SETUP_TOOL = "dispand_setup";
+/** A step of the setup done, which woke the agent: Dispand's line, never the owner's words. */
+export const EVENT_TOOL = "dispand_event";
 /** A question of the chat: a tool call with no result while it waits, its answer as the result after. */
 export const QUESTION_TOOL = "dispand_question";
 /** A consult of the chat's agent: one line naming the agent it asks, with nothing to answer. */
@@ -77,6 +79,9 @@ function ofMessage(m: Message): ThreadMessageLike {
       content: [{ type: "tool-call", toolCallId: m.id, toolName: TRACE_TOOL, args: { text: m.text }, result: "done" }],
     };
   }
+  // An input of Dispand's (a setup's step done), not the owner's: it has no sender.
+  if (m.role === "user" && m.result && "kind" in m.result && m.result.kind === "event")
+    return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: EVENT_TOOL, args: {}, result: m.result }] };
   // Only the stored server raster flag permits previews; older attachments remain downloads.
   const attachments =
     m.role === "user" && m.files?.length
@@ -201,6 +206,8 @@ type Part = { type: string; toolName?: string; text?: string; args?: { text?: st
 const partsOf = (m: ThreadMessageLike) => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as Part[]) : []);
 const isTrace = (m: ThreadMessageLike) => partsOf(m).length > 0 && partsOf(m).every((p) => p.type === "tool-call" && p.toolName === TRACE_TOOL);
 const isText = (m: ThreadMessageLike) => partsOf(m).length === 1 && partsOf(m)[0]!.type === "text";
+/** An input the agent answers: the owner's message, or Dispand's event that woke it. */
+const isInput = (m: ThreadMessageLike) => m.role === "user" || partsOf(m)[0]?.toolName === EVENT_TOOL;
 const timeOf = (m: ThreadMessageLike) => new Date(m.createdAt!).getTime();
 
 /**
@@ -217,7 +224,7 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
   let since = startedAt;
   const workPart = (id: string, args: WorkArgs) => ({ type: "tool-call" as const, toolCallId: `work:${id}`, toolName: WORK_TOOL, args, result: "done" });
   // The turn running is what follows the owner's last message: a card may split it, never end it.
-  const lastUser = messages.findLastIndex((m) => m.role === "user");
+  const lastUser = messages.findLastIndex(isInput);
   const flush = (tail: boolean, end: number) => {
     if (!rows.length) return;
     const active = live && end - rows.length > lastUser;
@@ -258,7 +265,7 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
   flush(true, messages.length);
   const last = out.at(-1);
   // Sent (or begun from the agent's instructions), and nothing said yet.
-  if (live && since !== null && (!last || last.role === "user")) {
+  if (live && since !== null && (!last || isInput(last))) {
     const id = String(last?.id ?? "start");
     out.push({
       id: `work:${id}`,
