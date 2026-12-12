@@ -1,10 +1,11 @@
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
 import { appliedLimits, type Budget } from "./limits.ts";
 import { periodOf } from "./periods.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
 
 // Which budgets hold a step's calls, and their rows in the current period, read at use: the one
 // reading the gate (`reservations.ts`), the holds (`holds.ts`) and the counts share, so they never
@@ -43,7 +44,16 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       // The run's person: who started it.
       personId: runs.ownerId,
       nodeId: stepRuns.nodeId,
-      run: { source: runs.source, agentId: runs.agentId, def: runs.def, workflowId: runs.workflowId, version: runs.version },
+      // Its definition only where its node names its agent (`stepAgentId`): a Job's can hold long prompts.
+      run: {
+        source: runs.source,
+        agentId: runs.agentId,
+        def: sql<WorkflowDef | null>`case when ${runs.agentId} is null and ${runs.source} <> 'agent' then ${runs.def} end`,
+        workflowId: runs.workflowId,
+        version: runs.version,
+      },
+      // A chat before its start (queued, or held at it) too: the node its Job's chat trigger names.
+      chat: sql<boolean>`coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId})`,
       jobTriggerId: runs.jobTriggerId,
       jobTriggerName: runs.jobTriggerName,
       jobLimitCents: runs.jobLimitCents,
@@ -51,7 +61,6 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       kind: harnesses.kind,
       placement: stepRuns.placement,
       pendingAction: stepRuns.pendingAction,
-      start: stepRuns.start,
       jobAgent: { name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId },
     })
     .from(stepRuns)
@@ -75,8 +84,7 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       agentName: agent?.name ?? null,
       stem: agent?.builtIn === "assistant",
       ownerId: agent?.ownerId ?? null,
-      // A chat before its start (queued, or held at it) too: the node its Job's chat trigger names.
-      chat: !!row.start?.interactive || (row.run.def?.trigger.field.type === "chat" && row.run.def.trigger.field.id === row.nodeId),
+      chat: !!row.chat,
       // The trigger its Job was made from, kept once the trigger is deleted.
       trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
     });
