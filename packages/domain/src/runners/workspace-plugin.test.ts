@@ -17,6 +17,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { applyNative } from "./workspace-plugin.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
 import { jobIdentity, ownerContext } from "./test-support.ts";
 
@@ -429,4 +430,46 @@ test("a plugin's skill its owner changed is sent to a session as it is in the wo
   await expect(call(router.skills.setFile, { packageId: "skillpkg_plugin", path: "review/notes.md", base64: "!!!!" }, { context })).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+});
+
+test("a native removal records the runner and CLI as declined, and a native install there clears it", async () => {
+  const { context, request } = await setup();
+  await pluginFixture(context);
+  await context.db.update(plugins).set({ nativeWanted: true }).where(eq(plugins.id, "plugin_1"));
+  let bound = true;
+  request.mockImplementation(async (_id, req) => ({
+    type: "plugin.replied",
+    requestId: req.requestId,
+    report:
+      req.operation.action === "list"
+        ? { packages: bound ? [{ name: "dispand-plugin_1", sourceKey: listed, harness: "codex", installed: true, enabled: true, pending: false }] : [] }
+        : {
+            revision: "preview123",
+            results: [{ name: "dispand-plugin_1", harness: "codex", status: req.operation.action === "remove" ? "removed" : "installed" }],
+          },
+  }));
+  const declined = async () => (await call(router.runners.workspaceSkills, undefined, { context }))[0]!.nativeDeclined;
+  const remove = { ...base, action: "remove" as const };
+  // A preview changes nothing.
+  await call(router.runners.workspacePlugin, remove, { context });
+  expect(await declined()).toEqual([]);
+  await call(router.runners.workspacePlugin, { ...remove, dryRun: false, revision: "preview123" }, { context });
+  expect(await declined()).toEqual([{ runnerId: "runner_1", kind: "codex" }]);
+  bound = false;
+  await call(router.runners.workspacePlugin, { ...base, dryRun: false, revision: "preview123" }, { context });
+  expect(await declined()).toEqual([]);
+});
+
+test("a caller outside the procedure still needs the reviewed source to install", async () => {
+  const { context, request } = await setup();
+  await pluginFixture(context);
+  const { sourceKey: _unused, ...unreviewed } = base;
+  await expect(
+    applyNative(
+      { ...unreviewed, dryRun: false, revision: "preview123" },
+      { ...context, actorId: context.ownerId, access: { workspaceId: context.workspaceId } },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(request).not.toHaveBeenCalled();
 });

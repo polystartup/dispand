@@ -627,8 +627,13 @@ test("an offline runner is named as unchecked; a native step that fails leaves t
     expect(result.sha).toBe(shown.sha);
     expect(result.leftBehind).toMatchObject([{ name: "Claude Code", reason: { key: "runners.noNativeSource" } }]);
     expect(operations.at(-1)).toBe("remove");
-    const [plugin] = await ctx.db.select({ sha: schema.plugins.sha }).from(schema.plugins).where(eq(schema.plugins.id, pluginId));
+    const [plugin] = await ctx.db
+      .select({ sha: schema.plugins.sha, declined: schema.plugins.nativeDeclined })
+      .from(schema.plugins)
+      .where(eq(schema.plugins.id, pluginId));
     expect(plugin!.sha).toBe(shown.sha);
+    // The removal was half of a move: no choice to leave this runner out.
+    expect(plugin!.declined).toEqual([]);
   } finally {
     remove();
   }
