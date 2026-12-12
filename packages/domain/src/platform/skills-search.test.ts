@@ -75,7 +75,7 @@ test("skills search › runs only with the words its person approved, and its re
   const id = await s.approved([{ tool: "skills_search", input: search }]);
   // The card shows the words and where they go.
   expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ input: search, shown: { directory: BASE } });
-  // A query is never a reference to what another item creates: only words the card shows.
+  // A search is approved on its own: never beside another item, whose output it could name.
   expect(
     await s.tool("propose", {
       items: [
@@ -83,11 +83,12 @@ test("skills search › runs only with the words its person approved, and its re
         { tool: "skills_search", input: { queries: [{ $item: 0 }] } },
       ],
     }),
-  ).toMatchObject({ ok: false, error: expect.stringContaining("never a reference") });
+  ).toMatchObject({ ok: false, error: expect.stringContaining("proposal of its own") });
   // Nothing the card can't show: an invisible character is refused.
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }] })).toMatchObject({ ok: false });
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }] })).toMatchObject({ ok: false });
-  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["cafe\u0301"] } }] })).toMatchObject({ ok: false });
+  for (const hidden of ["cafe\u0301", "code\u2800review"])
+    expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: [hidden] } }] })).toMatchObject({ ok: false });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
@@ -127,22 +128,14 @@ test("skills search › an approved search goes only to the directory its person
   const dir = fakeDirectory();
   const s = await setup(dir);
   await s.onCloud();
-  const id = await s.approved([
-    { tool: "skills_search", input: search },
-    { tool: "tables_create", input: { name: "Clients" } },
-  ]);
-  // Approved under the same directory, for a direct call once the apply has taken its own item.
+  const id = await s.approved([{ tool: "skills_search", input: search }]);
   await s.approved([{ tool: "skills_search", input: search }]);
   s.context.skillsDirectory = { ...dir, url: "https://elsewhere.example" };
-  // The apply stops at the search, sends nothing, and what it left unmade still shows as a step of the setup.
+  // Through proposal_apply, and called directly as the platform skill says: refused, and nothing is sent.
   expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
     ok: true,
-    output: {
-      items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("changed since") }, { outcome: "not made" }],
-      setup: { steps: [{ kind: "item-not-made", tool: "tables_create" }] },
-    },
+    output: { items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("changed since") }] },
   });
-  // Called directly, as the platform skill says: refused too.
   expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
   expect(dir.asked).toEqual([]);
 });

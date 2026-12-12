@@ -40,7 +40,10 @@
   (`plugins/skills-directory.ts`). `skills_search` sends words outside, so it is a proposal item
   (`grant`): it runs only on an item a person approved, with exactly the words the card showed
   them, once, and only to the directory's address read when it was proposed (a setting changed
-  since needs a new approval); a query is words, never a reference to another item. The directory's answers are
+  since needs a new approval). A search is a proposal of its own, all its queries in one item, and a
+  query holds only letters, digits (any script, composed), plain spaces and a few ASCII signs,
+  none invisible. Lookalike letters of different scripts (a Latin and a Cyrillic "a") are not
+  told apart on the card: we accept that, as the words are the agent's own and short. The directory's answers are
   parsed to a fixed shape with capped sizes and a capped time; only skills on a GitHub repository
   (`owner/repo`) with at least 100 installs are kept, and a skill any scanner flags (a verdict
   other than a pass, or a medium or higher risk) is dropped, as is one whose audits can't be read:
