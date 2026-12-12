@@ -13,6 +13,7 @@ import { openState, sealState } from "./oauth-store.ts";
 import { startFakeAuthServer, startRecorder, type FakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 import { stored as keyed } from "../messages/index.ts";
+import { blocksSetup } from "../platform/readiness.ts";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -227,6 +228,21 @@ test("a refresh refused marks the tool re-authorize, fails its calls with that r
   // Re-authorize connects it again.
   await connect(ctx, tool.id);
   expect((await row(ctx, tool.id)).oauthStatus).toBe("connected");
+});
+
+test("a connected tool whose listing was refused keeps that refusal when signing in again is refused, so its setup step stays", async () => {
+  const { mcp } = await servers({ metadataDocuments: true });
+  const ctx = await context();
+  const tool = await oauthTool(ctx, mcp.url);
+  await connect(ctx, tool.id);
+  const refused = keyed("tools.fail.refusedHeaders", { status: 403 });
+  await ctx.db.update(tools).set({ actionsError: refused }).where(eq(tools.id, tool.id));
+  const { url } = await call(router.tools.authorize, { id: tool.id }, { context: ctx });
+  const state = new URL(url).searchParams.get("state")!;
+  expect(await finishToolAuthorization(ctx, ctx.ownerId, new URLSearchParams({ state, error: "access_denied" }))).toMatchObject({ ok: false });
+  const after = await row(ctx, tool.id);
+  expect(after).toMatchObject({ oauthStatus: "connected", actionsError: refused });
+  expect(blocksSetup(after)).toBe(true);
 });
 
 test("a callback with a wrong state is refused, and the flow under way stays", async () => {

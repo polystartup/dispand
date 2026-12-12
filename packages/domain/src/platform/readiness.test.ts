@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, audit, messages, plugins, stepRuns, tools } from "../db/schema.ts";
+import { agents, audit, messages, plugins, proposals, stepRuns, tools } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -312,8 +312,8 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       made: true,
       title: "Software factory",
       steps: [
-        { kind: "runner", name: "Developer", draft: true },
-        { kind: "harness", name: "Writer", draft: true },
+        { kind: "runner", name: "Developer", draft: true, pluginId: expect.any(String) },
+        { kind: "harness", name: "Writer", draft: true, pluginId: expect.any(String) },
       ],
       waiting: 0,
       ready: false,
@@ -533,4 +533,21 @@ test("a CLI saved from the setup card while its runner was away wakes its conver
   await wakeSetupsOnRunner(app, runnerId);
   await wakeSetupsOnRunner(app, runnerId);
   expect(wakeChat.mock.calls.map((c) => (c[1] as { harnessId: string }).harnessId)).toEqual([codex.id, codex.id, w.harness.id]);
+});
+
+test("a refusal is replaced by an item made after it, even once its proposal goes on later; replacements match in time order", async () => {
+  const w = await world();
+  await call(router.tables.create, { name: "Issues" }, { context: w.context });
+  // Refused (the name is taken), and the next item not reached.
+  const first = await w.apply([
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "triggers_create", input: { agentId: w.builder.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "chat" } } },
+  ]);
+  expect(first.items.map((i) => i.outcome)).toEqual(["refused", "not made"]);
+  // Made under another name, after the refusal: it replaces it.
+  await w.apply([{ tool: "tables_create", input: { name: "Bugs" } }]);
+  // The first proposal goes on, as the agent is told to: its trigger, made last, doesn't bring the refusal back.
+  const [proposal] = await w.context.db.select({ id: proposals.id }).from(proposals).orderBy(asc(proposals.createdAt)).limit(1);
+  expect(await w.tool("proposal_apply", { proposalId: proposal!.id })).toMatchObject({ ok: true });
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
 });
