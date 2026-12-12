@@ -84,6 +84,8 @@ test("skills search › runs only with the words its person approved, and its re
       ],
     }),
   ).toMatchObject({ ok: false, error: expect.stringContaining("never a reference") });
+  // Nothing the card can't show: an invisible character is refused.
+  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }] })).toMatchObject({ ok: false });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
@@ -111,7 +113,11 @@ test("skills search › runs only with the words its person approved, and its re
   const again = await s.approved([{ tool: "skills_search", input: search }]);
   expect(await s.tool("proposal_apply", { proposalId: again })).toMatchObject({
     ok: true,
-    output: { items: [{ tool: "skills_search", outcome: "made", output: { queries: [{ query: "code review" }] } }] },
+    output: {
+      items: [{ tool: "skills_search", outcome: "made", output: { queries: [{ query: "code review" }] } }],
+      // A search sets nothing up.
+      setup: { made: false, ready: false },
+    },
   });
 });
 

@@ -899,7 +899,15 @@ export const SETUP_READINESS: PlatformTool = {
 
 const SearchInput = z.object({
   queries: z
-    .array(z.string().trim().min(2).max(100))
+    // Letters, digits, marks, punctuation, symbols and plain spaces: nothing the card can't show.
+    .array(
+      z
+        .string()
+        .trim()
+        .min(2)
+        .max(100)
+        .regex(/^[\p{L}\p{N}\p{M}\p{P}\p{S} ]+$/u, "letters, digits, punctuation and spaces only"),
+    )
     .min(1)
     .max(MAX_QUERIES)
     .describe("A few keywords per kind of work, each a search of its own: code review, release notes"),

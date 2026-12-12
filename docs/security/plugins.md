@@ -47,7 +47,9 @@
   Stem never proposes it, though a person can still add its repository by hand. Nothing of a
   repository is read at search time: its commit, name and description come from
   `plugins_preview` once its marketplace is approved (`marketplaces_add`, a proposal item), and an
-  install keeps that commit through the reviewed token. A Job never gets a skill's files.
+  install keeps that commit through the reviewed token. The audits are the directory's, for the
+  skill by name as of the search: nothing ties them to the commit a later install pins (we
+  decided so; the install's card shows that commit's files). A Job never gets a skill's files.
   Everything these tools return (`skills_search`, `plugins_discover`, `plugins_preview`,
   `marketplaces_add`) steers the Job that reads it ([agents](agents.md)): it asks before every
   change from then on, and a Job on a CLI harness is refused them. Its Audit row and telemetry
