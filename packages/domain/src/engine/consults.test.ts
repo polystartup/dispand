@@ -92,11 +92,15 @@ async function setup() {
   const run = async (id: string) => (await context.db.select().from(runs).where(eq(runs.id, id)))[0]!;
   /** What the session was answered, once it was. */
   const answered = (sessionId: string) =>
-    vi.waitFor(() => {
-      const got = adapter.answers.filter(([s]) => s === sessionId);
-      if (got.length === 0) throw new Error("not answered yet");
-      return got.map(([, , a]) => a);
-    });
+    vi.waitFor(
+      () => {
+        const got = adapter.answers.filter(([s]) => s === sessionId);
+        if (got.length === 0) throw new Error("not answered yet");
+        return got.map(([, , a]) => a);
+      },
+      // A restart's recovery answers after the engine's own pass: longer than the 5 s default on a loaded PostgreSQL job.
+      { timeout: 15_000 },
+    );
   /** A new engine on the same database: a restart. */
   const restart = async () => {
     await engine.stop();
