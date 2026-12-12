@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
-import { messages, tools } from "../db/schema.ts";
+import { audit, messages, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
@@ -49,7 +49,7 @@ async function world() {
       .select({ result: messages.result })
       .from(messages)
       .where(and(eq(messages.runId, job.runId), sql`${messages.result}->>'kind' = 'setup'`));
-  return { context, harness, job, tool, apply, cards };
+  return { context, harness, builder, go, job, tool, apply, cards };
 }
 
 test("readiness lists the tools a setup needs signed in or set, and the engine adds one card to the conversation, whatever the agent writes", async () => {
@@ -77,6 +77,14 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
   expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: needed });
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toEqual(needed);
   expect(await w.cards()).toEqual([{ result: { kind: "setup", runId: w.job.runId } }]);
+  // Each read leaves its Audit row, with no content of the setup.
+  const reads = await w.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, w.job.runId), eq(audit.action, "platform.call"), sql`${audit.details}->>'tool' = 'setup_readiness'`));
+  expect(reads).toHaveLength(2);
+  expect(reads[0]).toMatchObject({ result: "ok", resourceType: "job", details: { tool: "setup_readiness" } });
+  expect(JSON.stringify(reads)).not.toContain("GitHub");
 
   // A later proposal changes what the same card reads: still one card.
   await w.apply([{ tool: "tables_create", input: { name: "Issues" } }]);
@@ -119,11 +127,20 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   expect(card.steps).toEqual([{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }]);
 
   // The card's Sign in: the browser leaves for the server and comes back to the callback.
-  const { url } = await call(router.tools.authorize, { id: mail.id, runId: w.job.runId }, { context: w.context });
-  const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!);
   const app = { db: w.context.db, auth: w.context.auth, secrets: w.context.secrets, tools: w.context.tools };
-  const done = await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.searchParams.toString()}`, { headers: w.context.headers }), app);
-  expect(done.status).toBe(303);
-  expect(done.headers.get("location")).toBe(`/assistant?run=${w.job.runId}`);
+  const signIn = async (runId: string) => {
+    const { url } = await call(router.tools.authorize, { id: mail.id, runId }, { context: w.context });
+    const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!);
+    const done = await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.searchParams.toString()}`, { headers: w.context.headers }), app);
+    expect(done.status).toBe(303);
+    return done.headers.get("location");
+  };
+  // Another agent's chat opens with its agent and trigger, in the conversation's workspace.
+  expect(await signIn(w.job.runId)).toBe(`/assistant?run=${w.job.runId}&agent=${w.builder.id}&trigger=${w.go.id}&w=${w.context.workspaceId}`);
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ steps: [], ready: true });
+
+  // Stem's opens by its run alone, as the sidebar opens it.
+  const { triggerId } = await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
+  const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
+  expect(await signIn(stem)).toBe(`/assistant?run=${stem}&w=${w.context.workspaceId}`);
 });

@@ -186,6 +186,7 @@
     "manager": "{{tool}} a besoin de ses réglages. Un responsable de l’espace de travail s’en charge.",
     "secret": "Envoyé directement à l’outil : l’agent ne le voit jamais.",
     "waiting_one": "{{count}} question attend votre réponse dans cette conversation.",
-    "waiting_other": "{{count}} questions attendent votre réponse dans cette conversation."
+    "waiting_other": "{{count}} questions attendent votre réponse dans cette conversation.",
+    "openTool": "Ouvrir ses réglages"
   }
 }

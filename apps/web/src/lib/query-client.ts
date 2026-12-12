@@ -77,7 +77,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // The workspace's save of its limits (several writes) is keyed by this one, and an agent's by `spending.setJobLimit`.
   "workspace.setCheckpoint": ["workspace.checkpoint", "spending"],
   // What the Inbox item's actions close or change, and the runs it names.
-  "questions.answer": ["questions", "runs.conversations"],
+  // A setup card counts the conversation's waiting Questions.
+  "questions.answer": ["questions", "runs.conversations", "tools.setupReadiness"],
   "questions.consent": ["questions", "runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],

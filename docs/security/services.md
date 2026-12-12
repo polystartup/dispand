@@ -42,7 +42,8 @@
   the session of the person who started a flow finishes it, with the `state` it sealed, once and within
   10 minutes. A flow started from a setup card keeps, sealed with it, the id of the caller's own
   conversation (`tools.authorize` checks the run is theirs); the callback builds the app path it
-  goes back to (`/assistant?run=<id>`) from that id, never from the request. Credentials go from
+  goes back to (`/assistant` with the run, its agent and trigger for a chat other than Stem's, and its
+  workspace) from that run's row, never from the request. Credentials go from
   the person's session to `tools.authorize` and `tools.fillSettings` only: the card shows states,
   and neither the transcript, the agent nor the Audit gets a value. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata

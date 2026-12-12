@@ -186,6 +186,7 @@
     "manager": "{{tool}} needs its settings. A workspace manager finishes this.",
     "secret": "Sent straight to the tool: the agent never sees it.",
     "waiting_one": "{{count}} Question waits for your answer in this conversation.",
-    "waiting_other": "{{count}} Questions wait for your answer in this conversation."
+    "waiting_other": "{{count}} Questions wait for your answer in this conversation.",
+    "openTool": "Open its settings"
   }
 }

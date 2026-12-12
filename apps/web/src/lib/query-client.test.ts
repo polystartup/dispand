@@ -173,7 +173,7 @@ test.each([
   ],
   [
     ["questions", "answer"],
-    ["questions", "runs.conversations"],
+    ["questions", "runs.conversations", "tools.setupReadiness"],
   ],
   [
     ["questions", "consent"],

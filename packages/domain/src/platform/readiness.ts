@@ -55,7 +55,8 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
     let first: string | null = null;
     let made = false;
     for (const proposal of applied) {
-      const done = proposal.items.filter((item) => item.usedAt !== undefined && !item.failed);
+      // Made: taken and ended without a refusal (an item still being made is `pending`).
+      const done = proposal.items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
