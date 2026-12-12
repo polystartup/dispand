@@ -145,7 +145,10 @@ test("a proposal in the Assistant's chat: approved or revised on its card while 
     return card;
   };
   const first = await ask(2, 1);
-  await chat.getByText("Let the Assistant box run two sessions at once.", { exact: true }).evaluate((element) => {
+  // The card below may push the message out of view: the quote toolbar shows over a visible selection.
+  const said = chat.getByText("Let the Assistant box run two sessions at once.", { exact: true });
+  await said.scrollIntoViewIfNeeded();
+  await said.evaluate((element) => {
     const range = document.createRange();
     range.selectNodeContents(element);
     const selection = window.getSelection()!;
