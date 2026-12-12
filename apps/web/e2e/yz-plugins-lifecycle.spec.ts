@@ -128,7 +128,7 @@ test("install a plugin with its definitions, override an agent, update, uninstal
   });
   model.script(
     () => ({ call: { name: "plugins_preview", args: { marketplaceId, entryName: "law-firm" } } }),
-    (m) => ({ call: { name: "propose", args: { items: [install(m)] } } }),
+    (m) => ({ call: { name: "propose", args: { outcome: "Set it up", difference: "It works once approved.", items: [install(m)] } } }),
     (m) => ({
       call: {
         name: "request_approval",

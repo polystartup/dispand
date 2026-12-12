@@ -1264,6 +1264,9 @@ export type ProposalItem = {
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
 };
 
+/** A group of a proposal's items, named after an outcome of the request. */
+export type ProposalGroup = { name: string; items: number[] };
+
 const PROPOSAL_STATUSES = ["draft", "asked", "approved", "declined"] as const;
 /**
  * Proposals (`platform/proposals.ts`): the writes a Job's agent asks a person to approve
@@ -1283,6 +1286,11 @@ export const proposals = pgTable(
     items: jsonb("items").$type<ProposalItem[]>().notNull(),
     /** The business name of the generated plugin that records what its items create, if any. */
     plugin: text("plugin"),
+    /** The agent's words: the outcome of the request it delivers, and the difference approving makes. Null on older proposals. */
+    outcome: text("outcome"),
+    difference: text("difference"),
+    /** The agent's reading aid: its items' indexes under names, each item in one group. Null: no groups. */
+    groups: jsonb("groups").$type<ProposalGroup[]>(),
     status: text("status", { enum: PROPOSAL_STATUSES }).notNull().default("draft"),
     // The Approval it was asked with.
     questionId: text("question_id"),

@@ -48,7 +48,41 @@ export const MAX_PLUGIN = 100;
 
 const CLI_PREFIX = `mcp__${JOB_SERVER_NAME}__`;
 
+/** What the card leads with, in the agent's words: at most this long. */
+export const MAX_OUTCOME = 120;
+export const MAX_DIFFERENCE = 300;
+export const MAX_GROUP_NAME = 80;
+
 export const ProposeInput = z.object({
+  outcome: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_OUTCOME)
+    .describe(
+      'What the person gets, in their own words: the outcome of their request this proposal delivers, as a short title ("Route urgent requests to On-call"). The card leads with it.',
+    ),
+  difference: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_DIFFERENCE)
+    .describe(
+      'One sentence on the difference approving makes, in the person\'s words: what happens today, and what happens once approved ("Today, every request goes to Support. With this change, urgent ones reach On-call.").',
+    ),
+  groups: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(MAX_GROUP_NAME).describe("An outcome of the request these items deliver, short"),
+        items: z.array(z.number().int().min(0)).min(1).describe("The indexes of its items, from 0"),
+      }),
+    )
+    .min(1)
+    .max(MAX_ITEMS)
+    .optional()
+    .describe(
+      "For more than one item: short groups the person reads them in, each named after an outcome of the request. Every item in exactly one group; an item that configures what an earlier item creates (a field of its table, a trigger or a permission of its agent) in that item's group. Groups only help reading: the person approves the whole proposal.",
+    ),
   items: z
     .array(z.object({ tool: z.string(), input: z.record(z.string(), z.unknown()) }))
     .describe(
@@ -371,13 +405,53 @@ export async function createProposal(
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
     items.push(shown === undefined ? prepared : { ...prepared, shown });
   }
-  if (!everyString([items, parsed.data.plugin ?? ""], storable))
+  const groupsRefused = groupRefusal(items, parsed.data.groups);
+  if (groupsRefused) return { error: groupsRefused };
+  const { outcome, difference, groups } = parsed.data;
+  if (!everyString([items, parsed.data.plugin ?? "", outcome, difference, groups ?? []], storable))
     return { error: "The proposal holds a character Dispand can't store (NUL or a lone surrogate)" };
   if (Buffer.byteLength(JSON.stringify(items)) > MAX_BYTES)
     return { error: "The proposal is too large to show whole (at most 64 KiB): make several, or shorten the texts" };
   const id = newId("prop");
-  await db.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null });
+  await db.insert(proposals).values({
+    id,
+    ownerId: job.ownerId,
+    runId: job.runId,
+    agentId: job.agentId,
+    items,
+    plugin: parsed.data.plugin ?? null,
+    outcome,
+    difference,
+    groups: groups ?? null,
+  });
   return { proposalId: id };
+}
+
+/** The keys whose id names what an item configures: a reference there puts it with the item that creates it. */
+const SUBJECT_KEYS = ["id", "tableId", "agentId"];
+
+/**
+ * Why the groups don't hold the items, or null: each item in exactly one group, and an item that
+ * configures what an earlier one creates in that one's group.
+ */
+function groupRefusal(items: ProposalItem[], groups: { name: string; items: number[] }[] | undefined): string | null {
+  if (!groups) return null;
+  const groupOf = new Map<number, number>();
+  for (const [g, group] of groups.entries())
+    for (const index of group.items) {
+      if (index >= items.length) return `Group "${group.name}" lists item index ${index}, but the last item's index is ${items.length - 1}`;
+      if (groupOf.has(index)) return `Item index ${index} is in more than one group: put each item in exactly one`;
+      groupOf.set(index, g);
+    }
+  const missing = items.findIndex((_, i) => !groupOf.has(i));
+  if (missing >= 0) return `Item index ${missing} is in no group: put each item in exactly one`;
+  for (const [i, item] of items.entries())
+    for (const key of SUBJECT_KEYS) {
+      const value = (item.input as Record<string, unknown> | null)?.[key];
+      if (isRef(value) && groupOf.get(value.$item) !== groupOf.get(i))
+        return `Item index ${i} configures what item index ${value.$item} creates: put it in that item's group`;
+    }
+  return null;
 }
 
 /** An item of a proposal, by its index. */
@@ -658,6 +732,9 @@ const BEFORE_KEYS = [
   "preferAgents",
 ] as const;
 
+/** The fields of a trigger an update shows before and after. */
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled"] as const;
+
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the table item 2 creates". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
   tables_create: "table",
@@ -684,7 +761,76 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
     .from(proposals)
     .where(and(eq(proposals.id, proposalId), eq(proposals.ownerId, ownerId)));
   if (!row) return null;
-  return { id: row.id, status: row.status, plugin: row.plugin ? generatedName(row.plugin) : null, ...(await itemsView(db, ownerId, row.items)) };
+  return {
+    id: row.id,
+    status: row.status,
+    plugin: row.plugin ? generatedName(row.plugin) : null,
+    outcome: row.outcome,
+    difference: row.difference,
+    groups: row.groups,
+    consequences: consequencesOf(row.items),
+    ...(await itemsView(db, ownerId, row.items)),
+  };
+}
+
+/** What approving a proposal does that its person must see before opening any item, by kind. */
+export type ConsequenceKind = "access" | "information" | "running" | "costs" | "loss";
+type Input = Record<string, unknown>;
+const AUTO_STARTS = new Set(["schedule", "poll", "primitive"]);
+const starts = (config: unknown) => AUTO_STARTS.has(String((config as { kind?: unknown } | null)?.kind));
+/** An agent's Jobs ask every agent or every member on their own: information leaves it. */
+const asksOthers = (input: Input) => input.consultMode === "auto" || input.escalateMode === "auto";
+
+/**
+ * For each tool a proposal may list, the consequences an item of it has, read from its input
+ * alone: never from the agent's words, so none can be left out. A tool missing here shows as
+ * an unclassified change (`consequencesOf`).
+ */
+export const CONSEQUENCES: Record<string, (input: Input) => ConsequenceKind[]> = {
+  rows_create: () => [],
+  rows_update: () => [],
+  rows_delete: () => ["loss"],
+  tables_create: () => [],
+  tables_rename: () => [],
+  tables_set_primitive: () => [],
+  fields_create: () => [],
+  fields_update: () => [],
+  fields_reorder: () => [],
+  fields_delete: () => ["loss"],
+  fields_retype: () => ["loss"],
+  tables_delete: () => ["loss"],
+  agents_create: (input) => ["access", ...(asksOthers(input) ? (["information"] as const) : [])],
+  agents_update: (input) => ["access", ...(asksOthers(input) ? (["information"] as const) : [])],
+  agents_set_tool_permission: (input) => (input.permission === "run" ? ["access"] : []),
+  agents_delete: () => ["loss"],
+  // A draft runs nothing and holds no right.
+  agents_draft: () => [],
+  harnesses_set_limit: () => ["costs"],
+  workspace_set_checkpoint: () => ["costs"],
+  triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
+  triggers_update: (input) => (input.enabled === true || (input.enabled !== false && starts(input.config)) ? ["running"] : []),
+  triggers_delete: () => ["loss"],
+  tools_add: () => ["information"],
+  tools_add_from_catalog: () => ["information"],
+  tools_delete: () => ["loss"],
+  marketplaces_add: () => ["information"],
+  plugins_install: () => ["access"],
+  memory_add: (input) => (input.scope === "workspace" ? ["information"] : []),
+  memory_update: (input) => (input.scope === "workspace" ? ["information"] : []),
+  memory_remove: () => ["loss"],
+  skills_search: () => ["information"],
+  spending_set_budget: () => ["costs"],
+  spending_set_job_limit: () => ["costs"],
+  spending_set_price: () => ["costs"],
+  spending_set_time_zone: () => ["costs"],
+};
+
+/** Each item's consequences, by its index; `unclassified` for an item of a tool `CONSEQUENCES` doesn't know. */
+export function consequencesOf(items: ProposalItem[]): { item: number; kind: ConsequenceKind | "unclassified" }[] {
+  return items.flatMap((item, index): { item: number; kind: ConsequenceKind | "unclassified" }[] => {
+    const of = CONSEQUENCES[item.tool];
+    return of ? of((item.input ?? {}) as Input).map((kind) => ({ item: index, kind })) : [{ item: index, kind: "unclassified" as const }];
+  });
 }
 
 /** What the person gets of `shown`: a price's `endpoint` fingerprint is only its apply's check. */
@@ -694,11 +840,11 @@ function seenOf(tool: string, shown: unknown): unknown {
   return { name, at };
 }
 
-/** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
-export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) {
-  const wanted = new Map<ProposalName["kind"], Set<string>>();
-  // An agent's change shown against what it is now: the fields the item gives, as they stand. A
-  // checkpoint's, against the before it was proposed from: the value its write compares.
+/**
+ * What an item changes, as it is now: an agent's or a trigger's fields the item gives, as they
+ * stand. A checkpoint's, against the before it was proposed from: the value its write compares.
+ */
+async function beforesOf(db: Db, ownerId: string, items: ProposalItem[]) {
   const updated = strings(items.filter((i) => i.tool === "agents_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const current = new Map(
     (updated.length
@@ -709,12 +855,31 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
       : []
     ).map((a) => [a.id, a]),
   );
-  const beforeOf = (item: ProposalItem): Record<string, unknown> | undefined => {
+  // A trigger's change, against the trigger as it is now: a new schedule reads beside the old one.
+  const retimed = strings(items.filter((i) => i.tool === "triggers_update").map((i) => (i.input as { id?: unknown } | null)?.id));
+  const currentTriggers = new Map(
+    (retimed.length
+      ? await db
+          .select({ id: triggers.id, name: triggers.name, instructions: triggers.instructions, config: triggers.config, enabled: triggers.enabled })
+          .from(triggers)
+          .where(and(inArray(triggers.id, retimed), eq(triggers.ownerId, ownerId)))
+      : []
+    ).map((t) => [t.id, t]),
+  );
+  return (item: ProposalItem): Record<string, unknown> | undefined => {
     const input = (item.input ?? {}) as Record<string, unknown>;
+    const trigger = item.tool === "triggers_update" && typeof input.id === "string" ? currentTriggers.get(input.id) : undefined;
+    if (trigger) return Object.fromEntries(TRIGGER_BEFORE_KEYS.filter((k) => k in input).map((k) => [k, trigger[k]]));
     const row = item.tool === "agents_update" && typeof input.id === "string" ? current.get(input.id) : undefined;
     if (!row) return item.tool === "workspace_set_checkpoint" && typeof input.before === "number" ? { checkpoint: input.before } : undefined;
     return Object.fromEntries(BEFORE_KEYS.filter((k) => k in input).map((k) => [k, row[k]]));
   };
+}
+
+/** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
+export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) {
+  const wanted = new Map<ProposalName["kind"], Set<string>>();
+  const beforeOf = await beforesOf(db, ownerId, items);
   for (const item of items) {
     const before = beforeOf(item);
     if (before) {
@@ -745,21 +910,23 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[]) 
       if (!wanted.has(kind)) wanted.set(kind, new Set());
       wanted.get(kind)!.add(item.createdId);
     }
-    // A table-change trigger names its table and fields inside its config.
-    const config = ((item.input ?? {}) as { config?: { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } }).config;
-    if (item.tool.startsWith("triggers_") && config?.kind === "primitive") {
-      for (const [kind, ids] of [
-        ["table", strings(config.tableId)],
-        ["field", strings(config.fields)],
-      ] as const) {
-        if (!wanted.has(kind)) wanted.set(kind, new Set());
-        for (const id of ids) wanted.get(kind)!.add(id);
+    // A table-change trigger names its table and fields inside its config, as it becomes and as it is now.
+    type Config = { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined;
+    for (const config of [((item.input ?? {}) as { config?: Config }).config, before?.config as Config]) {
+      if (item.tool.startsWith("triggers_") && config?.kind === "primitive") {
+        for (const [kind, ids] of [
+          ["table", strings(config.tableId)],
+          ["field", strings(config.fields)],
+        ] as const) {
+          if (!wanted.has(kind)) wanted.set(kind, new Set());
+          for (const id of ids) wanted.get(kind)!.add(id);
+        }
       }
-    }
-    // A poll trigger names the tool it calls.
-    if (item.tool.startsWith("triggers_") && config?.kind === "poll") {
-      if (!wanted.has("tool")) wanted.set("tool", new Set());
-      for (const id of strings(config.toolId)) wanted.get("tool")!.add(id);
+      // A poll trigger names the tool it calls.
+      if (item.tool.startsWith("triggers_") && config?.kind === "poll") {
+        if (!wanted.has("tool")) wanted.set("tool", new Set());
+        for (const id of strings(config.toolId)) wanted.get("tool")!.add(id);
+      }
     }
   }
   const names: Record<string, ProposalName> = {};

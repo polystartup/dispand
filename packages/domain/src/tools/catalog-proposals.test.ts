@@ -75,7 +75,7 @@ async function world() {
   const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
   /** Proposes `items`, approves them as the owner's answer does, and applies them. */
   const approveAndApply = async (items: unknown[]) => {
-    const proposed = await tool("propose", { items });
+    const proposed = await tool("propose", { outcome: "Set it up", difference: "It works once approved.", items });
     if (!proposed.ok) throw new Error((proposed as { error: string }).error);
     const proposalId = (proposed.output as { proposalId: string }).proposalId;
     await approveAs(context.db, proposalId, context.ownerId);
@@ -227,11 +227,19 @@ test("through a proposal, the Firecrawl entry needs sign-in with no header; fill
 
 test("a runner entry is refused when proposed, with the snippet its owner adds on their machine", async () => {
   const w = await world();
-  const refused = await w.tool("propose", { items: [{ tool: "tools_add_from_catalog", input: { catalogId: "fetch" } }] });
+  const refused = await w.tool("propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
+    items: [{ tool: "tools_add_from_catalog", input: { catalogId: "fetch" } }],
+  });
   expect(refused).toMatchObject({ ok: false });
   expect((refused as { error: string }).error).toMatch(/runs on the owner's machine.*mcpServers.*"fetch"/s);
   expect((refused as { error: string }).error).toContain("mcp-server-fetch");
-  const unknown = await w.tool("propose", { items: [{ tool: "tools_add_from_catalog", input: { catalogId: "nothing" } }] });
+  const unknown = await w.tool("propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
+    items: [{ tool: "tools_add_from_catalog", input: { catalogId: "nothing" } }],
+  });
   expect((unknown as { error: string }).error).toMatch(/Not in the catalog/);
 });
 

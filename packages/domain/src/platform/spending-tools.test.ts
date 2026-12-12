@@ -131,7 +131,10 @@ test("tool › it can't be listed in a proposal", async () => {
   const s = await setup();
   for (const as of [s.builder, s.stems.mia.job])
     for (const name of READS)
-      expect(await s.tool(as, "propose", { items: [{ tool: name, input: {} }] }), name).toMatchObject({
+      expect(
+        await s.tool(as, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: name, input: {} }] }),
+        name,
+      ).toMatchObject({
         ok: false,
         error: expect.stringContaining(`${name} is not a write you can propose`),
       });

@@ -500,7 +500,24 @@
       "deletedItems_other": "{{count}} éléments qui l’attendent disparaissent avec lui.",
       "agentPaused_one": "Son Job en pause ({{count}}) s’arrête.",
       "agentPaused_other": "Ses {{count}} Jobs en pause s’arrêtent."
-    }
+    },
+    "covers": "Approuver couvre toutes les modifications listées, dans tous les groupes : l’agent fait alors exactement celles-là, une fois chacune.",
+    "consequences": {
+      "title": "À l’approbation",
+      "access": "Qui obtient un accès",
+      "information": "Qui reçoit des informations",
+      "running": "Ce qui se lance, et quand",
+      "costs": "Quels coûts changent",
+      "loss": "Ce qui sera perdu",
+      "unclassified": "Autre modification"
+    },
+    "allTables": "toutes les tables",
+    "pollsEvery": "Interroge <0/> toutes les {{minutes}} minutes",
+    "turnsOn": "Il est activé.",
+    "reviewAll_one": "Voir {{count}} modification",
+    "reviewAll_other": "Voir les {{count}} modifications",
+    "groupCount_one": "{{count}} modification",
+    "groupCount_other": "{{count}} modifications"
   },
   "inbox": {
     "title": "Boîte de réception",

@@ -40,7 +40,7 @@ async function setup() {
   const tool = (as: JobIdentity, name: string, input: unknown) => callPlatformTool(owner, as, name, input);
   /** A proposal of `as`'s, approved by `by`: its id. */
   const approved = async (as: JobIdentity, items: unknown[], by = as.ownerId) => {
-    const proposed = await tool(as, "propose", { items });
+    const proposed = await tool(as, "propose", { outcome: "Set it up", difference: "It works once approved.", items });
     expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
     const id = (proposed as { output: { proposalId: string } }).output.proposalId;
     await approveAs(owner.db, id, by);
@@ -82,7 +82,10 @@ test("stem proposals › only the built-in Assistant is offered them", async () 
   const names = async (job: JobIdentity) => (await toolsOf(s.owner.db, job)).map((t) => t.name).filter((n) => TOOLS.includes(n));
   expect((await names(s.stem)).sort()).toEqual(TOOLS);
   expect(await names(s.builder)).toEqual([]);
-  expect(await s.tool(s.builder, "propose", { items: [raise] })).toMatchObject({ ok: false, error: expect.stringMatching(/not a write you can propose/) });
+  expect(await s.tool(s.builder, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [raise] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/not a write you can propose/),
+  });
   expect(await s.tool(s.builder, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/may not use/) });
   // Without an item its person approved, Stem's own call is refused too.
   expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
@@ -110,13 +113,19 @@ test("stem proposals › an approved raise applies once and records through thei
 test("stem proposals › a change the approver couldn't make is refused at apply", async () => {
   const s = await setup();
   // A member's Stem can't propose one: its person couldn't make it.
-  expect(await s.tool(s.leas, "propose", { items: [raise] })).toMatchObject({ ok: false, error: expect.stringMatching(/manage/) });
+  expect(await s.tool(s.leas, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [raise] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/manage/),
+  });
   // An item someone else approved is not its person's change.
   await s.approved(s.stem, [raise], s.owner.ownerId);
   expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false });
   // Another person's Stem isn't found, as for its person.
   const leaStemBudget = { tool: "spending_set_budget", input: { change: { scope: "agent", agentId: s.leaStem.agentId, budget: null }, before: null } };
-  expect(await s.tool(s.stem, "propose", { items: [leaStemBudget] })).toMatchObject({ ok: false, error: expect.stringMatching(/doesn't exist/) });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [leaStemBudget] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/doesn't exist/),
+  });
   expect(await s.budget()).toEqual({ period: "month", cents: 5000 });
   expect(await s.sets()).toEqual([]);
 });
@@ -134,7 +143,10 @@ test("stem proposals › a stale before is refused", async () => {
   const s = await setup();
   // Proposed from another value than the budget's, it is refused before anyone is asked, with the value now.
   const stale = { ...raise, input: { ...raise.input, before: { period: "month", cents: 8000 } } };
-  expect(await s.tool(s.stem, "propose", { items: [stale] })).toMatchObject({ ok: false, error: expect.stringMatching(/"cents":5000/) });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [stale] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/"cents":5000/),
+  });
   // Approved, then changed by a person before it applies: it applies nothing, and Stem proposes again.
   await s.approved(s.stem, [raise]);
   await call(router.spending.setBudget, { scope: "workspace", cents: 10_000 }, { context: s.mia });
@@ -147,10 +159,20 @@ test("stem proposals › spending items come first", async () => {
   const s = await setup();
   const table = { tool: "tables_create", input: { name: "Leads" } };
   const checkpoint = { tool: "workspace_set_checkpoint", input: { checkpoint: 500, before: 100 } };
-  expect(await s.tool(s.stem, "propose", { items: [table, raise] })).toMatchObject({ ok: false, error: expect.stringMatching(/first/) });
-  expect(await s.tool(s.stem, "propose", { items: [checkpoint, table, raise] })).toMatchObject({ ok: false, error: expect.stringMatching(/first/) });
-  expect(await s.tool(s.stem, "propose", { items: [raise, checkpoint, table] })).toMatchObject({ ok: true });
-  expect(await s.tool(s.stem, "propose", { items: [checkpoint, raise] })).toMatchObject({ ok: true });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [table, raise] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/first/),
+  });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [checkpoint, table, raise] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/first/),
+  });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [raise, checkpoint, table] })).toMatchObject({
+    ok: true,
+  });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [checkpoint, raise] })).toMatchObject({
+    ok: true,
+  });
 });
 
 test("stem proposals › each change shows its before and after, its subject's name, and what a lowering would pause", async () => {
@@ -244,13 +266,16 @@ test("stem proposals › a price is told only to a person who may see it, and ap
   });
   // Mia's Stem learns neither that price nor that there is one, whatever before it gives.
   for (const before of [null, { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }]) {
-    const refused = await s.tool(s.stem, "propose", { items: [free(before)] });
+    const refused = await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [free(before)] });
     expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/may price a model they see/) });
     expect(JSON.stringify(refused)).not.toContain("1234567");
   }
   // Once a shared agent uses it, Mia sees it: her Stem is told the price, and may propose from it.
   const writer = await call(router.agents.create, { name: "Writer", harnessId: harness.id, model: "owners-pick", systemPrompt: "" }, { context: s.owner });
-  expect(await s.tool(s.stem, "propose", { items: [free(null)] })).toMatchObject({ ok: false, error: expect.stringContaining("1234567") });
+  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [free(null)] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("1234567"),
+  });
   await s.approved(s.stem, [free(set)]);
   // Writer moves to another model before it applies: the price is the owner's alone again, and stays as it is.
   await s.owner.db.update(agents).set({ model: "m" }).where(eq(agents.id, writer.id));

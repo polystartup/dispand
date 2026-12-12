@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "../../lib/format.ts";
-import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
+import type { ProposalView } from "./ProposalItems.tsx";
+import { ProposalSummary } from "./ProposalSummary.tsx";
 
 /** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
 export type About = { tool: string; action: string; description: string };
@@ -300,8 +301,7 @@ function Permission({
     <div className="flex flex-col gap-3">
       {proposal && (
         <>
-          <p className="text-[15px]">{t("proposal.intro")}</p>
-          <ProposalItems proposal={proposal} />
+          <ProposalSummary proposal={proposal} />
           <p className="text-[13px] text-muted">{t("proposal.says")}</p>
         </>
       )}

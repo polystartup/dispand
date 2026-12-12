@@ -95,7 +95,11 @@ test("each refusal leaves one row with its reason, and none of the input", async
   // The procedure's own refusal: its code.
   await refused("conflict", tool("tables_create", { name: "clients" }));
   // A proposal item used already.
-  const made = await tool("propose", { items: [{ tool: "tables_rename", input: { id: t1.id, name: "People" } }] });
+  const made = await tool("propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
+    items: [{ tool: "tables_rename", input: { id: t1.id, name: "People" } }],
+  });
   const proposalId = (made as { output: { proposalId: string } }).output.proposalId;
   await approveAs(context.db, proposalId, context.ownerId);
   expect(await callPlatformTool(context, job, "tables_rename", { id: t1.id, name: "People" }, { proposalId, index: 0 })).toMatchObject({ ok: true });
@@ -113,7 +117,7 @@ test("each refusal leaves one row with its reason, and none of the input", async
 
 test("a table deleted on an approved item is still named by its row", async () => {
   const { context, job, t2, tool, last } = await setup(["configure"], () => "all");
-  const made = await tool("propose", { items: [{ tool: "tables_delete", input: { id: t2.id } }] });
+  const made = await tool("propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "tables_delete", input: { id: t2.id } }] });
   const proposalId = (made as { output: { proposalId: string } }).output.proposalId;
   await approveAs(context.db, proposalId, context.ownerId);
   expect(await callPlatformTool(context, job, "tables_delete", { id: t2.id }, { proposalId, index: 0 })).toMatchObject({ ok: true });
@@ -145,6 +149,8 @@ test("a crash is a failed row, with no words of the error", async () => {
 test("a proposal applied leaves the apply call and one row per item, in order, with the proposal and the item", async () => {
   const { context, tool, calls } = await setup(["configure"], () => "all");
   const made = await tool("propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
     items: [
       { tool: "tables_create", input: { name: "Invoices" } },
       { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Amount", type: "number" } },

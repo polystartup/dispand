@@ -373,6 +373,10 @@ test("submitting proposal feedback preserves identical drafts across conversatio
               id: "prop_1",
               status: "asked",
               plugin: null,
+              outcome: null,
+              difference: null,
+              groups: null,
+              consequences: [],
               items: [
                 {
                   tool: "agents_update",

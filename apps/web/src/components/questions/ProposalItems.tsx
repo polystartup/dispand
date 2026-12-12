@@ -6,6 +6,7 @@ import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
+import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
 
 /** A proposal as the server gives it to its owner: every write, and a name for each id a write points at. */
@@ -33,13 +34,20 @@ export type ProposalView = {
   names: Record<string, { kind: string; name: string; detail?: Text }>;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
   plugin?: string | null;
+  /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */
+  outcome?: string | null;
+  difference?: string | null;
+  /** The agent's reading aid: item indexes under names, each item in one group. */
+  groups?: { name: string; items: number[] }[] | null;
+  /** What approving does, by kind, read by the server from the items (never from the agent's words). */
+  consequences?: { item: number; kind: "access" | "information" | "running" | "costs" | "loss" | "unclassified" }[];
 };
 
 /** The writes that can't be undone: their item says so. */
-const IRREVERSIBLE = new Set(["tables_delete", "fields_delete", "fields_retype", "tools_delete", "agents_delete"]);
+export const IRREVERSIBLE = new Set(["tables_delete", "fields_delete", "fields_retype", "tools_delete", "agents_delete"]);
 
 /** The text of `key` in the questions namespace when there is one (an unknown tool or field shows as it is named). */
-function useWord() {
+export function useWord() {
   const { t, i18n } = useTranslation("questions");
   // A key known only at run time: i18next types its result as a detailed one, but it is the text.
   return (key: string, fallback: string, values?: Record<string, unknown>) =>
@@ -67,7 +75,7 @@ function Consults({ value, items, names }: { value: unknown; items: Items; names
 type Items = ProposalView["items"];
 
 /** An agent's consult or escalation mode in words: auto grants every same-side agent, or every member with a profile, so it says so. */
-function ConsultMode({ value, people }: { value: unknown; people?: boolean }) {
+export function ConsultMode({ value, people }: { value: unknown; people?: boolean }) {
   const word = useWord();
   return <span>{people ? word(`proposal.escalateModes.${String(value)}`, String(value)) : word(`proposal.consultModes.${String(value)}`, String(value))}</span>;
 }
@@ -106,7 +114,7 @@ function ItemRef({ at, items, names }: { at: number; items: Items; names: Propos
 }
 
 /** An id, or a reference to an earlier item where an id goes. */
-function Id({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
+export function Id({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
   return isItemRef(value) ? <ItemRef at={value.$item} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
 }
 
@@ -130,7 +138,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
 }
 
 /** A table-change trigger's config in words, its table and fields read by name. */
-function ChangeConfig({
+export function ChangeConfig({
   config,
   items,
   names,
@@ -185,12 +193,14 @@ function variantOf(item: Items[number]): string {
 }
 
 /** What an item does, in one sentence: references by name (`<0/>`, `<1/>`, in the order of the item's `refs`), the rest as values. */
-function Sentence({ item, items, names }: { item: Items[number]; items: Items; names: ProposalView["names"] }) {
+export function Sentence({ item, items, names, orTitle }: { item: Items[number]; items: Items; names: ProposalView["names"]; orTitle?: boolean }) {
   const { t, i18n } = useTranslation("questions");
+  const word = useWord();
   const fieldType = useFieldTypeLabel();
   const key = `proposal.sentences.${item.tool}${variantOf(item)}`;
   const count = typeof (item.input as { maxWorking?: unknown } | null)?.maxWorking === "number" ? (item.input as { maxWorking: number }).maxWorking : undefined;
-  if (!i18n.exists(`questions:${key}`, { count })) return null;
+  if (!i18n.exists(`questions:${key}`, { count }))
+    return orTitle ? <p className="mt-1 text-[13px]">{word(`proposal.titles.${item.tool}`, item.tool)}</p> : null;
   const input = (item.input ?? {}) as Record<string, unknown>;
   const ids = item.refs.filter((k) => typeof input[k] === "string" || isItemRef(input[k]));
   const values: Record<string, unknown> = {
@@ -245,7 +255,7 @@ function Change({ before, after, ...rest }: { before: unknown; after: unknown; n
   );
 }
 
-function Value({
+export function Value({
   name,
   value,
   items,
@@ -263,6 +273,7 @@ function Value({
   const { t } = useTranslation("questions");
   const word = useWord();
   const format = useFormat();
+  const describeSchedule = useDescribeSchedule();
   const list = Array.isArray(value) ? value : null;
   if (isItemRef(value)) return <ItemRef at={value.$item} items={items} names={names} />;
   // Read by name, never taken on trust ("all" tables is not an id).
@@ -279,6 +290,18 @@ function Value({
   }
   if (typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "primitive")
     return <ChangeConfig config={value} items={items} names={names} />;
+  if (typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "schedule") {
+    const { cron, timezone } = value as { cron: string; timezone: string };
+    // In words, and exactly as it will be saved.
+    return (
+      <span className="flex flex-col">
+        <span>{describeSchedule(cron, timezone)}</span>
+        <span className="font-mono text-[12px] text-faint">
+          {cron} · {timezone}
+        </span>
+      </span>
+    );
+  }
   // A poll's tool read by name, or as the item that adds it; the rest of its config as it is.
   if (typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "poll") {
     const { toolId, ...rest } = value as { toolId: unknown };
@@ -343,14 +366,14 @@ type Price = { free: true } | { input: number; output: number; cacheRead: number
 type Pauses = { jobs: number } | { spentMicros: number; resetsAt: string };
 
 /** Stem's proposals of what the workspace may spend: each is one line, the setting as it is now and as it becomes. */
-const SPENDING = new Set(["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"]);
+export const SPENDING = new Set(["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"]);
 
 /**
  * A change of what the workspace may spend, as one sentence with its before and after ("Raise Mail
  * triage's daily budget from $10 to $20"), its subject named as the server read it when it was
  * proposed, and what a lowering would pause.
  */
-function SpendingLine({ item }: { item: Items[number] }) {
+export function SpendingLine({ item }: { item: Items[number] }) {
   const { t } = useTranslation("questions");
   // Keys known only at run time: i18next types its result as a detailed one, but it is the text.
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
@@ -440,7 +463,7 @@ function SpendingLine({ item }: { item: Items[number] }) {
 }
 
 /** What deleting a trigger or an agent does to the work a budget holds, as the server read it when it was proposed. */
-function DeletionHolds({ item }: { item: Items[number] }) {
+export function DeletionHolds({ item }: { item: Items[number] }) {
   const { t } = useTranslation("questions");
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
@@ -466,107 +489,112 @@ function DeletionHolds({ item }: { item: Items[number] }) {
   ));
 }
 
-/** The writes of a proposal, each whole: what the owner approves, read from the server and not from the agent's words. */
-export function ProposalItems({ proposal }: { proposal: ProposalView }) {
+/**
+ * The writes of a proposal, each whole: what the owner approves, read from the server and not
+ * from the agent's words. `only`: the indexes of one group's items, numbered as in the proposal.
+ */
+export function ProposalItems({ proposal, only, label }: { proposal: ProposalView; only?: number[]; label?: string }) {
   const { t } = useTranslation("questions");
   const word = useWord();
   const format = useFormat();
   const fieldType = useFieldTypeLabel();
   return (
     <>
-      {proposal.plugin && (
+      {proposal.plugin && !only && (
         <p className="mb-2 text-[13px] text-muted [overflow-wrap:anywhere]">
           <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
         </p>
       )}
-      <ol aria-label={t("proposal.label")} className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-        {proposal.items.map((item, i) => (
-          <li key={i} className="rounded-xl border border-line p-3">
-            <p className="text-[14px] font-medium">
-              <span className="mr-1.5 text-faint">{i + 1}.</span>
-              {word(`proposal.titles.${item.tool}`, item.tool)}
-              {item.used && !item.pending && (
-                <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
-                  {item.failed ? t("proposal.refused") : t("proposal.done")}
-                </span>
+      <ol aria-label={label ?? t("proposal.label")} className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+        {proposal.items.map((item, i) =>
+          only && !only.includes(i) ? null : (
+            <li key={i} className="rounded-xl border border-line p-3">
+              <p className="text-[14px] font-medium">
+                <span className="mr-1.5 text-faint">{i + 1}.</span>
+                {word(`proposal.titles.${item.tool}`, item.tool)}
+                {item.used && !item.pending && (
+                  <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
+                    {item.failed ? t("proposal.refused") : t("proposal.done")}
+                  </span>
+                )}
+              </p>
+              {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={proposal.names} />}
+              {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
+              {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
+                <PluginInstallItem input={item.input as never} shown={item.shown as never} />
+              ) : (
+                <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
+                  {Object.entries((item.input ?? {}) as Record<string, unknown>)
+                    .filter(
+                      ([name]) =>
+                        !(item.tools && name === "toolPermissions") &&
+                        !(item.tool === "fields_retype" && name === "dryRun") &&
+                        // Shown as the checkpoint's before.
+                        !(item.tool === "workspace_set_checkpoint" && name === "before"),
+                    )
+                    .map(([name, value]) => (
+                      <div key={name} className="contents">
+                        <dt className="text-muted">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
+                        <dd className="min-w-0">
+                          {/* A checkpoint's before is the one proposed, so it stays true once approved. */}
+                          {(proposal.status === "draft" || proposal.status === "asked" || item.tool === "workspace_set_checkpoint") &&
+                          item.before &&
+                          name in item.before ? (
+                            <Change
+                              name={name}
+                              before={item.before[name]}
+                              after={value}
+                              items={proposal.items}
+                              names={proposal.names}
+                              isRef={item.refs.includes(name)}
+                            />
+                          ) : name === "toolIds" && item.tools && item.tools.length > 0 ? (
+                            <div className="space-y-2">
+                              {item.tools.map((tool, index) => (
+                                <div key={index} className="flex flex-col gap-1">
+                                  <Id value={tool.toolId} items={proposal.items} names={proposal.names} />
+                                  <span>{t("proposal.runsWithout", { runs: tool.runs.length ? format.list(tool.runs) : t("proposal.none") })}</span>
+                                  <span className="text-muted">{t("proposal.othersAsk")}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : item.tool === "skills_search" && name === "queries" && Array.isArray(value) ? (
+                            // Each search on its own line, exactly as it is sent.
+                            <ul className="flex flex-col gap-1">
+                              {value.map((query, i) => (
+                                <li key={i}>
+                                  <code className="whitespace-pre-wrap break-words rounded bg-hover px-1 font-mono text-[12.5px]">{String(query)}</code>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : item.tool.startsWith("agents_") && name === "consults" ? (
+                            <Consults value={value} items={proposal.items} names={proposal.names} />
+                          ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (
+                            <ConsultMode value={value} people={name === "escalateMode"} />
+                          ) : item.tool.startsWith("agents_") && name === "selfLearning" ? (
+                            <Targets value={value} />
+                          ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
+                            <span>{fieldType(value as FieldType)}</span>
+                          ) : (
+                            <Value
+                              name={name}
+                              // A marketplace's address as the server will read it (GitHub's owner/repo made whole).
+                              value={item.tool === "marketplaces_add" && name === "url" ? ((item.shown as { url?: string } | undefined)?.url ?? value) : value}
+                              items={proposal.items}
+                              names={proposal.names}
+                              isRef={item.refs.includes(name)}
+                              address={(item.tool === "tools_add" || item.tool === "plugins_add_server" || item.tool === "marketplaces_add") && name === "url"}
+                            />
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                </dl>
               )}
-            </p>
-            {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={proposal.names} />}
-            {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
-            {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
-            {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
-              <PluginInstallItem input={item.input as never} shown={item.shown as never} />
-            ) : (
-              <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
-                {Object.entries((item.input ?? {}) as Record<string, unknown>)
-                  .filter(
-                    ([name]) =>
-                      !(item.tools && name === "toolPermissions") &&
-                      !(item.tool === "fields_retype" && name === "dryRun") &&
-                      // Shown as the checkpoint's before.
-                      !(item.tool === "workspace_set_checkpoint" && name === "before"),
-                  )
-                  .map(([name, value]) => (
-                    <div key={name} className="contents">
-                      <dt className="text-muted">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
-                      <dd className="min-w-0">
-                        {/* A checkpoint's before is the one proposed, so it stays true once approved. */}
-                        {(proposal.status === "draft" || proposal.status === "asked" || item.tool === "workspace_set_checkpoint") &&
-                        item.before &&
-                        name in item.before ? (
-                          <Change
-                            name={name}
-                            before={item.before[name]}
-                            after={value}
-                            items={proposal.items}
-                            names={proposal.names}
-                            isRef={item.refs.includes(name)}
-                          />
-                        ) : name === "toolIds" && item.tools && item.tools.length > 0 ? (
-                          <div className="space-y-2">
-                            {item.tools.map((tool, index) => (
-                              <div key={index} className="flex flex-col gap-1">
-                                <Id value={tool.toolId} items={proposal.items} names={proposal.names} />
-                                <span>{t("proposal.runsWithout", { runs: tool.runs.length ? format.list(tool.runs) : t("proposal.none") })}</span>
-                                <span className="text-muted">{t("proposal.othersAsk")}</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : item.tool === "skills_search" && name === "queries" && Array.isArray(value) ? (
-                          // Each search on its own line, exactly as it is sent.
-                          <ul className="flex flex-col gap-1">
-                            {value.map((query, i) => (
-                              <li key={i}>
-                                <code className="whitespace-pre-wrap break-words rounded bg-hover px-1 font-mono text-[12.5px]">{String(query)}</code>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : item.tool.startsWith("agents_") && name === "consults" ? (
-                          <Consults value={value} items={proposal.items} names={proposal.names} />
-                        ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (
-                          <ConsultMode value={value} people={name === "escalateMode"} />
-                        ) : item.tool.startsWith("agents_") && name === "selfLearning" ? (
-                          <Targets value={value} />
-                        ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
-                          <span>{fieldType(value as FieldType)}</span>
-                        ) : (
-                          <Value
-                            name={name}
-                            // A marketplace's address as the server will read it (GitHub's owner/repo made whole).
-                            value={item.tool === "marketplaces_add" && name === "url" ? ((item.shown as { url?: string } | undefined)?.url ?? value) : value}
-                            items={proposal.items}
-                            names={proposal.names}
-                            isRef={item.refs.includes(name)}
-                            address={(item.tool === "tools_add" || item.tool === "plugins_add_server" || item.tool === "marketplaces_add") && name === "url"}
-                          />
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-            )}
-          </li>
-        ))}
+            </li>
+          ),
+        )}
       </ol>
     </>
   );

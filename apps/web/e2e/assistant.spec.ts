@@ -68,6 +68,9 @@ async function approve(page: Page, count: number, texts: string[]) {
   const before = await approved.count();
   await expect(chat.getByRole("button", { name: "Approve" })).toBeVisible();
   const card = chat.getByRole("region", { name: "Proposal" }).last();
+  // Several changes wait in one group when the agent named none: what approving does shows closed.
+  await expect(card.getByText("On approval")).toBeVisible();
+  if (count > 1) await card.getByRole("button", { name: `Review ${count} changes`, exact: true }).click();
   await expect(card.getByRole("list", { name: "What is proposed" }).getByRole("listitem")).toHaveCount(count);
   for (const text of texts) await expect(card).toContainText(text);
   if (texts.includes("Other enabled actions ask"))
@@ -208,7 +211,7 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
     },
   ];
   model.script(
-    use("propose", { items, plugin: "Law firm" }, "Ok, let me set this up in Dispand."),
+    use("propose", { outcome: "Set it up", difference: "It works once approved.", items, plugin: "Law firm" }, "Ok, let me set this up in Dispand."),
     ask(
       "Here is the setup I propose: client, matter and research tables, three agents, Gmail and a case-law search, and the triggers wiring them. Do you want to modify anything, or shall I go ahead?",
     ),
@@ -378,7 +381,7 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   const base = model!.requests.length;
   const request = (n: number) => model!.requests[base + n]!;
   model!.script(
-    use("propose", { items, plugin: "Software studio" }),
+    use("propose", { outcome: "Set it up", difference: "It works once approved.", items, plugin: "Software studio" }),
     ask("Here is the studio's setup: products and features, a designer on your machine with GitHub, and a website reviewer every Monday. Shall I go ahead?"),
     (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
     (m) => ({ text: `I made the first items, then stopped: ${lastResult<Applied>(m).next}` }),
@@ -394,7 +397,7 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
         ...rest(products, owned.features, 2),
       ];
       expect(lastResult<{ name: string }[]>(m).map((t) => t.name)).toContain("Features");
-      return { call: { name: "propose", args: { items: setup, plugin: "Software studio" } } };
+      return { call: { name: "propose", args: { outcome: "Set it up", difference: "It works once approved.", items: setup, plugin: "Software studio" } } };
     },
     ask("The rest of the setup, on your Features table. Shall I go ahead?"),
     (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),

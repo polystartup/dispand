@@ -168,7 +168,11 @@ test("a Job names an agent to consult, or changes a description, only through an
   expect((refused as { error: string }).error).toMatch(/needs the owner's approval/);
   expect(await context.db.select().from(agentConsults)).toEqual([]);
 
-  const made = await callPlatformTool(context, job, "propose", { items: [{ tool: "agents_update", input }] });
+  const made = await callPlatformTool(context, job, "propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
+    items: [{ tool: "agents_update", input }],
+  });
   const proposalId = (made as { output: { proposalId: string } }).output.proposalId;
   // The owner reads the agent it may consult by name, in the Inbox.
   const [step] = await context.db

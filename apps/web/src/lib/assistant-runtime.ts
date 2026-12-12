@@ -202,13 +202,32 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
   );
 }
 
-type Part = { type: string; toolName?: string; text?: string; args?: { text?: string } };
+type Part = { type: string; toolName?: string; text?: string; args?: { text?: string; questionId?: string } };
 const partsOf = (m: ThreadMessageLike) => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as Part[]) : []);
 const isTrace = (m: ThreadMessageLike) => partsOf(m).length > 0 && partsOf(m).every((p) => p.type === "tool-call" && p.toolName === TRACE_TOOL);
 const isText = (m: ThreadMessageLike) => partsOf(m).length === 1 && partsOf(m)[0]!.type === "text";
 /** An input the agent answers: the owner's message, or Dispand's event that woke it. */
 const isInput = (m: ThreadMessageLike) => m.role === "user" || partsOf(m)[0]?.toolName === EVENT_TOOL;
 const timeOf = (m: ThreadMessageLike) => new Date(m.createdAt!).getTime();
+
+/**
+ * The proposals asked since each input, in order, keyed by the first of them: several proposals
+ * for one request stack under it. `isProposal`: whether a question asks for one.
+ */
+export function proposalStacks(messages: ThreadMessageLike[], isProposal: (questionId: string) => boolean): Map<string, string[]> {
+  const stacks = new Map<string, string[]>();
+  let current: string[] = [];
+  for (const m of messages) {
+    if (isInput(m)) current = [];
+    for (const part of partsOf(m)) {
+      const id = part.args?.questionId;
+      if (part.toolName !== QUESTION_TOOL || !id || !isProposal(id)) continue;
+      if (current.length === 0) stacks.set(id, current);
+      current.push(id);
+    }
+  }
+  return stacks;
+}
 
 /**
  * A turn's agent rows (its words and tool traces, never a card or a question: those stay whole in

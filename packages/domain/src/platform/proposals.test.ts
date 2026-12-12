@@ -29,7 +29,8 @@ import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
-import { harnessDetail, itemsView, proposalView } from "./proposals.ts";
+import { CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
+import { ALL_TOOLS } from "./call.ts";
 import { retarget } from "../tools/store.ts";
 
 /** An agent with `bundles`, a Job of it still going, and what its tools answer. */
@@ -76,7 +77,7 @@ async function setup(bundles: Bundle[] = ["configure"]) {
     call(router.questions.answer, { questionId, answer: { kind: "permission", decision } }, { context });
   const statusOf = async (proposalId: string) => (await context.db.select().from(proposals).where(eq(proposals.id, proposalId)))[0]!.status;
   const tool = (name: string, input: unknown = {}, as = job) => callPlatformTool(context, as, name, input);
-  const propose = async (items: unknown, as = job) => tool("propose", { items }, as);
+  const propose = async (items: unknown, as = job) => tool("propose", { outcome: "Set it up", difference: "It works once approved.", items }, as);
   /** As the owner's answer does (`settleProposal`): here, straight in the row. */
   const settle = (proposalId: string, status: "asked" | "approved" | "declined") =>
     status === "approved"
@@ -96,6 +97,75 @@ test("withdrawing an unanswered approval releases its proposal without authorizi
   const [row] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
   expect(row).toMatchObject({ status: "draft", questionId: null, settledAt: null });
   expect(await s.context.db.select().from(questions).where(eq(questions.id, questionId))).toMatchObject([{ status: "expired" }]);
+});
+
+test("a proposal leads with its outcome and difference, in the agent's words, and its groups hold each item once", async () => {
+  const s = await setup();
+  const items = [
+    { tool: "tables_create", input: { name: "Requests" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Priority", type: "text" } },
+    { tool: "agents_create", input: s.newAgent },
+  ];
+  const why = { outcome: "Route urgent requests to On-call", difference: "Today every request goes to Support; urgent ones then reach On-call." };
+  const groups = [
+    { name: "Requests are tracked", items: [0, 1] },
+    { name: "On-call answers urgent ones", items: [2] },
+  ];
+  // Stem can't leave the lead out.
+  expect(await s.tool("propose", { items })).toMatchObject({ ok: false, error: expect.stringMatching(/outcome/) });
+  expect(await s.tool("propose", { outcome: why.outcome, items })).toMatchObject({ ok: false, error: expect.stringMatching(/difference/) });
+  for (const [wrong, reason] of [
+    [[{ name: "All", items: [0, 1] }], /index 2 is in no group/],
+    [[...groups, { name: "Again", items: [2] }], /index 2 is in more than one group/],
+    [[{ name: "All", items: [0, 1, 2, 3] }], /lists item index 3/],
+    // A field goes with the table it is added to.
+    [
+      [
+        { name: "Table", items: [0] },
+        { name: "Rest", items: [1, 2] },
+      ],
+      /index 1 configures what item index 0 creates/,
+    ],
+  ] as const)
+    expect(await s.tool("propose", { ...why, groups: wrong, items })).toMatchObject({ ok: false, error: expect.stringMatching(reason) });
+  const id = s.idOf(await s.tool("propose", { ...why, groups, items }));
+  expect(await proposalView(s.context.db, s.context.ownerId, id)).toMatchObject({
+    ...why,
+    groups,
+    consequences: [{ item: 2, kind: "access" }],
+  });
+  // Without groups, the card shows the items together.
+  expect(await proposalView(s.context.db, s.context.ownerId, s.idOf(await s.tool("propose", { ...why, items })))).toMatchObject({ groups: null });
+});
+
+test("every write a proposal may list has its consequences classified", () => {
+  // A new proposable tool must say what approving it does: none is left for the agent to tell.
+  expect(
+    ALL_TOOLS.filter(proposable)
+      .map((t) => t.name)
+      .filter((name) => !(name in CONSEQUENCES)),
+  ).toEqual([]);
+  const at = (tool: string, input: unknown) => consequencesOf([{ tool, input }]).map((c) => c.kind);
+  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
+  expect(at("triggers_create", { config: { kind: "manual", placement: "chat" } })).toEqual([]);
+  expect(at("triggers_update", { id: "t", enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" } })).toEqual([]);
+  expect(at("triggers_update", { id: "t", enabled: true })).toEqual(["running"]);
+  expect(at("agents_set_tool_permission", { permission: "run" })).toEqual(["access"]);
+  expect(at("agents_set_tool_permission", { permission: "ask" })).toEqual([]);
+  expect(at("agents_update", { consultMode: "auto" })).toEqual(["access", "information"]);
+  expect(at("memory_add", { scope: "workspace" })).toEqual(["information"]);
+  expect(at("spending_set_budget", {})).toEqual(["costs"]);
+  expect(at("tables_delete", {})).toEqual(["loss"]);
+  // A write the table doesn't know is shown on its own, never dropped.
+  expect(at("something_new", {})).toEqual(["unclassified"]);
+});
+
+test("a trigger's change shows its fields as they are now beside what they become", async () => {
+  const s = await setup();
+  const schedule = { kind: "schedule", cron: "0 10 * * 1", timezone: "Europe/Paris" };
+  const id = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: s.trigger.id, config: schedule } }]));
+  const view = await proposalView(s.context.db, s.context.ownerId, id);
+  expect(view!.items[0]!.before).toEqual({ config: { kind: "manual", placement: "button" } });
 });
 
 const NEEDS = /needs the owner's approval/;
@@ -1123,7 +1193,7 @@ test("an item used before items were marked pending reads as made: apply goes on
 
 /** Proposes `items` for the generated plugin of `business`, and has the owner approve it. */
 async function approveFor(s: Awaited<ReturnType<typeof setup>>, business: string, items: unknown[]) {
-  const made = await s.tool("propose", { items, plugin: business });
+  const made = await s.tool("propose", { outcome: "Set it up", difference: "It works once approved.", items, plugin: business });
   expect(made, JSON.stringify(made)).toMatchObject({ ok: true });
   const id = s.idOf(made);
   await s.answer(await s.ask({ message: "May I?", proposal: id }), "allow");
@@ -1215,7 +1285,8 @@ test("a generated plugin lists only what was made: no plugin before anything is,
 test("a proposal's business name is checked like its items, and never reaches telemetry", async () => {
   const s = await setup();
   const items = [{ tool: "tables_create", input: { name: "Matters" } }];
-  for (const plugin of ["", "x".repeat(101), "a\u0000b"]) expect(await s.tool("propose", { items, plugin })).toMatchObject({ ok: false });
+  for (const plugin of ["", "x".repeat(101), "a\u0000b"])
+    expect(await s.tool("propose", { outcome: "Set it up", difference: "It works once approved.", items, plugin })).toMatchObject({ ok: false });
   const telemetry = await captureTelemetry();
   onTestFinished(() => telemetry.stop());
   const id = await approveFor(s, "Secret business", items);

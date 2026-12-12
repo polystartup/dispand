@@ -160,6 +160,14 @@ Status: Prototype
     catalog entry, that an agent names and isn't a tool yet is added first, with no credentials:
     the owner enters them, or signs in, on the tool's page. A skill it names that isn't installed,
     or a server that runs on a machine or needs a setting, is listed, and the agent is made without it.
+    A proposal's card leads with its outcome, in the person's words, and one sentence on the
+    difference approving makes, both written by the agent. Under them, "On approval" states
+    what Dispand reads from the changes themselves: who gains access, who receives
+    information, what starts running and when, what costs change and what will be lost (a
+    kind that doesn't apply is left out). A single change shows its before and after; more
+    wait in short groups the agent names after outcomes of the request, each change in one
+    group, with what it configures. Groups only help reading: approving covers every change
+    shown. Several proposals for one request stack under it, with how many await a decision.
     Nothing else an agent says approves anything. In a chat, each proposal shows its scope and has its own
     decision controls. You can approve it, decline it, or request changes with feedback for
     the agent. Requesting changes declines that version. When revisiting an answered proposal

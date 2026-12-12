@@ -500,7 +500,24 @@
       "deletedItems_other": "{{count}} items waiting for it go with it.",
       "agentPaused_one": "Its {{count}} paused Job stops.",
       "agentPaused_other": "Its {{count}} paused Jobs stop."
-    }
+    },
+    "covers": "Approving covers every change listed, in every group: the agent then makes exactly these, once each.",
+    "consequences": {
+      "title": "On approval",
+      "access": "Who gains access",
+      "information": "Who receives information",
+      "running": "What starts running, and when",
+      "costs": "What costs change",
+      "loss": "What will be lost",
+      "unclassified": "Other change"
+    },
+    "allTables": "every table",
+    "pollsEvery": "Polls <0/> every {{minutes}} minutes",
+    "turnsOn": "It turns on.",
+    "reviewAll_one": "Review {{count}} change",
+    "reviewAll_other": "Review {{count}} changes",
+    "groupCount_one": "{{count}} change",
+    "groupCount_other": "{{count}} changes"
   },
   "inbox": {
     "title": "Inbox",

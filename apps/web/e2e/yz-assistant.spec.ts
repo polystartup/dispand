@@ -126,6 +126,8 @@ test("a proposal in the Assistant's chat: approved or revised on its card while 
   // Each request names the exact proposal the card can answer.
   const ask = async (maxWorking: number, n: number) => {
     const { proposalId } = await jobTool<{ proposalId: string }>(page, start.jobToken!, "propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
       items: [{ tool: "harnesses_set_limit", input: { id: harnessId, maxWorking } }],
     });
     runner!.emit(start.sessionId, {
