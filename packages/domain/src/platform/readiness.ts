@@ -154,9 +154,7 @@ export function setupReadiness(db: Db, workspaceId: string, runId: string): Prom
     });
     const steps: SetupStep[] = [
       ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
-      ...rows
-        .filter(blocksSetup)
-        .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
+      ...rows.filter(blocksSetup).map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
     ];
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });

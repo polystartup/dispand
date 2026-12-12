@@ -135,3 +135,18 @@ test("SetupPart › an item a partly applied proposal didn't make is a step, wit
   expect(within(card()).getByRole("status").textContent).toBe("2 steps before it can run");
   expect(within(card()).getByText("Not ready")).toBeTruthy();
 });
+
+test("SetupPart › settings saved on the card name its conversation, and the step done shows as Dispand's line, never as the owner's message", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [step(github)], waiting: 0, ready: false });
+  fake.tools.fillSettings.mockResolvedValue(github as never);
+  const { user, update } = mount("owner");
+  await user.type(await within(card()).findByLabelText("Personal access token"), "t");
+  await user.click(within(card()).getByRole("button", { name: "Save settings" }));
+  // The server wakes this conversation once the step is done.
+  expect(fake.tools.fillSettings).toHaveBeenCalledWith({ id: "tool_github", settings: { token: "t" }, runId: "run_1" }, expect.anything());
+
+  const event = { kind: "event", event: "settings-saved", toolId: "tool_github", name: "GitHub" };
+  update(run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
+  expect(await screen.findByText("GitHub’s settings are saved")).toBeTruthy();
+  expect(screen.queryByText("[Dispand, not the person] …")).toBeNull();
+});
