@@ -87,7 +87,7 @@ test("skills search › runs only with the words its person approved, and its re
   // Nothing the card can't show: an invisible character is refused.
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }] })).toMatchObject({ ok: false });
   expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }] })).toMatchObject({ ok: false });
-  for (const hidden of ["cafe\u0301", "code\u2800review"])
+  for (const hidden of ["cafe\u0301", "code\u2800review", "\uff43\uff4f\uff44\uff45 review"])
     expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: [hidden] } }] })).toMatchObject({ ok: false });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
