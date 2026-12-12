@@ -164,14 +164,14 @@ export const workspacePlugin = managerProcedure
         await tx.update(plugins).set({ nativeDeclined: next }).where(eq(plugins.id, id));
         // One row per CLI whose preference changed: a removal declines it, an install clears a decline. Nothing changed, no row.
         const was = (kind: string) => row.declined.some((d) => d.runnerId === runnerId && d.kind === kind);
-        for (const h of selected.filter((h) => hit.includes(h.kind) && was(h.kind) === (input.action === "add")))
+        for (const kind of hit.filter((kind) => was(kind) === (input.action === "add")))
           await recordAudit(tx, {
             workspaceId: context.access.workspaceId,
             ownerId: context.actorId,
             actor: { type: "user", userId: context.actorId },
             action: input.action === "remove" ? "plugin.nativeDeclined" : "plugin.nativeDeclineCleared",
             resource: { type: "plugin", id },
-            details: { runnerId, harnessId: h.harnessId },
+            details: { runnerId, harnessId: selected.find((h) => h.kind === kind)!.harnessId },
           });
       });
       return report;

@@ -113,7 +113,9 @@
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
-  instructions; and the "Chat" trigger `agents.chat` makes for an agent that has none
+  instructions (a person's Assistant's trigger keeps only its kind: no trigger id, agent or name,
+  since managers read the Audit and its triggers are that person's alone); `trigger.deleted` only
+  for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there

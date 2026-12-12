@@ -15,13 +15,14 @@ import { lockedZone, periodOf } from "./periods.ts";
  * clear their runs' trigger and drop their fires in table order, only meet rows already held: a
  * stop, an answer or a checkpoint's decline locking some of them waits instead of deadlocking.
  */
-export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
+export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[]): Promise<{ id: string; name: string }[]> {
+  if (ids.length === 0) return [];
   await lockTriggers(tx, inArray(triggers.id, ids));
   await lockRuns(tx, [], inArray(runs.triggerId, ids));
   await lockFires(tx, { items: inArray(pollItems.triggerId, ids), fires: inArray(eventFires.triggerId, ids) }, "update");
   const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: triggers.name });
   await keepTriggerLimits(tx, workspaceId, gone);
+  return gone;
 }
 
 /**

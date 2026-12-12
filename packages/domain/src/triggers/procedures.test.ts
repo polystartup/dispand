@@ -102,6 +102,23 @@ test("deleting a trigger writes its Audit row, with its name then", async () => 
   ]);
 });
 
+test("a person's Assistant's trigger is recorded by its kind alone: managers read the Audit", async () => {
+  const { context, harness } = await setup();
+  const { agentId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const created = await call(router.triggers.create, { agentId, name: "My mornings", instructions: "Plan my day.", config: schedule }, { context });
+  await call(router.triggers.delete, { id: created.id }, { context });
+  for (const action of ["trigger.created", "trigger.deleted"] as const)
+    expect(await auditRows(context, action)).toEqual([
+      {
+        actor: { type: "user", userId: context.ownerId },
+        workspaceId: context.workspaceId,
+        resourceType: "trigger",
+        resourceId: null,
+        details: { triggerKind: "schedule" },
+      },
+    ]);
+});
+
 test("refuses another workspace's agent and triggers", async () => {
   const { context, agent } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });

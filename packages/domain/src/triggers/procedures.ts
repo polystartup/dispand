@@ -204,22 +204,31 @@ async function guard(db: Db | Tx, agentId: string, change: Extract<AgentChange, 
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
 }
 
-/** A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. */
-function recordTrigger(
+/**
+ * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions.
+ * A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
+ */
+async function recordTrigger(
   tx: Tx,
   context: Pick<InitialContext, "job"> & Pick<Admitted, "actorId" | "access">,
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
   fields?: number,
 ) {
-  return recordAudit(tx, {
+  const [agent] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, row.agentId));
+  const named = !agent?.builtIn;
+  await recordAudit(tx, {
     workspaceId: context.access.workspaceId,
     ownerId: context.actorId,
     actor: context.job ? { type: "job", runId: context.job.runId } : { type: "user", userId: context.actorId },
     ...(context.job ? { jobId: context.job.runId } : {}),
     action,
-    resource: { type: "trigger", id: row.id },
-    details: { agentId: row.agentId, triggerName: row.name, triggerKind: row.kind, ...(fields === undefined ? {} : { fields }) },
+    resource: { type: "trigger", id: named ? row.id : null },
+    details: {
+      ...(named ? { agentId: row.agentId, triggerName: row.name } : {}),
+      triggerKind: row.kind,
+      ...(fields === undefined ? {} : { fields }),
+    },
   });
 }
 
@@ -360,8 +369,9 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   await guard(context.db, row.agentId, { kind: "trigger", triggerId: row.id, delete: true });
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
-    await deleteTriggers(tx, context.access.workspaceId, [input.id]);
-    await recordTrigger(tx, context, "trigger.deleted", row);
+    // What this call deleted, under the lock: a concurrent delete or rename isn't recorded as this one's.
+    const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
+    if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
   });
 });
 
