@@ -1,4 +1,4 @@
-import { type HarnessEvent, PROTOCOL_VERSION, SESSION_NOT_RUNNING } from "@dispand/runner-protocol";
+import { type HarnessEvent, PROTOCOL_VERSION, SESSION_NOT_RUNNING, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -101,15 +101,27 @@ test.each([
   await freshOnNewRunner(c, "Third");
 });
 
-test("a steered Stem chat never starts a CLI session: a CLI session can't run steered yet", async () => {
+test("a steered Stem chat never starts a session on a runner that can't start it steered: an older one fails it, told why", async () => {
   const c = await chat({ assistant: true });
   await finish(c);
-  // Steered meanwhile (as on a cloud harness, by an answer from the other side of `configure`): its next start fails, told why.
+  // Steered meanwhile (by an answer from the other side of `configure`); its new runner hasn't said it takes steered starts.
   await c.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, c.runId));
   await c.move(c.newRunner);
   await c.engine.sendChat(c.runId, "Third");
   await vi.waitFor(async () => expect(await c.chatStep()).toMatchObject({ status: "failed", error: STEERED_ON_CLI }));
   expect(c.adapter.starts).toHaveLength(1);
+});
+
+test("a steered Stem chat starts steered on a runner that takes steered starts (protocol 46), and its step says so", async () => {
+  const c = await chat({ assistant: true });
+  await finish(c);
+  await c.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, c.runId));
+  await c.context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, c.newRunner));
+  await c.move(c.newRunner);
+  await c.engine.sendChat(c.runId, "Third");
+  await vi.waitFor(() => expect(c.adapter.starts).toHaveLength(2));
+  expect(c.adapter.starts[1]!.start).toMatchObject({ steered: true });
+  expect((await c.chatStep()).start).toMatchObject({ steered: true });
 });
 
 test("an idle chat whose session was lost, its harness moved since, starts fresh on the harness's runner at its next message", async () => {

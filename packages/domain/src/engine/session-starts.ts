@@ -30,7 +30,7 @@ import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
-import { isSteered } from "./steering.ts";
+import { isSteered, runnerTakesSteering } from "./steering.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
@@ -62,7 +62,8 @@ type Shared = {
 
 /**
  * The agents `entries` names that `agentId` may still consult (`consultRights`), as `ask` lists them, with their names and
- * descriptions as they are now. `sameSide`: a CLI session's, which gets no answer from the other side of `configure`.
+ * descriptions as they are now. `sameSide`: a session on a runner that can't run steered (`runnerTakesSteering`), which gets
+ * no answer from the other side of `configure`.
  */
 async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string, sameSide: boolean): Promise<AskTarget[]> {
   const then = new Set(entries.map((e) => e.agentId));
@@ -170,7 +171,8 @@ export class SessionStarts {
     // A Job's session may ask the agents of its snapshot that its agent still has (each call is
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
     const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
-    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!, !isCloud(harness)) : [];
+    const steerable = isCloud(harness) || (await runnerTakesSteering(this.db, harness.runnerId));
+    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!, !steerable) : [];
     // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
     const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];
     // A runner session lists as many as the protocol carries (sorted by name), and offers only those.
@@ -296,9 +298,18 @@ export class SessionStarts {
       if (await this.adapter.onItsWay?.(step.sessionId!, step.startInput)) return;
       start = await this.startAgain(step);
     }
-    // Every start and resume comes here. A steered Job goes on on a cloud harness only: a CLI session can't
-    // run steered yet, and it would read the steering text (its transcript, or a conversation told again).
-    if (!isCloud(harness) && (await isSteered(this.db, step.runId))) return await this.host.failNow(step, STEERED_ON_CLI);
+    // Every start and resume comes here. A steered Job's runner session starts steered (protocol 46), the strictest the
+    // runner has, and its step says so: only such a session receives anything once the Job is steered (`owesSteeredStart`).
+    // An older runner would run it as it was started, and read the steering text (its transcript, or a conversation told
+    // again): the step fails instead.
+    if (!isCloud(harness) && (await isSteered(this.db, step.runId))) {
+      if (!(await runnerTakesSteering(this.db, harness.runnerId))) return await this.host.failNow(step, STEERED_ON_CLI);
+      start = { ...start, steered: true };
+      await this.db
+        .update(stepRuns)
+        .set({ start: sql`${stepRuns.start} || '{"steered":true}'::jsonb` })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, start.sessionId)));
+    }
     const sent = await withMemory(this.db, harness, step, start);
     // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
     if (!sent) return await this.host.failNow(step, STATE_UNREADABLE);

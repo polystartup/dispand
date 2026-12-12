@@ -60,6 +60,8 @@ export const METRICS = {
   "dispand.consult.wait": ["dispand.consult.outcome"],
   // A Job that received outside text and asks before every change from then on (`engine/steering.ts`), by what steered it.
   "dispand.jobs.steered": ["dispand.steer.kind"],
+  // A steered Job's runner session not started steered, ended to resume its conversation in a steered start (`Engine.steerSession`).
+  "dispand.sessions.steered": [],
   // A Web Push to one device (`push/sender.ts`): sent, gone (404 or 410: its subscription deleted) or failed (tried again).
   "dispand.push.sent": ["dispand.result"],
   // The `inbox` bundle's tools (`questions/inbox.ts`).

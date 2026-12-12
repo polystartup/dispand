@@ -1,8 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, notExists, or } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
-import { runs, workspaces } from "../db/schema.ts";
+import { runs, stepRuns, workspaces } from "../db/schema.ts";
+import { UNSTEERED_SESSION } from "../engine/steering.ts";
+import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { secretAad, SecretError, type SecretBox } from "../secrets.ts";
 import type { JobIdentity } from "./call.ts";
 
@@ -31,7 +33,11 @@ export function jobTokenOf(secrets: SecretBox, run: { id: string; tokenSealed: s
   }
 }
 
-/** The Job a token names, while that Job is still going, with the scope of its run. The lookup runs under SYSTEM: the token is all there is. */
+/**
+ * The Job a token names, while that Job is still going, with the scope of its run. The lookup runs under SYSTEM: the token is
+ * all there is. Not once the Job is steered while its runner session wasn't started steered (`UNSTEERED_SESSION`): that
+ * session gets nothing more of Dispand's, its tools' results included, and the steered start it resumes in calls again.
+ */
 export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & { scope: Required<Scope> }) | null> {
   if (!token.startsWith("dj_")) return null;
   const hash = hashOf(token);
@@ -49,7 +55,22 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
       })
       .from(runs)
       .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
-      .where(and(eq(runs.tokenHash, hash), eq(runs.source, "agent"), inArray(runs.status, ["running", "waiting"]))),
+      .where(
+        and(
+          eq(runs.tokenHash, hash),
+          eq(runs.source, "agent"),
+          inArray(runs.status, ["running", "waiting"]),
+          or(
+            isNull(runs.steeredAt),
+            notExists(
+              db
+                .select({ id: stepRuns.id })
+                .from(stepRuns)
+                .where(and(eq(stepRuns.runId, runs.id), inArray(stepRuns.status, ACTIVE_STEP), UNSTEERED_SESSION)),
+            ),
+          ),
+        ),
+      ),
   );
   // A Job with no person gets no tools of Dispand's until procedures are gated by workspace role.
   if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;

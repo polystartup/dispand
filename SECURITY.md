@@ -109,12 +109,19 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
-- **A steered Job asks before every change, and consults nobody; steering text never reaches a CLI session.**
+- **A steered Job asks before every change, and consults nobody; on a runner, steering text reaches only a session started steered, the runner's strictest.**
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
-  "steered › a Stem on a CLI harness keeps the same-side reach: refused at the ask, at delivery and in its ask list";
+  "steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   [`tooling.test.ts`](packages/domain/src/engine/tooling.test.ts): "steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always";
-  [`chat-follows-harness.test.ts`](packages/domain/src/engine/chat-follows-harness.test.ts): "a steered Stem chat never starts a CLI session: a CLI session can't run steered yet".
+  [`steered-sessions.test.ts`](packages/domain/src/engine/steered-sessions.test.ts): "a steered Job's answer never reaches its session started unsteered: it ends, and the conversation resumes steered, the answer in its prompt",
+  "a steered chat's message waits for the steered start too: the session started unsteered never gets it",
+  "a steered Job whose runner doesn't take steered starts never gets the text: its session ends, and the step fails, told why";
+  [`chat-follows-harness.test.ts`](packages/domain/src/engine/chat-follows-harness.test.ts): "a steered Stem chat never starts a session on a runner that can't start it steered: an older one fails it, told why";
+  [`native-permissions.test.ts`](apps/runner/src/native-permissions.test.ts): "a steered start runs the strictest way, whatever it holds: default mode, denials only, nothing unasked, no native plugin";
+  [`claude.test.ts`](apps/runner/src/claude.test.ts): "a steered session offers no allow-always and grants nothing for the session: Allow always is answered as Allow";
+  [`session.test.ts`](apps/runner/src/codex/session.test.ts): "a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember";
+  [`session-parts.test.ts`](apps/runner/src/codex/session-parts.test.ts): "a steered start doesn't start on a Codex whose home holds its own command rules: an allow rule there skips every question".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 

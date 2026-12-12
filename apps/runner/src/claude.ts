@@ -490,7 +490,7 @@ function dispandTools(ctx: {
 
 /** What the CLI's two permission phases decide with: `canUseTool` and the PreToolUse hook. */
 type PermissionContext = {
-  start: Pick<ClaudeSessionStart, "permissionMode" | "jobToken">;
+  start: Pick<ClaudeSessionStart, "permissionMode" | "jobToken" | "steered">;
   tools: Pick<ReturnType<typeof toolPolicy>, "check" | "decide">;
   boundary: Pick<PermissionBoundary, "editDecision" | "readDecision" | "sessionUpdates">;
   native: Pick<ReturnType<typeof nativePermissions>, "decision" | "remember">;
@@ -594,7 +594,8 @@ function claudeCanUseTool(ctx: PermissionContext): CanUseTool {
       return { behavior: "allow", updatedInput: { ...toolInput, answers } };
     }
     const call = nativeCall(toolName, toolInput);
-    const updates = boundary.sessionUpdates(suggestions);
+    // A steered session grants nothing for the rest of the session: Allow always is offered as Allow.
+    const updates = start.steered ? [] : boundary.sessionUpdates(suggestions);
     const canAlwaysAllow = updates.length > 0;
     const payload: QuestionPayload = { kind: "permission", toolName, input: toolInput, canAlwaysAllow };
     const suggestionsForCall = updates.flatMap((update) =>
@@ -603,7 +604,7 @@ function claudeCanUseTool(ctx: PermissionContext): CanUseTool {
         : [],
     );
     // A path the runner can't decide on is never remembered as a rule.
-    const remembers = start.jobToken && how === "tool" ? nativeRuleForCall(call, suggestionsForCall) : null;
+    const remembers = start.jobToken && !start.steered && how === "tool" ? nativeRuleForCall(call, suggestionsForCall) : null;
     if (remembers) payload.remembers = remembers;
     // The owner approves exactly what they see: an input that can't be shown whole isn't asked about.
     if (!fitsWhole({ type: "question", questionId: "", payload })) {
@@ -666,14 +667,17 @@ export function claudeOptions(ctx: {
 }): Options {
   const { start, cwd, deps, pluginRoots, nativePlugins, boundary, tools, queryAbort, sdkServers, canUseTool, hook } = ctx;
   const restricted = start.restricted === true;
+  // Steered (`asRun`): no user settings either (their hooks, allow rules and plugins), and only the servers given here.
+  const strict = restricted || start.steered === true;
   return {
     cwd,
     abortController: queryAbort,
     // The user's own settings only: whatever a run folder holds (its .claude/ settings and
     // hooks, .mcp.json) never loads by itself, on start or resume.
     // Restricted: not even the user's settings (their hooks, their MCP servers), no built-in tool, and only the servers given here.
-    settingSources: restricted ? [] : ["user"],
-    ...(restricted ? { tools: [], strictMcpConfig: true } : {}),
+    settingSources: strict ? [] : ["user"],
+    ...(restricted ? { tools: [] } : {}),
+    ...(strict ? { strictMcpConfig: true } : {}),
     systemPrompt: { type: "preset", preset: "claude_code", append: start.systemPrompt },
     ...(start.resumeCliSessionId ? { resume: start.resumeCliSessionId } : {}),
     ...(start.model ? { model: start.model } : {}),

@@ -1,8 +1,11 @@
-import { expect, test, vi } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { codexDenied, sandboxDenied } from "../boundary.ts";
 import { BypassRefused } from "../outcome.ts";
 import { ASK, askDescription, ASK_INPUT_SCHEMA } from "@dispand/runner-protocol";
-import { codexConfig } from "./config.ts";
+import { codexConfig, STEERED_RULES_REFUSED } from "./config.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { type CodexDeps, type CodexSessionStart, type CodexState, codexThreadOptions, prepareSandbox, turnCompleted } from "./session.ts";
 
@@ -95,6 +98,39 @@ test("the Job's server is required; a restricted start turns the user's other se
       mcpServers: { mine: { enabled: false }, ...servers, job: { ...servers.job, required: true } },
     }),
   );
+});
+
+test("a steered start turns the user's servers off, and Codex's hooks, plugins and apps", () => {
+  const servers = { job: { url: "http://127.0.0.1:1/mcp" } };
+  const steered = threadOptions({ start: { steered: true }, deps: { mcp: { servers, env: {} }, jobServer: "job" }, configured: ["mine"] });
+  expect(steered.overrides.approvalPolicy).toBe("untrusted");
+  expect(steered.overrides.config).toEqual(
+    codexConfig({
+      codexHome: undefined,
+      denied: sandboxDenied(codexDenied([]), deps.codexPath),
+      bypass: false,
+      restricted: false,
+      steered: true,
+      mcpServers: { mine: { enabled: false }, job: { ...servers.job, required: true } },
+    }),
+  );
+  expect(steered.overrides.config).toMatchObject({
+    default_permissions: "dispand",
+    features: { hooks: false, plugins: false, apps: false, skill_mcp_dependency_install: false, tool_suggest: false },
+  });
+});
+
+test("a steered start doesn't start on a Codex whose home holds its own command rules: an allow rule there skips every question", async () => {
+  const home = await mkdtemp(join(tmpdir(), "codex-home-"));
+  onTestFinished(() => rm(home, { recursive: true, force: true }));
+  const steered = { ...base, steered: true as const };
+  const withHome = { ...deps, env: { CODEX_HOME: home } };
+  expect(() => prepareSandbox(steered, cwd, withHome)).not.toThrow();
+  await mkdir(join(home, "rules"));
+  await writeFile(join(home, "rules", "default.rules"), 'prefix_rule(pattern = ["touch"], decision = "allow")\n');
+  expect(() => prepareSandbox(steered, cwd, withHome)).toThrow(STEERED_RULES_REFUSED);
+  // Unsteered, as before: the owner's rules are theirs.
+  expect(() => prepareSandbox(base, cwd, withHome)).not.toThrow();
 });
 
 test("the model, the worker's model route, the skill packages' folder and CODEX_HOME reach the thread", () => {

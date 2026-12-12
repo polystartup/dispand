@@ -75,7 +75,7 @@ export async function setConsults(tx: Tx, workspaceId: string, agentId: string, 
 /**
  * The agents `agentId` may consult now, as its mode says: those listed (whitelist), every agent
  * `pairProblem` allows it (auto), or none (disabled). By name, at most `MAX_CONSULTS`; with `only`, that agent if it may.
- * `sameSide`: on its own side of `configure` only, even for Stem (a Job on a CLI harness, until it can run steered).
+ * `sameSide`: on its own side of `configure` only, even for Stem (a Job whose session can't run steered: `takesSteering`).
  * `shortcut: name order is arbitrary above 50; rank by use when a workspace hits it.`
  */
 export async function consultRights(

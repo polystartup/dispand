@@ -40,7 +40,7 @@ export type ToolPolicyOptions = {
  * agent lets run unasked go through, and every other call asks the owner, one call at a time.
  * Grants only narrow while the session runs (`narrow`), apart from what the owner answers here.
  */
-export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: ToolPolicyOptions) {
+export function toolPolicy(start: Pick<SessionStart, "mcpServers" | "steered">, options: ToolPolicyOptions) {
   const { names: unasked, servers: agentServers } = unaskedTools(
     start.mcpServers,
     options.jobServer === undefined ? undefined : (options.unasked ?? []),
@@ -81,7 +81,9 @@ export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: Too
       // One of the Job's agent's tools: "always" is the owner taking that action off the agent's
       // asking ones, on the server. Here it only means this session stops asking about it too.
       const agentTool = agentServer(call) !== undefined;
-      const canAlwaysAllow = agentTool && options.jobServer !== undefined;
+      // A steered session (`asRun`) grants nothing for the rest of the session: each call asks, and is answered once.
+      const lasting = !start.steered;
+      const canAlwaysAllow = lasting && agentTool && options.jobServer !== undefined;
       const asked = version;
       const payload: Permission = { kind: "permission", toolName: call.name, input: call.input, canAlwaysAllow };
       // The owner approves exactly what they see: an input that can't be shown whole isn't asked about.
@@ -93,7 +95,7 @@ export function toolPolicy(start: Pick<SessionStart, "mcpServers">, options: Too
       const permission = answer?.kind === "permission" ? answer : null;
       if (permission?.remember && agentTool) {
         if (permission.decision === "deny") denied.names.add(call.name);
-        else if (permission.decision === "allow" && asked === version) unasked.set(call.name, serverOf(call)!);
+        else if (permission.decision === "allow" && lasting && asked === version) unasked.set(call.name, serverOf(call)!);
       }
       if (!permission || permission.decision === "deny") return { allow: false, message: permission?.message || TOOL_TEXTS.denied };
       if (permission.decision === "allow-always" && canAlwaysAllow && asked === version) unasked.set(call.name, serverOf(call)!);

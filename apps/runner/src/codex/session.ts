@@ -37,7 +37,7 @@ import {
 import { RESERVED_SERVERS } from "../mcp.ts";
 import { toolPolicy } from "../tool-policy.ts";
 import { fitsWhole } from "../sanitize.ts";
-import { BYPASS_PROFILE, codexConfig, PROFILE } from "./config.ts";
+import { BYPASS_PROFILE, codexConfig, codexRules, PROFILE, STEERED_RULES_REFUSED } from "./config.ts";
 import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
 import type { RequestId } from "./protocol/RequestId.ts";
 import type { ServerNotification } from "./protocol/ServerNotification.ts";
@@ -46,7 +46,7 @@ import type { FileUpdateChange } from "./protocol/v2/FileUpdateChange.ts";
 import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
-import { failure } from "../failure.ts";
+import { failure, Told } from "../failure.ts";
 import { codexUsage } from "../usage.ts";
 
 export type CodexSessionStart = Extract<SessionStart, { harness: "codex" }>;
@@ -144,6 +144,8 @@ export function prepareSandbox(start: CodexSessionStart, cwd: string, deps: Code
   if (start.permissionMode === "bypassPermissions" && !deps.allowBypass) throw new BypassRefused();
   // A personal session runs only in a worker whose one model route is its grant's relay: never on the machine's own Codex login.
   if (start.grant && (!deps.subscriptionRelay || !deps.launch)) throw new Error("a personal session needs its worker and its relay");
+  // A steered session asks before every command: Codex's own allow rules would skip the runner, so it doesn't start.
+  if (start.steered && codexRules((deps.env ?? process.env).CODEX_HOME)) throw new Told(STEERED_RULES_REFUSED);
   /** A limited Job (a Stem Job): `submit_outputs` and the Job's server, nothing else (`config.ts` `RESTRICTED`). */
   const restricted = start.restricted === true;
   const bypass = start.permissionMode === "bypassPermissions" && !restricted;
@@ -323,7 +325,7 @@ function codexRequests(ctx: RequestContext) {
 
   /** Asks a permission question, unless the owner couldn't see it whole: null then, as when it is withdrawn or denied. */
   async function approve(payload: Extract<QuestionPayload, { kind: "permission" }>, signal: AbortSignal, call: CliRuleCall) {
-    const remembers = start.jobToken ? nativeRuleForCall(call) : null;
+    const remembers = start.jobToken && !start.steered ? nativeRuleForCall(call) : null;
     if (remembers) payload.remembers = remembers;
     if (!fitsWhole({ type: "question", questionId: "", payload })) return null;
     const answer = await ask(payload, signal);
@@ -381,9 +383,11 @@ async function handleRequest(
       askedCommands.add(key);
       if (saved === "allow") return { decision: "accept" };
       const input = { command: p.command, cwd: p.cwd ?? "", reason: p.reason ?? "" };
-      const decision = await approve({ kind: "permission", toolName: "Shell", input, canAlwaysAllow: true }, signal, call);
+      // A steered session grants nothing for the rest of the session: Allow always is offered, and taken, as Allow.
+      const always = !start.steered;
+      const decision = await approve({ kind: "permission", toolName: "Shell", input, canAlwaysAllow: always }, signal, call);
       // Never an execpolicy or network amendment: they persist rules beyond the session.
-      return { decision: decision === "allow-always" ? "acceptForSession" : decision === "allow" ? "accept" : "decline" };
+      return { decision: decision === "allow-always" && always ? "acceptForSession" : decision ? "accept" : "decline" };
     }
     case "item/fileChange/requestApproval": {
       if (restricted) return { decision: "decline" };
@@ -597,8 +601,9 @@ export function codexThreadOptions(ctx: {
   // waits for the Job's tools (and the session fails if they can't start) instead of going without them.
   const job = deps.jobServer === undefined ? undefined : deps.mcp?.servers[deps.jobServer];
   const servers = isObject(job) ? { ...deps.mcp?.servers, [deps.jobServer!]: { ...job, required: true } } : { ...deps.mcp?.servers };
-  // Restricted: every other MCP server of the user's config is off, the Job's alone stays.
-  const mcpServers = restricted ? { ...Object.fromEntries(configured.map((name) => [name, { enabled: false }])), ...servers } : servers;
+  // Restricted: every other MCP server of the user's config is off, the Job's alone stays. Steered: the user's are off too,
+  // so MCP goes only through the servers the runner attaches.
+  const mcpServers = restricted || start.steered ? { ...Object.fromEntries(configured.map((name) => [name, { enabled: false }])), ...servers } : servers;
   const overrides = {
     cwd,
     model: start.model ?? null,
@@ -614,6 +619,7 @@ export function codexThreadOptions(ctx: {
         ...(deps.pluginsDir ? { pluginsDir: deps.pluginsDir } : {}),
         bypass,
         restricted,
+        ...(start.steered ? { steered: true } : {}),
         mcpServers,
       }),
       ...(start.effort ? { model_reasoning_effort: start.effort } : {}),

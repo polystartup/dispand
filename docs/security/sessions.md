@@ -274,6 +274,38 @@
   model keys and the subscription logins stay with the supervisor, never in a session or a worker (above). AskUserQuestion questions or options
   that the cut to the protocol's limits makes identical are denied to the agent, never asked.
 
+- **A steered Job's session starts the strictest way the runner has** (protocol 46, `steered` on a
+  start; `asRun` in `apps/runner/src/native-permissions.ts`). A Job is steered once it received outside
+  text ([agents.md](agents.md)), and on a runner only a session started steered gets anything more
+  from Dispand: the engine marks every start of a steered Job so and its step records it
+  (`launchHere`); every answer and chat message, written one by one, is held for a session that
+  wasn't (`owesSteeredStart`, read after the row it would write, so the mark written with that row
+  is seen), which then waits for itself to end, is told to stop, and resumes its conversation in a
+  steered start carrying what it was owed (`steerSession`, `resumeHere`); and the Job endpoint
+  (`/mcp/job`, `/mcp/job/tools`, `/mcp/job/files`) refuses the Job's token while such a session
+  could still present it (`jobOfToken`). A consult's answer its `ask` call waited for doesn't survive
+  the switch as a tool result: the old session ends with the call open, and the answer goes in the
+  resumed session's prompt as words, as a lost session's answers do. Both CLIs resume their own
+  transcript in a new process, so nothing granted to the old session (Claude Code's session rules,
+  Codex's `acceptForSession`) carries over; Codex resumes the same thread (`thread/resume`), whose
+  dynamic tools are names only: each call reaches the new session's handler and its policy. The
+  runner makes a steered start strict itself, whatever the start holds: the CLI's default mode (no
+  bypass, edit-accepting or plan mode), no saved native rule but denials, no unasked action but the
+  Job server's (which Dispand decides at each call), no native plugin and no Skillshare installation
+  (its packages are written as files); Claude Code loads no user settings (`settingSources: []`,
+  so neither their hooks, allow rules nor plugins) and only the servers the runner attaches
+  (`strictMcpConfig`); Codex turns off the user's MCP servers, hooks, plugins, apps and skill MCP
+  installs, keeps `approvalPolicy: "untrusted"`, and doesn't start at all while its own command rules
+  exist (`rules/*.rules` in its home, or `/etc/codex/rules`: an allow rule there runs a command
+  without an approval request, and no setting turns them off; checked with codex 0.175.0). No grant
+  lasts the session: Allow always is offered as Allow and taken as Allow, nothing is offered to
+  remember, and an MCP approval stays one call. Only the CLI's read-only calls run unasked (Claude
+  Code's reads inside the file boundary, Codex's known-safe commands); every other call reaches
+  `canUseTool` or Codex's approval requests, and the owner. The server sends a steered start, or any
+  answer from the other side of `configure`, only to a runner whose protocol, as it last said, is
+  46 or later (`runnerTakesSteering`): a steered Job's session on an older one fails
+  (`STEERED_ON_CLI`), and a Stem Job there keeps the same-side reach.
+
 Protocol 20 carries an optional `remember: run | always` on permission answers. Runner MCP
 action names in grant lists are bounded raw server-local names, including punctuation. The
 runner constructs the fully qualified name and compares it literally; these strings never

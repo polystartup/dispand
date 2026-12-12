@@ -15,7 +15,7 @@ import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
 import { refusedOf, type Refused } from "./slots.ts";
-import { markSteered, onCloudHarness } from "./steering.ts";
+import { markSteered, takesSteering } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
 
@@ -228,8 +228,8 @@ export class Consulting {
    * The one way a consult is answered by a Job of the consulted agent, its own Job's end
    * (`answerConsult`) or another Job's `questions_answer`: with why the asker may no longer have
    * it when a right was taken back since, else `answer`, as that Job's. An answer that steers the
-   * asker (`steers`) marks it steered as it is recorded, or is refused on a CLI harness, which
-   * can't run steered yet. False when it no longer waited.
+   * asker (`steers`) marks it steered as it is recorded, or is refused where its session can't run
+   * steered (`takesSteering`). False when it no longer waited.
    */
   private async deliverConsult(
     tx: Tx,
@@ -242,7 +242,7 @@ export class Consulting {
     // Across the line only an answer carries the consulted Job's words: a failure's reason may be its runner's, so it is told in Dispand's.
     const given = across && outcome === "failed" ? failed(CONSULTED_FAILED) : answer;
     const steering = across && given.outcome === "answered";
-    const problem = (await deliveryProblem(tx, q)) ?? (steering && !(await onCloudHarness(tx, q.runId)) ? STEERING_ON_CLI : null);
+    const problem = (await deliveryProblem(tx, q)) ?? (steering && !(await takesSteering(tx, q.runId)) ? STEERING_ON_CLI : null);
     const answeredBy: AnsweredBy = { type: "agent", agentId: by.agentId!, runId: by.id, name: by.snapshot?.name ?? (await agentName(tx, by.agentId!)) };
     return this.settleConsult(tx, q.id, problem ? failed(problem) : given, out, {
       by: answeredBy,

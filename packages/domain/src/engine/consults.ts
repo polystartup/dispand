@@ -8,7 +8,7 @@ import { storableText } from "../text.ts";
 import { stoppedByHand } from "./errors.ts";
 import { JOB_STEP } from "./job-def.ts";
 import { ROOT_STOPPED } from "./roots.ts";
-import { onCloudHarness } from "./steering.ts";
+import { takesSteering } from "./steering.ts";
 
 // Consults: a Job asks an agent its agent may consult one question, and waits for
 // the answer of a Job of that agent. The wait is a `questions` row of kind `consult`; the engine
@@ -23,8 +23,8 @@ export const NOT_LISTED = "Your agent may not consult this agent";
 export const IN_CHAIN = "This agent already waits higher in this chain of consults: consulting it would wait on itself";
 /** A steered Job asks before every change, and consults nobody (`engine/steering.ts`). */
 export const STEERED = "This conversation received text from outside the workspace's settings, so it consults no agent from now on";
-/** An answer that would steer a Job whose session can't run steered yet (a CLI harness). */
-export const STEERING_ON_CLI = "This answer can't reach a Claude Code or Codex session: ask from a cloud harness";
+/** An answer that would steer a Job whose session can't run steered (a runner older than protocol 46). */
+export const STEERING_ON_CLI = "This answer can't reach this Claude Code or Codex session: update its runner, or ask from a cloud harness";
 
 /** Why a run that ended without an answer gave none, as the asker reads it. */
 export const CONSULTED_STOPPED = "The consulted Job was stopped";
@@ -35,9 +35,9 @@ export const CONSULTED_FAILED = "The consulted Job failed";
 /**
  * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in
  * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must be on the
- * consulted agent's side of `configure` too (Stem's on a cloud harness may cross it), and the
+ * consulted agent's side of `configure` too (Stem's may cross it where its session takes steering), and the
  * agent's mode must allow it now (`consultRights`). Checked at the call and again before the
- * answer reaches the asker, so a right taken back meanwhile, or a move to a CLI harness, turns the
+ * answer reaches the asker, so a right taken back meanwhile, or a move to an older runner, turns the
  * answer into this reason.
  */
 async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId" | "agentId" | "snapshot">, consultedId: string): Promise<string | null> {
@@ -47,13 +47,13 @@ async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId"
   if (consulted?.builtIn === "assistant") return NOT_LISTED;
   const pair = await pairProblem(db, run.workspaceId, run.agentId, consultedId);
   if (pair) return sentence(pair);
-  // Only from a cloud harness: a CLI session can't run steered yet, so it gets no answer from the other side.
-  const cloud = await onCloudHarness(db, run.id);
+  // Only where its session takes steering (`takesSteering`): an older runner's gets no answer from the other side.
+  const steerable = await takesSteering(db, run.id);
   const [asker] = await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, run.agentId));
-  const crosses = cloud && !!asker && crossesSides(asker);
+  const crosses = steerable && !!asker && crossesSides(asker);
   // The Job keeps the side of `configure` its snapshot took, as its inbox does (`ownInbox`): its agent crossing since doesn't move it.
   if (!crosses && (run.snapshot?.bundles ?? []).includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
-  return (await consultRights(db, run.agentId, consultedId, !cloud)).length ? null : NOT_LISTED;
+  return (await consultRights(db, run.agentId, consultedId, !steerable)).length ? null : NOT_LISTED;
 }
 
 /**

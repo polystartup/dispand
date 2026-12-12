@@ -22,6 +22,7 @@ import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harn
 import { messageText } from "./message-parts.ts";
 import { newRoot, rootGoing } from "./roots.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
+import { runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession } from "./step-lifecycle.ts";
 import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, queuedView, type StepRow, stepView } from "./views.ts";
@@ -180,13 +181,14 @@ export class Chats {
         .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, def.trigger.field.id)))
         .for("update");
       if (!step || (run.source === "agent" && !run.agentId)) throw new EngineError("CLOSED", message("engine.chatOver"));
-      // A steered conversation can't go on in a CLI session yet (`launchHere`): refused here, before the choice is kept.
+      // A steered conversation goes on only where a session can start steered (`launchHere`): never on an older runner,
+      // refused here, before the choice is kept.
       if (run.steeredAt) {
         const [h] = await tx
           .select({ runnerId: harnesses.runnerId })
           .from(harnesses)
           .where(and(eq(harnesses.id, choice.harnessId), eq(harnesses.workspaceId, run.workspaceId)));
-        if (h?.runnerId) throw new EngineError("INVALID", message("engine.selectionSteered"));
+        if (h?.runnerId && !(await runnerTakesSteering(tx, h.runnerId))) throw new EngineError("INVALID", message("engine.selectionSteered"));
       }
       await checkChatSelection(tx, run.workspaceId, def, choice, run.snapshot);
       if (step.chatSelection?.harnessId === choice.harnessId && step.chatSelection.model === choice.model && step.chatSelection.effort === choice.effort)
