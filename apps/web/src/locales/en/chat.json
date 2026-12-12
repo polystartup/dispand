@@ -187,6 +187,9 @@
     "secret": "Sent straight to the tool: the agent never sees it.",
     "waiting_one": "{{count}} Question waits for your answer in this conversation.",
     "waiting_other": "{{count}} Questions wait for your answer in this conversation.",
-    "openTool": "Open its settings"
+    "openTool": "Open its settings",
+    "itemNamed": "{{what}}: {{name}}",
+    "itemRefused": "Refused when it was made. Ask in this conversation to propose it again.",
+    "itemNotMade": "Not made yet. Ask in this conversation to go on."
   }
 }

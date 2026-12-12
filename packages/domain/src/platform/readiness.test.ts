@@ -125,6 +125,62 @@ test("a trigger the setup makes for an agent it didn't make counts that agent's 
   });
 });
 
+test("an item an apply left unmade is a step, until a later proposal makes it", async () => {
+  const w = await world();
+  await call(router.tables.create, { name: "Issues" }, { context: w.context });
+  // Made, refused (the name is taken), then not reached: partly applied.
+  const applied = await w.apply([
+    { tool: "tables_create", input: { name: "Tasks" } },
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "fields_create", input: { tableId: { $item: 1 }, name: "Due", type: "date" } },
+  ]);
+  expect(applied.items.map((i) => i.outcome)).toEqual(["made", "refused", "not made"]);
+  const partly = {
+    made: true,
+    title: "Software factory",
+    steps: [
+      { kind: "item-refused", tool: "tables_create", name: "Issues" },
+      { kind: "item-not-made", tool: "fields_create", name: "Due" },
+    ],
+    waiting: 0,
+    ready: false,
+  };
+  expect(applied.setup).toEqual(partly);
+  expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toEqual(partly);
+
+  // Proposed again under another name and made: nothing is left.
+  await w.apply([
+    { tool: "tables_create", input: { name: "Bugs" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Due", type: "date" } },
+  ]);
+  expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { ...partly, steps: [], ready: true } });
+});
+
+test("a trigger the setup changes counts its agent's tools, those its skills bring included", async () => {
+  const w = await world();
+  const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
+  const { packageId } = await call(
+    router.skills.create,
+    { name: "mail", description: "Mail", instructions: "Read mail.", requiredToolIds: [gmail.id] },
+    { context: w.context },
+  );
+  const clerk = await call(
+    router.agents.create,
+    { name: "Clerk", harnessId: w.harness.id, systemPrompt: "", skillPackageIds: [packageId] },
+    { context: w.context },
+  );
+  const ask = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Ask", instructions: "Read mail.", config: { kind: "manual", placement: "button" } },
+    { context: w.context },
+  );
+  await w.apply([{ tool: "triggers_update", input: { id: ask.id, name: "Sort" } }]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }], ready: false },
+  });
+});
+
 test("a conversation's setup is its person's to read: another member is refused alike, and a Job never reads it as a procedure", async () => {
   const w = await world();
   const other = await personContext(w.context, "user_bob", "member");
@@ -169,4 +225,16 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   const { triggerId } = await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
   const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
   expect(await signIn(stem)).toBe(`/assistant?run=${stem}&w=${w.context.workspaceId}`);
+
+  // A Job with no chat to open (a button's, a schedule's, a chat since turned off): its Job's page.
+  const jobPage = (runId: string) => `/settings/workflows/runs/${runId}?w=${w.context.workspaceId}`;
+  const button = await call(
+    router.triggers.create,
+    { agentId: w.builder.id, name: "Sort", instructions: "Sort.", config: { kind: "manual", placement: "button" } },
+    { context: w.context },
+  );
+  const { runId: pressed } = await call(router.jobs.start, { triggerId: button.id }, { context: w.context });
+  expect(await signIn(pressed)).toBe(jobPage(pressed));
+  await call(router.triggers.update, { id: w.go.id, enabled: false }, { context: w.context });
+  expect(await signIn(w.job.runId)).toBe(jobPage(w.job.runId));
 });
