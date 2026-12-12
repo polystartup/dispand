@@ -359,7 +359,8 @@ test("consult confirm › Stem's first consult waits for its person; Continue le
   const rows = await s.context.db
     .select()
     .from(audit)
-    .where(sql`${audit.action} like 'consult.%'`);
+    .where(sql`${audit.action} like 'consult.%'`)
+    .orderBy(audit.id);
   expect(rows.filter((r) => r.action.startsWith("consult.c") || r.action === "consult.declined").map((r) => [r.action, r.details])).toEqual([
     ["consult.confirmAsked", { questionId: first.id, agentId: s.builder.id }],
     ["consult.continued", { questionId: first.id, agentId: s.builder.id }],
