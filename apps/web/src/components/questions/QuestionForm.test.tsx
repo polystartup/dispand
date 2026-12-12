@@ -194,3 +194,31 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
     cleanup();
   }
 });
+
+test("Stem's consult names the agent and the exact question, says who sees it and when it steers, and answers Continue or Don't consult", async () => {
+  const input = { consultId: "q_1", agentId: "agent_1", agent: "Expert", question: "Which plan fits Acme?", steers: false };
+  const plain: QuestionPayload = { kind: "permission", toolName: "consult_confirm", input, canAlwaysAllow: false };
+  const { onAnswer, user } = setup(plain);
+  expect(screen.getByText(/wants to ask/).textContent).toBe("Stem wants to ask Expert:");
+  expect(screen.getByText("Which plan fits Acme?")).toBeTruthy();
+  expect(screen.getByText("People who can read Expert's Jobs will see this question.")).toBeTruthy();
+  expect(screen.queryByText(/will ask you first/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Don't consult" }));
+  expect(onAnswer.mock.calls.map(([a]) => a)).toEqual([
+    { kind: "permission", decision: "allow" },
+    { kind: "permission", decision: "deny" },
+  ]);
+  cleanup();
+  setup({ ...plain, input: { ...input, steers: true } });
+  expect(screen.getByText(/every change in this conversation will ask you first/)).toBeTruthy();
+  cleanup();
+  render(
+    <I18nextProvider i18n={createI18n("fr")}>
+      <QuestionForm question={{ payload: { ...plain, input: { ...input, steers: true } } }} onAnswer={() => {}} />
+    </I18nextProvider>,
+  );
+  expect(screen.getByRole("button", { name: "Ne pas consulter" })).toBeTruthy();
+  expect(screen.getByText(/vous sera d’abord demandé/)).toBeTruthy();
+});

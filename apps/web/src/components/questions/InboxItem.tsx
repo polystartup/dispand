@@ -8,7 +8,7 @@ import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
-import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm } from "./QuestionForm.tsx";
+import { type About, approvalWords, checkpointInput, checkpointKind, consultConfirmInput, isConsultConfirm, QuestionForm } from "./QuestionForm.tsx";
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
@@ -25,6 +25,10 @@ function useInboxText() {
     }
     if (payload.kind === "choice") return payload.questions.map((q) => q.question).join(" · ");
     if (payload.kind === "consult") return payload.question;
+    if (isConsultConfirm(payload)) {
+      const c = consultConfirmInput(payload);
+      return t("consultConfirm.asked", { agent: c.agent || t("anAgent"), question: c.question });
+    }
     const words = approvalWords(payload);
     if (words !== null) return t("asked.words", { words });
     if (payload.kind === "permission") {
@@ -37,6 +41,8 @@ function useInboxText() {
   /** The answer in the owner's words. */
   const answerLine = (answer: Answer, payload?: QuestionPayload, rootId?: string | null): string => {
     if (rootId && answer.kind === "permission") return t(`answer.checkpoint.${answer.decision}`);
+    if (payload && isConsultConfirm(payload) && answer.kind === "permission")
+      return answer.decision === "deny" ? t("consultConfirm.declined") : t("consultConfirm.continued");
     // An approval asked in words is approved or denied; a tool call is allowed or denied.
     if (payload && approvalWords(payload) !== null && answer.kind === "permission" && answer.decision !== "deny") return t("answer.approved");
     if (answer.kind === "choice") {

@@ -23,6 +23,8 @@ export const NOT_LISTED = "Your agent may not consult this agent";
 export const IN_CHAIN = "This agent already waits higher in this chain of consults: consulting it would wait on itself";
 /** A steered Job asks before every change, and consults nobody (`engine/steering.ts`). */
 export const STEERED = "This conversation received text from outside the workspace's settings, so it consults no agent from now on";
+/** Stem's person chose Don't consult for this conversation (`engine/consult-gate.ts`): every later consult in it is refused. */
+export const DECLINED = "The person chose not to consult other agents in this conversation";
 /** An answer that would steer a Job whose session can't run steered yet (a CLI harness). */
 export const STEERING_ON_CLI = "This answer can't reach a Claude Code or Codex session: ask from a cloud harness";
 
@@ -91,6 +93,7 @@ export async function consultProblem(db: Db | Tx, askingRunId: string, consulted
   if (!run || run.source !== "agent") return NOT_LISTED;
   // Checked here, at the ask, and never at delivery: the answer that steered it is not taken back.
   if (run.steeredAt) return STEERED;
+  if (run.consultDecision === "decline") return DECLINED;
   const rights = await rightsProblem(db, run, consultedId);
   if (rights) return rights;
   if ((await chainAgents(db, askingRunId)).includes(consultedId)) return IN_CHAIN;

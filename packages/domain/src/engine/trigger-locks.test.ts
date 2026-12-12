@@ -216,6 +216,9 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
   ],
+  // The Approval that holds a consult, in its asker's transaction; then the asking run's own row, its person's decision
+  // recorded as they answer, after its `lockRun` (`QuestionFlow.answer`).
+  "engine/consult-gate.ts": ["insert questions", "update runs"],
   // The asking run's own row, marked steered as its consult is settled, after its `lockRun` (`Consulting`).
   "engine/steering.ts": ["update runs"],
   // One run's own row, after its `lockRun`.

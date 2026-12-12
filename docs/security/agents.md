@@ -231,6 +231,23 @@
   list doesn't steer the Job.
   Skill search, marketplace and community-skill text will mark a Job the same way
   (`SteerKind`); until then a Job's reads of rows and other Jobs aren't counted as steering.
+- **Stem's question leaves its conversation only after its person said so.** Before the first
+  consult a Stem Job makes (`builtIn` `assistant`; every other agent's consults are unchanged), the
+  engine sends nothing: `openConsult` checks the Job's decision (`runs.consult_decision`,
+  `engine/consult-gate.ts`) at use, right after `consultProblem` and before the consult enters the
+  consulted agent's inbox or makes a Job. With no decision it asks the Job's person an Approval
+  (`consult_confirm`, made by the server, one at a time per Job, in the chat or, for an unattended
+  Job, in their Inbox) that shows the agent, the exact question, that people who can read that
+  agent's Jobs will see it, and, when the answer would steer the Job, that every later change asks
+  first; the consult waits with no Job. Only that person's Continue records `continue` (or
+  `continue-steering` when the card said the answer would steer) and opens the waiting consults
+  through `openWaitingConsults`, which checks again; any other answer records `decline`, and
+  `consultProblem` refuses that consult and every later one of the Job with "the person chose not
+  to consult other agents in this conversation". A consult that would steer while the decision is
+  `continue` asks again, since its consequence is new. A new conversation is a new Job and asks
+  again. The Approval ends with its consult or its step. Audit rows `consult.confirmAsked`,
+  `consult.continued` and `consult.declined` hold the consult's and the Approval's ids, the agent's
+  id and whether it would steer, never the question.
 - **Whom an agent may ask outside a chat is a grant, and only members count.** Its "May escalate"
   mode (`agents/escalations.ts`) offers nobody (disabled, a new agent's), every member with a
   profile (auto, at most 50 by name) or the members a person picked (whitelist). Members are read

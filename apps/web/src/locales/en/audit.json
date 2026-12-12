@@ -59,7 +59,10 @@
     },
     "consult": {
       "asked": "Agent consulted",
-      "ended": "Consult ended"
+      "ended": "Consult ended",
+      "confirmAsked": "Consult held for its person's answer",
+      "continued": "Consults allowed by its person",
+      "declined": "Consults refused by its person"
     },
     "platform": {
       "call": "Dispand tool called"

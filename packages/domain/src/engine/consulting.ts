@@ -15,6 +15,7 @@ import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
 import { refusedOf, type Refused } from "./slots.ts";
+import { askConfirm, confirmsOf, mustConfirm } from "./consult-gate.ts";
 import { markSteered, onCloudHarness } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
@@ -180,9 +181,15 @@ export class Consulting {
       await this.settleConsult(tx, q.id, failed(problem), out, { by: null, outcome: "refused" });
       return;
     }
+    const [asker] = await tx.select().from(runs).where(eq(runs.id, q.runId));
+    // Stem asks its person first: until they answer, the question goes nowhere, not even to an inbox.
+    const confirm = await mustConfirm(tx, asker!, consultedId);
+    if (confirm) {
+      await askConfirm(tx, q, confirm.steers, out);
+      return;
+    }
     // Allowed: it is in the consulted agent's inbox from now on (`questions/inbox.ts`).
     await tx.update(questions).set({ addresseeAgentId: consultedId }).where(eq(questions.id, q.id));
-    const [asker] = await tx.select().from(runs).where(eq(runs.id, q.runId));
     const root = await lockRoot(tx, asker!.rootId!);
     // Its organization refused: it waits as for a paused root, opened once allowed (`redrain`).
     if (root?.state !== "going" || (await refusedRun(tx, q.runId, this.refused))) return;
@@ -304,6 +311,8 @@ export class Consulting {
     if (!settled) return false;
     const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
+    // Its person's Approval, if it still waits: nothing is left for them to decide.
+    await this.expire(tx, confirmsOf([q.id]), out);
     if (steered) await markSteered(tx, q.runId, "consult-answer", { questionId: q.id, consultedJobId: steered });
     const step = await this.host.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
@@ -348,6 +357,8 @@ export class Consulting {
       if (q.proposalId) await withdrawProposal(tx, q.id);
       out.push({ type: "question", question: questionView(q) });
     }
+    const consults = expired.filter((q) => q.kind === "consult").map((q) => q.id);
+    if (consults.length) await this.expire(tx, confirmsOf(consults), out);
     for (const q of expired) {
       if (q.kind !== "consult") continue;
       await consultEnded(tx, q, "stopped");

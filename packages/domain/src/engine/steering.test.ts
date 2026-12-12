@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
-import { agentTools, audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { agentTools, audit, modelPrices, questions, runs, stepRuns, tools, triggers } from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { sessionTooling } from "./tooling.ts";
@@ -14,7 +14,8 @@ import { approveAs, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, 
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
-import { CONSULTED_FAILED, consultProblem, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
+import { Scheduler } from "./scheduler.ts";
+import { CONSULTED_FAILED, consultProblem, DECLINED, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
 
 // Steered Jobs (SECURITY.md): Stem consults agents on both sides of `configure`; an answer from
 // an agent without it steers the conversation, which then asks before every change, consults
@@ -51,6 +52,10 @@ async function setup(scripts: { stem: Turn[]; expert: Turn[] }) {
     { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
     { context },
   );
+  // Priced, or Stem's $5 a day, at the dearest rates an unpriced model counts at, would hold its later calls.
+  await base.db
+    .insert(modelPrices)
+    .values({ harnessId: harness.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
   const table = await call(router.tables.create, { name: "Clients" }, { context });
   const expert = await call(
     router.agents.create,
@@ -65,6 +70,32 @@ async function setup(scripts: { stem: Turn[]; expert: Turn[] }) {
 const ask =
   (to: () => string, question = "Which plan?"): Turn =>
   () => ({ toolCalls: [{ id: `c_${question}`, name: "ask", args: { to: to(), questions: [{ question }] } }] });
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+/** Stem's Approval that holds its consult, once asked (`engine/consult-gate.ts`). */
+const confirmOf = (s: Setup, runId: string) =>
+  whenRun(s.engine, runId, async () => {
+    const [q] = await s.context.db
+      .select()
+      .from(questions)
+      .where(and(eq(questions.runId, runId), eq(questions.kind, "approval"), eq(questions.status, "pending")));
+    return q;
+  });
+
+/** Its person answers it: Continue (allow) or Don't consult (deny). */
+async function answerConfirm(s: Setup, runId: string, decision: "allow" | "deny") {
+  const q = await confirmOf(s, runId);
+  await s.engine.answer(q.id, { kind: "permission", decision }, { type: "user", userId: s.context.ownerId });
+  return q;
+}
+
+const consultRows = (s: Setup, runId: string) =>
+  s.context.db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.runId, runId), eq(questions.kind, "consult")))
+    .orderBy(questions.createdAt);
 
 test("steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on", async () => {
   const ids = { expert: "" };
@@ -86,6 +117,7 @@ test("steered › Stem consults an agent without configure, and its conversation
   await s.context.db.insert(agentTools).values({ agentId: s.stem.agentId, toolId: "tool_mail", unasked: ["read"] });
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Expert which plan.");
+  await answerConfirm(s, runId, "allow");
   const run = await whenRun(s.engine, runId, async () => {
     const [row] = await s.context.db.select().from(runs).where(eq(runs.id, runId));
     const step = await sessionStep(s.context.db, runId);
@@ -93,7 +125,7 @@ test("steered › Stem consults an agent without configure, and its conversation
   });
   // Marked once, with an Audit row of ids and kinds, counted, and nothing of the answer anywhere.
   const [consulted] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.agentId, s.expert.id));
-  const [consult] = await s.context.db.select({ id: questions.id }).from(questions).where(eq(questions.runId, runId));
+  const [consult] = await consultRows(s, runId);
   const rows = await s.context.db.select().from(audit).where(eq(audit.action, "job.steered"));
   expect(rows.map((r) => [r.jobId, r.details])).toEqual([[runId, { reason: "consult-answer", questionId: consult!.id, consultedJobId: consulted!.id }]]);
   expect(await telemetry.metrics()).toContainEqual({ name: "dispand.jobs.steered", attributes: { "dispand.steer.kind": "consult-answer" } });
@@ -167,8 +199,9 @@ test("steered › a failed consult across the line tells Stem only that it faile
   ids.expert = s.expert.id;
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Expert.");
+  await answerConfirm(s, runId, "allow");
   const answer = await whenRun(s.engine, runId, async () => {
-    const [q] = await s.context.db.select({ status: questions.status, answer: questions.answer }).from(questions).where(eq(questions.runId, runId));
+    const [q] = await consultRows(s, runId);
     return q?.status === "answered" ? q.answer : undefined;
   });
   expect(answer).toEqual({ kind: "consult", outcome: "failed", text: CONSULTED_FAILED });
@@ -183,8 +216,9 @@ test("steered › Stem's answer from an agent with configure steers nothing", as
   ids.builder = s.builder.id;
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Builder.");
+  await answerConfirm(s, runId, "allow");
   await whenRun(s.engine, runId, async () => {
-    const [q] = await s.context.db.select({ status: questions.status }).from(questions).where(eq(questions.runId, runId));
+    const [q] = await consultRows(s, runId);
     return q?.status === "answered" || undefined;
   });
   const [run] = await s.context.db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, runId));
@@ -237,4 +271,116 @@ test("steered › an ordinary agent's consult on its own side steers nothing", a
   // Its own side only, as before: Builder (configure) isn't offered to it.
   expect(run.snapshot!.consults!.map((c) => c.agentId)).toEqual([s.expert.id]);
   expect(await s.context.db.select().from(audit).where(eq(audit.action, "job.steered"))).toEqual([]);
+  // Nobody was asked first: only Stem's consults wait for its person.
+  expect(await s.context.db.select().from(questions).where(eq(questions.kind, "approval"))).toEqual([]);
+});
+
+test("consult confirm › Stem's first consult waits for its person; Continue lets the next go, and a consult that would steer asks again", async () => {
+  const ids = { expert: "", builder: "" };
+  const secret = "sentinel-confirm-question";
+  // Builder's turns come from Stem's script, in call order.
+  const s = await setup({
+    stem: [
+      ask(() => ids.builder, `First ${secret}?`),
+      () => ({ text: "Answer one." }),
+      ask(() => ids.builder, "Second?"),
+      () => ({ text: "Answer two." }),
+      ask(() => ids.expert, "Third?"),
+      () => ({ text: "Done." }),
+    ],
+    expert: [() => ({ text: "Plan B." })],
+  });
+  Object.assign(ids, { expert: s.expert.id, builder: s.builder.id });
+  const telemetry = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, "Ask around.");
+
+  // Nothing is sent before Continue: no Job of Builder, and the question is in no agent's inbox.
+  const first = await confirmOf(s, runId);
+  const [consult] = await consultRows(s, runId);
+  expect(first).toMatchObject({ placement: "chat", addresseeId: s.context.ownerId, sessionId: null });
+  expect(first.payload).toMatchObject({
+    toolName: "consult_confirm",
+    input: { consultId: consult!.id, agentId: s.builder.id, agent: "Builder", question: `First ${secret}?`, steers: false },
+  });
+  expect(consult).toMatchObject({ status: "pending", consultRunId: null, addresseeAgentId: null });
+  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([]);
+
+  // Continue: the first goes, the second goes without asking, the third would steer and asks.
+  await s.engine.answer(first.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
+  const third = await confirmOf(s, runId);
+  expect(third.payload).toMatchObject({ input: { agentId: s.expert.id, agent: "Expert", question: "Third?", steers: true } });
+  expect((await consultRows(s, runId)).map((q) => q.status)).toEqual(["answered", "answered", "pending"]);
+  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toHaveLength(2);
+  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.expert.id))).toEqual([]);
+
+  await s.engine.answer(third.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
+  const run = await whenRun(s.engine, runId, async () => {
+    const [row] = await s.context.db.select().from(runs).where(eq(runs.id, runId));
+    const step = await sessionStep(s.context.db, runId);
+    return row?.steeredAt && step?.turnStatus === "idle" ? row : undefined;
+  });
+  expect(run.consultDecision).toBe("continue-steering");
+
+  // Audited with ids and kinds, counted, and the question in neither.
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(sql`${audit.action} like 'consult.%'`);
+  expect(rows.filter((r) => r.action.startsWith("consult.c") || r.action === "consult.declined").map((r) => [r.action, r.details])).toEqual([
+    ["consult.confirmAsked", { questionId: first.id, agentId: s.builder.id }],
+    ["consult.continued", { questionId: first.id, agentId: s.builder.id }],
+    ["consult.confirmAsked", { questionId: third.id, agentId: s.expert.id, reason: "steers" }],
+    ["consult.continued", { questionId: third.id, agentId: s.expert.id, reason: "steers" }],
+  ]);
+  expect(JSON.stringify(await s.context.db.select({ details: audit.details }).from(audit))).not.toContain(secret);
+  expect(await telemetry.metrics()).toContainEqual({ name: "dispand.consults.confirmed", attributes: { "dispand.consult.confirm": "continued" } });
+  expect(await telemetry.all()).not.toContain(secret);
+});
+
+test("consult confirm › Don't consult refuses this consult and every later one in the conversation; a new conversation asks again", async () => {
+  const ids = { builder: "" };
+  const s = await setup({
+    stem: [ask(() => ids.builder, "First?"), ask(() => ids.builder, "Second?"), () => ({ text: "Carrying on." }), ask(() => ids.builder, "Again?")],
+    expert: [],
+  });
+  ids.builder = s.builder.id;
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, "Ask Builder.");
+  await answerConfirm(s, runId, "deny");
+  await whenRun(s.engine, runId, async () => {
+    const step = await sessionStep(s.context.db, runId);
+    return step?.turnStatus === "idle" || undefined;
+  });
+  const refused = { kind: "consult", outcome: "failed", text: DECLINED };
+  expect((await consultRows(s, runId)).map((q) => q.answer)).toEqual([refused, refused]);
+  expect(await s.context.db.select().from(questions).where(eq(questions.kind, "approval"))).toHaveLength(1);
+  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([]);
+  const [run] = await s.context.db.select({ decision: runs.consultDecision }).from(runs).where(eq(runs.id, runId));
+  expect(run!.decision).toBe("decline");
+  expect((await s.context.db.select({ action: audit.action }).from(audit).where(eq(audit.action, "consult.declined"))).length).toBe(1);
+
+  const next = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(next.runId, "Ask Builder again.");
+  expect((await confirmOf(s, next.runId)).payload).toMatchObject({ input: { question: "Again?" } });
+});
+
+test("consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox", async () => {
+  const ids = { builder: "" };
+  const s = await setup({ stem: [ask(() => ids.builder, "Which plan?")], expert: [] });
+  ids.builder = s.builder.id;
+  await call(
+    router.triggers.update,
+    { id: s.stem.reviewTriggerId!, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    { context: s.context },
+  );
+  const [review] = await s.context.db.select({ at: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, s.stem.reviewTriggerId!));
+  const [runId] = await new Scheduler(s.context.db, s.engine, { now: () => new Date(review!.at!.getTime() + 30_000) }).tick();
+  if (!runId) throw new Error("the review didn't fire");
+  const q = await confirmOf(s, runId);
+  expect(q).toMatchObject({ placement: "notifications", addresseeId: s.context.ownerId });
+  const [run] = await s.context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId));
+  expect(run!.status).toBe("waiting");
+  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([]);
 });

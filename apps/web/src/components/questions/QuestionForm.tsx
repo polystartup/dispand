@@ -39,7 +39,8 @@ export function QuestionForm({ question, onAnswer, busy, error }: QuestionFormPr
       {question.orphaned && <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">{t("orphaned")}</p>}
       {payload.kind === "choice" && <Choice payload={payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && question.rootId && <Checkpoint payload={payload} onAnswer={onAnswer} busy={busy} />}
-      {payload.kind === "permission" && !question.rootId && (
+      {payload.kind === "permission" && isConsultConfirm(payload) && <ConsultConfirm payload={payload} onAnswer={onAnswer} busy={busy} />}
+      {payload.kind === "permission" && !question.rootId && !isConsultConfirm(payload) && (
         <Permission
           payload={payload}
           offer={question.remember}
@@ -106,6 +107,47 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
         </Button>
         <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
           {t("checkpoint.stop")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What the server shows before Stem's consult goes (`engine/consult-gate.ts`): whom it asks, its question, and whether the answer would steer the conversation. */
+export type ConsultConfirmInput = { agent: string; question: string; steers: boolean };
+
+export const isConsultConfirm = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "consult_confirm";
+
+export function consultConfirmInput(payload: QuestionPayload): ConsultConfirmInput {
+  const input = (payload.kind === "permission" ? payload.input : null) as Partial<ConsultConfirmInput> | null;
+  return {
+    agent: typeof input?.agent === "string" ? input.agent : "",
+    question: typeof input?.question === "string" ? input.question : "",
+    steers: input?.steers === true,
+  };
+}
+
+/** Before Stem consults another agent in a conversation: exactly what would leave it, who sees it, and what follows; go on or don't. */
+function ConsultConfirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kind: "permission" }>>) {
+  const { t } = useTranslation(["questions", "messages"]);
+  const c = consultConfirmInput(payload);
+  const assistant = t("messages:agent.assistant.name");
+  const agent = c.agent || t("anAgent");
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[15px]">
+        <Trans t={t} i18nKey="questions:consultConfirm.intro" values={{ assistant, agent }} components={[<span className="font-medium" />]} />
+      </p>
+      <blockquote className="whitespace-pre-wrap break-words rounded-lg bg-hover px-3 py-2 text-[14px]">{c.question}</blockquote>
+      <p className="text-[13px] text-muted">{t("consultConfirm.visible", { agent })}</p>
+      {c.steers && <p className="text-[13px] text-muted">{t("consultConfirm.steers", { agent })}</p>}
+      <p className="text-[13px] text-muted">{t("consultConfirm.holds")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
+          {t("consultConfirm.continue")}
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
+          {t("consultConfirm.dontConsult")}
         </Button>
       </div>
     </div>
