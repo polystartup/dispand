@@ -1,10 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
 import { appliedLimits, type Budget } from "./limits.ts";
 import { periodOf } from "./periods.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
 
 // Which budgets hold a step's calls, and their rows in the current period, read at use: the one
 // reading the gate (`reservations.ts`), the holds (`holds.ts`) and the counts share, so they never
@@ -27,12 +28,32 @@ export type Applying = Subject & { budget: Budget };
  * workflow node names), with whether that agent is a person's Stem.
  */
 export async function stepOf(db: Db | Tx, stepId: string) {
-  const [row] = await db
+  return (await stepsWhere(db, eq(stepRuns.id, stepId)))[0];
+}
+
+/**
+ * The steps `where` selects, as `stepOf` gives each, in one statement with their Job's agent: only a
+ * workflow run's step, whose agent its node names, reads it after (and its version's definition first).
+ */
+export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
+  const rows = await db
     .select({
       workspaceId: runs.workspaceId,
       runId: runs.id,
+      stepId: stepRuns.id,
+      // The run's person: who started it.
+      personId: runs.ownerId,
       nodeId: stepRuns.nodeId,
-      run: { source: runs.source, agentId: runs.agentId, def: runs.def, workflowId: runs.workflowId, version: runs.version },
+      // Its definition only where its node names its agent (`stepAgentId`): a Job's can hold long prompts.
+      run: {
+        source: runs.source,
+        agentId: runs.agentId,
+        def: sql<WorkflowDef | null>`case when ${runs.agentId} is null and ${runs.source} <> 'agent' then ${runs.def} end`,
+        workflowId: runs.workflowId,
+        version: runs.version,
+      },
+      // A chat before its start (queued, or held at it) too: the node its Job's chat trigger names.
+      chat: sql<boolean>`coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId})`,
       jobTriggerId: runs.jobTriggerId,
       jobTriggerName: runs.jobTriggerName,
       jobLimitCents: runs.jobLimitCents,
@@ -40,29 +61,40 @@ export async function stepOf(db: Db | Tx, stepId: string) {
       kind: harnesses.kind,
       placement: stepRuns.placement,
       pendingAction: stepRuns.pendingAction,
-      start: stepRuns.start,
+      jobAgent: { name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId },
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
-    .where(eq(stepRuns.id, stepId));
-  if (!row) return undefined;
-  const id = await stepAgentId(db, row.run, row.nodeId);
-  const [agent] = id ? await db.select({ name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id)) : [];
-  return {
-    ...row,
-    source: row.run.source,
-    agentId: agent ? id! : null,
-    agentName: agent?.name ?? null,
-    stem: agent?.builtIn === "assistant",
-    ownerId: agent?.ownerId ?? null,
-    // A chat before its start (queued, or held at it) too: the node its Job's chat trigger names.
-    chat: !!row.start?.interactive || (row.run.def?.trigger.field.type === "chat" && row.run.def.trigger.field.id === row.nodeId),
-    // The trigger its Job was made from, kept once the trigger is deleted.
-    trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
-  };
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .where(where);
+  const found = [];
+  for (const { jobAgent, ...row } of rows) {
+    const id = await stepAgentId(db, row.run, row.nodeId);
+    const [agent] =
+      id === (row.run.agentId ?? undefined)
+        ? [jobAgent ?? undefined]
+        : id
+          ? await db.select({ name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id))
+          : [];
+    found.push({
+      ...row,
+      source: row.run.source,
+      agentId: agent ? id! : null,
+      agentName: agent?.name ?? null,
+      stem: agent?.builtIn === "assistant",
+      ownerId: agent?.ownerId ?? null,
+      chat: !!row.chat,
+      // The trigger its Job was made from, kept once the trigger is deleted.
+      trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
+    });
+  }
+  return found;
 }
 export type StepSubject = NonNullable<Awaited<ReturnType<typeof stepOf>>>;
+
+/** Whether a limit per Job may hold the step: never a chat's, a person's Stem's work or a step on a person's own subscription. */
+export const hasJobLimit = (s: Pick<StepSubject, "chat" | "stem" | "placement">) => !s.chat && !s.stem && s.placement?.kind !== "personal";
 
 /**
  * The limits on a step's work: the budgets in force on it, in lock order (the workspace's, its
@@ -92,8 +124,7 @@ export async function limitsFor(
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
   if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget, endsAt: trig.endsAt });
   if (s.stem && s.ownerId) budgets.push({ scope: "stem", personId: s.ownerId, budget: limits.stem });
-  const jobLimitCents =
-    s.chat || s.stem || s.placement?.kind === "personal" ? null : (kept ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
+  const jobLimitCents = !hasJobLimit(s) ? null : (kept ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
   return { timeZone: limits.timeZone, budgets, jobLimitCents };
 }
 

@@ -1,16 +1,15 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
-import { pausedFor } from "../engine/views.ts";
+import { pausedFor, type StepRow } from "../engine/views.ts";
 import { heldBy } from "./holds.ts";
 import { toldOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
-import { jobCost } from "./reads.ts";
 import { priceOf } from "./prices.ts";
 import { jobLimitOf } from "./reservations.ts";
-import { type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
-import { agentNameOf, exceeds } from "./scopes.ts";
+import { add, NONE, type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
+import { agentNameOf, exceeds, limitsFor, stepOf } from "./scopes.ts";
 import { type Waiting, waitingCounts } from "./waits.ts";
 
 // What a Job's page and the lists show of its spend and its pauses, for a reader who may open it:
@@ -48,46 +47,69 @@ export type JobHold =
 export async function runMarks(db: Db | Tx, runIds: string[]) {
   const marks = new Map<string, { spend: Spend; paused: "checkpoint" | "step" | null }>();
   if (runIds.length === 0) return marks;
-  const spent = await db
-    .select({ runId: spendingCalls.runId, ...spendColumns })
+  const spent = db
+    .select({
+      runId: spendingCalls.runId,
+      estimated: spendColumns.estimated.as("estimated"),
+      subscription: spendColumns.subscription.as("subscription"),
+    })
     .from(spendingCalls)
     .where(and(inArray(spendingCalls.runId, runIds), eq(spendingCalls.personal, false)))
-    .groupBy(spendingCalls.runId);
-  const atCheckpoint = await db
-    .select({ id: runs.id })
+    .groupBy(spendingCalls.runId)
+    .as("spent");
+  // One statement: each run with its spend, its root, and its steps a pause names (for `pausedFor`, its one definition).
+  const rows = await db
+    .select({
+      id: runs.id,
+      estimated: spent.estimated,
+      subscription: spent.subscription,
+      atCheckpoint: sql<boolean>`${runs.finishedAt} is null and ${roots.state} is not distinct from 'paused'`,
+      steps: sql<(Pick<StepRow, "status" | "pendingAction" | "working"> & { queuedAt: string | null })[] | null>`(
+        select json_agg(json_build_object('status', ${stepRuns.status}, 'pendingAction', ${stepRuns.pendingAction}, 'working', ${stepRuns.working}, 'queuedAt', ${stepRuns.queuedAt}))
+        from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${stepRuns.pendingAction}->>'paused' is not null)`,
+    })
     .from(runs)
-    .innerJoin(roots, eq(roots.id, runs.rootId))
-    .where(and(inArray(runs.id, runIds), isNull(runs.finishedAt), eq(roots.state, "paused")));
-  const steps = await db
-    .select({ runId: stepRuns.runId, status: stepRuns.status, pendingAction: stepRuns.pendingAction, working: stepRuns.working, queuedAt: stepRuns.queuedAt })
-    .from(stepRuns)
-    .where(and(inArray(stepRuns.runId, runIds), sql`${stepRuns.pendingAction}->>'paused' is not null`));
-  const checkpoint = new Set(atCheckpoint.map((r) => r.id));
-  const paused = new Set(steps.filter((s) => pausedFor(s)).map((s) => s.runId));
-  const spend = new Map(spent.map((r) => [r.runId, spendOf(r)]));
-  for (const id of runIds)
+    .leftJoin(roots, eq(roots.id, runs.rootId))
+    .leftJoin(spent, eq(spent.runId, runs.id))
+    .where(inArray(runs.id, runIds));
+  const found = new Map(rows.map((r) => [r.id, r]));
+  for (const id of runIds) {
+    const r = found.get(id);
     marks.set(id, {
-      spend: spend.get(id) ?? { estimatedMicros: 0, subscriptionMicros: 0 },
-      paused: checkpoint.has(id) ? "checkpoint" : paused.has(id) ? "step" : null,
+      spend: r?.estimated == null ? { estimatedMicros: 0, subscriptionMicros: 0 } : spendOf({ estimated: r.estimated, subscription: r.subscription }),
+      paused: r?.atCheckpoint
+        ? "checkpoint"
+        : r?.steps?.some((s) => pausedFor({ ...s, queuedAt: s.queuedAt === null ? null : new Date(s.queuedAt) }))
+          ? "step"
+          : null,
     });
+  }
   return marks;
 }
 
 /**
- * A Job's spend for its page (`jobCost`, then by step), whose personal subscription it ran on (the
- * reader's own, or its subscriber's name; a deleted person's has none), whether it is paused, and the limits holding it now, once each: the reader may open
- * the run, so every limit on its work is theirs to read (another person's Stem's Job isn't found).
+ * A Job's spend for its page, in total and by step, and the limit per Job it runs under, as the gate
+ * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
+ * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
+ * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
+ * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
+ * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
+ * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
-  const cost = await jobCost(db, workspaceId, runId, reader.readable);
-  if (!cost) return null;
+  const [run] = await db
+    .select({ source: runs.source, finishedAt: runs.finishedAt, rootState: roots.state })
+    .from(runs)
+    .leftJoin(roots, eq(roots.id, runs.rootId))
+    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), reader.readable));
+  if (!run) return null;
   const bySteps = await db
     .select({ stepRunId: spendingCalls.stepRunId, sizeEstimated: sql<boolean>`bool_or(${spendingCalls.estimated})`, ...spendColumns })
     .from(spendingCalls)
     .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)))
     .groupBy(spendingCalls.stepRunId)
     .orderBy(spendingCalls.stepRunId);
-  const steps = await db
+  const all = await db
     .select({
       id: stepRuns.id,
       status: stepRuns.status,
@@ -100,9 +122,13 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     })
     .from(stepRuns)
     .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
-    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)))
+    .where(eq(stepRuns.runId, runId))
     // In a set order: the steps' holds and the Job's union of them come out the same every read.
     .orderBy(stepRuns.id);
+  const steps = all.filter((s) => s.harnessId !== null);
+  // An agent's Job's limit per Job, read from its first step on a harness, as the gate reads each of its steps'.
+  const first = run.source === "agent" && steps[0] ? await stepOf(db, steps[0].id) : undefined;
+  const limits = first?.harnessId ? await limitsFor(db, first, now) : null;
   const actorId = steps.map((s) => (s.placement?.kind === "personal" ? s.placement.actorId : null)).find(Boolean);
   const [subscriber] = actorId && actorId !== reader.id ? await db.select({ name: user.name }).from(user).where(eq(user.id, actorId)) : [];
   const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
@@ -159,16 +185,17 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     if (own.length) held.push({ stepRunId: s.id, holds: own, unpriced });
     for (const h of own) addHold(holds, h);
   }
-  const marks = (await runMarks(db, [runId])).get(runId)!;
   return {
-    ...cost,
+    spend: bySteps.map(spendOf).reduce(add, NONE),
+    limitCents: limits?.jobLimitCents ?? null,
     steps: bySteps.map((s) => ({ stepRunId: s.stepRunId, spend: spendOf(s), sizeEstimated: s.sizeEstimated })),
     subscription,
-    paused: marks.paused,
+    // At its root's checkpoint, or a step paused as its page tells it, as `runMarks` tells the lists.
+    paused: !run.finishedAt && run.rootState === "paused" ? ("checkpoint" as const) : all.some((s) => pausedFor(s)) ? ("step" as const) : null,
     holds,
     held,
     unpriced: held.some((h) => h.unpriced),
-    timeZone: (await limitsOf(db, workspaceId)).timeZone,
+    timeZone: (limits ?? (await limitsOf(db, workspaceId))).timeZone,
   };
 }
 

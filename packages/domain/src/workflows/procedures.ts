@@ -1,6 +1,6 @@
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
 import type { Db } from "../db/client.ts";
@@ -673,9 +673,21 @@ const listRuns = memberProcedure
         .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
       if (!agent) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
     }
+    // Each run with its workflow's name (a deleted workflow's included: the list names its runs), whether a step of it
+    // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
+    // can be long), in one statement.
     const found = await context.db
-      .select({ run: runsTable, at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')` })
+      .select({
+        run: runsTable,
+        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        workflowName: workflowsTable.name,
+        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
+        title: sql<
+          string | null
+        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
+      })
       .from(runsTable)
+      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
       .where(
         and(
           eq(runsTable.ownerId, context.actorId),
@@ -690,48 +702,20 @@ const listRuns = memberProcedure
       )
       .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
       .limit(RUNS_PAGE + 1);
-    const rows = found.slice(0, RUNS_PAGE).map((f) => f.run);
+    const page = found.slice(0, RUNS_PAGE);
+    const rows = page.map((f) => f.run);
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
     const next = last ? Buffer.from(JSON.stringify({ at: last.at, id: last.run.id })).toString("base64url") : null;
-    // The runs with a step waiting for a slot of its harness (`engine/slots.ts`).
     const ids = rows.map((r) => r.id);
-    const queued = ids.length
-      ? new Set(
-          (
-            await context.db
-              .selectDistinct({ runId: stepRuns.runId })
-              .from(stepRuns)
-              .where(and(inArray(stepRuns.runId, ids), isNotNull(stepRuns.queuedAt)))
-          ).map((r) => r.runId),
-        )
-      : new Set<string>();
-    // Each run's first message of the owner, cut in the database: a message can be long.
-    const firsts = ids.length
-      ? await context.db
-          .selectDistinctOn([messages.runId], { runId: messages.runId, text: sql<string>`left(${messages.text}, ${TITLE_LENGTH})` })
-          .from(messages)
-          .where(and(inArray(messages.runId, ids), eq(messages.role, "user")))
-          .orderBy(messages.runId, asc(messages.position))
-      : [];
-    const titles = new Map(firsts.map((m) => [m.runId, m.text.replace(/\s+/g, " ").trim() || null]));
     const marks = await consultMarks(context.db, rows);
-    // Each workflow run's workflow name, a deleted workflow's included: the list names its runs.
-    const workflowIds = [...new Set(rows.flatMap((r) => r.workflowId ?? []))];
-    const names = new Map(
-      workflowIds.length
-        ? (
-            await context.db.select({ id: workflowsTable.id, name: workflowsTable.name }).from(workflowsTable).where(inArray(workflowsTable.id, workflowIds))
-          ).map((w) => [w.id, w.name])
-        : [],
-    );
     // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
     const spent = await runMarks(context.db, ids);
-    return rows.map((r) => ({
+    return page.map(({ run: r, workflowName, queued, title }) => ({
       ...runView(r),
-      workflowName: r.workflowId ? (names.get(r.workflowId) ?? null) : null,
-      queued: queued.has(r.id),
+      workflowName: r.workflowId ? workflowName : null,
+      queued,
       ...spent.get(r.id)!,
-      title: titles.get(r.id) ?? null,
+      title: title?.replace(/\s+/g, " ").trim() || null,
       ...marks.get(r.id)!,
       ...(next && r.id === last!.run.id ? { next } : {}),
     }));

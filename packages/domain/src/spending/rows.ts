@@ -29,6 +29,10 @@ export const spendOf = (r: { estimated: string | number; subscription: string | 
 });
 export const NONE: Spend = { estimatedMicros: 0, subscriptionMicros: 0 };
 export const total = (s: Spend) => s.estimatedMicros + s.subscriptionMicros;
+export const add = (a: Spend, b: Spend): Spend => ({
+  estimatedMicros: a.estimatedMicros + b.estimatedMicros,
+  subscriptionMicros: a.subscriptionMicros + b.subscriptionMicros,
+});
 
 /**
  * Budget `b` in its current period: its spend by kind (its settled spend, of which plan logins'

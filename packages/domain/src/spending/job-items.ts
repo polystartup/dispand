@@ -11,7 +11,7 @@ import { authorize } from "../workspace/authorize.ts";
 import type { JobLimitPayload, NoticeAnswer } from "./items.ts";
 import { limitOwner } from "./past.ts";
 import { jobSpent } from "./reservations.ts";
-import { limitsFor, stepOf } from "./scopes.ts";
+import { hasJobLimit, limitsFor, stepOf, stepsWhere } from "./scopes.ts";
 
 // The limit-per-Job Approval: one Inbox item per source of Jobs held at their limit per Job (the
 // trigger the Jobs keep; for a workflow's agent step, its workflow run; else the Job), on that
@@ -47,34 +47,31 @@ const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : 
  * have no limit per Job.
  */
 export async function members(db: Db | Tx, workspaceId: string, now = new Date()): Promise<Member[]> {
-  const candidates = await db
-    .select({ id: stepRuns.id, personId: runs.ownerId, paused: sql<string | null>`${stepRuns.pendingAction}->>'paused'` })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(
-      and(
-        eq(runs.workspaceId, workspaceId),
-        activeRun,
-        inArray(stepRuns.status, OPEN_STEP),
-        isNotNull(stepRuns.harnessId),
-        or(
-          sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`,
-          exists(db.select({ id: spendingCalls.id }).from(spendingCalls).where(eq(spendingCalls.runId, runs.id))),
-        ),
+  // The candidates with their subjects in one statement, as `stepOf` reads each.
+  const candidates = await stepsWhere(
+    db,
+    and(
+      eq(runs.workspaceId, workspaceId),
+      activeRun,
+      inArray(stepRuns.status, OPEN_STEP),
+      isNotNull(stepRuns.harnessId),
+      or(
+        sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`,
+        exists(db.select({ id: spendingCalls.id }).from(spendingCalls).where(eq(spendingCalls.runId, runs.id))),
       ),
-    );
+    ),
+  );
   const found: Member[] = [];
-  for (const c of candidates) {
-    const s = await stepOf(db, c.id);
-    if (!s) continue;
+  for (const s of candidates) {
+    if (!hasJobLimit(s)) continue;
     const limitCents = (await limitsFor(db, s, now)).jobLimitCents;
     if (limitCents === null) continue;
-    const spentMicros = await jobSpent(db, s, c.id);
-    if (c.paused !== "jobLimit" && spentMicros < limitCents * MICROS_PER_CENT) continue;
+    const spentMicros = await jobSpent(db, s, s.stepId);
+    if (s.pendingAction?.paused !== "jobLimit" && spentMicros < limitCents * MICROS_PER_CENT) continue;
     const source: Source = s.trigger
       ? { kind: "trigger", triggerId: s.trigger.id, ...(s.trigger.name ? { name: s.trigger.name } : {}) }
       : { kind: s.source === "workflow" ? "workflowRun" : "job", runId: s.runId };
-    found.push({ stepId: c.id, runId: s.runId, personId: c.personId, agentName: s.agentName, source, limitCents, spentMicros });
+    found.push({ stepId: s.stepId, runId: s.runId, personId: s.personId, agentName: s.agentName, source, limitCents, spentMicros });
   }
   return found;
 }

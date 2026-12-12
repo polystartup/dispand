@@ -1,5 +1,5 @@
 import { firstChatTrigger } from "./chat-trigger.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
@@ -95,10 +95,19 @@ export async function findAssistant(
   ownerId: string,
   workspaceId: string,
 ): Promise<{ agentId: string; triggerId: string; reviewTriggerId: string | null } | null> {
-  const [agent] = await db.select({ id: agents.id }).from(agents).where(assistantOf(ownerId, workspaceId));
-  if (!agent) return null;
-  const triggerId = await chatTriggerOf(db, agent.id);
-  return triggerId ? { agentId: agent.id, triggerId, reviewTriggerId: await reviewTriggerOf(db, agent.id) } : null;
+  // One statement: the agent with its chat and its review (`triggers_one_review_idx`: one at most).
+  const [agent] = await db
+    .select({
+      id: agents.id,
+      triggerId: sql<string | null>`(${firstChatTrigger(db, agents.id)})`,
+      reviewTriggerId: sql<string | null>`(${db
+        .select({ id: triggers.id })
+        .from(triggers)
+        .where(and(eq(triggers.agentId, agents.id), eq(triggers.builtIn, "review")))})`,
+    })
+    .from(agents)
+    .where(assistantOf(ownerId, workspaceId));
+  return agent?.triggerId ? { agentId: agent.id, triggerId: agent.triggerId, reviewTriggerId: agent.reviewTriggerId } : null;
 }
 
 /**
