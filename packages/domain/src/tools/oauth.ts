@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { Auth } from "../auth.ts";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { agents, runs, tools as toolsTable, workspaces } from "../db/schema.ts";
+import { agents, runs, tools as toolsTable, triggers, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -14,8 +14,10 @@ import type { ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, sameTarget, sealState, stateHash } from "./oauth-store.ts";
 import { refreshActions, toolTarget } from "./store.ts";
+import type { Engine } from "../engine/engine.ts";
+import { blocksSetup } from "../platform/readiness.ts";
 
-export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector };
+export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat"> };
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -97,24 +99,44 @@ async function finishFlow(
   const [connected] = await app.db.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
   if (!connected) return { ...back, ok: false };
   // A fresh connection, with the tokens just saved.
-  await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => logError("tools.refresh failed", error, { ref: row.id }));
+  const fresh = await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => {
+    logError("tools.refresh failed", error, { ref: row.id });
+    return connected;
+  });
+  // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the sign-in.
+  if (pending.runId && to && blocksSetup(row) && !blocksSetup(fresh))
+    await app.engine
+      .wakeChat(pending.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, ownerId)
+      .catch((error: unknown) => logError("setup wake failed", error, { ref: pending.runId }));
   return { ...back, ok: true };
 }
 
 /**
- * The app path of the person's conversation `runId`, as the sidebar opens it: Stem's by its run
- * alone, another agent's chat with its agent and trigger, in its workspace (`w`). Built from the
- * run's row only; null for a run that is no longer theirs.
+ * The app path of the person's Job `runId`, in its workspace (`w`): a Job of a chat trigger that
+ * is on opens as the sidebar opens it (Stem's by its run alone, another agent's with its agent and
+ * trigger), any other (a button's, a schedule's, a chat since turned off) on its Job's page, which
+ * the chat page refuses. Built from the run's and trigger's rows only; null for a run that is no longer theirs.
  */
 async function conversationPath(db: Db, ownerId: string, runId: string): Promise<string | null> {
   const [run] = await db
-    .select({ agentId: runs.agentId, triggerId: runs.triggerId, workspaceId: runs.workspaceId, builtIn: agents.builtIn })
+    .select({
+      agentId: runs.agentId,
+      triggerId: runs.triggerId,
+      workspaceId: runs.workspaceId,
+      builtIn: agents.builtIn,
+      config: triggers.config,
+      enabled: triggers.enabled,
+    })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(triggers, eq(triggers.id, runs.triggerId))
     .where(and(eq(runs.id, runId), eq(runs.ownerId, ownerId)));
   if (!run) return null;
+  const w = new URLSearchParams({ w: run.workspaceId });
+  const chat = run.enabled === true && run.config?.kind === "manual" && run.config.placement === "chat";
+  if (!chat || !run.agentId || !run.triggerId) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${w.toString()}`;
   const search = new URLSearchParams({ run: runId });
-  if (run.builtIn !== "assistant" && run.agentId && run.triggerId) {
+  if (run.builtIn !== "assistant") {
     search.set("agent", run.agentId);
     search.set("trigger", run.triggerId);
   }

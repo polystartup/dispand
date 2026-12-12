@@ -237,3 +237,24 @@ test("the owner saves a page language, English or French, or none to follow the 
   await context.auth.api.updateUser({ headers, body: { language: null } });
   expect(await saved()).toBeNull();
 });
+
+test("a session is looked up in one statement, with its person (Better Auth joins)", async () => {
+  const context = await emptyContext();
+  await call(router.auth.setup, owner, { context });
+  const signed = await context.auth.api.signInEmail({ body: { email: owner.email, password: owner.password }, returnHeaders: true });
+  const headers = new Headers({
+    cookie: signed.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; "),
+  });
+  // The logger every statement of this database goes through, on PGlite and on a PostgreSQL pool alike.
+  const { logger } = (context.db as unknown as { _: { session: { logger: { logQuery: (query: string, params: unknown[]) => void } } } })._.session;
+  const logged = vi.spyOn(logger, "logQuery");
+  for (const disableRefresh of [false, true]) {
+    logged.mockClear();
+    const found = await context.auth.api.getSession({ headers, query: { disableRefresh } });
+    expect(found?.user.email).toBe(owner.email);
+    expect(logged.mock.calls.map(([query]) => query)).toEqual([expect.stringMatching(/from "session".*"user"/s)]);
+  }
+});

@@ -257,6 +257,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
+  // A setup's wake: its Audit row names the run's person as the row's owner, as every Job row does.
+  [
+    "engine/chats.ts",
+    "recordWake",
+    'await recordAudit(tx, { workspaceId: run!.workspaceId, ownerId: run!.ownerId, actor: { type: "user", userId: wake.actorId }, agentId: run!.agentId, jobId: runId, action: "job.woken", resource: { type: "job", id: runId }, details: { toolId: wake.wake.toolId, operation: wake.wake.event }, });',
+    1,
+    "identity",
+  ],
   [
     "engine/chats.ts",
     "Chats.takeChatSlot",

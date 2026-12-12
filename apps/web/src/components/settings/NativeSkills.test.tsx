@@ -51,6 +51,7 @@ const plugin: Source = {
   skills: ["review", "check"],
   unavailable: null,
   nativeWanted: false,
+  nativeDeclined: [],
 };
 const standalone: Source = {
   resource: { kind: "skill", id: "skillpkg_1" },
@@ -60,6 +61,7 @@ const standalone: Source = {
   skills: ["writing"],
   unavailable: null,
   nativeWanted: false,
+  nativeDeclined: [],
 };
 
 function mount(node: React.ReactNode) {
@@ -332,6 +334,8 @@ test("explicitly excluded harnesses stay excluded when native installation is to
   fake.runners.workspacePlugin.mockResolvedValue({ revision: "preview", blocked: true });
   await userEvent.click(screen.getByRole("button", { name: "Install" }));
   await waitFor(() => expect(fake.runners.workspacePlugin).toHaveBeenCalledWith(expect.objectContaining({ harnessIds: ["h1"] })));
+  // The left-out harness is recorded with the install, for a later review not to tick it there.
+  expect(fake.plugins.install.mock.calls[0]![0]).toMatchObject({ nativeInstall: true, nativeDeclined: [claudeHarness.id] });
 });
 
 test("skill-only sources do not attempt a complete native installation", async () => {
@@ -393,6 +397,7 @@ const wanted: Source = {
   nativeName: "dispand-plugin_2",
   sourceKey: "docs-source",
   nativeWanted: true,
+  nativeDeclined: [],
 };
 const alsoWanted: Source = {
   ...wanted,
@@ -471,6 +476,25 @@ test("the native review moves on when every plugin with a native source is alrea
   const nothing = vi.fn();
   mount(<NativePluginReview harness={harness} runner={runner} onDone={vi.fn()} onNothing={nothing} />);
   await waitFor(() => expect(nothing).toHaveBeenCalledTimes(1));
+});
+
+test("a plugin left out on this runner and CLI at install is listed unticked here, and still ticked on another runner", async () => {
+  const declinedHere: Source = { ...wanted, nativeDeclined: [{ runnerId: "r1", kind: "codex" }] };
+  const declinedElsewhere: Source = {
+    ...alsoWanted,
+    nativeDeclined: [
+      { runnerId: "r2", kind: "codex" },
+      { runnerId: "r1", kind: "claude-code" },
+    ],
+  };
+  fake.runners.workspaceSkills.mockResolvedValue([declinedHere, declinedElsewhere]);
+  fake.runners.plugins.mockResolvedValue({ targets: [target], packages: [] });
+  mount(<NativePluginReview harness={harness} runner={runner} onDone={vi.fn()} />);
+  const list = await screen.findByRole("list", { name: "Plugins waiting for native install" });
+  expect(within(list).getByRole("checkbox", { name: /Docs kit/ })).toHaveProperty("checked", false);
+  expect(within(list).getByText(/Left out on this runner/)).toBeTruthy();
+  expect(within(list).getByRole("checkbox", { name: /Mail kit/ })).toHaveProperty("checked", true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Install 1 plugin natively" })).toBeTruthy();
 });
 
 test("a harness added before a plugin is reviewed later from its native skills", async () => {

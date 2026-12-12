@@ -879,7 +879,7 @@ export const SETUP_READINESS: PlatformTool = {
   name: "setup_readiness",
   bundle: "configure",
   description:
-    "Tells whether what this conversation's applied proposals made can run: ready, or the steps left (a tool that needs its owner to sign in, a tool that needs its settings) and the Questions still waiting. The setup card in the chat shows the same steps, each with its action: the owner signs in or enters a key there, never in a message to you. Say a setup is done or ready only when ready is true.",
+    "Tells whether what this conversation's applied proposals made can run: ready, or the steps left (a tool that needs its owner to sign in, a tool that needs its settings, an item of an applied proposal that was refused, to propose again, or not made yet, for proposal_apply to go on with) and the Questions still waiting. The setup card in the chat shows the same steps, each with its action: the owner signs in or enters a key there, never in a message to you. Say a setup is done or ready only when ready is true.",
   input: z.object({}),
   tables: none,
   run: async (app, job) => ({ ok: true, output: await setupReadiness(app, job.workspaceId, job.runId) }),

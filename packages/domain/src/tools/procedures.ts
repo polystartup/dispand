@@ -6,9 +6,10 @@ import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { logError } from "../log.ts";
 import { message, type MessageKey } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
-import { setupReadiness } from "../platform/readiness.ts";
+import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { readableRun } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
@@ -211,9 +212,12 @@ const fillSettings = managerProcedure
     z.object({
       id: z.string(),
       settings: z.record(z.string().max(64), HeaderValue).refine((s) => Object.keys(s).length <= MAX_HEADERS, "tools.settingsMax" satisfies MessageKey),
+      /** The caller's conversation whose setup card saves them: its agent carries on once the step is done. */
+      runId: z.string().max(100).optional(),
     }),
   )
   .handler(async ({ input, context }) => {
+    if (input.runId !== undefined) await ownRun(context, input.runId);
     const current = await find(context.db, context.access.workspaceId, input.id);
     const entry = catalogEntry(current.catalogId);
     if (current.kind !== "http" || entry?.kind !== "http" || entry.settings.length === 0 || current.auth === "oauth") bad("tools.noSettings");
@@ -247,7 +251,13 @@ const fillSettings = managerProcedure
       )
       .returning();
     if (!row) throw new ORPCError("CONFLICT", message("tools.changed"));
-    return view(context.db, await refreshActions(context.db, context.secrets, context.tools, row));
+    const fresh = await refreshActions(context.db, context.secrets, context.tools, row);
+    // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the save.
+    if (input.runId && blocksSetup(current) && !blocksSetup(fresh))
+      await context.engine
+        .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
+        .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
+    return view(context.db, fresh);
   });
 
 /**

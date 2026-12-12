@@ -1,6 +1,6 @@
 {
-  "id": "3aef0d50-d573-4a6b-b1df-b08196183c43",
-  "prevId": "9cb40a96-b56b-431a-8330-7727d73d95d0",
+  "id": "d1a4e6cc-321c-4f75-92ab-2149578ccaa6",
+  "prevId": "3aef0d50-d573-4a6b-b1df-b08196183c43",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4269,6 +4269,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "native_declined": {
+          "name": "native_declined",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "installed_at": {
           "name": "installed_at",

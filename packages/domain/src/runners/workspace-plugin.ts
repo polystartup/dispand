@@ -32,6 +32,8 @@ export const workspaceSkills = managerProcedure.handler(async ({ context }) => {
         sourceKey,
         /** Installed with "Install the complete native plugin": ticked by default when a CLI harness's review lists it. */
         nativeWanted: plugin.nativeWanted,
+        /** The runner / CLI pairs left out of that native install: never ticked by default there. */
+        nativeDeclined: plugin.nativeDeclined,
         skills: names.filter((s) => packageIds.includes(s.packageId)).map((s) => s.name),
         unavailable: sourceKey ? null : "Native installation requires a verified Git plugin. Update older imports before installing.",
       };
@@ -46,6 +48,7 @@ export const workspaceSkills = managerProcedure.handler(async ({ context }) => {
       skills: names.filter((s) => s.packageId === pkg.id).map((s) => s.name),
       unavailable: null,
       nativeWanted: false,
+      nativeDeclined: [],
     })),
   ];
 });

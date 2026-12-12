@@ -3,7 +3,7 @@ import type { Answer, QuestionPayload, SessionToolPermissions } from "@dispand/r
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
-import { getTableName, sql } from "drizzle-orm";
+import { getTableName, relations, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   type ExtraConfigColumn,
@@ -199,6 +199,12 @@ export const account = pgTable("account", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Better Auth's joins (`advanced.database.joins` in `auth.ts`) read these: a session is looked up
+// with its person in one statement, and a sign-in reads a person with their accounts in one.
+export const sessionRelations = relations(session, ({ one }) => ({ user: one(user, { fields: [session.userId], references: [user.id] }) }));
+export const accountRelations = relations(account, ({ one }) => ({ user: one(user, { fields: [account.userId], references: [user.id] }) }));
+export const userRelations = relations(user, ({ many }) => ({ sessions: many(session), accounts: many(account) }));
 
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
@@ -1804,6 +1810,8 @@ export const plugins = pgTable(
     nativeSha: text("native_sha"),
     /** Installed with "Install the complete native plugin": its native install waits for a CLI harness, ticked by default on each new one's review. */
     nativeWanted: boolean("native_wanted").notNull().default(false),
+    /** The runner / CLI pairs the person left out of that native install: never ticked by default in their review. */
+    nativeDeclined: jsonb("native_declined").$type<{ runnerId: string; kind: string }[]>().notNull().default([]),
     installedAt: timestamp("installed_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

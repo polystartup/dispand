@@ -64,6 +64,7 @@
     "finished": "{{name}} : terminé",
     "failed": "{{name}} : arrêté",
     "sent": "Message envoyé",
+    "event": "Une étape de mise en place a été faite",
     "replied": "L’agent a répondu",
     "called": "Outil appelé : {{name}}",
     "calledRemoved": "Outil appelé",
@@ -196,6 +197,13 @@
     "later": "Le créer plus tard",
     "setUp": "{{agent}} est un brouillon qui peut désormais fonctionner : mettez-le en place.",
     "setUpAction": "Mettre en place",
-    "managerFinishes": "Un gestionnaire de l’espace de travail s’en charge."
+    "managerFinishes": "Un gestionnaire de l’espace de travail s’en charge.",
+    "itemNamed": "{{what}} : {{name}}",
+    "itemRefused": "Refusé au moment de le créer. Demandez dans cette conversation de le proposer à nouveau.",
+    "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre."
+  },
+  "event": {
+    "signed-in": "{{tool}} est connecté",
+    "settings-saved": "Les réglages de {{tool}} sont enregistrés"
   }
 }

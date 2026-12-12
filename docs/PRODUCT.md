@@ -73,7 +73,8 @@ Status: Prototype
     agent stops its active Jobs and keeps their history. Native installations start selected.
     "Install the complete native plugin" never blocks an install: what can install now does, and
     when no CLI harness can take the native part, it waits. Adding a CLI harness then lists the
-    plugins not yet installed natively on it, those that asked for it ticked, and installs the
+    plugins not yet installed natively on it, those that asked for it ticked (unless you left
+    that runner and CLI out when installing), and installs the
     ones you leave ticked once you confirm, under the same warning; the others stay installed
     without their native part. The same review is on each CLI harness's workspace skills, for
     later.
@@ -142,6 +143,8 @@ Status: Prototype
     no runner is connected (a cloud model has no shell), is proposed as a draft: it is kept in
     the setup's generated plugin, runs nothing and starts no Job. The card offers to connect a
     runner (or a model) now, and the plugin's row lists the draft with Set up once one exists.
+    Once a step is done on the card, the agent carries on by itself: the conversation shows
+    "GitHub is signed in" as Dispand's line, never as the person's words.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and

@@ -114,7 +114,10 @@ function InstallForm({
         skills: preview.skills.map((s) => s.name).filter((n) => skills.has(n)),
         mcpServers,
         reviewed: preview.reviewed,
-        ...(native ? { nativeInstall: true } : {}),
+        // The harnesses left out are kept with the wish: a later review never ticks the plugin there.
+        ...(native
+          ? { nativeInstall: true, nativeDeclined: targets.filter((target) => excludedTargets.has(target.harness.id)).map((target) => target.harness.id) }
+          : {}),
         agents: preview.agents.map((a) => a.name).filter((n) => agents.has(n)),
         ...(agents.size > 0 ? { harnessId } : {}),
         settings: Object.fromEntries(mcpServers.flatMap((n) => (settings[n] ? [[n, settings[n]]] : []))),

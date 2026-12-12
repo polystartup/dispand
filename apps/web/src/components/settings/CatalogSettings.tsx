@@ -18,10 +18,12 @@ export function CatalogSettings({
   tool,
   onSaved,
   title,
+  runId,
 }: {
   tool: Tool;
   onSaved: (tool: Tool) => void;
   /** Its heading outside the tool's page (a setup card). */ title?: string;
+  /** The conversation whose setup card saves them: its agent carries on once they're set. */ runId?: string;
 }) {
   const { t } = useTranslation("tools");
   // Several may share a page (a setup card's rows): each its own ids.
@@ -37,7 +39,7 @@ export function CatalogSettings({
   async function save() {
     setError(null);
     try {
-      onSaved(await fill.mutateAsync({ id: tool.id, settings: values }));
+      onSaved(await fill.mutateAsync({ id: tool.id, settings: values, ...(runId ? { runId } : {}) }));
       setValues({});
     } catch (e) {
       setError(refusal(e, t("settings.saveFailed"), ["BAD_REQUEST", "CONFLICT"]));

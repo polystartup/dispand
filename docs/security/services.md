@@ -45,7 +45,10 @@
   goes back to (`/assistant` with the run, its agent and trigger for a chat other than Stem's, and its
   workspace) from that run's row, never from the request. Credentials go from
   the person's session to `tools.authorize` and `tools.fillSettings` only: the card shows states,
-  and neither the transcript, the agent nor the Audit gets a value. A tool whose refresh is refused is marked "re-authorize": its calls fail before
+  and neither the transcript, the agent nor the Audit gets a value. A step done there wakes only
+  the conversation the card names, the caller's own, with a fixed sentence and the event's kind and
+  tool on a row with no sender (`Engine.wakeChat`), never posted as the person's words, and only
+  while that Job's root goes on. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What

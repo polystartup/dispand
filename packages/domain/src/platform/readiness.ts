@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   agents,
+  agentSkills,
   agentTools,
   harnesses,
   messages,
@@ -9,6 +10,7 @@ import {
   questions,
   runners,
   runs,
+  skillPackageTools,
   stepRuns,
   tools,
   triggers,
@@ -35,10 +37,12 @@ const counts = meter("platform");
  * One thing that stops the setup from running, with the action that clears it: a tool to sign in
  * to or set; an agent (`name`) that needs a model (`harness`) or Claude Code or Codex on a
  * connected runner (`runner`), drafted (`draft`) or made; a draft whose harness exists, to set up
- * (`set-up`, in its plugin).
+ * (`set-up`, in its plugin). An item of an applied proposal that wasn't made: refused, or not made
+ * yet (still being made, or after the one that stopped the apply).
  */
 export type SetupStep =
   | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string }
+  | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null }
   | { kind: "harness" | "runner"; name: string; draft: boolean }
   | { kind: "set-up"; name: string; pluginId: string };
 
@@ -65,6 +69,59 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
   return typeof ref === "number" ? (items[ref]?.createdId ?? null) : id(value);
 }
 
+/** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. */
+export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }): boolean =>
+  signInOf(t) === "needed" || refusedListing(t.actionsError);
+
+/**
+ * The drafts of `drafts` (`agents_draft` items) still waiting: a draft is set up while its plugin
+ * records a live agent made for it, and that agent then counts as made (added to `agentIds`).
+ */
+async function draftsWaiting(
+  db: ReadinessApp["db"],
+  workspaceId: string,
+  drafts: { plugin: string; name: unknown }[],
+  agentIds: Set<string>,
+): Promise<{ name: string; harness: "cli" | "cloud"; pluginId: string }[]> {
+  if (drafts.length === 0) return [];
+  // A draft is set up once its plugin records an agent made for it (by an approved proposal or a manager's setup): that agent counts as made.
+  const draftPlugins = await db
+    .select({ id: plugins.id, name: plugins.name, created: plugins.created, definitions: plugins.definitions })
+    .from(plugins)
+    .where(
+      and(
+        eq(plugins.workspaceId, workspaceId),
+        eq(plugins.source, "generated"),
+        inArray(plugins.name, [...new Set(drafts.map((d) => generatedName(d.plugin)))]),
+      ),
+    );
+  // Set up while the agent its plugin records for it is there; deleted since, it is a draft again.
+  const recorded = draftPlugins.flatMap((p) => Object.values(p.created.from ?? {}));
+  const live = recorded.length
+    ? new Set(
+        (
+          await db
+            .select({ id: agents.id })
+            .from(agents)
+            .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, recorded)))
+        ).map((a) => a.id),
+      )
+    : new Set<string>();
+  const waitingDrafts: { name: string; harness: "cli" | "cloud"; pluginId: string }[] = [];
+  for (const draft of drafts) {
+    const plugin = draftPlugins.find((p) => p.name === generatedName(draft.plugin));
+    const definition = plugin?.definitions.agents.find((d) => typeof draft.name === "string" && d.name.toLowerCase() === draft.name.toLowerCase());
+    // Its plugin or definition removed by a manager: nothing waits for it.
+    if (!plugin || !definition) continue;
+    const setUp = plugin.created.from?.[`agent:${definition.name}`];
+    if (setUp && live.has(setUp)) agentIds.add(setUp);
+    else if (!waitingDrafts.some((d) => d.pluginId === plugin.id && d.name === definition.name))
+      // What it needs as the definition says now: a later draft of that name replaced it.
+      waitingDrafts.push({ name: definition.name, harness: definition.harness ?? "cloud", pluginId: plugin.id });
+  }
+  return waitingDrafts;
+}
+
 /** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
 export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string): Promise<Readiness> {
   const { db } = app;
@@ -81,9 +138,18 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     let title: string | null = null;
     let first: string | null = null;
     let made = false;
+    // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
+    const unmade: { tool: string; name: string | null; refused: boolean; since: string }[] = [];
+    const madeItems: { tool: string; usedAt: string }[] = [];
     for (const proposal of applied) {
+      // Applied: one item at least taken, by proposal_apply or a direct call.
+      const since = proposal.items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
+      if (!since) continue;
       // Made: taken and ended without a refusal (an item still being made is `pending`).
       const done = proposal.items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
+      for (const item of proposal.items)
+        if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt! });
+        else unmade.push({ tool: item.tool, name: id((item.input as { name?: unknown } | null)?.name), refused: item.failed === true, since });
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
@@ -95,68 +161,43 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
         if (kind === "agent" && item.createdId) agentIds.add(item.createdId);
         else if (kind === "tool" && item.createdId) toolIds.add(item.createdId);
         else if (kind === "trigger" && item.createdId) triggerIds.add(item.createdId);
-        else if (item.tool === "agents_update" || item.tool === "agents_set_tool_permission") {
+        else if (item.tool === "triggers_update") {
+          const trigger = named(proposal.items, item.input, "id");
+          if (trigger) triggerIds.add(trigger);
+        } else if (item.tool === "agents_update" || item.tool === "agents_set_tool_permission") {
           const agent = named(proposal.items, item.input, "id") ?? named(proposal.items, item.input, "agentId");
           if (agent) agentIds.add(agent);
         }
       }
     }
-    // A draft is set up once its plugin records an agent made for it (by an approved proposal or a manager's setup): that agent counts as made.
-    const draftPlugins = drafts.length
-      ? await db
-          .select({ id: plugins.id, name: plugins.name, created: plugins.created, definitions: plugins.definitions })
-          .from(plugins)
-          .where(
-            and(
-              eq(plugins.workspaceId, workspaceId),
-              eq(plugins.source, "generated"),
-              inArray(plugins.name, [...new Set(drafts.map((d) => generatedName(d.plugin)))]),
-            ),
-          )
-      : [];
-    // Set up while the agent its plugin records for it is there; deleted since, it is a draft again.
-    const recorded = draftPlugins.flatMap((p) => Object.values(p.created.from ?? {}));
-    const live = recorded.length
-      ? new Set(
-          (
-            await db
-              .select({ id: agents.id })
-              .from(agents)
-              .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, recorded)))
-          ).map((a) => a.id),
-        )
-      : new Set<string>();
-    const waitingDrafts: { name: string; harness: "cli" | "cloud"; pluginId: string }[] = [];
-    for (const draft of drafts) {
-      const plugin = draftPlugins.find((p) => p.name === generatedName(draft.plugin));
-      const definition = plugin?.definitions.agents.find((d) => typeof draft.name === "string" && d.name.toLowerCase() === draft.name.toLowerCase());
-      // Its plugin or definition removed by a manager: nothing waits for it.
-      if (!plugin || !definition) continue;
-      const setUp = plugin.created.from?.[`agent:${definition.name}`];
-      if (setUp && live.has(setUp)) agentIds.add(setUp);
-      else if (!waitingDrafts.some((d) => d.pluginId === plugin.id && d.name === definition.name))
-        // What it needs as the definition says now: a later draft of that name replaced it.
-        waitingDrafts.push({ name: definition.name, harness: definition.harness ?? "cloud", pluginId: plugin.id });
-    }
-    // The triggers it made: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
+    const waitingDrafts = await draftsWaiting(db, workspaceId, drafts, agentIds);
+    // The triggers it made or changed, while on: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
     const createdTriggers = triggerIds.size
       ? await db
           .select({ agentId: triggers.agentId, config: triggers.config })
           .from(triggers)
-          .where(inArray(triggers.id, [...triggerIds]))
+          .where(and(inArray(triggers.id, [...triggerIds]), eq(triggers.enabled, true)))
       : [];
     for (const t of createdTriggers) {
       agentIds.add(t.agentId);
       const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
       if (toolId) toolIds.add(toolId);
     }
+    // Its agents' tools: chosen, and those their skill packages bring.
     const held = agentIds.size
-      ? await db
-          .select({ toolId: agentTools.toolId })
-          .from(agentTools)
-          .where(inArray(agentTools.agentId, [...agentIds]))
+      ? await Promise.all([
+          db
+            .select({ toolId: agentTools.toolId })
+            .from(agentTools)
+            .where(inArray(agentTools.agentId, [...agentIds])),
+          db
+            .select({ toolId: skillPackageTools.toolId })
+            .from(agentSkills)
+            .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
+            .where(inArray(agentSkills.agentId, [...agentIds])),
+        ])
       : [];
-    for (const h of held) toolIds.add(h.toolId);
+    for (const h of held.flat()) toolIds.add(h.toolId);
     const [rows, open, models, madeAgents] = await Promise.all([
       toolIds.size
         ? db
@@ -186,7 +227,15 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && app.hub.isOnline(h.runnerId));
     const cliRuns = models.some((h) => h.type === "cli" && runsNow(h));
     const anyRuns = models.some(runsNow);
+    // An item made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
+    const replacing = [...madeItems];
+    const left = unmade.filter((u) => {
+      const by = replacing.findIndex((m) => m.tool === u.tool && m.usedAt > u.since);
+      if (by >= 0) replacing.splice(by, 1);
+      return by < 0;
+    });
     const steps: SetupStep[] = [
+      ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
       // An agent made on a harness that can't run now: its CLI's runner isn't connected.
       ...madeAgents.flatMap((a): SetupStep[] => {
         const harness = models.find((h) => h.id === a.harnessId);
@@ -199,13 +248,8 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
             ? { kind: "harness", name: d.name, draft: true }
             : { kind: "set-up", name: d.name, pluginId: d.pluginId },
       ),
+      ...rows.filter(blocksSetup).map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
     ];
-    steps.push(
-      ...rows
-        // Not signed in or set, or set but refused (401, 403) when its actions were listed: a wrong key. A timeout isn't a step.
-        .filter((t) => signInOf(t) === "needed" || refusedListing(t.actionsError))
-        .map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
-    );
     const ready = made && steps.length === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !made ? "none" : ready ? "ready" : "steps" });

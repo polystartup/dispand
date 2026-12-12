@@ -5,6 +5,7 @@ import { applyRunEvent } from "./run-state.ts";
 import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
+  EVENT_TOOL,
   JOB_TOOL,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -380,4 +381,19 @@ test("a setup card stays whole in the thread, outside the turn's work line, and 
   // The work line never holds it.
   const work = thread.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((p) => (p as { toolName?: string }).toolName === WORK_TOOL);
   expect(JSON.stringify(work)).not.toContain("c1");
+});
+
+test("a setup's event that woke the agent is Dispand's line, never the owner's message, and its turn's work line runs from it", () => {
+  const event = { kind: "event" as const, event: "signed-in" as const, toolId: "tool_1", name: "GitHub" };
+  const thread = threadMessages(
+    turn("running", at(0), [message("a", "assistant", "One step is left.", 1), { ...message("e", "user", "[Dispand, not the person] …", 5), result: event }]),
+    "s_chat",
+  );
+  expect(thread.map((m) => [m.id, m.role])).toEqual([
+    ["a", "assistant"],
+    ["e", "assistant"],
+    ["work:e", "assistant"],
+  ]);
+  expect(thread[1]!.content).toEqual([{ type: "tool-call", toolCallId: "e", toolName: EVENT_TOOL, args: {}, result: event }]);
+  expect(work(thread[2]!)).toEqual({ from: at(5).getTime(), to: at(5).getTime(), live: true, steps: [] });
 });

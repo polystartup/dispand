@@ -32,7 +32,7 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const setup = useQuery({
     ...orpc.tools.setupReadiness.queryOptions({ input: { runId } }),
     enabled: !!result,
-    refetchInterval: (q) => (q.state.data?.steps.some((s) => !("toolId" in s)) ? 10_000 : false),
+    refetchInterval: (q) => (q.state.data?.steps.some((s) => ["harness", "runner", "set-up"].includes(s.kind)) ? 10_000 : false),
   });
   const { refetch } = setup;
   const seen = useRef(changed);
@@ -72,23 +72,39 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
               {data.ready ? t("setup.badgeReady") : t("setup.badgeNotReady")}
             </span>
           </div>
-          {data.steps.map((step) => (
-            // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
-            <div key={"toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`} className="border-t border-line pt-3">
-              {"toolId" in step ? (
-                <ToolStep step={step} runId={runId} />
-              ) : (
-                // One model unblocks every draft waiting for one: its key step shows once.
-                <AgentStep step={step} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
-              )}
-            </div>
-          ))}
+          {data.steps.map((step, i) =>
+            "tool" in step ? (
+              <UnmadeStep key={`item-${i}`} step={step} />
+            ) : (
+              // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
+              <div key={"toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`} className="border-t border-line pt-3">
+                {"toolId" in step ? (
+                  <ToolStep step={step} runId={runId} />
+                ) : (
+                  // One model unblocks every draft waiting for one: its key step shows once.
+                  <AgentStep step={step} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
+                )}
+              </div>
+            ),
+          )}
           {data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
         </>
       )}
     </section>
   );
 };
+
+/** An item of an applied proposal that wasn't made: the agent proposes it again, so the step says what and why. */
+function UnmadeStep({ step }: { step: Extract<Step, { tool: string }> }) {
+  const { t } = useTranslation(["chat", "questions"]);
+  const what = t(`questions:proposal.titles.${step.tool}`, { defaultValue: step.tool });
+  return (
+    <div className="border-t border-line pt-3">
+      <p className="break-words font-medium">{step.name ? t("setup.itemNamed", { what, name: step.name }) : what}</p>
+      <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>
+    </div>
+  );
+}
 
 /** Whether the person manages the workspace: only a manager connects a model or a runner, or sets a tool or a draft up. */
 function useManages() {
@@ -101,7 +117,7 @@ function useManages() {
  * a manager's; anyone else reads that a manager finishes it. A draft may wait for later: its row then
  * says so (this card only: the draft stays a step).
  */
-function AgentStep({ step, keyStep, onDone }: { step: Exclude<Step, { toolId: string }>; keyStep: boolean; onDone: () => void }) {
+function AgentStep({ step, keyStep, onDone }: { step: Extract<Step, { kind: "harness" | "runner" | "set-up" }>; keyStep: boolean; onDone: () => void }) {
   const { t } = useTranslation("chat");
   const manages = useManages();
   const [open, setOpen] = useState(false);
@@ -237,7 +253,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
         />
       ) : manages && tool.catalogId ? (
         <>
-          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} onSaved={() => {}} />
+          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} runId={runId} onSaved={() => {}} />
           <p className="mt-2 text-muted">{t("setup.secret")}</p>
         </>
       ) : manages ? (

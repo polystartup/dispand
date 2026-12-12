@@ -35,8 +35,15 @@ export type JobRef = { kind: "job"; runId: string };
  */
 export type SetupRef = { kind: "setup"; runId: string };
 
-/** What a tool message may show: a record card, an artifact, a Job or a setup. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef;
+/**
+ * A step of a conversation's setup its person just completed (`Engine.wakeChat`), on the input row that
+ * wakes the conversation's agent: the event's kind and the tool's id and name. The transcript shows it as
+ * Dispand's, never as the person's words; the session gets a fixed sentence. Only the engine writes one.
+ */
+export type SetupEvent = { kind: "event"; event: "signed-in" | "settings-saved"; toolId: string; name: string };
+
+/** What a message may show: a record card, an artifact, a Job, a setup, or a setup's event. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

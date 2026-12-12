@@ -158,7 +158,10 @@ Say in the approval message what the setup does as a whole, then let the items s
 Once an item of a proposal is made, the chat shows the setup card: what this conversation's
 proposals made that can't run yet, each step with its action in place: an agent that needs a
 model or a runner (whose Claude Code or Codex isn't connected), a draft to set up, a tool that
-needs its owner to sign in or enter its settings. `proposal_apply` gives the same state as `setup`,
+needs its owner to sign in or enter its settings, and one per item of an applied proposal that
+wasn't made. One not made yet goes on with `proposal_apply` (it waits for an item still being
+made); one refused stays a step until a later proposal makes an item of the same kind: propose
+it again, and apply that. `proposal_apply` gives the same state as `setup`,
 and `setup_readiness` reads it again at any time: `ready`, the `steps` left and the Questions
 still `waiting`.
 
@@ -178,5 +181,11 @@ call `setup_readiness` first, and go on from what changed: once a tool is connec
 the setup needs from it (which repositories, which mailbox); once a draft's step reads
 `set-up` (its runner or model now exists), propose `agents_create` under the draft's name, in a
 proposal with the same `plugin`, on that harness (`harnesses_limits`: a CLI for a `cli` draft,
-or the draft stays waiting), with its triggers. Only once the closing message is
-written may you end the chat with `submit_outputs`: ending it never replaces the message.
+or the draft stays waiting), with its triggers.
+
+When the owner finishes a step on the card (signs in, saves settings), Dispand wakes you with a
+message that starts with `[Dispand, not the person]`: the owner didn't write it, so never answer
+it as their words. Call `setup_readiness`, then carry on with what is left, or tell the owner
+the setup is ready. While a step is left, keep the chat open: an ended chat isn't woken. Only
+once the closing message is written and the setup is ready may you end the chat with
+`submit_outputs`: ending it never replaces the message.
