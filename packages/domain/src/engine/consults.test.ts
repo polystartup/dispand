@@ -92,15 +92,11 @@ async function setup() {
   const run = async (id: string) => (await context.db.select().from(runs).where(eq(runs.id, id)))[0]!;
   /** What the session was answered, once it was. */
   const answered = (sessionId: string) =>
-    vi.waitFor(
-      () => {
-        const got = adapter.answers.filter(([s]) => s === sessionId);
-        if (got.length === 0) throw new Error("not answered yet");
-        return got.map(([, , a]) => a);
-      },
-      // A restart's recovery answers after the engine's own pass: longer than the 5 s default on a loaded PostgreSQL job.
-      { timeout: 15_000 },
-    );
+    vi.waitFor(() => {
+      const got = adapter.answers.filter(([s]) => s === sessionId);
+      if (got.length === 0) throw new Error("not answered yet");
+      return got.map(([, , a]) => a);
+    });
   /** A new engine on the same database: a restart. */
   const restart = async () => {
     await engine.stop();
@@ -534,6 +530,8 @@ test("restarts: a consult with no Job yet is opened, one whose Job ended is answ
   const sessionId = await s.sessionOf(consultedId);
   await s.emit(sessionId, { type: "result", text: "Plan E." });
   await s.answered(asker.sessionId);
+  // Its delivery still marks the answer delivered after the adapter has it: that mark must land before the reset below, or it outlives it.
+  await s.engine().idle();
   await s.context.db
     .update(questions)
     .set({ status: "pending", answer: null, answeredAt: null, answeredBy: null, deliveredAt: null })
