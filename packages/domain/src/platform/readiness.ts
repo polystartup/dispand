@@ -45,7 +45,7 @@ const counts = meter("platform");
 export type SetupStep =
   | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string }
   | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null }
-  | { kind: "harness" | "runner"; name: string; draft: boolean }
+  | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
 /** Where Readiness reads what runs now: the rows, and which runners are connected. */
@@ -141,9 +141,9 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     let first: string | null = null;
     let made = false;
     // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
-    const unmade: { tool: string; name: string | null; refused: boolean; since: string }[] = [];
-    const madeItems: { tool: string; usedAt: string }[] = [];
-    for (const proposal of applied) {
+    const unmade: { tool: string; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
+    const madeItems: { tool: string; usedAt: string; proposal: number }[] = [];
+    for (const [index, proposal] of applied.entries()) {
       // A skill search sets nothing up, and is a proposal of its own (`createProposal`): such a proposal is skipped.
       const items = proposal.items.filter((item) => item.tool !== "skills_search");
       // Applied: one item at least taken, by proposal_apply or a direct call.
@@ -152,8 +152,16 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       // Made: taken and ended without a refusal (an item still being made is `pending`).
       const done = items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
       for (const item of items)
-        if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt! });
-        else unmade.push({ tool: item.tool, name: id((item.input as { name?: unknown } | null)?.name), refused: item.failed === true, since });
+        if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt!, proposal: index });
+        // A refusal stands as of its own apply; a later item of the proposal applied after it doesn't move it.
+        else
+          unmade.push({
+            tool: item.tool,
+            name: id((item.input as { name?: unknown } | null)?.name),
+            refused: item.failed === true,
+            since: (item.failed && item.usedAt) || since,
+            proposal: index,
+          });
       if (done.length === 0) continue;
       made = true;
       first ??= proposal.plugin;
@@ -231,13 +239,19 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && app.hub.isOnline(h.runnerId));
     const cliRuns = models.some((h) => h.type === "cli" && runsNow(h));
     const anyRuns = models.some(runsNow);
-    // An item made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
-    const replacing = [...madeItems];
-    const left = unmade.filter((u) => {
-      const by = replacing.findIndex((m) => m.tool === u.tool && m.usedAt > u.since);
-      if (by >= 0) replacing.splice(by, 1);
-      return by < 0;
-    });
+    // An item another proposal made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
+    // Matched in time order, each to the earliest replacement after it, so none is used up on a later one; the steps keep the proposals' order.
+    const replacing = madeItems.toSorted((a, b) => a.usedAt.localeCompare(b.usedAt));
+    const replaced = new Set(
+      unmade
+        .toSorted((a, b) => a.since.localeCompare(b.since))
+        .filter((u) => {
+          const by = replacing.findIndex((m) => m.tool === u.tool && m.proposal !== u.proposal && m.usedAt > u.since);
+          if (by >= 0) replacing.splice(by, 1);
+          return by >= 0;
+        }),
+    );
+    const left = unmade.filter((u) => !replaced.has(u));
     const steps: SetupStep[] = [
       ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
       // An agent made on a harness that can't run now: its CLI's runner isn't connected.
@@ -247,9 +261,9 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       }),
       ...waitingDrafts.map((d): SetupStep =>
         d.harness === "cli" && !cliRuns
-          ? { kind: "runner", name: d.name, draft: true }
+          ? { kind: "runner", name: d.name, draft: true, pluginId: d.pluginId }
           : d.harness === "cloud" && !anyRuns
-            ? { kind: "harness", name: d.name, draft: true }
+            ? { kind: "harness", name: d.name, draft: true, pluginId: d.pluginId }
             : { kind: "set-up", name: d.name, pluginId: d.pluginId },
       ),
       ...rows.filter(blocksSetup).map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),

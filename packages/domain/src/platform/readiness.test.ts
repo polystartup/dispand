@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, audit, messages, plugins, stepRuns, tools } from "../db/schema.ts";
+import { agents, audit, messages, plugins, proposals, stepRuns, tools } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -312,8 +312,8 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       made: true,
       title: "Software factory",
       steps: [
-        { kind: "runner", name: "Developer", draft: true },
-        { kind: "harness", name: "Writer", draft: true },
+        { kind: "runner", name: "Developer", draft: true, pluginId: expect.any(String) },
+        { kind: "harness", name: "Writer", draft: true, pluginId: expect.any(String) },
       ],
       waiting: 0,
       ready: false,
@@ -533,4 +533,32 @@ test("a CLI saved from the setup card while its runner was away wakes its conver
   await wakeSetupsOnRunner(app, runnerId);
   await wakeSetupsOnRunner(app, runnerId);
   expect(wakeChat.mock.calls.map((c) => (c[1] as { harnessId: string }).harnessId)).toEqual([codex.id, codex.id, w.harness.id]);
+});
+
+test("a refusal is replaced by another proposal's item made after it, however late its own proposal goes on, and never by its own proposal's", async () => {
+  const w = await world();
+  await call(router.tables.create, { name: "Issues" }, { context: w.context });
+  const daily = { agentId: w.builder.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "chat" } };
+  const goOn = async (n: number) => {
+    const ids = await w.context.db.select({ id: proposals.id }).from(proposals).orderBy(asc(proposals.createdAt));
+    expect(await w.tool("proposal_apply", { proposalId: ids[n]!.id })).toMatchObject({ ok: true });
+  };
+  // Refused (the name is taken), and the rest not reached.
+  const first = await w.apply([
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "tables_create", input: { name: "Tasks" } },
+    { tool: "triggers_create", input: daily },
+  ]);
+  expect(first.items.map((i) => i.outcome)).toEqual(["refused", "not made", "not made"]);
+  // Made under another name: it replaces the refusal, even once the first proposal goes on after it.
+  await w.apply([{ tool: "tables_create", input: { name: "Bugs" } }]);
+  await goOn(0);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], ready: true } });
+  // Refused again in a third proposal: going on with that one makes its other table, which doesn't replace its own refusal.
+  await w.apply([
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "tables_create", input: { name: "Notes" } },
+  ]);
+  await goOn(2);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [{ kind: "item-refused", tool: "tables_create", name: "Issues" }] } });
 });
