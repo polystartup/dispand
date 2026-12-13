@@ -770,7 +770,6 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
-    consequences: consequencesOf(row.items),
     ...(await itemsView(db, ownerId, row.items, workspaceId)),
   };
 }
@@ -781,14 +780,17 @@ type Input = Record<string, unknown>;
 const AUTO_STARTS = new Set(["schedule", "poll", "primitive"]);
 const starts = (config: unknown) => AUTO_STARTS.has(String((config as { kind?: unknown } | null)?.kind));
 /** An agent's Jobs ask other agents or members on their own: information leaves it. */
-const asksOthers = (input: Input) => [input.consultMode, input.escalateMode].some((mode) => mode === "auto" || mode === "whitelist");
+const asksOthers = (input: Input) =>
+  [input.consultMode, input.escalateMode].some((mode) => mode === "auto" || mode === "whitelist") ||
+  // A list given keeps or sets the agents and people it asks, whatever mode it inherits.
+  [input.consults, input.escalations].some((list) => Array.isArray(list) && list.length > 0);
 
 /**
  * For each tool a proposal may list, the consequences an item of it has, read from its input
  * alone: never from the agent's words, so none can be left out. A tool missing here shows as
  * an unclassified change (`consequencesOf`).
  */
-export const CONSEQUENCES: Record<string, (input: Input) => ConsequenceKind[]> = {
+export const CONSEQUENCES: Record<string, (input: Input, before: Input) => ConsequenceKind[]> = {
   rows_create: () => [],
   rows_update: () => [],
   rows_delete: () => ["loss"],
@@ -810,7 +812,11 @@ export const CONSEQUENCES: Record<string, (input: Input) => ConsequenceKind[]> =
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
   triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
-  triggers_update: (input) => (input.enabled === true || (input.enabled !== false && starts(input.config)) ? ["running"] : []),
+  // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
+  triggers_update: (input, before) =>
+    (input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined)
+      ? ["running"]
+      : [],
   triggers_delete: () => ["loss"],
   tools_add: () => ["information"],
   tools_add_from_catalog: () => ["information"],
@@ -831,11 +837,14 @@ export const CONSEQUENCES: Record<string, (input: Input) => ConsequenceKind[]> =
 const CLASSIFIED = new Map(Object.entries(CONSEQUENCES));
 
 /** Each item's consequences, by its index; `unclassified` for an item of a tool `CONSEQUENCES` doesn't know. */
-export function consequencesOf(items: ProposalItem[]): { item: number; kind: ConsequenceKind | "unclassified" }[] {
+export function consequencesOf(
+  items: ProposalItem[],
+  beforeOf: (item: ProposalItem) => Input | undefined = () => undefined,
+): { item: number; kind: ConsequenceKind | "unclassified" }[] {
   return items.flatMap((item, index): { item: number; kind: ConsequenceKind | "unclassified" }[] => {
     // Own entries only: a tool's name is never read as one of Object's.
     const of = CLASSIFIED.get(item.tool);
-    return of ? of((item.input ?? {}) as Input).map((kind) => ({ item: index, kind })) : [{ item: index, kind: "unclassified" as const }];
+    return of ? of((item.input ?? {}) as Input, beforeOf(item) ?? {}).map((kind) => ({ item: index, kind })) : [{ item: index, kind: "unclassified" as const }];
   });
 }
 
@@ -879,7 +888,8 @@ async function beforesOf(db: Db, ownerId: string, items: ProposalItem[], workspa
     const trigger = item.tool === "triggers_update" && typeof input.id === "string" ? currentTriggers.get(input.id) : undefined;
     // Turned on, it starts again on its schedule: shown, though the item doesn't give it.
     if (trigger)
-      return Object.fromEntries(TRIGGER_BEFORE_KEYS.filter((k) => k in input || (k === "config" && input.enabled === true)).map((k) => [k, trigger[k]]));
+      // Its enabled state and config always: what it does once changed reads from them.
+      return Object.fromEntries(TRIGGER_BEFORE_KEYS.filter((k) => k in input || k === "config" || k === "enabled").map((k) => [k, trigger[k]]));
     const row = item.tool === "agents_update" && typeof input.id === "string" ? current.get(input.id) : undefined;
     if (!row) return item.tool === "workspace_set_checkpoint" && typeof input.before === "number" ? { checkpoint: input.before } : undefined;
     return Object.fromEntries(BEFORE_KEYS.filter((k) => k in input).map((k) => [k, row[k]]));
@@ -1048,5 +1058,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       };
     }),
     names,
+    // A proposal's (given its workspace): what approving does, read from the items and, where they leave it, from what they change as it is now.
+    ...(workspaceId ? { consequences: consequencesOf(items, beforeOf) } : {}),
   };
 }

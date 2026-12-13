@@ -128,25 +128,32 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
           <Targets value={input.selfLearning} />
         </div>
       )}
-      {kind === "access" && item.tool.startsWith("agents_") && input.dataTables !== undefined && (
+      {/* A new agent given no tables gets every one. */}
+      {kind === "access" && item.tool.startsWith("agents_") && (input.dataTables !== undefined || item.tool === "agents_create") && (
         <p className="mt-1 flex flex-wrap gap-1">
           <span className="text-muted">{t("proposal.labels.dataTables")}:</span>
-          {input.dataTables === "all" ? t("proposal.allTables") : <Value name="dataTables" value={input.dataTables} {...at} isRef address={false} />}
+          {(input.dataTables ?? "all") === "all" ? t("proposal.allTables") : <Value name="dataTables" value={input.dataTables} {...at} isRef address={false} />}
         </p>
       )}
       {kind === "information" && item.tool.startsWith("agents_") && (
         <>
-          {(input.consultMode === "auto" || input.consultMode === "whitelist") && (
+          {(asks(input.consultMode) || listed(input.consults)) && (
             <div className="mt-1">
-              <ConsultMode value={input.consultMode} />
-              {input.consultMode === "whitelist" && input.consults !== undefined && <Consults value={input.consults} {...at} />}
+              {asks(input.consultMode) && <ConsultMode value={input.consultMode} />}
+              {listed(input.consults) && <Consults value={input.consults} {...at} />}
             </div>
           )}
-          {(input.escalateMode === "auto" || input.escalateMode === "whitelist") && (
+          {(asks(input.escalateMode) || listed(input.escalations)) && (
             <div className="mt-1">
-              <ConsultMode value={input.escalateMode} people />
-              {input.escalateMode === "whitelist" && input.escalations !== undefined && (
-                <Value name="escalations" value={input.escalations} {...at} isRef={false} address={false} />
+              {asks(input.escalateMode) && <ConsultMode value={input.escalateMode} people />}
+              {listed(input.escalations) && (
+                <Value
+                  name="escalations"
+                  value={input.escalations.map((e) => (e as { userId?: unknown } | null)?.userId ?? e)}
+                  {...at}
+                  isRef={false}
+                  address={false}
+                />
               )}
             </div>
           )}
@@ -156,6 +163,9 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
     </>
   );
 }
+
+const asks = (mode: unknown) => mode === "auto" || mode === "whitelist";
+const listed = (list: unknown): list is unknown[] => Array.isArray(list) && list.length > 0;
 
 /** When a trigger's Jobs start: its schedule, its poll or the change it waits for. */
 function Starts({
@@ -196,7 +206,7 @@ function Starts({
           <Trans
             t={t}
             i18nKey="proposal.pollsEvery"
-            values={{ minutes: format.number(Math.round((config.interval ?? 300) / 60)) }}
+            values={{ minutes: format.number((config.interval ?? 300) / 60, { maximumFractionDigits: 2 }) }}
             components={[<Id value={config.toolId} items={items} names={names} />]}
           />
         </p>

@@ -168,7 +168,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
               consultMode: "whitelist",
               consults: [{ agentId: "agent_2" }],
               escalateMode: "whitelist",
-              escalations: ["Sam"],
+              escalations: [{ userId: "user_1" }],
             },
             refs: ["id", "dataTables"],
             used: false,
@@ -201,7 +201,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
   expect(screen.getByText("Only the people picked")).toBeTruthy();
-  expect(screen.getByText("Sam")).toBeTruthy();
+  expect(screen.getByText("user_1")).toBeTruthy();
   expect(screen.getByText("What it writes steers every agent of the workspace.")).toBeTruthy();
   expect(screen.getByText("This can't be undone.")).toBeTruthy();
   expect(screen.getByText(/after 50 Jobs.*\(now 20\)/)).toBeTruthy();

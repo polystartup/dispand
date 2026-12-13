@@ -149,7 +149,16 @@ test("every write a proposal may list has its consequences classified", () => {
   expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
   expect(at("triggers_create", { config: { kind: "manual", placement: "chat" } })).toEqual([]);
   expect(at("triggers_update", { id: "t", enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" } })).toEqual([]);
-  expect(at("triggers_update", { id: "t", enabled: true })).toEqual(["running"]);
+  const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" };
+  const was = (before: Record<string, unknown>) =>
+    consequencesOf([{ tool: "triggers_update", input: { id: "t", config: schedule } }], () => before).map((c) => c.kind);
+  // A new schedule for a trigger that stays off starts nothing; turned on, one inherits its schedule.
+  expect(was({ enabled: false, config: schedule })).toEqual([]);
+  expect(was({ enabled: true, config: schedule })).toEqual(["running"]);
+  expect(
+    consequencesOf([{ tool: "triggers_update", input: { id: "t", enabled: true } }], () => ({ enabled: false, config: schedule })).map((c) => c.kind),
+  ).toEqual(["running"]);
+  expect(at("agents_update", { consults: [{ agentId: "a" }] })).toEqual(["access", "information"]);
   expect(at("agents_set_tool_permission", { permission: "run" })).toEqual(["access"]);
   expect(at("agents_set_tool_permission", { permission: "ask" })).toEqual([]);
   expect(at("agents_update", { consultMode: "auto" })).toEqual(["access", "information"]);
@@ -170,7 +179,9 @@ test("a trigger's change shows its fields as they are now beside what they becom
   const schedule = { kind: "schedule", cron: "0 10 * * 1", timezone: "Europe/Paris" };
   const id = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: s.trigger.id, config: schedule } }]));
   const view = await proposalView(s.context.db, s.context.ownerId, id);
-  expect(view!.items[0]!.before).toEqual({ config: { kind: "manual", placement: "button" } });
+  expect(view!.items[0]!.before).toEqual({ enabled: true, config: { kind: "manual", placement: "button" } });
+  // A new schedule on an enabled trigger starts it on that schedule.
+  expect(view!.consequences).toEqual([{ item: 0, kind: "running" }]);
   // Turned on, it shows when it starts again; a trigger outside the proposal's workspace shows nothing.
   const on = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }]));
   expect((await proposalView(s.context.db, s.context.ownerId, on))!.items[0]!.before).toEqual({
