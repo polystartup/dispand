@@ -538,6 +538,19 @@ export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: s
   });
 }
 
+/** A search starts within this of its claim, or never (`callPlatformTool`), and stops 30 s later (`searchDirectory`). */
+export const SEARCH_SEND_MS = 60_000;
+// Past both, with room: a search still pending then was cut off, and can no longer send.
+const SEARCH_CUT_MS = 5 * 60_000;
+
+/**
+ * A skill search taken whose call ended before its outcome was recorded (its process restarted):
+ * failed, read so at each use. Never taken again: its words may have reached the directory, and
+ * they go once, so searching again takes a new approval.
+ */
+export const cutOff = (item: ProposalItem, now = Date.now()): boolean =>
+  item.pending === true && item.tool === "skills_search" && Date.parse(item.usedAt!) < now - SEARCH_CUT_MS;
+
 /** A proposal of the Job's, for `proposal_apply`: its items when approved, or why not. */
 export async function approvedItems(db: Db, job: JobIdentity, proposalId: string): Promise<ProposalItem[] | string> {
   const [row] = await db
@@ -1084,8 +1097,8 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
         tool,
         input,
         used: usedAt !== undefined,
-        pending: item.pending === true,
-        failed: failed === true,
+        pending: item.pending === true && !cutOff(item),
+        failed: failed === true || cutOff(item),
         refs: Object.keys(REFS[tool] ?? {}),
         creates: createsOf(tool) ?? null,
         createdId: createdId ?? null,

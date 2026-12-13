@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
-import { audit, directorySkills, runs } from "../db/schema.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { audit, directorySkills, proposals, runs } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
-import { proposalView } from "./proposals.ts";
+import { proposalView, takeItem } from "./proposals.ts";
 import { STEERING_TOOL_ON_CLI } from "./steered.ts";
 
 // Community skill search (`skills_search`): it sends only the words its person approved, to the
@@ -165,6 +165,55 @@ test("skills search › an approved search goes only to the directory its person
   });
   expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
   expect(dir.asked).toEqual([]);
+});
+
+test("skills search › one cut off between its claim and its result fails once no search could still run, and is never sent again", async () => {
+  const dir = fakeDirectory();
+  const s = await setup(dir);
+  await s.onCloud();
+  const id = await s.approved([{ tool: "skills_search", input: search }]);
+  // Taken, then its process went before the outcome was written.
+  expect(await takeItem(s.context.db, s.job, "skills_search", search, { proposalId: id, index: 0 })).toMatchObject({ proposalId: id });
+  const apply = () => s.tool("proposal_apply", { proposalId: id });
+  // Still within a search's time: another call may be running it.
+  expect(await apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "being made" }] } });
+  const [row] = await s.context.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id));
+  const claimed = new Date(Date.now() - 10 * 60_000).toISOString();
+  await s.context.db
+    .update(proposals)
+    .set({ items: row!.items.map((item) => ({ ...item, usedAt: claimed })) })
+    .where(eq(proposals.id, id));
+  // Past it: failed, on the card too, and nothing goes out, through apply or directly.
+  expect(await apply()).toMatchObject({
+    ok: true,
+    output: { items: [{ tool: "skills_search", outcome: "refused before", error: expect.stringContaining("may have reached") }] },
+  });
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
+  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false });
+  expect(dir.asked).toEqual([]);
+});
+
+test("skills search › one held up between its claim and its send never sends, so a cut-off search can't go out later", async () => {
+  const dir = fakeDirectory();
+  const s = await setup(dir);
+  await s.onCloud();
+  const id = await s.approved([{ tool: "skills_search", input: search }]);
+  // Each transaction (the claim, then marking the Job steered) takes two minutes.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const transaction = s.context.db.transaction.bind(s.context.db);
+  const slow = vi.spyOn(s.context.db, "transaction").mockImplementation(async (...args: Parameters<typeof transaction>) => {
+    const done = await transaction(...args);
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    return done;
+  });
+  onTestFinished(() => slow.mockRestore());
+  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
+    ok: true,
+    output: { items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("held up") }] },
+  });
+  expect(dir.asked).toEqual([]);
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
 });
 
 test("skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered", async () => {

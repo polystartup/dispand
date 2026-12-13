@@ -279,7 +279,8 @@ export class QuestionFlow {
     }
     if (root?.goOn) await this.host.goOn(root.goOn);
     const consults = settled && "consults" in settled ? settled.consults : undefined;
-    if (consults) await this.host.openWaitingConsults(consults);
+    // The answer is recorded: a failure here leaves them to the scheduler's tick (`Engine.redrain`), never to the person.
+    if (consults) await this.host.openWaitingConsults(consults).catch((err: unknown) => logError("waiting consults failed", err, { ref: consults }));
   }
 
   /** What `answer` refuses before its transaction; the question as it was read, if any. */

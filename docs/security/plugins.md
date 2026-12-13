@@ -40,7 +40,10 @@
   (`plugins/skills-directory.ts`). `skills_search` sends words outside, so it is a proposal item
   (`grant`): it runs only on an item a person approved, with exactly the words the card showed
   them, once, and only to the directory's address read when it was proposed (a setting changed
-  since needs a new approval). A search is a proposal of its own, all its queries in one item, and a
+  since needs a new approval). A search starts within a minute of its claim or is refused unsent
+  (`SEARCH_SEND_MS`); one still pending five minutes after its claim was cut off (a restart) and
+  reads as failed (`cutOff`), its outcome saying the words may have reached the directory. It is
+  never taken again: searching again takes a new approval (`platform/skills-search.test.ts`). A search is a proposal of its own, all its queries in one item, and a
   query holds only letters, digits (any script, NFKC-normalized), plain spaces and a few ASCII signs,
   none invisible. Lookalike letters of different scripts (a Latin and a Cyrillic "a") are not
   told apart on the card: we accept that, as the words are the agent's own and short. The directory's answers are
