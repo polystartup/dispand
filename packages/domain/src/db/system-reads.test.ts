@@ -1,10 +1,23 @@
-import { readdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { getTableColumns, getTableName, isTable, type Table } from "drizzle-orm";
+import type { PGlite } from "@electric-sql/pglite";
+import { eq, getTableColumns, getTableName, isTable, type Table } from "drizzle-orm";
 import ts from "typescript";
-import { expect, test } from "vitest";
-import * as schema from "./schema.ts";
+import { expect, onTestFinished, test } from "vitest";
+import { ensureAssistants } from "../agents/builtin.ts";
+import { syncPlatformSkills } from "../assistant/skill.ts";
+import { Engine } from "../engine/engine.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { ownerContext, pgliteClient, recordScopes } from "../runners/test-support.ts";
 import { parse, where } from "../test-support-source.ts";
+import { openUpgradeNotices } from "../spending/items.ts";
+import { purgeArchivedPeople } from "../workspace/purge.ts";
+import type { Db } from "./client.ts";
+import * as schema from "./schema.ts";
+import { runs, workspaces } from "./schema.ts";
+import { inScope, setTenancy, shared, SYSTEM, type Tenancy } from "./scope.ts";
 
 // What runs under SYSTEM (`db/scope.ts`) spans workspaces, so it reads ids, kinds, statuses, times
 // and hashes only: never content, and it writes nothing. A database adapter may enforce that with
@@ -19,7 +32,7 @@ const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const DIRS = ["packages/domain/src", "apps/web/src"];
 
 /** Ids, kinds, statuses, times and hashes. */
-const ALLOWED = /^(?:id|\w+_id|status|kind|type|source|\w+_at|\w+_hash)$/;
+const ALLOWED = /^(?:id|\w+_id|status|kind|type|source|at|\w+_at|\w+_hash)$/;
 /** Columns named otherwise that are one of those too, by `table.column`. */
 const ALSO = new Set([
   "step_runs.idle_since", // a time
@@ -28,18 +41,55 @@ const ALSO = new Set([
   "organization_members.role", // a kind
   "user.archived_by", // a person's id
   "organizations.person_retention_days", // a period, which schedules the purge
+  "organizations.content_retention_days", // a period, which schedules the content sweep
+  "organizations.audit_retention_days", // a period, which schedules the Audit sweep
+  "spending.period_end", // a time
+  "questions.answer_by", // a time
+  "poll_items.first_seen", // a time
+  "schedules.enabled", // a flag
+  "triggers.enabled", // a flag
+  "step_runs.working", // a flag
+  "roots.state", // a status
+  "chat_queue.state", // a status
+  "harnesses.max_working", // a count
+  "agents.built_in", // a kind
+  "workspaces.budgets_since", // a time
+  "spending_limits.scope", // a kind
 ]);
+/**
+ * JSON columns read under SYSTEM today for one key that is an id or a flag (`pending_action->>'kind'`,
+ * `resume_after_session->>'ended'`, `cause->>'itemId'`, `actor->>'runId'`). Their other keys can be content: these
+ * reads are to move into the workspace's scope, and no new one may join them.
+ */
+const TO_MOVE = new Map([
+  ["step_runs.pending_action", ["kind", "paused"]],
+  ["step_runs.resume_after_session", ["ended"]],
+  ["runs.cause", ["itemId"]],
+  ["events.actor", ["runId"]],
+]);
+/** Whether SYSTEM may read `table.column`. */
+const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
+/** A string value (skipped), or a name with the key it reads (`->`, `->>`) or its presence check, if any. */
+const NAME_USE = /'[^']*'|(?:"(\w+)"|\b(\w+)\b)(\s*->>?\s*'(\w+)'|\s+is\s+(?:not\s+)?null)?/g;
+/** Each use in `text` of a `TO_MOVE` column other than for one of its listed keys or a presence check: its whole value, or content. */
+function otherJsonUses(text: string): string[] {
+  const keys = new Map([...TO_MOVE].map(([named, listed]) => [named.split(".")[1]!, listed]));
+  return [...text.matchAll(NAME_USE)].flatMap((m) => {
+    const listed = keys.get(m[1] ?? m[2] ?? "");
+    return !listed || (m[3] && (!m[4] || listed.includes(m[4]))) ? [] : [m[0]];
+  });
+}
 
 const TABLES = new Map(Object.entries(schema).flatMap(([name, t]) => (isTable(t) ? [[name, t as Table] as const] : [])));
 
 /** [file, the work it runs under SYSTEM, why the reads it hands on keep to ids]. */
 const HANDED_ON: [string, string, string][] = [
   ["apps/web/src/server/app.ts", "() => startBackground(app)", "startup: each background routine splits its work by workspace (`eachScope`)"],
-  ["packages/domain/src/audit/sweep.ts", "listing", "the sweep's listings, each reading ids and times"],
+  ["packages/domain/src/audit/sweep.ts", "listing", "the sweep's listings: replayed below with the other listings"],
   ["packages/domain/src/db/client.ts", "() => db.execute(sql`select 1`)", "the connection check reads no table"],
   ["packages/domain/src/db/client.ts", "async () => {", "migrations: they run before any workspace exists to split by"],
-  ["packages/domain/src/engine/discovery.ts", "listing", "the scheduler's listings, each reading ids, statuses and scheduling times"],
-  ["packages/domain/src/engine/scheduler.ts", "() => this.beat()", "a tick splits its passes by workspace (`eachScope`, `inRunScope`)"],
+  ["packages/domain/src/engine/discovery.ts", "listing", "the scheduler's listings: each replayed below"],
+  ["packages/domain/src/engine/scheduler.ts", "() => this.beat()", "a tick splits its passes by workspace (`eachScope`, `inRunScope`): replayed below"],
   ["packages/domain/src/push/sender.ts", "() => this.flush()", "a flush splits its sends by recipient (`eachScope`)"],
   ["packages/domain/src/spending/items.ts", "() => upgraded(db, now, { told: false })", "startup: an upgrade of the spending items, before any request"],
   [
@@ -114,8 +164,7 @@ function refusals(work: ts.Node): string[] {
       if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
         const table = tables.get(n.expression.text);
         const column = table && getTableColumns(table)[n.name.text];
-        if (column && !ALLOWED.test(column.name) && !ALSO.has(`${getTableName(table)}.${column.name}`))
-          found.push(`${where(n)}: ${n.getText()} (${column.name})`);
+        if (column && !allowed(getTableName(table), column.name)) found.push(`${where(n)}: ${n.getText()} (${column.name})`);
       }
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
         const method = n.expression.name.text;
@@ -185,4 +234,118 @@ test("the check refuses content read through a fragment, a whole row and a write
   expect(code("inScope(SYSTEM, () => db.select({ run: runs }).from(runs));")).toEqual(["runs reads whole rows"]);
   expect(code("inScope(SYSTEM, () => db.update(runs).set({ status: 'failed' }));")).toEqual(["update() writes"]);
   expect(code("inScope(SYSTEM, () => db.select({ id: runs.id, at: runs.steeredAt }).from(runs).where(eq(runs.status, 'running')));")).toEqual([]);
+  // A JSON column to move: one of its listed keys or a presence check, never the whole value or another key.
+  expect(otherJsonUses(`"step_runs"."pending_action"->>'kind' in ('deliver') and "step_runs"."pending_action" is not null`)).toEqual([]);
+  expect(otherJsonUses(`"step_runs"."pending_action"->>'by' = $1`)).toEqual([`"pending_action"->>'by'`]);
+  expect(otherJsonUses(`"step_runs"."pending_action"->>'paused' = 'actor'`)).toEqual([]);
+  expect(otherJsonUses(`select "runs"."cause" from "runs"`)).toEqual([`"cause"`]);
 });
+
+// The same rule, checked on the SQL itself: every statement the listings, a scheduler tick, a recovery, the startup
+// routines and the sweeps send under SYSTEM is replayed as a role granted only those columns, so PostgreSQL finds
+// every column, in a drizzle reference or a raw `sql` text (`c.payload`) alike. The work they list runs in each
+// workspace's or run's scope, as a database adapter that splits work runs it.
+
+const NOW = new Date("2026-06-01T12:00:00Z");
+/** Every exported listing of scopes or organizations in the domain: a new one is replayed too. */
+const LISTING = /export (?:async )?function (\w+Scopes|claimOrganizations|pushTargets)\(/g;
+
+const splitting: Tenancy = {
+  async each(db, scopes, work) {
+    for (const scope of await scopes(db)) await inScope(scope, work);
+  },
+  async forRun(db, runId, work) {
+    const [run] = await inScope(SYSTEM, () =>
+      db
+        .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+        .from(runs)
+        .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+        .where(eq(runs.id, runId)),
+    );
+    return run ? inScope(run, work) : work();
+  },
+};
+
+/** What `granted` refuses of the SYSTEM statements `statements` holds, replayed as a role with only those columns. */
+async function refusedAs(
+  client: PGlite,
+  statements: { phase: string; scope: unknown; sql: string; params: unknown[] }[],
+  granted: (table: string, column: string) => boolean,
+) {
+  const role = `system_check_${randomUUID().replaceAll("-", "")}`;
+  await client.exec(`create role ${role} nologin`);
+  for (const table of TABLES.values()) {
+    const columns = Object.values(getTableColumns(table)).filter((c) => granted(getTableName(table), c.name));
+    if (columns.length) await client.exec(`grant select (${columns.map((c) => `"${c.name}"`).join(", ")}) on "${getTableName(table)}" to ${role}`);
+  }
+  const refused = new Set<string>();
+  for (const { phase, scope, sql: text, params } of statements) {
+    if (scope !== SYSTEM) continue;
+    try {
+      await client.transaction(async (tx) => {
+        await tx.exec(`set local role ${role}`);
+        await tx.query(text, params);
+        await tx.rollback();
+      });
+    } catch (err) {
+      // Any other failure is the replay's own, and fails it: a statement it couldn't run is a statement it didn't check.
+      if ((err as { code?: string }).code !== "42501") throw err;
+      refused.add(`${phase}: ${(err as Error).message}${columnsOf((err as Error).message, text, granted)}`);
+    }
+  }
+  return [...refused];
+}
+
+/** The columns of the table PostgreSQL named that the statement's text names and `granted` refuses. */
+function columnsOf(message: string, text: string, granted: (table: string, column: string) => boolean): string {
+  const table = [...TABLES.values()].find((t) => message.endsWith(`table ${getTableName(t)}`));
+  if (!table) return "";
+  const words = new Set(text.replace(/'[^']*'/g, "").match(/\w+/g));
+  const names = Object.values(getTableColumns(table)).flatMap((c) => (words.has(c.name) && !granted(getTableName(table), c.name) ? [c.name] : []));
+  return ` (${names.join(", ")})`;
+}
+
+async function systemStatements() {
+  const base = await ownerContext();
+  const recorder = await recordScopes(base.db);
+  setTenancy(recorder.db, splitting);
+  onTestFinished(() => setTenancy(recorder.db, shared));
+  const listings = sources(join(ROOT, "packages/domain/src")).flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(LISTING)].map((m) => ({ path, name: m[1]! })),
+  );
+  expect(listings.map((l) => l.name)).toEqual(expect.arrayContaining(["consultScopes", "redrainScopes", "contentSweepScopes", "auditSweepScopes"]));
+  const engine = new Engine(recorder.db, new FakeAdapter());
+  onTestFinished(() => engine.stop());
+  const phases: [string, () => Promise<unknown>][] = [
+    ...listings.map(({ path, name }): [string, () => Promise<unknown>] => [
+      name,
+      async () => ((await import(path))[name] as (db: Db, now: Date) => Promise<unknown>)(recorder.db, NOW),
+    ]),
+    ["a scheduler tick", () => new Scheduler(recorder.db, engine, { now: () => NOW }).tick()],
+    ["Engine.redrain", () => engine.redrain()],
+    ["Engine.recover", () => engine.recover()],
+    ["syncPlatformSkills", () => syncPlatformSkills(recorder.db)],
+    ["ensureAssistants", () => ensureAssistants(recorder.db)],
+    ["purgeArchivedPeople", () => purgeArchivedPeople({ db: recorder.db }, NOW)],
+    ["openUpgradeNotices", () => openUpgradeNotices(recorder.db, NOW)],
+  ];
+  const statements: { phase: string; scope: unknown; sql: string; params: unknown[] }[] = [];
+  for (const [phase, run] of phases) {
+    const from = recorder.statements.length;
+    await inScope(SYSTEM, run);
+    statements.push(...recorder.statements.slice(from).map((s) => ({ ...s, phase })));
+  }
+  return { client: pgliteClient(base.db), statements };
+}
+
+test(
+  "what the listings, a tick, a recovery and the startup send under SYSTEM reads only ids, kinds, statuses, times and hashes",
+  { tags: ["pglite-only"] },
+  async () => {
+    const { client, statements } = await systemStatements();
+    expect(statements.filter((s) => s.scope === SYSTEM).length).toBeGreaterThan(10);
+    expect(await refusedAs(client, statements, (table, column) => allowed(table, column) || TO_MOVE.has(`${table}.${column}`))).toEqual([]);
+    // Granted whole for the reads that take one listed key of them: none takes the whole value or another key.
+    expect(statements.flatMap((s) => (s.scope === SYSTEM ? otherJsonUses(s.sql).map((use) => `${s.phase}: ${use}`) : []))).toEqual([]);
+  },
+);

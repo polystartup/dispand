@@ -127,8 +127,10 @@ export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.st
 // Its Job's person still to answer Stem's first Approval (`askConfirm`, one at a time): their answer opens it.
 // Once they decided, `openConsult` checks each consult against that decision again.
 const behindConfirm = sql`(${runs.consultDecision} is null and exists (select 1 from ${questions} c where c.run_id = ${questions.runId} and c.status = 'pending' and c.session_id is null and c.payload->>'toolName' = ${CONSULT_CONFIRM}))`;
-/** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too, and no Approval of its person's ahead of it. */
-export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"), not(behindConfirm));
+/** One that may open: its asking run (`runs`) going, its root (`roots`, joined) too. What the listings read under SYSTEM. */
+const consultMayOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
+/** One to open now, read in its workspace's scope (`Engine.openConsultsHere`): no Approval of its person's ahead of it either. */
+export const consultToOpen = and(consultMayOpen, not(behindConfirm));
 /** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
 /**
  * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed,
@@ -250,8 +252,9 @@ export function redrainScopes(db: Db): Promise<Scope[]> {
   );
 }
 
+// Ids and statuses only: whether one is behind its person's Approval is content, read in the workspace (`consultToOpen`).
 const consultsToOpen = (db: Db) => () =>
-  ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(consultToOpen);
+  ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(consultMayOpen);
 
 /** Workspaces with a consult to open (`Engine.redrain`, on every tick, gate or not). */
 export function consultScopes(db: Db): Promise<Scope[]> {
