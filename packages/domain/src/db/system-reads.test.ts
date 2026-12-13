@@ -69,12 +69,14 @@ const TO_MOVE = new Map([
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
+/** A string value (skipped), or a name with the key it reads (`->`, `->>`) or its presence check, if any. */
+const NAME_USE = /'[^']*'|(?:"(\w+)"|\b(\w+)\b)(\s*->>?\s*'(\w+)'|\s+is\s+(?:not\s+)?null)?/g;
 /** Each use in `text` of a `TO_MOVE` column other than for one of its listed keys or a presence check: its whole value, or content. */
 function otherJsonUses(text: string): string[] {
-  return [...TO_MOVE].flatMap(([named, keys]) => {
-    const column = named.split(".")[1]!;
-    const uses = text.matchAll(new RegExp(`(?:"${column}"|(?<![\\w"])${column}(?![\\w"]))(\\s*->>?\\s*'(\\w+)'|\\s+is\\s+(?:not\\s+)?null)?`, "g"));
-    return [...uses].flatMap((m) => (m[1] && (!m[2] || keys.includes(m[2])) ? [] : [m[0]]));
+  const keys = new Map([...TO_MOVE].map(([named, listed]) => [named.split(".")[1]!, listed]));
+  return [...text.matchAll(NAME_USE)].flatMap((m) => {
+    const listed = keys.get(m[1] ?? m[2] ?? "");
+    return !listed || (m[3] && (!m[4] || listed.includes(m[4]))) ? [] : [m[0]];
   });
 }
 
@@ -235,6 +237,7 @@ test("the check refuses content read through a fragment, a whole row and a write
   // A JSON column to move: one of its listed keys or a presence check, never the whole value or another key.
   expect(otherJsonUses(`"step_runs"."pending_action"->>'kind' in ('deliver') and "step_runs"."pending_action" is not null`)).toEqual([]);
   expect(otherJsonUses(`"step_runs"."pending_action"->>'by' = $1`)).toEqual([`"pending_action"->>'by'`]);
+  expect(otherJsonUses(`"step_runs"."pending_action"->>'paused' = 'actor'`)).toEqual([]);
   expect(otherJsonUses(`select "runs"."cause" from "runs"`)).toEqual([`"cause"`]);
 });
 
