@@ -503,7 +503,7 @@
       "agentPaused_one": "Son Job en pause ({{count}}) s’arrête.",
       "agentPaused_other": "Ses {{count}} Jobs en pause s’arrêtent."
     },
-    "covers": "Approuver permet à l’agent de faire chaque modification listée, dans tous les groupes, une fois et dans l’ordre. Si l’une est refusée, celles d’avant restent faites.",
+    "covers": "Approuver permet à l’agent de faire chaque modification listée, dans tous les groupes, une fois chacune. Si l’une est refusée, celles déjà faites restent faites.",
     "coversOne": "Approuver permet à l’agent de faire exactement cette modification, une fois.",
     "consequences": {
       "title": "À l’approbation",
