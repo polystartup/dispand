@@ -271,7 +271,7 @@ const LISTED: Record<string, string[]> = {
   // A test helper's one run, and a question naming no agent.
   "runners/test-support.ts": ["insert questions", "update runs"],
   // A test runner's Job: its agent may consult another (set up before the Job starts), and a consult it answers.
-  "runners/test-support-runner.ts": ["insert agentConsults", "insert questions", "update agents"],
+  "runners/test-support-runner.ts": ["insert agentConsults", "insert agentSkills", "insert questions", "update agents"],
   // One run's sealed token, rewritten by id.
   "secrets-reseal.ts": ["update runs"],
   // Another table: a skill package.
