@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
@@ -11,6 +12,7 @@ import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { ownerContext, pgliteClient, recordScopes } from "../runners/test-support.ts";
 import { parse, where } from "../test-support-source.ts";
+import { openUpgradeNotices } from "../spending/items.ts";
 import { purgeArchivedPeople } from "../workspace/purge.ts";
 import type { Db } from "./client.ts";
 import * as schema from "./schema.ts";
@@ -51,6 +53,8 @@ const ALSO = new Set([
   "chat_queue.state", // a status
   "harnesses.max_working", // a count
   "agents.built_in", // a kind
+  "workspaces.budgets_since", // a time
+  "spending_limits.scope", // a kind
 ]);
 /**
  * JSON columns read under SYSTEM today for one key that is an id or a flag (`pending_action->>'kind'`,
@@ -59,7 +63,10 @@ const ALSO = new Set([
  */
 const TO_MOVE = new Set(["step_runs.pending_action", "step_runs.resume_after_session", "runs.cause", "events.actor"]);
 /** Whether SYSTEM may read `table.column`. */
-const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`) || TO_MOVE.has(`${table}.${column}`);
+const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
+/** A `TO_MOVE` column named other than for one of its keys (`->`, `->>`): the whole value. */
+const JSON_NAMES = [...TO_MOVE].map((c) => c.split(".")[1]).join("|");
+const WHOLE_JSON = new RegExp(`(?:"(?:${JSON_NAMES})"|(?<![\\w"])(?:${JSON_NAMES})(?![\\w"]))(?!\\s*->|\\s+is\\s+(?:not\\s+)?null)`);
 
 const TABLES = new Map(Object.entries(schema).flatMap(([name, t]) => (isTable(t) ? [[name, t as Table] as const] : [])));
 
@@ -248,7 +255,7 @@ async function refusedAs(
   statements: { phase: string; scope: unknown; sql: string; params: unknown[] }[],
   granted: (table: string, column: string) => boolean,
 ) {
-  const role = `system_check_${Math.random().toString(36).slice(2, 10)}`;
+  const role = `system_check_${randomUUID().replaceAll("-", "")}`;
   await client.exec(`create role ${role} nologin`);
   for (const table of TABLES.values()) {
     const columns = Object.values(getTableColumns(table)).filter((c) => granted(getTableName(table), c.name));
@@ -301,6 +308,7 @@ async function systemStatements() {
     ["syncPlatformSkills", () => syncPlatformSkills(recorder.db)],
     ["ensureAssistants", () => ensureAssistants(recorder.db)],
     ["purgeArchivedPeople", () => purgeArchivedPeople({ db: recorder.db }, NOW)],
+    ["openUpgradeNotices", () => openUpgradeNotices(recorder.db, NOW)],
   ];
   const statements: { phase: string; scope: unknown; sql: string; params: unknown[] }[] = [];
   for (const [phase, run] of phases) {
@@ -317,6 +325,8 @@ test(
   async () => {
     const { client, statements } = await systemStatements();
     expect(statements.filter((s) => s.scope === SYSTEM).length).toBeGreaterThan(10);
-    expect(await refusedAs(client, statements, allowed)).toEqual([]);
+    expect(await refusedAs(client, statements, (table, column) => allowed(table, column) || TO_MOVE.has(`${table}.${column}`))).toEqual([]);
+    // Granted whole for the reads that take one key of them: none takes the whole value.
+    expect(statements.filter((s) => s.scope === SYSTEM && WHOLE_JSON.test(s.sql.replace(/'[^']*'/g, ""))).map((s) => `${s.phase}: ${s.sql}`)).toEqual([]);
   },
 );
