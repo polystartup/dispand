@@ -163,6 +163,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
             input: {
               id: "agent_1",
               bundles: ["data", "configure"],
+              selfLearning: ["agent"],
               dataTables: "all",
               consultMode: "whitelist",
               consults: [{ agentId: "agent_2" }],
@@ -196,6 +197,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
   expect(screen.getByText("every table")).toBeTruthy();
   expect(screen.getByText("data and configure")).toBeTruthy();
+  expect(screen.getByText("Its own memory")).toBeTruthy();
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
   expect(screen.getByText("Only the people picked")).toBeTruthy();
@@ -207,4 +209,27 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   expect(screen.getByText("It turns on.")).toBeTruthy();
   expect(screen.getByText("Other change")).toBeTruthy();
   expect(screen.getByText("something_new")).toBeTruthy();
+});
+
+test("an id inside a trigger's config that names nothing of the person's opens its group", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...routing,
+        groups: null,
+        consequences: [],
+        items: [
+          { tool: "tables_create", input: { name: "Orders" }, refs: [], used: false },
+          {
+            tool: "triggers_create",
+            input: { agentId: "agent_1", name: "New", config: { kind: "primitive", tableId: "table_gone", operations: ["created"] } },
+            refs: ["agentId"],
+            used: false,
+          },
+        ],
+        names: { agent_1: { kind: "agent", name: "Clerk" } },
+      }}
+    />,
+  );
+  expect(screen.getByRole("list", { name: "What is proposed" })).toBeTruthy();
 });

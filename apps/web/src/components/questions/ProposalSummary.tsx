@@ -18,6 +18,7 @@ import {
   Sentence,
   SPENDING,
   SpendingLine,
+  Targets,
   Value,
 } from "./ProposalItems.tsx";
 
@@ -121,6 +122,12 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
           <Value name="bundles" value={input.bundles} {...at} isRef={false} address={false} />
         </p>
       )}
+      {kind === "access" && item.tool.startsWith("agents_") && Array.isArray(input.selfLearning) && input.selfLearning.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          <span className="text-muted">{t("proposal.labels.selfLearning")}:</span>
+          <Targets value={input.selfLearning} />
+        </div>
+      )}
       {kind === "access" && item.tool.startsWith("agents_") && input.dataTables !== undefined && (
         <p className="mt-1 flex flex-wrap gap-1">
           <span className="text-muted">{t("proposal.labels.dataTables")}:</span>
@@ -212,8 +219,14 @@ function Starts({
 const namesForeign = (proposal: ProposalView, index: number) => {
   const item = proposal.items[index]!;
   const input = (item.input ?? {}) as Record<string, unknown>;
+  // Every place an id is read by name: the item's refs, consulted agents, a parent table, a trigger's table, fields and tool.
   const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
-  return [...item.refs.map((key) => input[key]), ...consulted].flat().some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
+  const parent = (input.parent as { tableId?: unknown } | null | undefined)?.tableId;
+  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown };
+  const watched = config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields] : config.kind === "poll" ? [config.toolId] : [];
+  return [...item.refs.map((key) => input[key]), ...consulted, parent, ...watched]
+    .flat()
+    .some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
 };
 
 /** The items in the agent's groups, or all in one when it gave none; each group closed until opened. */

@@ -81,7 +81,7 @@ export function ConsultMode({ value, people }: { value: unknown; people?: boolea
 }
 
 /** An agent's self-learning targets in words; writing the workspace's memory says what it does. */
-function Targets({ value }: { value: unknown }) {
+export function Targets({ value }: { value: unknown }) {
   const { t } = useTranslation("questions");
   const word = useWord();
   const targets = Array.isArray(value) ? value : [];
