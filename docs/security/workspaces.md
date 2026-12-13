@@ -5,6 +5,11 @@
   there, so a non-member still gets NOT_FOUND, never the organization's id or the refusal's link.
   Admitted, a Job's token gets the refusal for its tool listings and calls, and a runner's token
   for its chat file downloads.
+- **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.** Work
+  under SYSTEM (`db/scope.ts`) finds which workspace or run something belongs to, by such columns
+  only, and writes nothing; what else it needs is read in that workspace's or run's scope. A
+  database adapter may enforce it with column grants for SYSTEM's login
+  (`db/system-reads.test.ts` checks every column SYSTEM's work names).
 - **A run reads its workspace's catalog, never its starter's.** A Job or a workflow run finds
   its agent, harness, runner, tools, skill packages, poll rules, remembered permissions, tables,
   rows, files, memory, consults, proposals and rights by its run's workspace, whoever in the

@@ -16,7 +16,7 @@ import {
   triggers,
   type ProposalItem,
 } from "../db/schema.ts";
-import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
+import { inRunScope } from "../db/scope.ts";
 import type { Engine } from "../engine/engine.ts";
 import { messageView } from "../engine/views.ts";
 import { newId } from "../ids.ts";
@@ -316,22 +316,21 @@ export async function addSetupCard(app: PlatformApp, job: JobIdentity): Promise<
  * personal subscription's chat: its turns are its subscriber's to start.
  */
 export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engine, "wakeChat"> }, runnerId: string): Promise<void> {
-  // Ids only, across workspaces: the runner's CLI harnesses, newest first, and their owners' running conversations with a setup card.
-  const candidates = await inScope(SYSTEM, () =>
-    app.db
-      .selectDistinct({
-        runId: runs.id,
-        workspaceId: runs.workspaceId,
-        ownerId: runs.ownerId,
-        harnessId: harnesses.id,
-        createdAt: harnesses.createdAt,
-      })
-      .from(harnesses)
-      .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running")))
-      .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
-      .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli")))
-      .orderBy(desc(harnesses.createdAt), asc(harnesses.id)),
-  );
+  // In the runner's workspace, its connection's scope (`RunnerHub`), where every harness on it is: its CLI harnesses, newest
+  // first, and their owners' running conversations with a setup card.
+  const candidates = await app.db
+    .selectDistinct({
+      runId: runs.id,
+      workspaceId: runs.workspaceId,
+      ownerId: runs.ownerId,
+      harnessId: harnesses.id,
+      createdAt: harnesses.createdAt,
+    })
+    .from(harnesses)
+    .innerJoin(runs, and(eq(runs.workspaceId, harnesses.workspaceId), eq(runs.ownerId, harnesses.ownerId), eq(runs.status, "running")))
+    .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
+    .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli")))
+    .orderBy(desc(harnesses.createdAt), asc(harnesses.id));
   const offline = { ...app, hub: { isOnline: (id: string) => id !== runnerId && app.hub.isOnline(id) } };
   const runnerSteps = (r: Readiness) => r.steps.filter((s) => s.kind === "runner").length;
   for (const runId of new Set(candidates.map((c) => c.runId))) {

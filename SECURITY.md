@@ -64,6 +64,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
+- **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
+  [`system-reads.test.ts`](packages/domain/src/db/system-reads.test.ts): "what runs under SYSTEM names only ids, kinds, statuses, times and hashes, and writes nothing".
+  Work SYSTEM hands to a function it doesn't show (a listing, the scheduler's tick) is listed there, so a new one fails until it is.
 - **A run reads its workspace's catalog, never its starter's.**
   [`no-person-lookup.test.ts`](packages/domain/src/engine/no-person-lookup.test.ts): "no code finds a run's rows by the run's person, but the listed sites".
 - **An organization's refusal tells an outsider nothing.**
