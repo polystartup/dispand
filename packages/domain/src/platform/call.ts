@@ -209,8 +209,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (tool.steers && !(await onCloudHarness(app.db, job.runId))) return refuse("steering-on-cli", STEERING_TOOL_ON_CLI);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
-    taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
+    // No later than the claim's `usedAt`: what `cutOff` counts from.
     const claimedAt = Date.now();
+    taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     seen.taken = taken;
     if (!taken && at) return refuse("item-used", ITEM_USED);
     // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call.
@@ -219,13 +220,14 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     // Marked before the call runs: what it reads from outside never reaches an unmarked Job, and a failure to mark makes nothing.
     await steer(app, job, tool);
-    // A search held up since its claim never sends: past `cutOff`, readers say it can't anymore.
-    if (taken && tool === SKILLS_SEARCH && Date.now() - claimedAt > SEARCH_SEND_MS) {
-      await recordOutcome(app.db, taken, { failed: true });
-      return refuse("cut-off", "The search was held up before it could be sent, so it wasn't: searching again takes a new approval");
-    }
     if (tool.run) {
-      const result = await tool.run(app, job, parsed.data, rights, taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined);
+      const approved = taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined;
+      // Right before it runs, a search held up since its claim never sends: past `cutOff`, readers say it can't anymore.
+      if (taken && tool === SKILLS_SEARCH && Date.now() - claimedAt > SEARCH_SEND_MS) {
+        await recordOutcome(app.db, taken, { failed: true });
+        return refuse("cut-off", "The search was held up before it could be sent, so it wasn't: searching again takes a new approval");
+      }
+      const result = await tool.run(app, job, parsed.data, rights, approved);
       seen.details = tool.details?.(parsed.data, result.ok ? result.output : undefined);
       if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
       if (taken && result.ok) await setupCard(app, job, tool);
