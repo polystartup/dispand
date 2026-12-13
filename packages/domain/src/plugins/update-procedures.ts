@@ -529,7 +529,8 @@ export const update = managerProcedure
         if (skill) {
           const { skills } = validatePackage(skill.files);
           // Read now from a repository the skill directory gave this workspace: a community skill from here on, never unmarked.
-          const community = await fromDirectory(tx, context.access.workspaceId, [url]);
+          const market = row.marketplaceId ? await findMarketplace(tx, context.access.workspaceId, row.marketplaceId) : null;
+          const community = await fromDirectory(tx, context.access.workspaceId, market ? [url, market.url] : [url]);
           await tx
             .update(skillPackages)
             .set({ updatedAt: sql`now()`, ...(community ? { community } : {}) })

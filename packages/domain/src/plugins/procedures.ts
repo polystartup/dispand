@@ -55,13 +55,13 @@ import { fromDirectory } from "./community.ts";
  * manifest merged in) and its definitions, which say what its agents may do. An install of
  * servers, or one that sets definitions up, must match it.
  */
-function reviewToken(read: { sha: string; url: string; contents: PluginContents }, native: string | null): string {
-  const { sha, url, contents } = read;
+function reviewToken(read: { sha: string; url: string; nativeRoot?: string; contents: PluginContents }, native: string | null): string {
+  const { sha, url, nativeRoot, contents } = read;
   // The native revision too: what runs natively in the conversations it is granted to is on the screen. And its source and
-  // every skill file, as the card shows them: an entry pointed elsewhere at the same commit is another review.
+  // folder, agents and every skill file, as the card shows them: an entry pointed elsewhere at the same commit is another review.
   const skills = contents.skills.map((s) => [s.name, s.files.map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")])]);
   return createHash("sha256")
-    .update(JSON.stringify([sha, contents.mcpServers, contents.definitions, native, url, skills]))
+    .update(JSON.stringify([sha, contents.mcpServers, contents.definitions, native, url, nativeRoot, contents.agents, skills]))
     .digest("hex");
 }
 
@@ -161,7 +161,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
       throw new ORPCError("BAD_REQUEST", message("plugins.install.pickSomething"));
     }
     // Whatever it picks: its skills' files and its agents' instructions are what the owner saw too.
-    if (reviewToken({ sha, url, contents }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
+    if (reviewToken({ sha, url, contents, ...(nativeRoot ? { nativeRoot } : {}) }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
     }
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
