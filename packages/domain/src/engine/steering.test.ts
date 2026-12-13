@@ -371,8 +371,11 @@ test("steered › a Job that can't propose asks its person for each write, the e
   const askedOf = (result: unknown) => /prop_[A-Za-z0-9_-]+/.exec((result as { error: string }).error)![0];
   expect(again).toEqual({ ok: false, error: steeredAsks(askedOf(again)) });
   expect(askedOf(again)).not.toBe(q.proposalId);
-  // The same call before its Approval gives the same proposal, not one more.
+  // The same call before its Approval gives the same proposal, not one more; the exact declined call asks anew.
   expect(await callPlatformTool(s.context, job, "rows_create", values())).toEqual(again);
+  const retried = await callPlatformTool(s.context, job, "rows_create", values("sentinel-declined-row"));
+  expect(retried).toEqual({ ok: false, error: steeredAsks(askedOf(retried)) });
+  expect(askedOf(retried)).not.toBe(first.proposalId);
   // Every row and memory write asks the same way, and changes nothing until approved; reads stay free, and an answer to
   // another Job is refused.
   const entry = { scope: "agent", path: "plan.md", name: "Plan", description: "The plan", type: "fact", body: "sentinel-steered-memory" };
@@ -396,7 +399,10 @@ test("steered › a Job that can't propose asks its person for each write, the e
       name,
     ).toEqual([name]);
   }
-  expect((await call(router.rows.list, { tableId: s.table.id }, { context: s.context })).rows).toMatchObject([{ id: rowId }]);
+  expect((await call(router.rows.list, { tableId: s.table.id }, { context: s.context })).rows).toMatchObject([
+    { id: rowId, values: { [field]: "sentinel-steered-row" } },
+  ]);
+  expect(await callPlatformTool(s.context, job, "memory_read", { scope: "agent", path: "plan.md" })).toMatchObject({ ok: false });
   expect(await callPlatformTool(s.context, job, "rows_list", { tableId: s.table.id })).toMatchObject({ ok: true });
   expect(await callPlatformTool(s.context, job, "memory_read", { scope: "agent" })).toMatchObject({ ok: true });
   expect(await callPlatformTool(s.context, job, "questions_answer", { questionId: "q_none", text: "Yes." })).toEqual({ ok: false, error: STEERED_REFUSED });
