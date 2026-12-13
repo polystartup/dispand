@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, notExists, or } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { runs, stepRuns, workspaces } from "../db/schema.ts";
@@ -63,15 +63,29 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
   // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
   if (!timingSafeEqual(Buffer.from(run.tokenHash), Buffer.from(hash))) return null;
   const scope = { userId: run.ownerId, organizationId: run.organizationId, workspaceId: run.workspaceId };
-  // Its steps' starts are content: read in the run's scope, never under SYSTEM.
-  const [unsteered] = await inScope(scope, () =>
+  // Again in the run's scope, in one statement: still this token's live Job, and not steered past a session started
+  // unsteered. Its steps' starts are content, never read under SYSTEM.
+  const [live] = await inScope(scope, () =>
     db
-      .select({ id: stepRuns.id })
-      .from(stepRuns)
-      .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(eq(stepRuns.runId, run.id), isNotNull(runs.steeredAt), inArray(stepRuns.status, ACTIVE_STEP), UNSTEERED_SESSION))
-      .limit(1),
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.id, run.id),
+          eq(runs.tokenHash, hash),
+          inArray(runs.status, ["running", "waiting"]),
+          or(
+            isNull(runs.steeredAt),
+            notExists(
+              db
+                .select({ id: stepRuns.id })
+                .from(stepRuns)
+                .where(and(eq(stepRuns.runId, runs.id), inArray(stepRuns.status, ACTIVE_STEP), UNSTEERED_SESSION)),
+            ),
+          ),
+        ),
+      ),
   );
-  if (unsteered) return null;
+  if (!live) return null;
   return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };
 }

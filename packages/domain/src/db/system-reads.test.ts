@@ -19,7 +19,7 @@ const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const DIRS = ["packages/domain/src", "apps/web/src"];
 
 /** Ids, kinds, statuses, times and hashes. */
-const ALLOWED = /^(?:id|\w+_id|status|kind|type|source|\w+_at|\w+_hash)$/;
+const ALLOWED = /^(?:id|\w+_id|status|kind|type|source|at|\w+_at|\w+_hash)$/;
 /** Columns named otherwise that are one of those too, by `table.column`. */
 const ALSO = new Set([
   "step_runs.idle_since", // a time
@@ -28,6 +28,8 @@ const ALSO = new Set([
   "organization_members.role", // a kind
   "user.archived_by", // a person's id
   "organizations.person_retention_days", // a period, which schedules the purge
+  "organizations.audit_retention_days", // a period, which schedules the Audit sweep
+  "spending.period_end", // a time
 ]);
 
 const TABLES = new Map(Object.entries(schema).flatMap(([name, t]) => (isTable(t) ? [[name, t as Table] as const] : [])));
@@ -35,7 +37,6 @@ const TABLES = new Map(Object.entries(schema).flatMap(([name, t]) => (isTable(t)
 /** [file, the work it runs under SYSTEM, why the reads it hands on keep to ids]. */
 const HANDED_ON: [string, string, string][] = [
   ["apps/web/src/server/app.ts", "() => startBackground(app)", "startup: each background routine splits its work by workspace (`eachScope`)"],
-  ["packages/domain/src/audit/sweep.ts", "listing", "the sweep's listings, each reading ids and times"],
   ["packages/domain/src/db/client.ts", "() => db.execute(sql`select 1`)", "the connection check reads no table"],
   ["packages/domain/src/db/client.ts", "async () => {", "migrations: they run before any workspace exists to split by"],
   ["packages/domain/src/engine/discovery.ts", "listing", "the scheduler's listings, each reading ids, statuses and scheduling times"],
@@ -101,9 +102,32 @@ function valueOf(source: ts.SourceFile, name: string): ts.Expression | undefined
   return undefined;
 }
 
-/** What the work names that SYSTEM may not, each as `where: what`. */
-function refusals(work: ts.Node): string[] {
+/**
+ * What a work given by name runs: a listing taken from an array (`for (const listing of [...])`), or a function's
+ * parameter, as each call of that function in the file passes it. Else the work itself.
+ */
+function handedOn(work: ts.Node): ts.Node[] {
+  if (!ts.isIdentifier(work)) return [work];
+  for (let n: ts.Node | undefined = work.parent; n; n = n.parent) {
+    if (ts.isForOfStatement(n) && n.initializer.getText().endsWith(work.text)) return [n.expression];
+    if (ts.isFunctionDeclaration(n) && n.name && n.parameters.some((p) => p.name.getText() === work.text)) {
+      const calls: ts.Node[] = [];
+      const name = n.name.text;
+      const visit = (c: ts.Node) => {
+        if (ts.isCallExpression(c) && ts.isIdentifier(c.expression) && c.expression.text === name) calls.push(...c.arguments);
+        ts.forEachChild(c, visit);
+      };
+      visit(n.getSourceFile());
+      return calls;
+    }
+  }
+  return [work];
+}
+
+/** What the works name that SYSTEM may not, each as `where: what`, and whether they read a table (`.from(`) at all. */
+function refusals(...works: ts.Node[]): { found: string[]; reads: boolean } {
   const found: string[] = [];
+  let reads = false;
   const seen = new Set<ts.Node>();
   const visit = (node: ts.Node) => {
     if (seen.has(node)) return;
@@ -121,6 +145,7 @@ function refusals(work: ts.Node): string[] {
         const method = n.expression.name.text;
         if (["select", "selectDistinct", "returning"].includes(method) && n.arguments.length === 0) found.push(`${where(n)}: ${method}() reads whole rows`);
         if (["insert", "update", "delete"].includes(method) && n.arguments.length === 1) found.push(`${where(n)}: ${method}() writes`);
+        if (method === "from") reads = true;
       }
       if (ts.isPropertyAccessExpression(n) && n.name.text === "query" && /db$/i.test(n.expression.getText()))
         found.push(`${where(n)}: db.query reads whole rows`);
@@ -132,14 +157,9 @@ function refusals(work: ts.Node): string[] {
     };
     walk(node);
   };
-  visit(work);
-  return found;
+  works.forEach(visit);
+  return { found, reads };
 }
-
-/** Whether `work` reads a table itself (`.from(`), rather than handing the reads on. */
-const readsItself = (work: ts.Node): boolean =>
-  (ts.isCallExpression(work) && ts.isPropertyAccessExpression(work.expression) && work.expression.name.text === "from") ||
-  !!ts.forEachChild(work, (n) => readsItself(n) || undefined);
 
 function systemWork(): { file: string; work: ts.Node }[] {
   const found: { file: string; work: ts.Node }[] = [];
@@ -158,10 +178,10 @@ function systemWork(): { file: string; work: ts.Node }[] {
 test("what runs under SYSTEM names only ids, kinds, statuses, times and hashes, and writes nothing", () => {
   const sites = systemWork();
   expect(sites.length).toBeGreaterThan(20);
-  const refused = sites.flatMap(({ work }) => refusals(work));
-  expect(refused).toEqual([]);
+  const checked = sites.map((site) => ({ ...site, ...refusals(...handedOn(site.work)) }));
+  expect(checked.flatMap((c) => c.found)).toEqual([]);
   // Work that hands its reads on is listed, and every entry still names one.
-  const handed = sites.filter(({ work }) => !readsItself(work)).map(({ file, work }) => `${file}: ${work.getText().replace(/\s+/g, " ")}`);
+  const handed = checked.filter((c) => !c.reads).map(({ file, work }) => `${file}: ${work.getText().replace(/\s+/g, " ")}`);
   const listed = HANDED_ON.map(([file, code]) => `${file}: ${code}`);
   expect(handed.filter((h) => !listed.some((l) => h.startsWith(l)))).toEqual([]);
   expect(listed.filter((l) => !handed.some((h) => h.startsWith(l)))).toEqual([]);
@@ -175,7 +195,7 @@ test("the check refuses content read through a fragment, a whole row and a write
       `import { runs, stepRuns } from "../db/schema.ts";\nimport { UNSTEERED_SESSION } from "../engine/steering.ts";\n${text}`,
     );
     const call = source.statements.at(-1) as ts.ExpressionStatement;
-    return refusals((call.expression as ts.CallExpression).arguments[1]!).map((r) => r.replace(/^.*: /, ""));
+    return refusals((call.expression as ts.CallExpression).arguments[1]!).found.map((r) => r.replace(/^.*: /, ""));
   };
   expect(code("inScope(SYSTEM, () => db.select({ id: stepRuns.id }).from(stepRuns).where(UNSTEERED_SESSION));")).toEqual(["stepRuns.start (start)"]);
   expect(code("inScope(SYSTEM, () => db.select().from(runs));")).toEqual(["select() reads whole rows"]);
