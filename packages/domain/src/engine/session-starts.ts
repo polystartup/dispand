@@ -30,8 +30,8 @@ import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
-import { isSteered, markSteered, sessionTakesSteering } from "./steering.ts";
-import { carriesCommunitySkill } from "./tooling.ts";
+import { isSteered, sessionTakesSteering } from "./steering.ts";
+import { steerByCommunitySkill } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
@@ -308,7 +308,7 @@ export class SessionStarts {
     // the runner may already run it (its receipt lost), so only a number's first send says what its session is; one that
     // went unsteered and meets a steered Job is ended and resumed steered (`owesSteeredStart`).
     // A community skill its session gets is outside text: marked before anything starts, on a cloud harness too.
-    if (await carriesCommunitySkill(this.db, step.runId, step.nodeId)) await this.db.transaction((tx) => markSteered(tx, step.runId, "community-skill"));
+    await steerByCommunitySkill(this.db, step.runId, step.nodeId);
     if (!again && !isCloud(harness) && (await isSteered(this.db, step.runId))) {
       if (!(await sessionTakesSteering(this.db, harness, step.placement))) return await this.host.failNow(step, STEERED_ON_CLI);
       start = { ...start, steered: true };

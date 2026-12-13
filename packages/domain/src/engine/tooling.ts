@@ -22,6 +22,7 @@ import {
   type AgentSnapshot,
 } from "../db/schema.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
+import { markSteered } from "./steering.ts";
 
 // What a session's agent gives it: its skill packages and its tools. For a Job, what its
 // snapshot holds and the agent still has, plus installed packages the person explicitly
@@ -336,21 +337,21 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
 }
 
 /**
- * Whether the session of the run's step `nodeId` gets a community skill (`plugins/community.ts`): its agent's skills as the
- * session reads them, its person's `/` picks included. Such a Job is steered from that start (`SessionStarts.launchHere`).
+ * Marks the run steered when the session of its step `nodeId` gets a community skill (`plugins/community.ts`): its agent's
+ * skills as the session reads them, its person's `/` picks included. Called before every start (`SessionStarts.launchHere`).
  */
-export async function carriesCommunitySkill(db: Db | Tx, runId: string, nodeId: string): Promise<boolean> {
+export async function steerByCommunitySkill(db: Db, runId: string, nodeId: string): Promise<void> {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   const agentId = run && (await stepAgentId(db, run, nodeId));
-  if (!run || !agentId) return false;
+  if (!run || !agentId) return;
   const ids = (await toolingOf(db, run, agentId)).skills.map((s) => s.packageId);
-  if (!ids.length) return false;
+  if (!ids.length) return;
   const [community] = await db
     .select({ id: skillPackages.id })
     .from(skillPackages)
     .where(and(inArray(skillPackages.id, ids), eq(skillPackages.community, true)))
     .limit(1);
-  return !!community;
+  if (community) await db.transaction((tx) => markSteered(tx, runId, "community-skill"));
 }
 
 /** `tooling` with every action asking first: nothing unasked, nothing remembered, no "always" offered. */

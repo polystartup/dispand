@@ -88,7 +88,7 @@ export function PluginInstallItem({ input, shown }: { input: Input; shown: Shown
  * Skills installed through the skill directory: third-party text that becomes an agent's instructions. Where it is read
  * from and at which commit, its license, whether it holds scripts, the directory's numbers, and every file whole.
  */
-function CommunitySkills({ community }: { community: Community }) {
+function CommunitySkills({ community }: Readonly<{ community: Community }>) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const commit = community.sha.slice(0, 7);
@@ -158,7 +158,7 @@ function CommunitySkills({ community }: { community: Community }) {
 }
 
 /** One file of a community skill: its path and size, opening to its text as plain text. */
-function SkillFile({ file }: { file: CardFile }) {
+function SkillFile({ file }: Readonly<{ file: CardFile }>) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   return (

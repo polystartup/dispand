@@ -12,7 +12,7 @@ import { fixtureRepo, skillMd } from "./test-support.ts";
 // package community, whoever proposed it; its card shows the commit the token binds, the files whole, the license, scripts
 // and the directory's numbers; and it, like an agent given such a package, is classified as giving third-party instructions.
 
-const REVIEW = `---\nname: review-code\ndescription: Reviews code.\nlicense: MIT\n---\n\n# Review\nRead the diff‮ carefully.\n`;
+const REVIEW = `---\nname: review-code\ndescription: Reviews code.\nlicense: MIT\n---\n\n# Review\nRead the diff\u202e carefully.\n`;
 
 async function setup() {
   const context = Object.assign(await ownerContext(), { gitFileUrls: true });
@@ -102,7 +102,7 @@ test("community skills › an install from a repository the directory gave is ma
   const files = (community.view.items[0]!.shown as { community: { skills: { files: { path: string; size: number; text: string }[] }[] } }).community.skills[0]!
     .files;
   // Every file whole, invisible and direction-changing characters written out.
-  expect(files).toContainEqual({ path: "review-code/SKILL.md", size: Buffer.byteLength(REVIEW), text: REVIEW.replace("‮", "⟨U+202E⟩") });
+  expect(files).toContainEqual({ path: "review-code/SKILL.md", size: Buffer.byteLength(REVIEW), text: REVIEW.replace("\u202e", "⟨U+202E⟩") });
   expect(files).toContainEqual({ path: "review-code/scripts/check.sh", size: 18, text: "#!/bin/sh\necho ok\n" });
   expect(community.view.consequences).toEqual([
     { item: 0, kind: "access" },

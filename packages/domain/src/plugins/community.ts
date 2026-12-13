@@ -56,7 +56,7 @@ function githubRepo(url: string): string | null {
   } catch {
     return null;
   }
-  const [owner, repo, ...rest] = path.replace(/^\/+|\/+$/g, "").split("/");
+  const [owner, repo, ...rest] = path.split("/").filter(Boolean);
   const name = repo?.replace(/\.git$/i, "");
   return rest.length === 0 && owner && name && SEGMENT.test(owner) && SEGMENT.test(name) ? `${owner}/${name}`.toLowerCase() : null;
 }
@@ -152,7 +152,7 @@ export function cardTooLarge(contents: PluginContents, picked: string[], limit: 
 
 /** The card of an install of `picked` skills, from the read its token binds and the directory's results for its source. */
 export function communityCard(
-  read: { url: string; sha: string; nativeRoot?: string | undefined; contents: PluginContents },
+  read: { url: string; sha: string; nativeRoot?: string; contents: PluginContents },
   picked: string[],
   found: (typeof directorySkills.$inferSelect)[],
 ): CommunityCard {
