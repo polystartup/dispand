@@ -122,6 +122,9 @@ function refusals(work: ts.Node): string[] {
         if (["select", "selectDistinct", "returning"].includes(method) && n.arguments.length === 0) found.push(`${where(n)}: ${method}() reads whole rows`);
         if (["insert", "update", "delete"].includes(method) && n.arguments.length === 1) found.push(`${where(n)}: ${method}() writes`);
       }
+      // A table as a projection's value (`select({ run: runs })`) selects all its columns.
+      if ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && tables.has((ts.isPropertyAssignment(n) ? n.initializer : n.name).getText()))
+        found.push(`${where(n)}: ${(ts.isPropertyAssignment(n) ? n.initializer : n.name).getText()} reads whole rows`);
       if (ts.isPropertyAccessExpression(n) && n.name.text === "query" && /db$/i.test(n.expression.getText()))
         found.push(`${where(n)}: db.query reads whole rows`);
       if (ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) {
@@ -179,6 +182,7 @@ test("the check refuses content read through a fragment, a whole row and a write
   };
   expect(code("inScope(SYSTEM, () => db.select({ id: stepRuns.id }).from(stepRuns).where(UNSTEERED_SESSION));")).toEqual(["stepRuns.start (start)"]);
   expect(code("inScope(SYSTEM, () => db.select().from(runs));")).toEqual(["select() reads whole rows"]);
+  expect(code("inScope(SYSTEM, () => db.select({ run: runs }).from(runs));")).toEqual(["runs reads whole rows"]);
   expect(code("inScope(SYSTEM, () => db.update(runs).set({ status: 'failed' }));")).toEqual(["update() writes"]);
   expect(code("inScope(SYSTEM, () => db.select({ id: runs.id, at: runs.steeredAt }).from(runs).where(eq(runs.status, 'running')));")).toEqual([]);
 });
