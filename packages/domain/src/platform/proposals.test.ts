@@ -159,6 +159,7 @@ test("every write a proposal may list has its consequences classified", () => {
     consequencesOf([{ tool: "triggers_update", input: { id: "t", enabled: true } }], () => ({ enabled: false, config: schedule })).map((c) => c.kind),
   ).toEqual(["running"]);
   expect(at("agents_update", { consults: [{ agentId: "a" }] })).toEqual(["access", "information"]);
+  expect(at("triggers_update", { id: "t", enabled: true })).toEqual(["running"]);
   expect(at("agents_set_tool_permission", { permission: "run" })).toEqual(["access"]);
   expect(at("agents_set_tool_permission", { permission: "ask" })).toEqual([]);
   expect(at("agents_update", { consultMode: "auto" })).toEqual(["access", "information"]);

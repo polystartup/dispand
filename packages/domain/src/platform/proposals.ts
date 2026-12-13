@@ -813,8 +813,10 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   workspace_set_checkpoint: () => ["costs"],
   triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
+  // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
   triggers_update: (input, before) =>
-    (input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined)
+    (input.enabled === true && (input.config ?? before.config) === undefined) ||
+    ((input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined))
       ? ["running"]
       : [],
   triggers_delete: () => ["loss"],

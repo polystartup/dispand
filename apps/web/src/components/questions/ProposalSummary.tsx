@@ -99,7 +99,10 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
   return (
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}
-      {kind === "running" && <Starts input={input} before={item.before} {...at} />}
+      {kind === "running" && item.tool === "plugins_install" && (
+        <p className="mt-1 font-medium">{format.list(((input.setup as { triggers?: string[] } | undefined)?.triggers ?? []).map(String))}</p>
+      )}
+      {kind === "running" && item.tool !== "plugins_install" && <Starts input={input} before={item.before} {...at} />}
       {kind === "loss" && !brief && (
         <>
           <DeletionHolds item={item} />
@@ -253,7 +256,14 @@ function Groups({ proposal }: { proposal: ProposalView }) {
 
 function Group({ proposal, name, items }: { proposal: ProposalView; name: string | null; items: number[] }) {
   const { t } = useTranslation("questions");
-  const [open, setOpen] = useState(() => items.some((i) => namesForeign(proposal, i)));
+  const foreign = items.some((i) => namesForeign(proposal, i));
+  const [open, setOpen] = useState(foreign);
+  // A refreshed proposal that now names something not the person's opens it again.
+  const [wasForeign, setWasForeign] = useState(foreign);
+  if (foreign !== wasForeign) {
+    setWasForeign(foreign);
+    if (foreign) setOpen(true);
+  }
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} className="border-t border-line py-1">
       <Collapsible.Trigger asChild>
