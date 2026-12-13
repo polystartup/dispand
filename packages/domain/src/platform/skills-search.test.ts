@@ -180,7 +180,10 @@ test("skills search › one cut off between its claim and its result fails once 
     .set({ items: row!.items.map((item) => ({ ...item, usedAt: claimed })) })
     .where(eq(proposals.id, id));
   // Past it: failed, on the card too, and nothing goes out, through apply or directly.
-  expect(await apply()).toMatchObject({ ok: true, output: { items: [{ tool: "skills_search", outcome: "refused before" }] } });
+  expect(await apply()).toMatchObject({
+    ok: true,
+    output: { items: [{ tool: "skills_search", outcome: "refused before", error: expect.stringContaining("may have reached") }] },
+  });
   expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
   expect(await s.tool("skills_search", search)).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);

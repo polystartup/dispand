@@ -272,6 +272,8 @@ async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool)
   await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
 }
 
+const CUT_OFF = "The search was cut off before its results came back: its words may have reached the directory. Searching again takes a new approval";
+
 type Outcome = {
   $item: number;
   tool: string;
@@ -314,6 +316,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
             $item: index,
             tool: item.tool,
             outcome: item.failed || cutOff(item) ? "refused before" : "made before",
+            ...(cutOff(item) ? { error: CUT_OFF } : {}),
             ...(item.createdId ? { id: item.createdId } : {}),
           });
           continue;

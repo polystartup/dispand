@@ -124,8 +124,9 @@ export const limitHeldStep = and(
 );
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Consulting.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
-// Its Job's person still to answer Stem's Approval (`askConfirm`, one at a time): their answer opens it.
-const behindConfirm = sql`exists (select 1 from ${questions} c where c.run_id = ${questions.runId} and c.status = 'pending' and c.session_id is null and c.payload->>'toolName' = ${CONSULT_CONFIRM})`;
+// Its Job's person still to answer Stem's first Approval (`askConfirm`, one at a time): their answer opens it.
+// Once they decided, `openConsult` checks each consult against that decision again.
+const behindConfirm = sql`(${runs.consultDecision} is null and exists (select 1 from ${questions} c where c.run_id = ${questions.runId} and c.status = 'pending' and c.session_id is null and c.payload->>'toolName' = ${CONSULT_CONFIRM}))`;
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too, and no Approval of its person's ahead of it. */
 export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"), not(behindConfirm));
 /** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
