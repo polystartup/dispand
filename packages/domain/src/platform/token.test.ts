@@ -71,10 +71,14 @@ test("each Job has its own token, and a workflow run has none", async () => {
   void started;
 });
 
-test("jobOfToken works on the guarded db: one lookup under SYSTEM, whatever scope it is called from", { tags: ["pglite-only"] }, async () => {
-  const { context, run } = await setup();
-  const recorder = await recordScopes(context.db);
-  const job = await inScope({ workspaceId: "ws_other" }, () => jobOfToken(recorder.db, jobTokenOf(context.secrets, run)!));
-  expect(job?.scope).toEqual({ userId: context.ownerId, organizationId: context.organizationId, workspaceId: context.workspaceId });
-  expect(recorder.statements.map((s) => s.scope)).toEqual([SYSTEM]);
-});
+test(
+  "jobOfToken works on the guarded db: one lookup under SYSTEM, then its steps in its run's scope, whatever scope it is called from",
+  { tags: ["pglite-only"] },
+  async () => {
+    const { context, run } = await setup();
+    const recorder = await recordScopes(context.db);
+    const job = await inScope({ workspaceId: "ws_other" }, () => jobOfToken(recorder.db, jobTokenOf(context.secrets, run)!));
+    expect(job?.scope).toEqual({ userId: context.ownerId, organizationId: context.organizationId, workspaceId: context.workspaceId });
+    expect(recorder.statements.map((s) => s.scope)).toEqual([SYSTEM, job!.scope]);
+  },
+);
