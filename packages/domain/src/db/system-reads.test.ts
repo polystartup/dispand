@@ -288,7 +288,9 @@ async function refusedAs(
         await tx.rollback();
       });
     } catch (err) {
-      if ((err as { code?: string }).code === "42501") refused.add(`${phase}: ${(err as Error).message}${columnsOf((err as Error).message, text, granted)}`);
+      // Any other failure is the replay's own, and fails it: a statement it couldn't run is a statement it didn't check.
+      if ((err as { code?: string }).code !== "42501") throw err;
+      refused.add(`${phase}: ${(err as Error).message}${columnsOf((err as Error).message, text, granted)}`);
     }
   }
   return [...refused];
