@@ -99,10 +99,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
   return (
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}
-      {kind === "running" && item.tool === "plugins_install" && (
-        <p className="mt-1 font-medium">{format.list(((input.setup as { triggers?: string[] } | undefined)?.triggers ?? []).map(String))}</p>
-      )}
-      {kind === "running" && item.tool !== "plugins_install" && <Starts input={input} before={item.before} {...at} />}
+      {kind === "running" && <Starts input={input} before={item.before} {...at} />}
       {kind === "loss" && !brief && (
         <>
           <DeletionHolds item={item} />

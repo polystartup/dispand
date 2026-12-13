@@ -164,7 +164,7 @@ test("every write a proposal may list has its consequences classified", () => {
   expect(at("agents_set_tool_permission", { permission: "ask" })).toEqual([]);
   expect(at("agents_update", { consultMode: "auto" })).toEqual(["access", "information"]);
   expect(at("memory_add", { scope: "workspace" })).toEqual(["information"]);
-  expect(at("plugins_install", { setup: { triggers: ["Nightly"] } })).toEqual(["access", "running"]);
+  expect(at("plugins_install", { setup: { triggers: ["Nightly"] } })).toEqual(["access"]);
   expect(at("plugins_install", { setup: {} })).toEqual(["access"]);
   expect(at("spending_set_budget", {})).toEqual(["costs"]);
   expect(at("tables_delete", {})).toEqual(["loss"]);

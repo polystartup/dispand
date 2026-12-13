@@ -62,7 +62,7 @@ test("a proposal leads with its outcome, and states what approving does before a
   const group = screen.getByRole("list", { name: "Support keeps the rest" });
   expect(within(group).getAllByRole("listitem")).toHaveLength(1);
   expect(within(group).getByText("3.")).toBeTruthy();
-  expect(screen.getByText(/Approving covers every change listed/)).toBeTruthy();
+  expect(screen.getByText(/Approving lets the agent make every change listed/)).toBeTruthy();
 });
 
 test("without groups, the changes wait in one; a group naming something not yours opens", () => {
@@ -232,23 +232,4 @@ test("an id inside a trigger's config that names nothing of the person's opens i
     />,
   );
   expect(screen.getByRole("list", { name: "What is proposed" })).toBeTruthy();
-});
-
-test("a plugin's setup triggers show under what starts running", () => {
-  render(
-    <ProposalSummary
-      proposal={{
-        ...routing,
-        groups: null,
-        consequences: [{ item: 0, kind: "running" }],
-        // Two changes, so the install itself waits in its group.
-        items: [
-          { tool: "plugins_install", input: { entryName: "Law firm", setup: { triggers: ["New matter", "Nightly review"] } }, refs: [], used: false },
-          { tool: "tables_create", input: { name: "Matters" }, refs: [], used: false },
-        ],
-        names: {},
-      }}
-    />,
-  );
-  expect(screen.getByText("New matter and Nightly review")).toBeTruthy();
 });

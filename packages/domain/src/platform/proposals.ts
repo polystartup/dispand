@@ -824,8 +824,9 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   tools_add_from_catalog: () => ["information"],
   tools_delete: () => ["loss"],
   marketplaces_add: () => ["information"],
-  // Its setup's triggers start running too.
-  plugins_install: (input) => ["access", ...(((input.setup as { triggers?: unknown[] } | undefined)?.triggers?.length ?? 0) > 0 ? (["running"] as const) : [])],
+  // Its whole setup (agents' rights, tables, triggers by name) shows as its access: the kinds and schedules of its
+  // triggers are the plugin's definitions, not the item's, so none is classified as starting.
+  plugins_install: () => ["access"],
   memory_add: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_update: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_remove: () => ["loss"],

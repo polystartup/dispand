@@ -503,7 +503,7 @@
       "agentPaused_one": "Its {{count}} paused Job stops.",
       "agentPaused_other": "Its {{count}} paused Jobs stop."
     },
-    "covers": "Approving covers every change listed, in every group: the agent then makes exactly these, once each.",
+    "covers": "Approving lets the agent make every change listed, in every group, once each and in order. If one is refused, the changes before it stay made.",
     "coversOne": "Approving lets the agent make exactly this change, once.",
     "consequences": {
       "title": "On approval",

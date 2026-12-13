@@ -443,7 +443,8 @@
   the agent names (each item in exactly one, a write on what an earlier item creates in that
   item's group, checked when proposed); what approving does (access gained, information sent,
   what starts, costs, what is lost) is read by the server from the items (`CONSEQUENCES`,
-  every proposable tool classified, tested), never from the agent's words, and shows on the
+  every proposable tool classified, tested; a plugin install shows its whole setup as its access, its
+  triggers by name, since their kinds are the plugin's definitions), never from the agent's words, and shows on the
   closed card. A group holding an id that names nothing of the owner's opens. A question for a proposal is not
   answerable where its items aren't shown: a run's view carries them (`runs.get`, `runs.stream`), and the chat shows them whole. Each card's controls
   answer only its own Question. Only Approve grants the listed scope. Requesting changes
