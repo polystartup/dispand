@@ -9,7 +9,7 @@ import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
 import { checkpointOf } from "../engine/roots.ts";
-import { ApplyInput, CREATES, ProposeInput, type ProposalName } from "./proposals.ts";
+import { ApplyInput, CREATES, MAX_BYTES as MAX_PROPOSAL_BYTES, ProposeInput, type ProposalName } from "./proposals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
@@ -20,7 +20,7 @@ import type { Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
 import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
-import { communityCard, directorySkillsAt, recordDirectorySkills } from "../plugins/community.ts";
+import { cardTooLarge, communityCard, directorySkillsAt, recordDirectorySkills } from "../plugins/community.ts";
 import { readForReview } from "../plugins/procedures.ts";
 import { wellKnownIndexUrl, WellKnownError } from "../plugins/well-known.ts";
 import { checkGitUrl, GitError } from "../plugins/git.ts";
@@ -375,6 +375,9 @@ async function pluginRights(app: PlatformApp, job: JobIdentity, input: unknown):
     const picked = new Set((setup?.agents ?? []).map((a) => a.name.toLowerCase()));
     // From a repository the skill directory gave this workspace: the install makes its skills community ones (`plugins/community.ts`).
     const found = await directorySkillsAt(app.db, job.workspaceId, [market.url, read.url]);
+    // Too large for a proposal: refused before any text is rendered.
+    const tooLarge = found.length ? cardTooLarge(read.contents, skills ?? [], MAX_PROPOSAL_BYTES) : null;
+    if (tooLarge) return tooLarge;
     return {
       agents: preview.definitions.agents
         .filter((d) => picked.has(d.name.toLowerCase()))

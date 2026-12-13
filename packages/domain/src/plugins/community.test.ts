@@ -168,3 +168,10 @@ test("community skills › a repository is one however its address is spelled, a
   );
   expect(card.skills[0]!.files).toEqual([{ path: "wasm/mod.wasm", size: 4, text: "⟨U+0000⟩asm" }]);
 });
+
+test("community skills › a skill too large to show whole on a proposal is refused before its text is rendered", async () => {
+  const { cardTooLarge } = await import("./community.ts");
+  const contents = { skills: [{ name: "big", description: "", files: [{ path: "big/SKILL.md", content: new Uint8Array(70_000) }] }] } as never;
+  expect(cardTooLarge(contents, ["big"], 64 * 1024)).toMatch(/too large to show the owner whole/);
+  expect(cardTooLarge(contents, [], 64 * 1024)).toBeNull();
+});

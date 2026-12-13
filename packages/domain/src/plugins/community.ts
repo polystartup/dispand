@@ -142,6 +142,14 @@ function treeOf(source: string, sha: string, path: string | null): string | null
   return `https://github.com/${repo}/tree/${sha}${at}`;
 }
 
+/** Why the card can't show `picked` whole within a proposal (`limit` bytes), read before any text is rendered; null when it can. */
+export function cardTooLarge(contents: PluginContents, picked: string[], limit: number): string | null {
+  const size = contents.skills.filter((s) => picked.includes(s.name)).reduce((n, s) => n + s.files.reduce((m, f) => m + f.content.byteLength, 0), 0);
+  return size > limit
+    ? `This skill's files are too large to show the owner whole on a proposal (${size} bytes, at most ${limit}): pick another, or ask the owner to install it in Settings`
+    : null;
+}
+
 /** The card of an install of `picked` skills, from the read its token binds and the directory's results for its source. */
 export function communityCard(
   read: { url: string; sha: string; nativeRoot?: string | undefined; contents: PluginContents },
