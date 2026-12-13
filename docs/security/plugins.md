@@ -64,7 +64,10 @@
   without `.git`). An install whose marketplace or source is one of those repositories marks its skill package
   `community`, whoever proposed it; nothing in the install's input decides it, and an install by
   hand from another source isn't one. The mark is on the package, so it stays through updates and
-  an uninstall that leaves the package to its owner. A session that gets such a package steers its
+  an uninstall that leaves the package to its owner; an update read from such a repository marks
+  it too, and nothing unmarks it. The reviewed token binds the source address and every skill
+  file's digest as well as the commit, so an entry pointed at another folder or mirror of the
+  same commit is a new review. A session that gets such a package steers its
   Job before it starts ([agents](agents.md)); on a runner that can't start it steered, the step fails
   rather than start. The card of a proposed install shows, from the one read whose reviewed token
   the install carries: the Git address and commit (a GitHub tree link built from that address and

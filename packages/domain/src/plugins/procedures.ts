@@ -55,10 +55,13 @@ import { fromDirectory } from "./community.ts";
  * manifest merged in) and its definitions, which say what its agents may do. An install of
  * servers, or one that sets definitions up, must match it.
  */
-function reviewToken(sha: string, contents: PluginContents, native: string | null): string {
-  // The native revision too: what runs natively in the conversations it is granted to is on the screen.
+function reviewToken(read: { sha: string; url: string; contents: PluginContents }, native: string | null): string {
+  const { sha, url, contents } = read;
+  // The native revision too: what runs natively in the conversations it is granted to is on the screen. And its source and
+  // every skill file, as the card shows them: an entry pointed elsewhere at the same commit is another review.
+  const skills = contents.skills.map((s) => [s.name, s.files.map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")])]);
   return createHash("sha256")
-    .update(JSON.stringify([sha, contents.mcpServers, contents.definitions, native]))
+    .update(JSON.stringify([sha, contents.mcpServers, contents.definitions, native, url, skills]))
     .digest("hex");
 }
 
@@ -69,7 +72,7 @@ function reviewToken(sha: string, contents: PluginContents, native: string | nul
 export async function readForReview(db: Db, workspaceId: string, input: z.infer<typeof EntryRef>, allowFile: boolean) {
   const market = await findMarketplace(db, workspaceId, input.marketplaceId);
   const read = await readEntry(market, findEntry(market, input.entryName), allowFile);
-  const { contents, sha, nativeRoot, nativeFiles } = read;
+  const { contents, nativeRoot, nativeFiles } = read;
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
     market,
@@ -78,7 +81,7 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
       ...componentsOf(contents),
       definitions: contents.definitions,
       notImported: contents.notImported,
-      reviewed: reviewToken(sha, contents, runsNatively.digest),
+      reviewed: reviewToken(read, runsNatively.digest),
       nativeAvailable: nativeRoot !== undefined && market.kind !== "skill-repo",
       runsNatively: runsNatively.after,
     },
@@ -158,7 +161,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
       throw new ORPCError("BAD_REQUEST", message("plugins.install.pickSomething"));
     }
     // Whatever it picks: its skills' files and its agents' instructions are what the owner saw too.
-    if (reviewToken(sha, contents, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
+    if (reviewToken({ sha, url, contents }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
     }
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
