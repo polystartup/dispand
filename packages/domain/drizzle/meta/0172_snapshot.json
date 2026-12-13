@@ -1,5 +1,5 @@
 {
-  "id": "614605b5-5461-464e-97d0-4a1219674e2d",
+  "id": "0c09c586-22c1-4696-bfab-f79554038fbb",
   "prevId": "b3af6e1e-c081-4de6-9e6b-23d72881af7d",
   "version": "7",
   "dialect": "postgresql",
@@ -1892,8 +1892,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "repository_url": {
-          "name": "repository_url",
+        "repository": {
+          "name": "repository",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1912,7 +1912,7 @@
         },
         "installs": {
           "name": "installs",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
@@ -1941,7 +1941,7 @@
               "nulls": "last"
             },
             {
-              "expression": "repository_url",
+              "expression": "repository",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

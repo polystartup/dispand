@@ -23,7 +23,7 @@ export async function recordDirectorySkills(db: Db | Tx, workspaceId: string, re
       [...seen.values()].map((s) => ({
         workspaceId,
         skillId: s.id,
-        repositoryUrl: marketplaceUrl(s.repository),
+        repository: repositoryKey(marketplaceUrl(s.repository)),
         name: s.name,
         page: s.page,
         installs: s.installs,
@@ -33,7 +33,7 @@ export async function recordDirectorySkills(db: Db | Tx, workspaceId: string, re
     .onConflictDoUpdate({
       target: [directorySkills.workspaceId, directorySkills.skillId],
       set: {
-        repositoryUrl: sql`excluded.repository_url`,
+        repository: sql`excluded.repository`,
         name: sql`excluded.name`,
         page: sql`excluded.page`,
         installs: sql`excluded.installs`,
@@ -43,15 +43,23 @@ export async function recordDirectorySkills(db: Db | Tx, workspaceId: string, re
     });
 }
 
+const GITHUB = /^(?:https?:\/\/|ssh:\/\/git@|git@)?(?:www\.)?github\.com[/:]([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
+
+/** A repository's identity however its address is spelled: `github.com/owner/repo` in lower case for GitHub (as GitHub reads it), else the address. */
+export function repositoryKey(url: string): string {
+  const github = GITHUB.exec(url.trim());
+  return github ? `github.com/${github[1]}/${github[2]}`.toLowerCase() : url.trim();
+}
+
 /**
- * The directory's results whose repository is read at one of `urls` (an entry's marketplace, and the source it is read
- * from): none for sources the directory never gave this workspace.
+ * The directory's results whose repository is one of `urls` (an entry's marketplace, and the source it is read from),
+ * by identity: none for sources the directory never gave this workspace.
  */
 export function directorySkillsAt(db: Db | Tx, workspaceId: string, urls: string[]) {
   return db
     .select()
     .from(directorySkills)
-    .where(and(eq(directorySkills.workspaceId, workspaceId), inArray(directorySkills.repositoryUrl, urls)));
+    .where(and(eq(directorySkills.workspaceId, workspaceId), inArray(directorySkills.repository, urls.map(repositoryKey))));
 }
 
 /** Whether an install read from `urls` is a community skill: the directory gave this workspace one of them, whoever proposed it. */
@@ -91,6 +99,8 @@ const HIDDEN = /\p{Default_Ignorable_Code_Point}/gu;
 function visibleText(content: Uint8Array): string | null {
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+    // A NUL is binary (a proposal can't store it): shown by its size.
+    if (text.includes("\0")) return null;
     return text.replace(HIDDEN, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
   } catch {
     return null;
@@ -132,7 +142,8 @@ export function communityCard(
     skills: read.contents.skills
       .filter((s) => picked.includes(s.name))
       .map((s) => {
-        const listed = found.find((f) => f.name.toLowerCase() === s.name.toLowerCase());
+        // The numbers of this very repository's skill: a marketplace's own listing says nothing of a source it points to.
+        const listed = found.find((f) => f.repository === repositoryKey(read.url) && f.name.toLowerCase() === s.name.toLowerCase());
         return {
           name: s.name,
           license: licenseOf(s.files, s.name),

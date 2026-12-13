@@ -1925,7 +1925,7 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataTyp
 /**
  * The skill directory's results a workspace's approved searches read (`skills_search`), latest read per skill: what makes
  * an install from its repository a community skill (`plugins/community.ts`), and the installs and audits its card shows.
- * `repository_url` is the Git address `marketplaces_add` reads the result's repository at.
+ * `repository` is the repository's identity (`repositoryKey`: `github.com/owner/repo`, lower case), however its address is spelled.
  */
 export const directorySkills = pgTable(
   "directory_skills",
@@ -1935,14 +1935,14 @@ export const directorySkills = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     /** The directory's id of the skill. */
     skillId: text("skill_id").notNull(),
-    repositoryUrl: text("repository_url").notNull(),
+    repository: text("repository").notNull(),
     name: text("name").notNull(),
     page: text("page").notNull(),
-    installs: integer("installs").notNull(),
+    installs: bigint("installs", { mode: "number" }).notNull(),
     audits: jsonb("audits").$type<{ provider: string; status: string; riskLevel?: string; auditedAt?: string }[]>().notNull(),
     readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.skillId] }), index("directory_skills_repository_idx").on(t.workspaceId, t.repositoryUrl)],
+  (t) => [primaryKey({ columns: [t.workspaceId, t.skillId] }), index("directory_skills_repository_idx").on(t.workspaceId, t.repository)],
 );
 
 // Skill packages: one or more skills (a folder each, with its `SKILL.md`) and their files. A

@@ -127,7 +127,7 @@ test("skills search › runs only with the words its person approved, and its re
   expect(dir.asked[0]).toBe(`${BASE}/api/search?q=code+review`);
   // What it read is kept: an install from that repository is a community skill (`plugins/community.ts`).
   expect(await s.context.db.select().from(directorySkills)).toMatchObject([
-    { workspaceId: s.context.workspaceId, skillId: "acme/skills/code-review", repositoryUrl: "https://github.com/acme/skills.git", installs: 5000 },
+    { workspaceId: s.context.workspaceId, skillId: "acme/skills/code-review", repository: "github.com/acme/skills", installs: 5000 },
   ]);
   expect(await s.steered()).toBe(true);
   expect(await s.rows("job.steered")).toEqual([expect.objectContaining({ details: expect.objectContaining({ reason: "skill-search" }) })]);

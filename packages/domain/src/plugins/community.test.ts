@@ -75,7 +75,7 @@ test("community skills › an install from a repository the directory gave is ma
   await s.context.db.insert(directorySkills).values({
     workspaceId: s.context.workspaceId,
     skillId: "acme/skills/review-code",
-    repositoryUrl: repo.url,
+    repository: repo.url,
     name: "review-code",
     page: "https://skills.example/acme/skills/review-code",
     installs: 4200,
@@ -144,4 +144,27 @@ test("community skills › the tree link is built from GitHub's address and the 
     tree: `https://github.com/acme/skills/tree/${"a".repeat(40)}`,
   });
   expect(communityCard(read("https://git.example/acme/skills.git", "."), [], []).tree).toBeNull();
+});
+
+test("community skills › a repository is one however its address is spelled, and a file holding a NUL shows by its size", async () => {
+  const { communityCard, repositoryKey } = await import("./community.ts");
+  for (const url of [
+    "https://github.com/Acme/Skills.git",
+    "https://github.com/acme/skills",
+    "https://github.com/acme/skills/",
+    "git@github.com:acme/skills.git",
+  ])
+    expect(repositoryKey(url)).toBe("github.com/acme/skills");
+  expect(repositoryKey("https://git.example/acme/skills.git")).toBe("https://git.example/acme/skills.git");
+  const card = communityCard(
+    {
+      url: "https://github.com/acme/skills.git",
+      sha: "a".repeat(40),
+      nativeRoot: ".",
+      contents: { skills: [{ name: "wasm", description: "", files: [{ path: "wasm/mod.wasm", content: new Uint8Array([0, 0x61, 0x73, 0x6d]) }] }] } as never,
+    },
+    ["wasm"],
+    [],
+  );
+  expect(card.skills[0]!.files).toEqual([{ path: "wasm/mod.wasm", size: 4, text: null }]);
 });
