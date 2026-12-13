@@ -23,7 +23,8 @@ export async function checkChatSelection(tx: Tx, workspaceId: string, def: Workf
   if (choice.effort && h.kind === "openai-compatible") throw new EngineError("INVALID", message("agent.effortUnavailable"));
   if (h.runnerId) {
     // A moved Assistant conversation authorizes its own invocations on the destination. Other chats are private.
-    const { skills, nativePlugins } = await toolingOf(tx, { workspaceId, snapshot }, field.agentId);
+    // Every skill the session may get, a community one included (it reaches a steered Job): read as for a steered Job.
+    const { skills, nativePlugins } = await toolingOf(tx, { workspaceId, snapshot, steeredAt: new Date() }, field.agentId);
     for (const skill of skills.slice(0, MAX_SESSION_SKILLS)) {
       if (!(await canMountSkill(tx, h.runnerId, skill.packageId, snapshot?.invokedSkills)))
         throw new EngineError("INVALID", message("engine.selectionSkillUnavailable", { skill: skill.name }));

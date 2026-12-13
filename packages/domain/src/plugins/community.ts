@@ -52,7 +52,8 @@ function githubRepo(url: string): string | null {
   try {
     const parsed = new URL(scp ? `ssh://git@github.com/${scp[1]}` : url.trim());
     if (!["github.com", "www.github.com"].includes(parsed.hostname.toLowerCase()) || parsed.search || parsed.hash) return null;
-    path = parsed.pathname;
+    // As the fetch reads it: escaped characters decoded (`%2D` is `-`).
+    path = decodeURIComponent(parsed.pathname);
   } catch {
     return null;
   }
@@ -124,12 +125,12 @@ function visibleText(content: Uint8Array): string | null {
 
 function licenseOf(files: { path: string; content: Uint8Array }[], skill: string): string | null {
   const md = files.find((f) => f.path === `${skill}/SKILL.md`) ?? files.find((f) => f.path.endsWith("SKILL.md"));
-  const text = md && visibleText(md.content);
-  const parts = text ? splitSkillMd(text) : null;
+  // Read as the package loader reads it (a BOM dropped), then written out for the card like any text.
+  const parts = md ? splitSkillMd(new TextDecoder().decode(md.content)) : null;
   if (!parts) return null;
   try {
     const license = (parse(parts.frontmatter) as { license?: unknown } | null)?.license;
-    return typeof license === "string" && license.trim() ? license.trim().slice(0, 200) : null;
+    return typeof license === "string" && license.trim() ? visibleText(new TextEncoder().encode(license.trim().slice(0, 200))) : null;
   } catch {
     return null;
   }

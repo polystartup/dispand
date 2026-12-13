@@ -153,6 +153,7 @@ test("community skills › a repository is one however its address is spelled, a
     "https://github.com/acme/skills",
     "https://github.com/acme/skills/",
     "git@github.com:acme/skills.git",
+    "https://github.com/acme/%73kills",
   ])
     expect(repositoryKey(url)).toBe("github.com/acme/skills");
   expect(repositoryKey("https://git.example/acme/skills.git")).toBe("https://git.example/acme/skills.git");
@@ -167,6 +168,25 @@ test("community skills › a repository is one however its address is spelled, a
     [],
   );
   expect(card.skills[0]!.files).toEqual([{ path: "wasm/mod.wasm", size: 4, text: "⟨U+0000⟩asm" }]);
+  // A BOM before the frontmatter, as the package loader accepts it: the license is still read.
+  const withBom = communityCard(
+    {
+      url: "https://github.com/acme/skills.git",
+      sha: "a".repeat(40),
+      contents: {
+        skills: [
+          {
+            name: "bom",
+            description: "",
+            files: [{ path: "bom/SKILL.md", content: new TextEncoder().encode("\ufeff---\nname: bom\ndescription: B.\nlicense: MIT\n---\n") }],
+          },
+        ],
+      } as never,
+    },
+    ["bom"],
+    [],
+  );
+  expect(withBom.skills[0]!.license).toBe("MIT");
 });
 
 test("community skills › a skill too large to show whole on a proposal is refused before its text is rendered", async () => {
