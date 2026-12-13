@@ -43,12 +43,28 @@ export async function recordDirectorySkills(db: Db | Tx, workspaceId: string, re
     });
 }
 
-const GITHUB = /^(?:https?:\/\/|ssh:\/\/git@|git@)?(?:www\.)?github\.com[/:]([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
+const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
-/** A repository's identity however its address is spelled: `github.com/owner/repo` in lower case for GitHub (as GitHub reads it), else the address. */
+/** GitHub's `owner/repo` of an address as a Git fetch reads it (parsed: any case, port 443, `.git`, a trailing slash), or null. */
+function githubRepo(url: string): string | null {
+  const scp = /^git@github\.com:(.+)$/i.exec(url.trim());
+  let path: string;
+  try {
+    const parsed = new URL(scp ? `ssh://git@github.com/${scp[1]}` : url.trim());
+    if (!["github.com", "www.github.com"].includes(parsed.hostname.toLowerCase()) || parsed.search || parsed.hash) return null;
+    path = parsed.pathname;
+  } catch {
+    return null;
+  }
+  const [owner, repo, ...rest] = path.replace(/^\/+|\/+$/g, "").split("/");
+  const name = repo?.replace(/\.git$/i, "");
+  return rest.length === 0 && owner && name && SEGMENT.test(owner) && SEGMENT.test(name) ? `${owner}/${name}`.toLowerCase() : null;
+}
+
+/** A repository's identity however its address is spelled: `github.com/owner/repo` for GitHub, else the address. */
 export function repositoryKey(url: string): string {
-  const github = GITHUB.exec(url.trim());
-  return github ? `github.com/${github[1]}/${github[2]}`.toLowerCase() : url.trim();
+  const github = githubRepo(url);
+  return github ? `github.com/${github}` : url.trim();
 }
 
 /**
@@ -93,14 +109,13 @@ export type CommunityCard = {
 
 const SCRIPT = /\.(sh|bash|zsh|fish|py|js|mjs|cjs|ts|mts|cts|rb|pl|php|ps1|psm1|bat|cmd|exe|bin)$/i;
 const SHEBANG = [0x23, 0x21];
-const HIDDEN = /\p{Default_Ignorable_Code_Point}/gu;
+// A NUL too, which a proposal can't store.
+const HIDDEN = /[\0\p{Default_Ignorable_Code_Point}]/gu;
 
-/** UTF-8 text with every invisible or direction-changing character written out (`⟨U+202E⟩`), or null when it isn't text. */
+/** UTF-8 text with every NUL, invisible or direction-changing character written out (`⟨U+202E⟩`), or null when it isn't text. */
 function visibleText(content: Uint8Array): string | null {
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    // A NUL is binary (a proposal can't store it): shown by its size.
-    if (text.includes("\0")) return null;
     return text.replace(HIDDEN, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
   } catch {
     return null;
@@ -121,10 +136,10 @@ function licenseOf(files: { path: string; content: Uint8Array }[], skill: string
 }
 
 function treeOf(source: string, sha: string, path: string | null): string | null {
-  const repo = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?$/.exec(source);
+  const repo = githubRepo(source);
   if (!repo || !/^[0-9a-f]{40,64}$/.test(sha)) return null;
   const at = path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : "";
-  return `https://github.com/${repo[1]}/${repo[2]}/tree/${sha}${at}`;
+  return `https://github.com/${repo}/tree/${sha}${at}`;
 }
 
 /** The card of an install of `picked` skills, from the read its token binds and the directory's results for its source. */

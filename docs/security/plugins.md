@@ -60,7 +60,7 @@
 - **A community skill is marked at its source, and every Job of an agent carrying it is steered.**
   An approved search keeps what it read per workspace (`directory_skills`: each skill's
   repository by identity, name, page, installs, audits; `plugins/community.ts`). A repository is
-  one however its address is spelled (`repositoryKey`: GitHub's `owner/repo`, any case, with or
+  one however its address is spelled (`repositoryKey`: GitHub's `owner/repo` parsed as a Git fetch reads it: any case, port 443, with or
   without `.git`). An install whose marketplace or source is one of those repositories marks its skill package
   `community`, whoever proposed it; nothing in the install's input decides it, and an install by
   hand from another source isn't one. The mark is on the package, so it stays through updates and
@@ -70,7 +70,7 @@
   the install carries: the Git address and commit (a GitHub tree link built from that address and
   commit, never from the repository's text), each picked skill's `license` as its `SKILL.md`
   states it, whether it holds scripts (by name or `#!` line), every file with its size and, when it
-  is UTF-8, its text with invisible and direction-changing characters written out (`⟨U+202E⟩`),
+  is UTF-8, its text with NULs and invisible or direction-changing characters written out (`⟨U+202E⟩`),
   and the directory's installs and audits for the skill by that name in that very repository, as last read. That text is
   stored with the proposal: a skill too large for a proposal (64 KiB) can't be proposed, and a
   manager installs it by hand. The card's files never reach the Job: `plugins_preview` still gives

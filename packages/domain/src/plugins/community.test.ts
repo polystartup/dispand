@@ -146,7 +146,7 @@ test("community skills › the tree link is built from GitHub's address and the 
   expect(communityCard(read("https://git.example/acme/skills.git", "."), [], []).tree).toBeNull();
 });
 
-test("community skills › a repository is one however its address is spelled, and a file holding a NUL shows by its size", async () => {
+test("community skills › a repository is one however its address is spelled, and a NUL is written out", async () => {
   const { communityCard, repositoryKey } = await import("./community.ts");
   for (const url of [
     "https://github.com/Acme/Skills.git",
@@ -166,5 +166,5 @@ test("community skills › a repository is one however its address is spelled, a
     ["wasm"],
     [],
   );
-  expect(card.skills[0]!.files).toEqual([{ path: "wasm/mod.wasm", size: 4, text: null }]);
+  expect(card.skills[0]!.files).toEqual([{ path: "wasm/mod.wasm", size: 4, text: "⟨U+0000⟩asm" }]);
 });
