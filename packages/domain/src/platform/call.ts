@@ -10,7 +10,7 @@ import { sentence } from "../messages/index.ts";
 import { inputRefusal, type InitialContext } from "../rpc/context.ts";
 import { router } from "../rpc/router.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
-import { approvedItems, approverOf, createProposal, issues, recordInPlugin, recordOutcome, resolveRefs, takeItem, type ItemAt } from "./proposals.ts";
+import { approvedItems, approverOf, createProposal, cutOff, issues, recordInPlugin, recordOutcome, resolveRefs, takeItem, type ItemAt } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
 import { addSetupCard, setupReadiness } from "./readiness.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
@@ -304,7 +304,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
         if (typeof items === "string") return { ok: false, error: items };
         const item = items[index]!;
         // Taken by a call still running (another apply, or a direct call): what comes after it waits for its outcome.
-        if (item.pending) {
+        if (item.pending && !cutOff(item)) {
           outcomes.push({ $item: index, tool: item.tool, outcome: "being made" });
           stopped = `Item ${index + 1} (${item.tool}) is being made by another call`;
           continue;
@@ -313,7 +313,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
           outcomes.push({
             $item: index,
             tool: item.tool,
-            outcome: item.failed ? "refused before" : "made before",
+            outcome: item.failed || cutOff(item) ? "refused before" : "made before",
             ...(item.createdId ? { id: item.createdId } : {}),
           });
           continue;

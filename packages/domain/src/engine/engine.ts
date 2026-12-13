@@ -20,6 +20,7 @@ import {
   queuedStep,
   queuedWithRoom,
   recoverScopes,
+  consultScopes,
   redrainScopes,
   sessionlessEnded,
   unansweredConsult,
@@ -1421,11 +1422,18 @@ export class Engine {
    * What the organization gate held, once the install lets its organization be used again: its
    * queued steps are handed the free places, in their queue's order, then its held steps go on
    * and its waiting consults open.
-   * Called by the scheduler's tick; does nothing (no query) when the install refuses none.
+   * Called by the scheduler's tick. When the install refuses none, only the consults to open: one whose
+   * opening failed after its person's answer (`QuestionFlow.answer`) or its root went on (`goOn`).
    */
   async redrain(): Promise<void> {
-    if (!refuses(this.db)) return;
     const allowed = (organizationId: string) => !refusalOf(this.db, organizationId);
+    if (!refuses(this.db)) {
+      await eachScope(this.db, consultScopes, async () => {
+        const consults = await this.openConsultsHere(allowed);
+        if (consults) spanEvent("engine.redrain", { "dispand.redrain.consults": consults });
+      });
+      return;
+    }
     await eachScope(
       this.db,
       async (db) => (await redrainScopes(db)).filter((s) => allowed(s.organizationId!)),
@@ -1473,6 +1481,13 @@ export class Engine {
       });
     }
     // Then the consults asked while refused, which have no Job yet.
+    const consults = await this.openConsultsHere(allowed);
+    if (handed || held.length || consults)
+      spanEvent("engine.redrain", { "dispand.redrain.handed": handed, "dispand.redrain.held": held.length, "dispand.redrain.consults": consults });
+  }
+
+  /** The consults to open (`consultToOpen`) of allowed organizations, each run on its own: one failing leaves the others to open. How many runs had some. */
+  private async openConsultsHere(allowed: (organizationId: string) => boolean): Promise<number> {
     const consults = await this.db
       .selectDistinct({ runId: runs.id, organizationId: workspaces.organizationId })
       .from(questions)
@@ -1481,9 +1496,11 @@ export class Engine {
       .innerJoin(roots, eq(roots.id, runs.rootId))
       .where(consultToOpen);
     for (const { runId, organizationId } of consults)
-      if (allowed(organizationId)) await inRunScope(this.db, runId, () => this.consults.openWaitingConsults([runId]));
-    if (handed || held.length || consults.length)
-      spanEvent("engine.redrain", { "dispand.redrain.handed": handed, "dispand.redrain.held": held.length, "dispand.redrain.consults": consults.length });
+      if (allowed(organizationId))
+        await inRunScope(this.db, runId, () => this.consults.openWaitingConsults([runId])).catch((err: unknown) =>
+          logError("waiting consults failed", err, { ref: runId }),
+        );
+    return consults.length;
   }
 
   /**

@@ -22,6 +22,7 @@ import {
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
+import { CONSULT_CONFIRM } from "./views.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
@@ -123,8 +124,10 @@ export const limitHeldStep = and(
 );
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Consulting.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
-/** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
-export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
+// Its Job's person still to answer Stem's Approval (`askConfirm`, one at a time): their answer opens it.
+const behindConfirm = sql`exists (select 1 from ${questions} c where c.run_id = ${questions.runId} and c.status = 'pending' and c.session_id is null and c.payload->>'toolName' = ${CONSULT_CONFIRM})`;
+/** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too, and no Approval of its person's ahead of it. */
+export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"), not(behindConfirm));
 /** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
 /**
  * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed,
@@ -242,8 +245,16 @@ export function redrainScopes(db: Db): Promise<Scope[]> {
         .innerJoin(stepRuns, eq(stepRuns.harnessId, harnesses.id))
         .where(queuedWithRoom),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).leftJoin(roots, eq(roots.id, runs.rootId)).where(heldWork),
-    () => ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(consultToOpen),
+    consultsToOpen(db),
   );
+}
+
+const consultsToOpen = (db: Db) => () =>
+  ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(consultToOpen);
+
+/** Workspaces with a consult to open (`Engine.redrain`, on every tick, gate or not). */
+export function consultScopes(db: Db): Promise<Scope[]> {
+  return listed(consultsToOpen(db));
 }
 
 /** Every workspace: for the startup routines, which bring each one up to this build. */

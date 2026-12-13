@@ -254,10 +254,15 @@
   agent's Jobs will see it, and, when the answer would steer the Job, that every later change asks
   first; the consult waits with no Job. Only that person's Continue records `continue` (or
   `continue-steering` when the card said the answer would steer) and opens the waiting consults
-  through `openWaitingConsults`, which checks again; any other answer records `decline`, and
+  through `openWaitingConsults`, which checks again (should that fail once the answer is recorded,
+  the scheduler's next tick opens them, `Engine.redrain`); any other answer records `decline`, and
   `consultProblem` refuses that consult and every later one of the Job with "the person chose not
   to consult other agents in this conversation". A consult that would steer while the decision is
-  `continue` asks again, since its consequence is new. A new conversation is a new Job and asks
+  `continue` asks again, since its consequence is new. Accepted, as we decided: the card says
+  whether the answer would steer from the two agents' rights only, while a consulted Job that read
+  outside text (a skill search, a marketplace read) steers the conversation it answers whatever its
+  rights (`steers`, `engine/consulting.ts`). The conversation is still marked before that answer
+  reaches it; only the card's line can be missing, a rare case. A new conversation is a new Job and asks
   again. The Approval ends with its consult or its step. Audit rows `consult.confirmAsked`,
   `consult.continued` and `consult.declined` hold the consult's and the Approval's ids, the agent's
   id and whether it would steer, never the question.
