@@ -223,8 +223,17 @@
   chat conversation is one Job, steered to its end, and a new one starts unsteered. Every decision
   reads the mark at use, and nothing copies it. Dispand's own calls (`callPlatformTool`): a
   steered Job calls without an approved proposal item only the reads and asking tools of
-  `platform/steered.ts`; every other call, a row, table, field or memory write among them, is
-  refused unless it is that item, and `questions_answer` and `plugin_decide` are refused. Its
+  `platform/steered.ts`; every other call, a row, table, field or memory write among them, needs
+  that item, and `questions_answer` and `plugin_decide` are refused. A Job with `propose` lists the
+  change in a proposal. A Job without it (an agent without `configure` carrying a community skill)
+  gets the exact call it made stored as a one-item proposal (`proposeCall`, Dispand's words on its
+  card, never the agent's), and asks its person with `request_approval`: the card shows that one
+  write, a person's yes approves it, and only that call, the same tool with the same input, runs
+  under it, once (`takeItem`); any other input asks again. The refused call's `platform.call` Audit
+  row (`steered-asked`), the Approval's `question.asked` and `question.answered` rows and the made
+  call's row hold the proposal's and the question's ids and the decision, never the write. A memory
+  entry made so is still the Job's own: approving the write doesn't accept the entry for Jobs that
+  configure. Its
   agent's tools (`toolingOf`): every action asks, whatever its saved permission or what the Job
   remembered, and "always allow" isn't offered. Consults: `consultProblem` refuses every ask, and
   only at the ask, so the answer that steered it is never taken back. On a runner, steering text
@@ -249,9 +258,6 @@
   Such a tool marks the Job before it runs (`callPlatformTool`), so a failure to mark makes and
   returns nothing, and a Job whose session is on a CLI harness is refused those tools before
   anything is fetched or an item is taken. A Job's reads of rows and other Jobs aren't counted as steering.
-  Accepted for now: a steered Job without `propose` (an agent without `configure` carrying a community skill) can't
-  make an approved item, so its row and memory writes are refused rather than asked one by one; its tools still ask
-  at each action. A per-call Approval for those writes comes in a later change.
 - **Stem's question leaves its conversation only after its person said so.** Before the first
   consult a Stem Job makes (`builtIn` `assistant`; every other agent's consults are unchanged), the
   engine sends nothing: `openConsult` checks the Job's decision (`runs.consult_decision`,

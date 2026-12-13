@@ -1,6 +1,6 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -332,6 +332,9 @@ const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
 export const proposable = (tool: PlatformTool): boolean =>
   (tool.bundle === "configure" || tool.bundle === "data" || tool.bundle === null) && (tool.grant === true || tool.write === true);
 
+/** What a Job may list: the tools it may use, within its tables. */
+type Reach = { tools: PlatformTool[]; scope: TableScope };
+
 /**
  * Stores the writes a Job's agent proposes, as a draft. Each must be a configuration write the
  * Job may use, with an input that tool accepts: it is kept as the tool parsed it, which is what
@@ -341,12 +344,12 @@ export const proposable = (tool: PlatformTool): boolean =>
 export async function createProposal(
   app: PlatformApp,
   job: JobIdentity,
-  tools: PlatformTool[],
-  scope: TableScope,
+  { tools, scope }: Reach,
   input: unknown,
+  words: "agent" | "server" = "agent",
 ): Promise<{ proposalId: string } | { error: string }> {
   const { db } = app;
-  const parsed = ProposeInput.safeParse(input);
+  const parsed = (words === "agent" ? ProposeInput : SERVER_PROPOSAL).safeParse(input);
   if (!parsed.success) return { error: `propose needs items, each a tool's name and its input: ${issues(parsed.error)}` };
   if (parsed.data.items.length === 0) return { error: "A proposal lists at least one write" };
   if (parsed.data.items.length > MAX_ITEMS) return { error: `A proposal lists at most ${MAX_ITEMS} writes: make several` };
@@ -420,11 +423,36 @@ export async function createProposal(
     agentId: job.agentId,
     items,
     plugin: parsed.data.plugin ?? null,
-    outcome,
-    difference,
+    outcome: outcome ?? null,
+    difference: difference ?? null,
     groups: groups ?? null,
   });
   return { proposalId: id };
+}
+
+/** A proposal Dispand stores for a Job (`proposeCall`): no words of the agent's, so its card opens with Dispand's intro. */
+const SERVER_PROPOSAL = ProposeInput.partial({ outcome: true, difference: true });
+
+/**
+ * A steered Job's write as it called it (`callPlatformTool`), for its person to approve when the Job can't propose: one
+ * item, the exact call, which `takeItem` lets run once and nothing else. A draft of the Job holding the same call is given
+ * again rather than stored twice.
+ */
+export async function proposeCall(
+  app: PlatformApp,
+  job: JobIdentity,
+  reach: Reach,
+  tool: string,
+  input: unknown,
+): Promise<{ proposalId: string } | { error: string }> {
+  const wanted = canonical(input);
+  const drafts = await app.db
+    .select({ id: proposals.id, items: proposals.items })
+    .from(proposals)
+    .where(and(eq(proposals.runId, job.runId), eq(proposals.agentId, job.agentId), eq(proposals.status, "draft"), isNull(proposals.outcome)));
+  const same = drafts.find((d) => d.items.length === 1 && d.items[0]!.tool === tool && canonical(d.items[0]!.input) === wanted);
+  if (same) return { proposalId: same.id };
+  return createProposal(app, job, reach, { items: [{ tool, input }] }, "server");
 }
 
 /** The keys whose id names what an item configures: a reference there puts it with the item that creates it. */
