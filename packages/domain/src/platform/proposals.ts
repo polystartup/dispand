@@ -538,7 +538,9 @@ export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: s
   });
 }
 
-// Longer than any search runs (`searchDirectory` stops at 30 s): a search still pending past it was cut off.
+/** A search starts within this of its claim, or never (`callPlatformTool`), and stops 30 s later (`searchDirectory`). */
+export const SEARCH_SEND_MS = 60_000;
+// Past both, with room: a search still pending then was cut off, and can no longer send.
 const SEARCH_CUT_MS = 5 * 60_000;
 
 /**

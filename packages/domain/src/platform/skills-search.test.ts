@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, proposals, runs } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -187,6 +187,29 @@ test("skills search › one cut off between its claim and its result fails once 
   expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
   expect(await s.tool("skills_search", search)).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
+});
+
+test("skills search › one held up between its claim and its send never sends, so a cut-off search can't go out later", async () => {
+  const dir = fakeDirectory();
+  const s = await setup(dir);
+  await s.onCloud();
+  const id = await s.approved([{ tool: "skills_search", input: search }]);
+  // Each transaction (the claim, then marking the Job steered) takes two minutes.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const transaction = s.context.db.transaction.bind(s.context.db);
+  const slow = vi.spyOn(s.context.db, "transaction").mockImplementation((async (...args: Parameters<typeof transaction>) => {
+    const done = await transaction(...args);
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    return done;
+  }) as typeof transaction);
+  onTestFinished(() => slow.mockRestore());
+  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
+    ok: true,
+    output: { items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("held up") }] },
+  });
+  expect(dir.asked).toEqual([]);
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
 });
 
 test("skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered", async () => {
