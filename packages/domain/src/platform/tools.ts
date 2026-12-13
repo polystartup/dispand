@@ -1,5 +1,5 @@
-import { call, isProcedure, ORPCError } from "@orpc/server";
-import { definedConsultMode, type RoutingMode } from "../agents/consults.ts";
+import { isProcedure, ORPCError } from "@orpc/server";
+import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -20,6 +20,8 @@ import type { Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
 import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
+import { communityCard, directorySkillsAt, recordDirectorySkills } from "../plugins/community.ts";
+import { readForReview } from "../plugins/procedures.ts";
 import { wellKnownIndexUrl, WellKnownError } from "../plugins/well-known.ts";
 import { checkGitUrl, GitError } from "../plugins/git.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -359,39 +361,20 @@ export function englishConsults(output: unknown): unknown {
  * (checked here and again when it runs), makes them what is made.
  */
 async function pluginRights(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
-  const { marketplaceId, entryName, reviewed, setup } = input as {
+  const { marketplaceId, entryName, reviewed, setup, skills } = input as {
     marketplaceId: string;
     entryName: string;
     reviewed?: string;
     setup?: { agents?: { name: string }[] };
+    skills?: string[];
   };
   try {
-    const preview = (await call(
-      procedureOf(router, "plugins.preview") as never,
-      { marketplaceId, entryName },
-      {
-        context: { ...app, job, headers: new Headers(), resHeaders: new Headers() } as never,
-      },
-    )) as {
-      reviewed: string;
-      runsNatively: unknown[];
-      definitions: {
-        agents: {
-          name: string;
-          description: string;
-          bundles?: unknown;
-          tables?: unknown;
-          tools: unknown;
-          consults: unknown[];
-          consultMode?: RoutingMode;
-          escalateMode?: RoutingMode;
-          preferAgents?: boolean;
-          selfLearning?: unknown;
-        }[];
-      };
-    };
+    // One read: the token checked here binds the commit and the files the card shows.
+    const { market, read, preview } = await readForReview(app.db, job.workspaceId, { marketplaceId, entryName }, !!app.gitFileUrls);
     if (preview.reviewed !== reviewed) return "The plugin changed since you read it: read it again with plugins_preview and propose again";
     const picked = new Set((setup?.agents ?? []).map((a) => a.name.toLowerCase()));
+    // From a repository the skill directory gave this workspace: the install makes its skills community ones (`plugins/community.ts`).
+    const found = await directorySkillsAt(app.db, job.workspaceId, [market.url, read.url]);
     return {
       agents: preview.definitions.agents
         .filter((d) => picked.has(d.name.toLowerCase()))
@@ -408,6 +391,7 @@ async function pluginRights(app: PlatformApp, job: JobIdentity, input: unknown):
           selfLearning,
         })),
       runsNatively: preview.runsNatively,
+      ...(found.length ? { community: communityCard(read, skills ?? [], found) } : {}),
     };
   } catch (err) {
     if (err instanceof ORPCError) return err.message;
@@ -937,13 +921,16 @@ export const SKILLS_SEARCH: PlatformTool = {
     queries: (input as z.infer<typeof SearchInput>).queries.length,
     ...(output ? { found: (output as SearchResult).queries.reduce((n, q) => n + q.skills.length, 0) } : {}),
   }),
-  run: async (app, _job, input, _rights, approved) => {
+  run: async (app, job, input, _rights, approved) => {
     if (!app.skillsDirectory) return { ok: false, error: DIRECTORY_OFF };
     // Only to the directory the person read on the card: a setting changed since needs a new approval.
     if ((approved?.shown as { directory?: string } | undefined)?.directory !== app.skillsDirectory.url)
       return { ok: false, error: "The skill directory's address changed since this search was approved: propose it again" };
     try {
-      return { ok: true, output: await searchDirectory(app.skillsDirectory, (input as z.infer<typeof SearchInput>).queries) };
+      const found = await searchDirectory(app.skillsDirectory, (input as z.infer<typeof SearchInput>).queries);
+      // What it read is what makes an install from these repositories a community skill (`plugins/community.ts`).
+      await recordDirectorySkills(app.db, job.workspaceId, found);
+      return { ok: true, output: found };
     } catch (e) {
       if (e instanceof DirectoryError) return { ok: false, error: "The skill directory couldn't be reached or answered unexpectedly: try again later" };
       throw e;

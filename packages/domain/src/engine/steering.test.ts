@@ -3,7 +3,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { agentTools, audit, modelPrices, questions, runners, runs, stepRuns, tools, triggers } from "../db/schema.ts";
+import { agentSkills, agentTools, audit, modelPrices, questions, runners, runs, skillPackages, stepRuns, tools, triggers } from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { sessionTooling } from "./tooling.ts";
@@ -99,6 +99,59 @@ const consultRows = (s: Setup, runId: string) =>
     .from(questions)
     .where(and(eq(questions.runId, runId), eq(questions.kind, "consult")))
     .orderBy(questions.createdAt);
+
+test("steered › a Job whose agent carries a community skill is steered from its start, on a cloud harness too", async () => {
+  const s = await setup({ stem: [() => ({ text: "Hi." })], expert: [] });
+  // A package installed through the skill directory (`plugins/community.ts`), given to Stem by its person.
+  await s.context.db.insert(skillPackages).values({
+    id: "skillpkg_review",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "review-code",
+    description: "Reviews code.",
+    community: true,
+  });
+  await s.context.db.insert(agentSkills).values({ agentId: s.stem.agentId, packageId: "skillpkg_review" });
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, "Hello.");
+  await whenRun(s.engine, runId, async () => (await sessionStep(s.context.db, runId))?.turnStatus === "idle" || undefined);
+  const [run] = await s.context.db.select({ at: runs.steeredAt }).from(runs).where(eq(runs.id, runId));
+  expect(run!.at).not.toBeNull();
+  const rows = await s.context.db.select({ jobId: audit.jobId, details: audit.details }).from(audit).where(eq(audit.action, "job.steered"));
+  expect(rows).toEqual([{ jobId: runId, details: { reason: "community-skill" } }]);
+});
+
+test("steered › an agent carrying a community skill starts steered on a runner that takes steered starts, and never on an older one", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const reviewer = await call(router.agents.create, { name: "Reviewer", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  await context.db.insert(skillPackages).values({
+    id: "skillpkg_review",
+    ownerId: context.ownerId,
+    workspaceId: context.workspaceId,
+    name: "review-code",
+    description: "Reviews code.",
+    community: true,
+  });
+  await context.db.insert(agentSkills).values({ agentId: reviewer.id, packageId: "skillpkg_review" });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: reviewer.id, name: "Go", instructions: "Review.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const settled = (runId: string) =>
+    whenRun(context.engine, runId, async () => {
+      const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+      return step?.status === "failed" || step?.start?.steered ? step : undefined;
+    });
+  // An older runner would run it as an ordinary session: it fails instead, and its skill never reaches it.
+  const old = await settled((await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId);
+  expect(old).toMatchObject({ status: "failed" });
+  await context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, runnerId));
+  const steered = await settled((await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId);
+  expect(steered.start).toMatchObject({ steered: true });
+});
 
 test("steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on", async () => {
   const ids = { expert: "" };

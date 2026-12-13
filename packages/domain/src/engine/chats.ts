@@ -7,7 +7,7 @@ import { takeChatFiles } from "../data/files.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
-import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, stepRuns } from "../db/schema.ts";
+import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
@@ -22,7 +22,7 @@ import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harn
 import { messageText } from "./message-parts.ts";
 import { newRoot, rootGoing } from "./roots.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
-import { runnerTakesSteering } from "./steering.ts";
+import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession } from "./step-lifecycle.ts";
 import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, queuedView, type StepRow, stepView } from "./views.ts";
@@ -90,6 +90,9 @@ async function selectSkill(
   if (refresh && OPEN_STEP.includes(previousStatus) && chat.sessionId && (chat.working || !chat.cliSessionId))
     throw new EngineError("INVALID", message("engine.skillWait"));
   await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, runId));
+  // A community skill is outside text: the conversation is steered before its session can read it (`engine/steering.ts`).
+  const [picked] = await tx.select({ community: skillPackages.community }).from(skillPackages).where(eq(skillPackages.id, selected.packageId));
+  if (picked?.community) await markSteered(tx, runId, "community-skill");
   // CLI invocations retain their native name; cloud sessions use the skill loader.
   return { refresh, text: chat.runnerId === CLOUD_SOURCE ? `Use the ${selected.invocation} skill.${text.replace(/^\/\S+/, "")}` : text };
 }

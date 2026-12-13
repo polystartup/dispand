@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
+import { Collapsible } from "radix-ui";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button.tsx";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { AgentRights } from "../settings/PluginDefinitionPicks.tsx";
@@ -13,9 +16,26 @@ type Input = {
   setup?: { primitives?: string[]; agents?: { name: string; harnessId: string }[]; triggers?: string[] };
 };
 
+type CardFile = { path: string; size: number; text: string | null };
+/** A community install as the server read it with the install's token (`plugins/community.ts`). */
+type Community = {
+  source: string;
+  sha: string;
+  path: string | null;
+  tree: string | null;
+  skills: {
+    name: string;
+    license: string | null;
+    scripts: boolean;
+    files: CardFile[];
+    directory: { page: string; installs: number; audits: { provider: string; status: string; riskLevel?: string }[]; readAt: string } | null;
+  }[];
+};
+
 type Shown = {
   agents?: Parameters<typeof AgentRights>[0]["d"][];
   /** What its native revision runs, as the server read it with the install's token. */ runsNatively?: NativeEntry[];
+  community?: Community;
 };
 
 /**
@@ -57,8 +77,107 @@ export function PluginInstallItem({ input, shown }: { input: Input; shown: Shown
           ))}
         </ul>
       )}
+      {shown?.community && <CommunitySkills community={shown.community} />}
       {shown?.runsNatively && <RunsNatively after={shown.runsNatively} />}
       <p className="text-muted">{t("plugin.note")}</p>
     </div>
+  );
+}
+
+/**
+ * Skills installed through the skill directory: third-party text that becomes an agent's instructions. Where it is read
+ * from and at which commit, its license, whether it holds scripts, the directory's numbers, and every file whole.
+ */
+function CommunitySkills({ community }: { community: Community }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const commit = community.sha.slice(0, 7);
+  return (
+    <section aria-labelledby="community-skills" className="space-y-2 rounded-lg border border-line p-3">
+      <h3 id="community-skills" className="font-medium">
+        {t("plugin.community.title")}
+      </h3>
+      <p className="font-medium text-danger">{t("plugin.community.warning")}</p>
+      <p className="text-muted">{t("plugin.community.steers")}</p>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5">
+        <dt className="text-muted">{t("plugin.community.source")}</dt>
+        <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">
+          {community.source}
+          {community.path && ` › ${community.path}`}
+        </dd>
+        <dt className="text-muted">{t("plugin.community.commit")}</dt>
+        <dd className="font-mono">
+          {community.tree ? (
+            <a href={community.tree} target="_blank" rel="noreferrer" className="underline" title={community.sha}>
+              {commit}
+            </a>
+          ) : (
+            <span title={community.sha}>{commit}</span>
+          )}
+        </dd>
+      </dl>
+      {community.skills.map((skill) => (
+        <div key={skill.name} className="space-y-1.5 border-t border-line pt-2">
+          <p className="font-medium">{skill.name}</p>
+          <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5">
+            <dt className="text-muted">{t("plugin.community.license")}</dt>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">{skill.license ?? t("plugin.community.noLicense")}</dd>
+            <dt className="text-muted">{t("plugin.community.directory")}</dt>
+            <dd className="min-w-0">
+              {skill.directory ? (
+                <>
+                  <a href={skill.directory.page} target="_blank" rel="noreferrer" className="underline">
+                    {t("plugin.community.installs", { count: skill.directory.installs, installs: format.number(skill.directory.installs) })}
+                  </a>
+                  {skill.directory.audits.map((a) => (
+                    <span key={a.provider} className="block">
+                      {t("plugin.community.audit", { provider: a.provider, status: a.status })}
+                    </span>
+                  ))}
+                  <span className="block text-muted">
+                    {t("plugin.community.asOf", { site: new URL(skill.directory.page).host, date: format.date(skill.directory.readAt) })}
+                  </span>
+                </>
+              ) : (
+                t("plugin.community.notListed")
+              )}
+            </dd>
+          </dl>
+          {skill.scripts && <p className="font-medium">{t("plugin.community.scripts")}</p>}
+          <ul aria-label={t("plugin.community.files", { skill: skill.name })}>
+            {skill.files.map((file) => (
+              <li key={file.path}>
+                <SkillFile file={file} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** One file of a community skill: its path and size, opening to its text as plain text. */
+function SkillFile({ file }: { file: CardFile }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  return (
+    <Collapsible.Root>
+      <Collapsible.Trigger asChild>
+        <Button type="button" variant="ghost" className="group h-auto w-full justify-between px-1 text-left whitespace-normal">
+          <span className="min-w-0 font-mono [overflow-wrap:anywhere]">
+            {file.path} <span className="font-sans text-muted">{format.size(file.size)}</span>
+          </span>
+          <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
+        </Button>
+      </Collapsible.Trigger>
+      <Collapsible.Content>
+        {file.text === null ? (
+          <p className="px-1 text-muted">{t("plugin.community.notText")}</p>
+        ) : (
+          <pre className="overflow-x-auto rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap">{file.text}</pre>
+        )}
+      </Collapsible.Content>
+    </Collapsible.Root>
   );
 }

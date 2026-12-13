@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, runs } from "../db/schema.ts";
+import { audit, directorySkills, runs } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
@@ -125,6 +125,10 @@ test("skills search › runs only with the words its person approved, and its re
     },
   });
   expect(dir.asked[0]).toBe(`${BASE}/api/search?q=code+review`);
+  // What it read is kept: an install from that repository is a community skill (`plugins/community.ts`).
+  expect(await s.context.db.select().from(directorySkills)).toMatchObject([
+    { workspaceId: s.context.workspaceId, skillId: "acme/skills/code-review", repositoryUrl: "https://github.com/acme/skills.git", installs: 5000 },
+  ]);
   expect(await s.steered()).toBe(true);
   expect(await s.rows("job.steered")).toEqual([expect.objectContaining({ details: expect.objectContaining({ reason: "skill-search" }) })]);
   // Its Audit row counts searches and results: never the words.

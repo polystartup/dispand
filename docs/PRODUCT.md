@@ -230,7 +230,13 @@ Status: Prototype
     are sent. A skill any scanner flags, or with fewer than 100 installs, is never offered. What
     the search, a marketplace's list or a plugin's preview returns is outside text: the
     conversation then asks before every change, and works only on a cloud harness for now.
-    Stem proposes community skills; installing one is a proposal of its own.
+    Stem proposes community skills; installing one is a proposal of its own. Its card shows where
+    the skill is read from and the commit it installs at, its license, whether it holds scripts, the
+    directory's installs and audits as last read, and every file, each opening to its plain text.
+    A skill installed from a repository the directory gave is a community skill: every Job of an agent
+    given it asks before each change it makes, and the card of that change says so. On Claude Code or
+    Codex this needs a runner that takes steered sessions. An agent without `configure` given one
+    can't write rows or memory for now: those writes are refused rather than asked one by one.
   - A button or schedule trigger must say what the agent does (its instructions); a chat starts
     with the owner's words.
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool

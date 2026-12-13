@@ -1922,6 +1922,29 @@ export const tools = pgTable(
 
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
+/**
+ * The skill directory's results a workspace's approved searches read (`skills_search`), latest read per skill: what makes
+ * an install from its repository a community skill (`plugins/community.ts`), and the installs and audits its card shows.
+ * `repository_url` is the Git address `marketplaces_add` reads the result's repository at.
+ */
+export const directorySkills = pgTable(
+  "directory_skills",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The directory's id of the skill. */
+    skillId: text("skill_id").notNull(),
+    repositoryUrl: text("repository_url").notNull(),
+    name: text("name").notNull(),
+    page: text("page").notNull(),
+    installs: integer("installs").notNull(),
+    audits: jsonb("audits").$type<{ provider: string; status: string; riskLevel?: string; auditedAt?: string }[]>().notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.skillId] }), index("directory_skills_repository_idx").on(t.workspaceId, t.repositoryUrl)],
+);
+
 // Skill packages: one or more skills (a folder each, with its `SKILL.md`) and their files. A
 // user-made package holds one skill named like it; a plugin's (`plugin_id`, set by plugin installs)
 // holds the plugin's skills and is read-only while the plugin is installed (an uninstall deletes it,
@@ -1940,6 +1963,11 @@ export const skillPackages = pgTable(
     description: text("description").notNull(),
     pluginId: text("plugin_id").references((): AnyPgColumn => plugins.id, { onDelete: "set null" }),
     builtIn: boolean("built_in").notNull().default(false),
+    /**
+     * Installed through the skill directory (`plugins/community.ts`): third-party instructions, so every Job of an agent
+     * carrying it is steered from its start (`engine/steering.ts`). Set at install, kept through updates and uninstall.
+     */
+    community: boolean("community").notNull().default(false),
     // A hash of its files, set with them (`store`); null until they are next written.
     fingerprint: text("fingerprint"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

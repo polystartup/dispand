@@ -48,6 +48,7 @@ import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover 
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
+import { fromDirectory } from "./community.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -61,19 +62,32 @@ function reviewToken(sha: string, contents: PluginContents, native: string | nul
     .digest("hex");
 }
 
-const preview = memberProcedure.input(EntryRef).handler(async ({ input, context }) => {
-  const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
-  const { contents, sha, nativeRoot, nativeFiles } = await readEntry(market, findEntry(market, input.entryName), !!context.gitFileUrls);
+/**
+ * A marketplace entry read as installing it would: `preview`, what a person or a Job reads of it, and the read itself,
+ * whose commit and files the preview's token binds (a proposed install's card, `communityCard`).
+ */
+export async function readForReview(db: Db, workspaceId: string, input: z.infer<typeof EntryRef>, allowFile: boolean) {
+  const market = await findMarketplace(db, workspaceId, input.marketplaceId);
+  const read = await readEntry(market, findEntry(market, input.entryName), allowFile);
+  const { contents, sha, nativeRoot, nativeFiles } = read;
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
-    ...componentsOf(contents),
-    definitions: contents.definitions,
-    notImported: contents.notImported,
-    reviewed: reviewToken(sha, contents, runsNatively.digest),
-    nativeAvailable: nativeRoot !== undefined && market.kind !== "skill-repo",
-    runsNatively: runsNatively.after,
+    market,
+    read,
+    preview: {
+      ...componentsOf(contents),
+      definitions: contents.definitions,
+      notImported: contents.notImported,
+      reviewed: reviewToken(sha, contents, runsNatively.digest),
+      nativeAvailable: nativeRoot !== undefined && market.kind !== "skill-repo",
+      runsNatively: runsNatively.after,
+    },
   };
-});
+}
+
+const preview = memberProcedure
+  .input(EntryRef)
+  .handler(async ({ input, context }) => (await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls)).preview);
 
 /** One MCP server's settings: `${VAR}` name → value. */
 const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => Object.keys(s).length <= 50, "At most 50 settings per MCP server");
@@ -148,6 +162,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
     }
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
+    const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
     const pluginId = newId("plugin");
     const servers = picked.mcpServers.map((serverName) => {
       const server = contents.mcpServers.find((s) => s.name === serverName);
@@ -201,9 +216,8 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           .where(eq(pluginsTable.id, pluginId));
         const packageId = chosen ? newId("skillpkg") : null;
         if (chosen && packageId) {
-          await tx
-            .insert(skillPackages)
-            .values({ id: packageId, ownerId: context.actorId, workspaceId, name: await skillPackageName(tx, workspaceId, name), description, pluginId });
+          const row = { id: packageId, ownerId: context.actorId, workspaceId, description, pluginId, community };
+          await tx.insert(skillPackages).values({ ...row, name: await skillPackageName(tx, workspaceId, name) });
           await store(tx, packageId, chosen.files, chosen.skills);
           await storeUpstream(tx, packageId, chosen.files);
         }

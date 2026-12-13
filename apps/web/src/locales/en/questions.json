@@ -149,7 +149,25 @@
     "on": "on {{harness}}",
     "aHarness": "a harness",
     "unread": "What it may do wasn't read: decline, and ask for it to be proposed again.",
-    "note": "Every tool its agents get asks before each action; its servers and native install are yours to add. A plugin changed since it was proposed installs nothing."
+    "note": "Every tool its agents get asks before each action; its servers and native install are yours to add. A plugin changed since it was proposed installs nothing.",
+    "community": {
+      "title": "Community skill",
+      "warning": "This text becomes instructions to the agents given this skill. Read it before you approve.",
+      "steers": "Every Job of an agent given it asks you before each change it makes.",
+      "source": "Source",
+      "commit": "Commit",
+      "license": "License",
+      "noLicense": "Not stated in the skill",
+      "directory": "Skill directory",
+      "installs_one": "{{installs}} install",
+      "installs_other": "{{installs}} installs",
+      "audit": "{{provider}}: {{status}}",
+      "asOf": "As {{site}} gave them on {{date}}, for the skill by this name: nothing ties them to this commit.",
+      "notListed": "Not in the skill directory's results.",
+      "scripts": "Has scripts: an agent on a runner can run them.",
+      "files": "Files of {{skill}}",
+      "notText": "Not text: shown by its size only."
+    }
   },
   "proposal": {
     "changeCount_one": "{{count}} proposed change",
@@ -508,11 +526,16 @@
     "consequences": {
       "title": "On approval",
       "access": "Who gains access",
+      "instructions": "Who follows third-party instructions",
       "information": "Who receives information",
       "running": "What starts running, and when",
       "costs": "What costs change",
       "loss": "What will be lost",
       "unclassified": "Other change"
+    },
+    "thirdParty": {
+      "install": "Installs third-party instructions: every agent given this skill asks before each change it makes.",
+      "agent": "Gives this agent third-party instructions: every change it makes asks you first."
     },
     "allTables": "every table",
     "pollsEvery": "Polls <0/> every {{minutes}} minutes",

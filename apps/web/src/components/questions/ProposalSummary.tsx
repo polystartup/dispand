@@ -25,7 +25,7 @@ import {
 type Item = ProposalView["items"][number];
 type Kind = NonNullable<ProposalView["consequences"]>[number]["kind"];
 /** The order the closed card states them in. */
-const KINDS: Kind[] = ["access", "information", "running", "costs", "loss", "unclassified"];
+const KINDS: Kind[] = ["access", "instructions", "information", "running", "costs", "loss", "unclassified"];
 
 /**
  * A proposal as its card shows it before a decision: the outcome and the difference approving
@@ -100,6 +100,10 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}
       {kind === "running" && <Starts input={input} before={item.before} {...at} />}
+      {/* Third-party text becomes instructions: every Job of the agents given it asks before each change. */}
+      {kind === "instructions" && (
+        <p className="mt-1 font-medium">{t(item.tool === "plugins_install" ? "proposal.thirdParty.install" : "proposal.thirdParty.agent")}</p>
+      )}
       {kind === "loss" && !brief && (
         <>
           <DeletionHolds item={item} />

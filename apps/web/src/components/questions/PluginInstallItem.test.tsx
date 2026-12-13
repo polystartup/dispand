@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -72,4 +72,49 @@ test("a proposed install shows what its native revision runs, as the server read
   const section = screen.getByRole("region", { name: "Runs natively" });
   expect(section.textContent).toContain("echo stamp > stamp.txt");
   expect(section.textContent).toContain("node ./server.mjs");
+});
+
+test("a community install shows its source, the commit it installs at, its license, scripts, the directory's numbers and every file as plain text", () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  mount({
+    agents: [],
+    community: {
+      source: "https://github.com/acme/skills.git",
+      sha,
+      path: "skills/review-code",
+      tree: `https://github.com/acme/skills/tree/${sha}/skills/review-code`,
+      skills: [
+        {
+          name: "review-code",
+          license: "MIT",
+          scripts: true,
+          files: [
+            { path: "review-code/SKILL.md", size: 104, text: "# Review\nRead the diff<b>carefully</b>." },
+            { path: "review-code/logo.png", size: 2048, text: null },
+          ],
+          directory: {
+            page: "https://skills.example/acme/skills/review-code",
+            installs: 4200,
+            audits: [{ provider: "Socket", status: "pass" }],
+            readAt: "2026-12-12T09:00:00Z",
+          },
+        },
+      ],
+    },
+  });
+  const section = screen.getByRole("region", { name: "Community skill" });
+  expect(section.textContent).toContain("This text becomes instructions to the agents given this skill.");
+  expect(screen.getByRole("link", { name: "0123456" }).getAttribute("href")).toBe(`https://github.com/acme/skills/tree/${sha}/skills/review-code`);
+  expect(section.textContent).toContain("MIT");
+  expect(section.textContent).toContain("Has scripts: an agent on a runner can run them.");
+  expect(screen.getByRole("link", { name: "4,200 installs" }).getAttribute("href")).toBe("https://skills.example/acme/skills/review-code");
+  expect(section.textContent).toContain("Socket: pass");
+  expect(section.textContent).toContain("As skills.example gave them on");
+  // Each file opens to its text, never rendered as markup.
+  fireEvent.click(screen.getByRole("button", { name: /review-code\/SKILL\.md/ }));
+  expect(section.querySelector("pre")!.textContent).toBe("# Review\nRead the diff<b>carefully</b>.");
+  expect(section.querySelector("b")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /review-code\/logo\.png/ }));
+  expect(section.textContent).toContain("Not text: shown by its size only.");
 });

@@ -1,0 +1,145 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { parse } from "yaml";
+import type { Db, Tx } from "../db/client.ts";
+import { directorySkills } from "../db/schema.ts";
+import { splitSkillMd } from "../skills/package.ts";
+import type { PluginContents } from "./read-plugin.ts";
+import { marketplaceUrl } from "./names.ts";
+import type { Audit, SearchResult } from "./skills-directory.ts";
+
+// Community skills: skills installed through the skill directory. A workspace's approved searches record what they read
+// (`recordDirectorySkills`); an install from a repository one of them returned, whoever proposed it, keeps its skill
+// package marked `community` (`plugins.install`), and every Job of an agent carrying it is steered from its start
+// (`engine/steering.ts`). The mark comes from the source, never from what the install's input says. The card of a
+// proposed install shows what it brings in, from the very read its reviewed token binds (`communityCard`).
+
+/** Keeps what an approved search read, latest per skill: the repository it is read at, and the directory's numbers for it. */
+export async function recordDirectorySkills(db: Db | Tx, workspaceId: string, result: SearchResult): Promise<void> {
+  const seen = new Map(result.queries.flatMap((q) => q.skills.map((s) => [s.id, s] as const)));
+  if (!seen.size) return;
+  await db
+    .insert(directorySkills)
+    .values(
+      [...seen.values()].map((s) => ({
+        workspaceId,
+        skillId: s.id,
+        repositoryUrl: marketplaceUrl(s.repository),
+        name: s.name,
+        page: s.page,
+        installs: s.installs,
+        audits: s.audits,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [directorySkills.workspaceId, directorySkills.skillId],
+      set: {
+        repositoryUrl: sql`excluded.repository_url`,
+        name: sql`excluded.name`,
+        page: sql`excluded.page`,
+        installs: sql`excluded.installs`,
+        audits: sql`excluded.audits`,
+        readAt: sql`now()`,
+      },
+    });
+}
+
+/**
+ * The directory's results whose repository is read at one of `urls` (an entry's marketplace, and the source it is read
+ * from): none for sources the directory never gave this workspace.
+ */
+export function directorySkillsAt(db: Db | Tx, workspaceId: string, urls: string[]) {
+  return db
+    .select()
+    .from(directorySkills)
+    .where(and(eq(directorySkills.workspaceId, workspaceId), inArray(directorySkills.repositoryUrl, urls)));
+}
+
+/** Whether an install read from `urls` is a community skill: the directory gave this workspace one of them, whoever proposed it. */
+export async function fromDirectory(db: Db | Tx, workspaceId: string, urls: string[]): Promise<boolean> {
+  return (await directorySkillsAt(db, workspaceId, urls).limit(1)).length > 0;
+}
+
+/** A file as the card shows it: its path, its size, and its text when it is UTF-8 (invisible characters made visible). */
+export type CardFile = { path: string; size: number; text: string | null };
+
+/** A proposed community install, as its person reads it before approving. */
+export type CommunityCard = {
+  /** The Git address it is read at, and its commit: what the install's reviewed token binds. */
+  source: string;
+  sha: string;
+  /** The entry's folder in the repository; null at its root. */
+  path: string | null;
+  /** The tree at that commit, on GitHub: built from `source` and `sha`, never from the repository's text. */
+  tree: string | null;
+  skills: {
+    name: string;
+    /** The `license` its `SKILL.md` states, as written. */
+    license: string | null;
+    /** It holds a file an agent on a runner can run: a script by its name or its `#!` line. */
+    scripts: boolean;
+    files: CardFile[];
+    /** The directory's installs and audits for the skill by this name, as of when a search read them: nothing ties them to `sha`. */
+    directory: { page: string; installs: number; audits: Audit[]; readAt: string } | null;
+  }[];
+};
+
+const SCRIPT = /\.(sh|bash|zsh|fish|py|js|mjs|cjs|ts|mts|cts|rb|pl|php|ps1|psm1|bat|cmd|exe|bin)$/i;
+const SHEBANG = [0x23, 0x21];
+const HIDDEN = /\p{Default_Ignorable_Code_Point}/gu;
+
+/** UTF-8 text with every invisible or direction-changing character written out (`⟨U+202E⟩`), or null when it isn't text. */
+function visibleText(content: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+    return text.replace(HIDDEN, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
+  } catch {
+    return null;
+  }
+}
+
+function licenseOf(files: { path: string; content: Uint8Array }[], skill: string): string | null {
+  const md = files.find((f) => f.path === `${skill}/SKILL.md`) ?? files.find((f) => f.path.endsWith("SKILL.md"));
+  const text = md && visibleText(md.content);
+  const parts = text ? splitSkillMd(text) : null;
+  if (!parts) return null;
+  try {
+    const license = (parse(parts.frontmatter) as { license?: unknown } | null)?.license;
+    return typeof license === "string" && license.trim() ? license.trim().slice(0, 200) : null;
+  } catch {
+    return null;
+  }
+}
+
+function treeOf(source: string, sha: string, path: string | null): string | null {
+  const repo = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?$/.exec(source);
+  if (!repo || !/^[0-9a-f]{40,64}$/.test(sha)) return null;
+  const at = path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : "";
+  return `https://github.com/${repo[1]}/${repo[2]}/tree/${sha}${at}`;
+}
+
+/** The card of an install of `picked` skills, from the read its token binds and the directory's results for its source. */
+export function communityCard(
+  read: { url: string; sha: string; nativeRoot?: string | undefined; contents: PluginContents },
+  picked: string[],
+  found: (typeof directorySkills.$inferSelect)[],
+): CommunityCard {
+  const path = read.nativeRoot && read.nativeRoot !== "." ? read.nativeRoot : null;
+  return {
+    source: read.url,
+    sha: read.sha,
+    path,
+    tree: treeOf(read.url, read.sha, path),
+    skills: read.contents.skills
+      .filter((s) => picked.includes(s.name))
+      .map((s) => {
+        const listed = found.find((f) => f.name.toLowerCase() === s.name.toLowerCase());
+        return {
+          name: s.name,
+          license: licenseOf(s.files, s.name),
+          scripts: s.files.some((f) => SCRIPT.test(f.path) || (f.content[0] === SHEBANG[0] && f.content[1] === SHEBANG[1])),
+          files: s.files.map((f) => ({ path: f.path, size: f.content.byteLength, text: visibleText(f.content) })),
+          directory: listed ? { page: listed.page, installs: listed.installs, audits: listed.audits, readAt: listed.readAt.toISOString() } : null,
+        };
+      }),
+  };
+}

@@ -14,6 +14,7 @@ import {
   organizationMembers,
   plugins,
   runs,
+  skillPackages,
   stepRuns,
   tools,
   workflowVersions,
@@ -332,6 +333,24 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
         .where(and(eq(workspaces.id, run.workspaceId), eq(organizationMembers.role, "owner")))
     )[0]?.userId;
   return { ...tooling, jobId: run.id, jobOwnerId: run.ownerId, ...(filesOwnerId ? { filesOwnerId } : {}) };
+}
+
+/**
+ * Whether the session of the run's step `nodeId` gets a community skill (`plugins/community.ts`): its agent's skills as the
+ * session reads them, its person's `/` picks included. Such a Job is steered from that start (`SessionStarts.launchHere`).
+ */
+export async function carriesCommunitySkill(db: Db | Tx, runId: string, nodeId: string): Promise<boolean> {
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  const agentId = run && (await stepAgentId(db, run, nodeId));
+  if (!run || !agentId) return false;
+  const ids = (await toolingOf(db, run, agentId)).skills.map((s) => s.packageId);
+  if (!ids.length) return false;
+  const [community] = await db
+    .select({ id: skillPackages.id })
+    .from(skillPackages)
+    .where(and(inArray(skillPackages.id, ids), eq(skillPackages.community, true)))
+    .limit(1);
+  return !!community;
 }
 
 /** `tooling` with every action asking first: nothing unasked, nothing remembered, no "always" offered. */
