@@ -229,9 +229,9 @@
   gets the exact call it made stored as a one-item proposal (`proposeCall`, Dispand's words on its
   card, never the agent's), and asks its person with `request_approval`: the card shows that one
   write, a person's yes approves it, and only that call, the same tool with the same input, runs
-  under it, once (`takeItem`); any other input asks again. The refused call's `platform.call` Audit
-  row (`steered-asked`), the Approval's `question.asked` and `question.answered` rows and the made
-  call's row hold the proposal's and the question's ids and the decision, never the write. A memory
+  under it, once (`takeItem`); any other input asks again. Audit rows hold ids and kinds, never the
+  write: the refused call's `platform.call` row (`steered-asked`) and the made call's row name the
+  proposal, and the Approval's `question.answered` row names it with the decision. A memory
   entry made so is still the Job's own: approving the write doesn't accept the entry for Jobs that
   configure. Its
   agent's tools (`toolingOf`): every action asks, whatever its saved permission or what the Job

@@ -380,7 +380,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/call.ts",
     "auditEntry",
-    'return { ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, agentId: job.agentId, jobId: job.runId, action: "platform.call", resource: tool ? auditResource(tool, input, ok ? seen.output : undefined) : { type: "workspace", id: null }, result: ok ? "ok" : seen.failed ? "failed" : "refused", details: { ...(tool ? { tool: tool.name } : {}), ...(seen.tableId ? { tableId: seen.tableId } : {}), ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : {}), ...(seen.reason ? { reason: seen.reason } : {}), ...(ok ? seen.details : {}) } };',
+    'return { ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, agentId: job.agentId, jobId: job.runId, action: "platform.call", resource: tool ? auditResource(tool, input, ok ? seen.output : undefined) : { type: "workspace", id: null }, result: ok ? "ok" : seen.failed ? "failed" : "refused", details: { ...(tool ? { tool: tool.name } : {}), ...(seen.tableId ? { tableId: seen.tableId } : {}), ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : seen.asked ? { proposalId: seen.asked } : {}), ...(seen.reason ? { reason: seen.reason } : {}), ...(ok ? seen.details : {}) } };',
     1,
     "identity",
   ],
@@ -422,7 +422,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/interactions.ts",
     "recordInteraction",
-    'await recordAudit(tx, { ownerId: q.ownerId, actor: by, jobId: q.runId, action: AUDITED[operation], resource: { type: "question", id: q.id }, details: { questionKind: q.kind, ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}), ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}) } });',
+    'await recordAudit(tx, { ownerId: q.ownerId, actor: by, jobId: q.runId, action: AUDITED[operation], resource: { type: "question", id: q.id }, details: { questionKind: q.kind, ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}), ...(operation === "answered" && q.proposalId ? { proposalId: q.proposalId } : {}), ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}) } });',
     1,
     "copy",
   ],
@@ -443,7 +443,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/proposals.ts",
     "createProposal",
-    "await db.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome, difference, groups: groups ?? null, });",
+    "await db.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome: outcome ?? null, difference: difference ?? null, groups: groups ?? null, });",
     1,
     "copy",
   ],
