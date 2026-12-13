@@ -138,7 +138,8 @@ function auditEntry(job: JobIdentity, tool: PlatformTool | undefined, input: unk
     details: {
       ...(tool ? { tool: tool.name } : {}),
       ...(seen.tableId ? { tableId: seen.tableId } : {}),
-      ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : seen.asked ? { proposalId: seen.asked } : {}),
+      ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : {}),
+      ...(seen.asked ? { proposalId: seen.asked } : {}),
       ...(seen.reason ? { reason: seen.reason } : {}),
       ...(ok ? seen.details : {}),
     },

@@ -380,7 +380,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/call.ts",
     "auditEntry",
-    'return { ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, agentId: job.agentId, jobId: job.runId, action: "platform.call", resource: tool ? auditResource(tool, input, ok ? seen.output : undefined) : { type: "workspace", id: null }, result: ok ? "ok" : seen.failed ? "failed" : "refused", details: { ...(tool ? { tool: tool.name } : {}), ...(seen.tableId ? { tableId: seen.tableId } : {}), ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : seen.asked ? { proposalId: seen.asked } : {}), ...(seen.reason ? { reason: seen.reason } : {}), ...(ok ? seen.details : {}) } };',
+    'return { ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, agentId: job.agentId, jobId: job.runId, action: "platform.call", resource: tool ? auditResource(tool, input, ok ? seen.output : undefined) : { type: "workspace", id: null }, result: ok ? "ok" : seen.failed ? "failed" : "refused", details: { ...(tool ? { tool: tool.name } : {}), ...(seen.tableId ? { tableId: seen.tableId } : {}), ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : {}), ...(seen.asked ? { proposalId: seen.asked } : {}), ...(seen.reason ? { reason: seen.reason } : {}), ...(ok ? seen.details : {}) } };',
     1,
     "identity",
   ],
