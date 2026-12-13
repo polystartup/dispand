@@ -388,7 +388,7 @@ test("a consult a refused organization's Job asks stays pending, never failed, a
   await noneFailed(asker, consulted);
 });
 
-test("with no organization gate, the re-drain sends no query and changes nothing", async () => {
+test("with no organization gate, the re-drain only looks for consults to open and changes nothing", async () => {
   const owner = await ownerContext();
   const { harness, agent, trigger } = await agentIn(owner, 1);
   const engine = new Engine(owner.db, new FakeAdapter());
@@ -406,7 +406,8 @@ test("with no organization gate, the re-drain sends no query and changes nothing
   const sent = ["select", "selectDistinct", "transaction", "execute", "update", "insert"].map((method) => vi.spyOn(owner.db, method as "select"));
   onTestFinished(() => sent.forEach((spy) => spy.mockRestore()));
   await engine.redrain();
-  for (const spy of sent) expect(spy).not.toHaveBeenCalled();
+  // One read, for a consult left waiting after its opening failed: none here, so nothing else is sent.
+  for (const spy of sent) expect(spy).toHaveBeenCalledTimes(spy === sent[1] ? 1 : 0);
   const second = (
     await owner.db
       .select()

@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { agentTools, audit, modelPrices, questions, runners, runs, stepRuns, tools, triggers } from "../db/schema.ts";
@@ -430,6 +430,34 @@ test("consult confirm › a consult waiting behind another's Approval is asked o
   // Builder deleted: its consult ends and its Approval goes, unanswered. The second is asked now.
   await call(router.agents.delete, { id: s.builder.id }, { context: s.context });
   expect((await confirmOf(s, runId)).payload).toMatchObject({ input: { agentId: s.expert.id, question: "Second?" } });
+});
+
+test("consult confirm › a consult whose opening failed after its person's Continue opens on the next tick, with no restart", async () => {
+  const ids = { builder: "" };
+  // Builder's turn comes from Stem's script, in call order.
+  const s = await setup({ stem: [ask(() => ids.builder, "First?"), () => ({ text: "Builder's answer." }), () => ({ text: "Done." })], expert: [] });
+  ids.builder = s.builder.id;
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, "Ask around.");
+  const first = await confirmOf(s, runId);
+  // Behind its person's Approval, the tick leaves it: no Job, no second Approval.
+  await s.engine.redrain();
+  expect(await consultRows(s, runId)).toMatchObject([{ status: "pending", consultRunId: null }]);
+  expect(await confirmOf(s, runId)).toMatchObject({ id: first.id });
+
+  const consults = (s.engine as unknown as { consults: { openWaitingConsults(runIds: string[]): Promise<void> } }).consults;
+  const open = vi.spyOn(consults, "openWaitingConsults").mockRejectedValueOnce(new Error("connection lost"));
+  onTestFinished(() => open.mockRestore());
+  // Recorded, and the person isn't told of a failure that isn't theirs; the consult still waits.
+  await answerConfirm(s, runId, "allow");
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(await consultRows(s, runId)).toMatchObject([{ status: "pending", consultRunId: null }]);
+
+  // The scheduler's tick, on this engine and with no organization gate, opens it.
+  await s.engine.redrain();
+  const [opened] = await consultRows(s, runId);
+  expect(opened!.consultRunId).toEqual(expect.any(String));
+  expect(await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([{ id: opened!.consultRunId }]);
 });
 
 test("consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox", async () => {
