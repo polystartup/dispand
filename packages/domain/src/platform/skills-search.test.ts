@@ -198,11 +198,11 @@ test("skills search › one held up between its claim and its send never sends, 
   vi.useFakeTimers({ toFake: ["Date"] });
   onTestFinished(() => void vi.useRealTimers());
   const transaction = s.context.db.transaction.bind(s.context.db);
-  const slow = vi.spyOn(s.context.db, "transaction").mockImplementation((async (...args: Parameters<typeof transaction>) => {
+  const slow = vi.spyOn(s.context.db, "transaction").mockImplementation(async (...args: Parameters<typeof transaction>) => {
     const done = await transaction(...args);
     vi.setSystemTime(Date.now() + 2 * 60_000);
     return done;
-  }) as typeof transaction);
+  });
   onTestFinished(() => slow.mockRestore());
   expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
     ok: true,
