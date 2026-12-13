@@ -18,6 +18,7 @@ type Asked = Pick<QuestionRow, "id" | "ownerId" | "runId" | "stepRunId" | "kind"
   answer?: Answer | null;
   addresseeId?: string | null;
   route?: QuestionRow["route"];
+  proposalId?: string | null;
 };
 
 const AUDITED = { created: "question.asked", answered: "question.answered", expired: "question.expired" } as const;
@@ -65,6 +66,8 @@ export async function recordInteraction(tx: Tx, q: Asked, operation: "created" |
     details: {
       questionKind: q.kind,
       ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}),
+      // The proposal it approved or declined: its id only.
+      ...(operation === "answered" && q.proposalId ? { proposalId: q.proposalId } : {}),
       // An escalation: whom it reached, and on which hop (ids and kinds only).
       ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}),
     },

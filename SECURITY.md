@@ -116,7 +116,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
   "steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides",
   "steered › a Job whose agent carries a community skill is steered from its start, on a cloud harness too",
-  "steered › an agent carrying a community skill starts steered on a runner that takes steered starts, and never on an older one";
+  "steered › an agent carrying a community skill starts steered on a runner that takes steered starts, and never on an older one",
+  "steered › a Job that can't propose asks its person for each write, the exact call, and makes it once approved";
   [`community.test.ts`](packages/domain/src/plugins/community.test.ts): "community skills › an install from a repository the directory gave is marked, and its card shows what the token binds";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";

@@ -236,7 +236,8 @@ Status: Prototype
     A skill installed from a repository the directory gave is a community skill: every Job of an agent
     given it asks before each change it makes, and the card of that change says so. On Claude Code or
     Codex this needs a runner that takes steered sessions. An agent without `configure` given one
-    can't write rows or memory for now: those writes are refused rather than asked one by one.
+    asks for each row or memory write on its own: its person sees that exact write and approves or
+    declines it, and it is made once, only once approved.
   - A button or schedule trigger must say what the agent does (its instructions); a chat starts
     with the owner's words.
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool

@@ -3,13 +3,28 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { agentSkills, agentTools, audit, modelPrices, questions, runners, runs, skillPackages, stepRuns, tools, triggers } from "../db/schema.ts";
+import {
+  agents,
+  agentSkills,
+  agentTools,
+  audit,
+  modelPrices,
+  proposals,
+  questions,
+  runners,
+  runs,
+  skillPackages,
+  stepRuns,
+  tools,
+  triggers,
+} from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { sessionTooling, toolingOf } from "./tooling.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
-import { STEERED_NEEDS_PROPOSAL } from "../platform/steered.ts";
+import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, steeredAsks } from "../platform/steered.ts";
+import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
@@ -255,6 +270,154 @@ test("steered › Stem consults an agent without configure, and its conversation
   const [fresh] = await s.context.db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, next.runId));
   expect(fresh!.steeredAt).toBeNull();
   expect(await callPlatformTool(s.context, { ...job, runId: next.runId }, "rows_create", row)).toMatchObject({ ok: true });
+});
+
+/** Expert carries a community skill: each of its Jobs is steered from its start, and it can't propose. */
+async function steeredExpert(s: Setup) {
+  await s.context.db.insert(skillPackages).values({
+    id: "skillpkg_review",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "review-code",
+    description: "Reviews code.",
+    community: true,
+  });
+  await s.context.db.insert(agentSkills).values({ agentId: s.expert.id, packageId: "skillpkg_review" });
+  await s.context.db
+    .update(agents)
+    .set({ selfLearning: ["agent"] })
+    .where(eq(agents.id, s.expert.id));
+  return call(
+    router.triggers.create,
+    { agentId: s.expert.id, name: "Go", instructions: "Add the client.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+}
+
+/** The proposal the session was last told to ask for. */
+const proposalIn = (input: TurnInput) => [...JSON.stringify(input.items).matchAll(/prop_[A-Za-z0-9_-]+/g)].at(-1)?.[0];
+
+test("steered › a Job that can't propose asks its person for each write, the exact call, and makes it once approved", async () => {
+  let field = "";
+  const ids = { table: "" };
+  const values = (value = "sentinel-steered-row") => ({ tableId: ids.table, values: { [field]: value } });
+  const asks =
+    (id: string): Turn =>
+    (input) => ({ toolCalls: [{ id, name: "request_approval", args: { message: "Add the client.", proposal: proposalIn(input) } }] });
+  const s = await setup({
+    stem: [],
+    expert: [
+      () => ({ toolCalls: [{ id: "c1", name: "rows_create", args: values("sentinel-declined-row") }] }),
+      asks("c2"),
+      () => ({ toolCalls: [{ id: "c3", name: "rows_create", args: values() }] }),
+      asks("c4"),
+      () => ({ toolCalls: [{ id: "c5", name: "rows_create", args: values() }] }),
+      () => ({ text: "Done." }),
+    ],
+  });
+  ids.table = s.table.id;
+  field = (await call(router.tables.get, { id: s.table.id }, { context: s.context })).fields[0]!.id;
+  const trigger = await steeredExpert(s);
+  const telemetry = await captureTelemetry();
+  onTestFinished(() => stopTelemetry());
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
+  const pending = (not?: string) =>
+    whenRun(s.engine, runId, async () => {
+      const found = await s.context.db
+        .select()
+        .from(questions)
+        .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), isNotNull(questions.proposalId)));
+      return found.find((q) => q.id !== not);
+    });
+  const asPerson = { type: "user" as const, userId: s.context.ownerId };
+  // Declined, nothing is written.
+  const first = await pending();
+  await s.engine.answer(first.id, { kind: "permission", decision: "deny" }, asPerson);
+  // Its call is stored as one item, exactly as called, and the Approval that asks for it shows that item alone.
+  const q = await pending(first.id);
+  const view = await proposalView(s.context.db, s.context.ownerId, q.proposalId!);
+  expect(view).toMatchObject({ status: "asked", outcome: null, difference: null, items: [{ tool: "rows_create", input: values() }] });
+  expect(await proposalView(s.context.db, s.context.ownerId, first.proposalId!)).toMatchObject({ status: "declined" });
+  expect((await call(router.rows.list, { tableId: s.table.id }, { context: s.context })).rows).toHaveLength(0);
+  await s.engine.answer(q.id, { kind: "permission", decision: "allow" }, asPerson);
+  await runEnded(s.engine, runId);
+  const made = (await call(router.rows.list, { tableId: s.table.id }, { context: s.context })).rows;
+  expect(made).toHaveLength(1);
+  expect(JSON.stringify(made)).not.toContain("sentinel-declined-row");
+  // The ask, the decision and the write each leave their Audit row: ids and kinds, never the row's value.
+  const rows = await s.context.db.select({ action: audit.action, result: audit.result, details: audit.details }).from(audit).where(eq(audit.jobId, runId));
+  expect(rows).toContainEqual({
+    action: "platform.call",
+    result: "refused",
+    details: { tool: "rows_create", tableId: s.table.id, proposalId: q.proposalId, reason: "steered-asked" },
+  });
+  expect(rows).toContainEqual({
+    action: "question.answered",
+    result: "ok",
+    details: { questionKind: "approval", decision: "allow", answeredBy: "person", proposalId: q.proposalId },
+  });
+  expect(rows).toContainEqual({
+    action: "platform.call",
+    result: "ok",
+    details: { tool: "rows_create", tableId: s.table.id, proposalId: q.proposalId, item: 0 },
+  });
+  expect(JSON.stringify(rows)).not.toContain("sentinel-steered-row");
+  expect(await telemetry.all()).not.toContain("sentinel-steered-row");
+
+  // Made once: the same call asks again, and so does any other input.
+  const job = { runId, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.expert.id };
+  await s.context.db.update(runs).set({ status: "running" }).where(eq(runs.id, runId));
+  const again = await callPlatformTool(s.context, job, "rows_create", values());
+  const askedOf = (result: unknown) => /prop_[A-Za-z0-9_-]+/.exec((result as { error: string }).error)![0];
+  expect(again).toEqual({ ok: false, error: steeredAsks(askedOf(again)) });
+  expect(askedOf(again)).not.toBe(q.proposalId);
+  // The same call before its Approval gives the same proposal, not one more; the exact declined call asks anew.
+  expect(await callPlatformTool(s.context, job, "rows_create", values())).toEqual(again);
+  const retried = await callPlatformTool(s.context, job, "rows_create", values("sentinel-declined-row"));
+  expect(retried).toEqual({ ok: false, error: steeredAsks(askedOf(retried)) });
+  expect(askedOf(retried)).not.toBe(first.proposalId);
+  // Every row and memory write asks the same way, and changes nothing until approved; reads stay free, and an answer to
+  // another Job is refused.
+  const entry = { scope: "agent", path: "plan.md", name: "Plan", description: "The plan", type: "fact", body: "sentinel-steered-memory" };
+  const rowId = made[0]!.id;
+  const writes: [string, unknown][] = [
+    ["rows_update", { id: rowId, values: { [field]: "Changed" } }],
+    ["rows_delete", { ids: [rowId] }],
+    ["memory_add", entry],
+    ["memory_update", entry],
+    ["memory_remove", { scope: "agent", path: "plan.md" }],
+  ];
+  for (const [name, input] of writes) {
+    const asked = await callPlatformTool(s.context, job, name, input);
+    expect(asked, name).toEqual({ ok: false, error: steeredAsks(askedOf(asked)) });
+    const [stored] = await s.context.db
+      .select({ items: proposals.items })
+      .from(proposals)
+      .where(eq(proposals.id, askedOf(asked)));
+    expect(
+      stored!.items.map((i) => i.tool),
+      name,
+    ).toEqual([name]);
+  }
+  expect((await call(router.rows.list, { tableId: s.table.id }, { context: s.context })).rows).toMatchObject([
+    { id: rowId, values: { [field]: "sentinel-steered-row" } },
+  ]);
+  expect(await callPlatformTool(s.context, job, "memory_read", { scope: "agent", path: "plan.md" })).toMatchObject({ ok: false });
+  expect(await callPlatformTool(s.context, job, "rows_list", { tableId: s.table.id })).toMatchObject({ ok: true });
+  expect(await callPlatformTool(s.context, job, "memory_read", { scope: "agent" })).toMatchObject({ ok: true });
+  expect(await callPlatformTool(s.context, job, "questions_answer", { questionId: "q_none", text: "Yes." })).toEqual({ ok: false, error: STEERED_REFUSED });
+  const memory = await callPlatformTool(s.context, job, "memory_add", entry);
+  // Approved, that exact entry is written once; a changed one asks again.
+  await approveAs(s.context.db, askedOf(memory), s.context.ownerId);
+  expect(await callPlatformTool(s.context, job, "memory_add", { ...entry, body: "Plan C." })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("request_approval"),
+  });
+  expect(await callPlatformTool(s.context, job, "memory_add", entry)).toEqual({ ok: true, output: { path: "plan.md" } });
+  expect(await callPlatformTool(s.context, job, "memory_remove", { scope: "agent", path: "plan.md" })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("request_approval"),
+  });
 });
 
 test("steered › a failed consult across the line tells Stem only that it failed, and steers nothing", async () => {

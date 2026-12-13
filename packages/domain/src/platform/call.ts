@@ -16,6 +16,8 @@ import {
   createProposal,
   cutOff,
   issues,
+  proposable,
+  proposeCall,
   recordInPlugin,
   recordOutcome,
   resolveRefs,
@@ -29,7 +31,7 @@ import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { STEM_SPENDING } from "./stem-spending.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
-import { STEERED_NEEDS_PROPOSAL, STEERING_TOOL_ON_CLI, steeredFree } from "./steered.ts";
+import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
   allowed,
   APPLY,
@@ -94,6 +96,8 @@ type Seen = {
   failed?: true;
   tableId?: string;
   taken?: ItemAt | null;
+  /** The proposal a steered Job's call was stored as, for its person to approve. */
+  asked?: string;
   output?: unknown;
   details?: ReturnType<NonNullable<PlatformTool["details"]>>;
 };
@@ -135,6 +139,7 @@ function auditEntry(job: JobIdentity, tool: PlatformTool | undefined, input: unk
       ...(tool ? { tool: tool.name } : {}),
       ...(seen.tableId ? { tableId: seen.tableId } : {}),
       ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : {}),
+      ...(seen.asked ? { proposalId: seen.asked } : {}),
       ...(seen.reason ? { reason: seen.reason } : {}),
       ...(ok ? seen.details : {}),
     },
@@ -187,13 +192,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // Outside the Job's tables, or naming nothing: the same answer, so a Job learns nothing about what it can't reach.
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return refuse("not-found", NOT_FOUND);
     if (tool === PROPOSE) {
-      const made = await createProposal(
-        app,
-        job,
-        ALL_TOOLS.filter((t) => allowed(t, rights)),
-        scope,
-        parsed.data,
-      );
+      const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, parsed.data);
       if ("error" in made) return refuse("invalid", made.error);
       return done({
         ok: true,
@@ -214,9 +213,16 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     seen.taken = taken;
     if (!taken && at) return refuse("item-used", ITEM_USED);
-    // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call.
-    // shortcut: a steered Job without `propose` can't make such an item; a per-call Approval comes with the first agent that can be steered without it.
-    if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) return refuse("steered", STEERED_NEEDS_PROPOSAL);
+    // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call: a
+    // Job that proposes lists it; any other gets this exact call stored as one item, for its person to approve.
+    if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) {
+      if (allowed(PROPOSE, rights)) return refuse("steered", STEERED_NEEDS_PROPOSAL);
+      if (!proposable(tool)) return refuse("steered", STEERED_REFUSED);
+      const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
+      if ("error" in asked) return refuse("invalid", asked.error);
+      seen.asked = asked.proposalId;
+      return refuse("steered-asked", steeredAsks(asked.proposalId));
+    }
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     // Marked before the call runs: what it reads from outside never reaches an unmarked Job, and a failure to mark makes nothing.
     await steer(app, job, tool);
