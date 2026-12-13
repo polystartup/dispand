@@ -14,16 +14,18 @@ import type { StepRow } from "./views.ts";
 // and nothing else copies it. A chat conversation is one Job: it stays steered to its end. On a
 // runner, only a session started steered (protocol 46) receives anything once the Job is steered:
 // every start reads the mark (`launchHere`), every write to a session (`owesSteeredStart`) and the
-// Job endpoint (`jobOfToken`) too.
+// Job endpoint (`jobOfToken`) too. A community skill (`plugins/community.ts`) is outside text too: a session that gets one
+// marks its Job before it starts (`launchHere`), so such an agent's every Job runs steered from its start.
 
 const counts = meter("engine");
 
 /**
- * What steered a Job: a consult's answer (`Consulting.deliverConsult`), or a tool's result read
+ * What steered a Job: a consult's answer (`Consulting.deliverConsult`), a tool's result read
  * from outside (`PlatformTool.steers`): a skill search, a marketplace's entries, one entry's
- * contents, a marketplace added. A community skill's text will mark it the same way.
+ * contents, a marketplace added; or a community skill its session gets (`SessionStarts.launchHere`,
+ * a person's `/` pick in `selectSkill`).
  */
-export type SteerKind = "consult-answer" | "skill-search" | "plugins-discover" | "plugins-preview" | "marketplace-add";
+export type SteerKind = "consult-answer" | "skill-search" | "plugins-discover" | "plugins-preview" | "marketplace-add" | "community-skill";
 
 /** Whether the Job received outside text: read at each call, never kept anywhere else. */
 export async function isSteered(db: Db | Tx, runId: string): Promise<boolean> {

@@ -1,6 +1,6 @@
 {
-  "id": "581d2272-47c3-463c-8e0e-95275253dfa8",
-  "prevId": "a89c2579-b5b5-4840-a66e-1aa6f3842dd7",
+  "id": "0c09c586-22c1-4696-bfab-f79554038fbb",
+  "prevId": "b3af6e1e-c081-4de6-9e6b-23d72881af7d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1874,6 +1874,112 @@
           "value": "\"cloud_sessions\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.directory_skills": {
+      "name": "directory_skills",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_id": {
+          "name": "skill_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository": {
+          "name": "repository",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "page": {
+          "name": "page",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installs": {
+          "name": "installs",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "audits": {
+          "name": "audits",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "directory_skills_repository_idx": {
+          "name": "directory_skills_repository_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "repository",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "directory_skills_workspace_id_workspaces_id_fk": {
+          "name": "directory_skills_workspace_id_workspaces_id_fk",
+          "tableFrom": "directory_skills",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "directory_skills_workspace_id_skill_id_pk": {
+          "name": "directory_skills_workspace_id_skill_id_pk",
+          "columns": [
+            "workspace_id",
+            "skill_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.event_fires": {
@@ -4769,6 +4875,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "difference": {
+          "name": "difference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "groups": {
+          "name": "groups",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -6983,6 +7107,13 @@
         },
         "built_in": {
           "name": "built_in",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "community": {
+          "name": "community",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -149,7 +149,25 @@
     "on": "sur {{harness}}",
     "aHarness": "un harnais",
     "unread": "Ce qu’il peut faire n’a pas été lu : refusez, et demandez qu’il soit proposé à nouveau.",
-    "note": "Chaque outil que reçoivent ses agents demande avant chaque action ; ses serveurs et son installation native restent à vous d’ajouter. Un plugin modifié depuis sa proposition n’installe rien."
+    "note": "Chaque outil que reçoivent ses agents demande avant chaque action ; ses serveurs et son installation native restent à vous d’ajouter. Un plugin modifié depuis sa proposition n’installe rien.",
+    "community": {
+      "title": "Compétence de la communauté",
+      "warning": "Ce texte devient des instructions pour les agents qui reçoivent cette compétence. Lisez-le avant d’approuver.",
+      "steers": "Chaque Job d’un agent qui la reçoit vous demande avant chacune de ses modifications.",
+      "source": "Source",
+      "commit": "Commit",
+      "license": "Licence",
+      "noLicense": "Non indiquée dans la compétence",
+      "directory": "Annuaire de compétences",
+      "installs_one": "{{installs}} installation",
+      "installs_other": "{{installs}} installations",
+      "audit": "{{provider}} : {{status}}",
+      "asOf": "Selon {{site}} le {{date}}, pour la compétence de ce nom : rien ne les lie à ce commit.",
+      "notListed": "Absente des résultats de l’annuaire de compétences.",
+      "scripts": "Contient des scripts : un agent sur un runner peut les exécuter.",
+      "files": "Fichiers de {{skill}}",
+      "notText": "Pas du texte : seule sa taille est affichée."
+    }
   },
   "proposal": {
     "changeCount_one": "{{count}} modification proposée",
@@ -508,11 +526,16 @@
     "consequences": {
       "title": "À l’approbation",
       "access": "Qui obtient un accès",
+      "instructions": "Qui suit des instructions de tiers",
       "information": "Qui reçoit des informations",
       "running": "Ce qui se lance, et quand",
       "costs": "Quels coûts changent",
       "loss": "Ce qui sera perdu",
       "unclassified": "Autre modification"
+    },
+    "thirdParty": {
+      "install": "Installe des instructions de tiers : chaque agent qui reçoit cette compétence demande avant chacune de ses modifications.",
+      "agent": "Donne à cet agent des instructions de tiers : chacune de ses modifications vous est d’abord demandée."
     },
     "allTables": "toutes les tables",
     "pollsEvery": "Interroge <0/> toutes les {{minutes}} minutes",

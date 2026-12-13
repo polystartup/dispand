@@ -47,6 +47,7 @@ import { validatePackage } from "../skills/package.ts";
 import { pluginNativeKey } from "../skills/native.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
+import { fromDirectory } from "./community.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 
 /** The plugin as its marketplace lists it now: the entry's current commit, read. A failed sync keeps the entries. */
@@ -527,9 +528,12 @@ export const update = managerProcedure
         const skill = await skillPlan(tx, row, contents, input.take, true);
         if (skill) {
           const { skills } = validatePackage(skill.files);
+          // Read now from a repository the skill directory gave this workspace: a community skill from here on, never unmarked.
+          const market = row.marketplaceId ? await findMarketplace(tx, context.access.workspaceId, row.marketplaceId) : null;
+          const community = await fromDirectory(tx, context.access.workspaceId, market ? [url, market.url] : [url]);
           await tx
             .update(skillPackages)
-            .set({ updatedAt: sql`now()` })
+            .set({ updatedAt: sql`now()`, ...(community ? { community } : {}) })
             .where(eq(skillPackages.id, skill.packageId));
           await store(tx, skill.packageId, skill.files, skills);
           await storeUpstream(tx, skill.packageId, skill.next);

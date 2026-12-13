@@ -40,7 +40,7 @@ export type ProposalView = {
   /** The agent's reading aid: item indexes under names, each item in one group. */
   groups?: { name: string; items: number[] }[] | null;
   /** What approving does, by kind, read by the server from the items (never from the agent's words). */
-  consequences?: { item: number; kind: "access" | "information" | "running" | "costs" | "loss" | "unclassified" }[];
+  consequences?: { item: number; kind: "access" | "instructions" | "information" | "running" | "costs" | "loss" | "unclassified" }[];
 };
 
 /** The writes that can't be undone: their item says so. */

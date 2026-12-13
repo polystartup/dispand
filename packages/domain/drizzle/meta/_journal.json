@@ -1205,6 +1205,13 @@
       "when": 1797116965845,
       "tag": "0171_proposal_outcome",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1797154908589,
+      "tag": "0172_community_skills",
+      "breakpoints": true
     }
   ]
 }

@@ -210,7 +210,13 @@
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
   or any answer from a steered Job; and a result of `skills_search`, `plugins_discover`,
   `plugins_preview` or `marketplaces_add`, third-party text read from a directory or a
-  marketplace (`PlatformTool.steers`, [plugins](plugins.md)). An answer on one side of
+  marketplace (`PlatformTool.steers`, [plugins](plugins.md)); and a community skill
+  ([plugins](plugins.md)) its session gets: an agent carrying one is steered in every Job from its
+  start (`launchHere` marks it before any start, cloud or runner, from the skills the session gets),
+  and a person's `/` pick of one steers the conversation in the transaction that adds it. Whatever
+  way a community package comes to a session, an unsteered Job's tooling never holds it
+  (`toolingOf`, at each read), and a runner start sent again as it was numbered unsteered fails
+  rather than carry one. An answer on one side of
   `configure` steers nobody: that is the rule every agent but Stem keeps. The engine marks the
   Job (`runs.steered_at`, `engine/steering.ts`) in the transaction that records the answer, before
   it can reach the Job, with a `job.steered` Audit row of ids and kinds, and never unmarks it: a
@@ -242,8 +248,10 @@
   list doesn't steer the Job.
   Such a tool marks the Job before it runs (`callPlatformTool`), so a failure to mark makes and
   returns nothing, and a Job whose session is on a CLI harness is refused those tools before
-  anything is fetched or an item is taken. Community-skill text will mark a Job
-  the same way (`SteerKind`); a Job's reads of rows and other Jobs aren't counted as steering.
+  anything is fetched or an item is taken. A Job's reads of rows and other Jobs aren't counted as steering.
+  Accepted for now: a steered Job without `propose` (an agent without `configure` carrying a community skill) can't
+  make an approved item, so its row and memory writes are refused rather than asked one by one; its tools still ask
+  at each action. A per-call Approval for those writes comes in a later change.
 - **Stem's question leaves its conversation only after its person said so.** Before the first
   consult a Stem Job makes (`builtIn` `assistant`; every other agent's consults are unchanged), the
   engine sends nothing: `openConsult` checks the Job's decision (`runs.consult_decision`,

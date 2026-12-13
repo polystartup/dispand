@@ -788,7 +788,7 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
 }
 
 /** What approving a proposal does that its person must see before opening any item, by kind. */
-export type ConsequenceKind = "access" | "information" | "running" | "costs" | "loss";
+export type ConsequenceKind = "access" | "instructions" | "information" | "running" | "costs" | "loss";
 type Input = Record<string, unknown>;
 const AUTO_STARTS = new Set(["schedule", "poll", "primitive"]);
 const starts = (config: unknown) => AUTO_STARTS.has(String((config as { kind?: unknown } | null)?.kind));
@@ -852,16 +852,50 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
 
 const CLASSIFIED = new Map(Object.entries(CONSEQUENCES));
 
-/** Each item's consequences, by its index; `unclassified` for an item of a tool `CONSEQUENCES` doesn't know. */
+/**
+ * Each item's consequences, by its index; `unclassified` for an item of a tool `CONSEQUENCES` doesn't know.
+ * `thirdParty`: the items that give agents a community skill (`thirdPartyItems`), whose Jobs then ask before every change.
+ */
 export function consequencesOf(
   items: ProposalItem[],
   beforeOf: (item: ProposalItem) => Input | undefined = () => undefined,
+  thirdParty: ReadonlySet<number> = new Set(),
 ): { item: number; kind: ConsequenceKind | "unclassified" }[] {
   return items.flatMap((item, index): { item: number; kind: ConsequenceKind | "unclassified" }[] => {
     // Own entries only: a tool's name is never read as one of Object's.
     const of = CLASSIFIED.get(item.tool);
-    return of ? of((item.input ?? {}) as Input, beforeOf(item) ?? {}).map((kind) => ({ item: index, kind })) : [{ item: index, kind: "unclassified" as const }];
+    const kinds = of
+      ? of((item.input ?? {}) as Input, beforeOf(item) ?? {}).map((kind) => ({ item: index, kind }))
+      : [{ item: index, kind: "unclassified" as const }];
+    return thirdParty.has(index) ? [...kinds, { item: index, kind: "instructions" as const }] : kinds;
   });
+}
+
+/**
+ * The items that bring a community skill's text to agents (`plugins/community.ts`): an install the server read as one
+ * when it was proposed (its `shown`), or an agent given a community skill package as it is now.
+ */
+async function thirdPartyItems(db: Db, items: ProposalItem[], workspaceId: string): Promise<Set<number>> {
+  const packagesOf = (item: ProposalItem) =>
+    item.tool === "agents_create" || item.tool === "agents_update" ? strings((item.input as { skillPackageIds?: unknown } | null)?.skillPackageIds) : [];
+  const ids = [...new Set(items.flatMap(packagesOf))];
+  const community = new Set(
+    ids.length
+      ? (
+          await db
+            .select({ id: skillPackages.id })
+            .from(skillPackages)
+            .where(and(inArray(skillPackages.id, ids), eq(skillPackages.workspaceId, workspaceId), eq(skillPackages.community, true)))
+        ).map((p) => p.id)
+      : [],
+  );
+  return new Set(
+    items.flatMap((item, index) =>
+      (item.tool === "plugins_install" && (item.shown as { community?: unknown } | undefined)?.community) || packagesOf(item).some((id) => community.has(id))
+        ? [index]
+        : [],
+    ),
+  );
 }
 
 /** What the person gets of `shown`: a price's `endpoint` fingerprint is only its apply's check. */
@@ -1075,6 +1109,6 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
     }),
     names,
     // A proposal's (given its workspace): what approving does, read from the items and, where they leave it, from what they change as it is now.
-    ...(workspaceId ? { consequences: consequencesOf(items, beforeOf) } : {}),
+    ...(workspaceId ? { consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)) } : {}),
   };
 }

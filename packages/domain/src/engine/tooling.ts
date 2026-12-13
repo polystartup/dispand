@@ -14,6 +14,7 @@ import {
   organizationMembers,
   plugins,
   runs,
+  skillPackages,
   stepRuns,
   tools,
   workflowVersions,
@@ -21,6 +22,7 @@ import {
   type AgentSnapshot,
 } from "../db/schema.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
+import { markSteered } from "./steering.ts";
 
 // What a session's agent gives it: its skill packages and its tools. For a Job, what its
 // snapshot holds and the agent still has, plus installed packages the person explicitly
@@ -81,7 +83,23 @@ export async function toolingOf(
   agentId: string,
 ): Promise<Tooling> {
   const tooling = await permittedTooling(db, run, agentId);
-  return run.steeredAt ? asksAlways(tooling) : tooling;
+  if (run.steeredAt) return asksAlways(tooling);
+  // A community skill reaches only a steered Job, whatever way its package came to the session: checked here, at each read.
+  const community = await communityPackages(
+    db,
+    tooling.skills.map((s) => s.packageId),
+  );
+  return community.size ? { ...tooling, skills: tooling.skills.filter((s) => !community.has(s.packageId)) } : tooling;
+}
+
+/** Which of `ids` are community skill packages (`plugins/community.ts`). */
+async function communityPackages(db: Db | Tx, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await db
+    .select({ id: skillPackages.id })
+    .from(skillPackages)
+    .where(and(inArray(skillPackages.id, ids), eq(skillPackages.community, true)));
+  return new Set(rows.map((r) => r.id));
 }
 
 async function permittedTooling(
@@ -332,6 +350,26 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
         .where(and(eq(workspaces.id, run.workspaceId), eq(organizationMembers.role, "owner")))
     )[0]?.userId;
   return { ...tooling, jobId: run.id, jobOwnerId: run.ownerId, ...(filesOwnerId ? { filesOwnerId } : {}) };
+}
+
+/**
+ * Marks the run steered when the session of its step `nodeId` gets a community skill (`plugins/community.ts`): its agent's
+ * skills as the session reads them, its person's `/` picks included. Called before every start (`SessionStarts.launchHere`);
+ * whether it gets one.
+ */
+export async function steerByCommunitySkill(db: Db, runId: string, nodeId: string): Promise<boolean> {
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  const agentId = run && (await stepAgentId(db, run, nodeId));
+  if (!run || !agentId) return false;
+  const community =
+    (
+      await communityPackages(
+        db,
+        (await permittedTooling(db, run, agentId)).skills.map((s) => s.packageId),
+      )
+    ).size > 0;
+  if (community) await db.transaction((tx) => markSteered(tx, runId, "community-skill"));
+  return community;
 }
 
 /** `tooling` with every action asking first: nothing unasked, nothing remembered, no "always" offered. */

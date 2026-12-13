@@ -60,6 +60,27 @@
   `marketplaces_add`) steers the Job that reads it ([agents](agents.md)): it asks before every
   change from then on, and a Job on a CLI harness is refused them. Its Audit row and telemetry
   count searches and results, never the words or what came back.
+- **A community skill is marked at its source, and every Job of an agent carrying it is steered.**
+  An approved search keeps what it read per workspace (`directory_skills`: each skill's
+  repository by identity, name, page, installs, audits; `plugins/community.ts`). A repository is
+  one however its address is spelled (`repositoryKey`: GitHub's `owner/repo` parsed as a Git fetch reads it: any case, port 443, with or
+  without `.git`). An install whose marketplace or source is one of those repositories marks its skill package
+  `community`, whoever proposed it; nothing in the install's input decides it, and an install by
+  hand from another source isn't one. The mark is on the package, so it stays through updates and
+  an uninstall that leaves the package to its owner; an update read from such a repository marks
+  it too, and nothing unmarks it. The reviewed token binds the source address and every skill
+  file's digest as well as the commit, so an entry pointed at another folder or mirror of the
+  same commit is a new review. A session that gets such a package steers its
+  Job before it starts ([agents](agents.md)); on a runner that can't start it steered, the step fails
+  rather than start. The card of a proposed install shows, from the one read whose reviewed token
+  the install carries: the Git address and commit (a GitHub tree link built from that address and
+  commit, never from the repository's text), each picked skill's `license` as its `SKILL.md`
+  states it, whether it holds scripts (by name or `#!` line), every file with its size and, when it
+  is UTF-8, its text with NULs and invisible or direction-changing characters written out (`⟨U+202E⟩`),
+  and the directory's installs and audits for the skill by that name in that very repository, as last read. That text is
+  stored with the proposal: a skill too large for a proposal (64 KiB) can't be proposed, and a
+  manager installs it by hand. The card's files never reach the Job: `plugins_preview` still gives
+  it names, descriptions and the token only.
 - **Native plugins are an explicit runner-local opt-in.** `runners.plugins`
   and `runners.workspacePlugin` admit only the manager who registered the runner, and check CLI harness
   membership. Neither is a Job tool. Protocol 15's native requests run only

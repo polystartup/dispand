@@ -233,3 +233,25 @@ test("an id inside a trigger's config that names nothing of the person's opens i
   );
   expect(screen.getByRole("list", { name: "What is proposed" })).toBeTruthy();
 });
+
+test("an agent given a community skill says on the closed card that it follows third-party instructions and asks before each change", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_skill",
+        status: "asked",
+        outcome: "Review pull requests",
+        difference: "A skill from the directory reviews them.",
+        groups: null,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 0, kind: "instructions" },
+        ],
+        items: [{ tool: "agents_create", input: { name: "Reviewer", skillPackageIds: ["skillpkg_1"] }, refs: ["skillPackageIds"], used: false }],
+        names: { skillpkg_1: { kind: "skill", name: "review-code" } },
+      }}
+    />,
+  );
+  expect(screen.getByText("Who follows third-party instructions")).toBeTruthy();
+  expect(screen.getByText("Gives this agent third-party instructions: every change it makes asks you first.")).toBeTruthy();
+});
