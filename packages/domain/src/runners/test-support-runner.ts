@@ -18,7 +18,7 @@ import {
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
-import { agentConsults, agents, questions, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
+import { agentConsults, agents, agentSkills, questions, skillPackages, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { pair } from "./pairing.ts";
@@ -144,7 +144,8 @@ export async function startedJob({
   chat = false,
   personal = false,
   tool,
-}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean; tool?: { run: string[]; ask?: string[] } } = {}) {
+  skill,
+}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean; tool?: { run: string[]; ask?: string[] }; skill?: boolean } = {}) {
   const context = await ownerContext();
   const server = createServer((_req, res) => res.end("ok"));
   server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => context.hub));
@@ -189,6 +190,13 @@ export async function startedJob({
     { name: "Agent", harnessId: harness.id, systemPrompt: "", ...(tool ? { toolIds: ["tool_mail"] } : {}) },
     { context },
   );
+  // An ordinary skill package of its agent's, in its Job's snapshot (`skillpkg_1`).
+  if (skill) {
+    await context.db
+      .insert(skillPackages)
+      .values({ id: "skillpkg_1", ownerId: context.ownerId, workspaceId: context.workspaceId, name: "review-code", description: "Reviews." });
+    await context.db.insert(agentSkills).values({ agentId: agent.id, packageId: "skillpkg_1" });
+  }
   for (const action of tool?.run ?? [])
     await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_mail", action, permission: "run" }, { context });
   const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "" }, { context });

@@ -6,7 +6,7 @@ import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { agentSkills, agentTools, audit, modelPrices, questions, runners, runs, skillPackages, stepRuns, tools, triggers } from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
-import { sessionTooling } from "./tooling.ts";
+import { sessionTooling, toolingOf } from "./tooling.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { STEERED_NEEDS_PROPOSAL } from "../platform/steered.ts";
@@ -112,6 +112,11 @@ test("steered › a Job whose agent carries a community skill is steered from it
     community: true,
   });
   await s.context.db.insert(agentSkills).values({ agentId: s.stem.agentId, packageId: "skillpkg_review" });
+  // Whatever way it reaches a session, only a steered Job's tooling holds it: checked at each read.
+  const skillsOf = async (steeredAt: Date | null) =>
+    (await toolingOf(s.context.db, { workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.stem.agentId)).skills.map((k) => k.packageId);
+  expect(await skillsOf(null)).not.toContain("skillpkg_review");
+  expect(await skillsOf(new Date())).toContain("skillpkg_review");
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Hello.");
   await whenRun(s.engine, runId, async () => (await sessionStep(s.context.db, runId))?.turnStatus === "idle" || undefined);

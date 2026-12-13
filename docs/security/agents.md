@@ -213,7 +213,10 @@
   marketplace (`PlatformTool.steers`, [plugins](plugins.md)); and a community skill
   ([plugins](plugins.md)) its session gets: an agent carrying one is steered in every Job from its
   start (`launchHere` marks it before any start, cloud or runner, from the skills the session gets),
-  and a person's `/` pick of one steers the conversation in the transaction that adds it. An answer on one side of
+  and a person's `/` pick of one steers the conversation in the transaction that adds it. Whatever
+  way a community package comes to a session, an unsteered Job's tooling never holds it
+  (`toolingOf`, at each read), and a runner start sent again as it was numbered unsteered fails
+  rather than carry one. An answer on one side of
   `configure` steers nobody: that is the rule every agent but Stem keeps. The engine marks the
   Job (`runs.steered_at`, `engine/steering.ts`) in the transaction that records the answer, before
   it can reach the Job, with a `job.steered` Audit row of ids and kinds, and never unmarks it: a

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type HarnessEvent, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { attachments, messages, questions, roots, runners, runs, stepRuns } from "../db/schema.ts";
+import { attachments, messages, questions, roots, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { answerText, RESUME_PROMPT } from "./answers.ts";
@@ -82,6 +82,17 @@ test("a resume's start cut before the runner reads it goes again under its numbe
   expect(again.start).toMatchObject({ resumeCliSessionId: "cli-1" });
   expect(again.start.prompt).toContain("The owner allowed Bash");
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+});
+
+test("a start sent again under its number never carries a skill that became a community one since: its step fails instead", async () => {
+  const s = await startedJob({ skill: true });
+  const runner = await s.reconnect([], (r) => (r.cut = { type: "session.start", at: "before" }));
+  await runner.closed;
+  // Installed through the skill directory meanwhile (`plugins/community.ts`): the start numbered unsteered can't carry it.
+  await s.context.db.update(skillPackages).set({ community: true }).where(eq(skillPackages.id, "skillpkg_1"));
+  await s.reconnect([]);
+  await waitFor(async () => expect(await s.row()).toMatchObject({ status: "failed" }));
+  expect(s.machine.took.map((m) => m.type)).toEqual(["session.start"]);
 });
 
 test("a lost chat's resume carries its message's files in its start (protocol 44), and goes again with them under its number", async () => {
