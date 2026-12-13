@@ -162,6 +162,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
             tool: "agents_update",
             input: {
               id: "agent_1",
+              bundles: ["data", "configure"],
               dataTables: "all",
               consultMode: "whitelist",
               consults: [{ agentId: "agent_2" }],
@@ -194,6 +195,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   );
   expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
   expect(screen.getByText("every table")).toBeTruthy();
+  expect(screen.getByText("data and configure")).toBeTruthy();
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
   expect(screen.getByText("Only the people picked")).toBeTruthy();

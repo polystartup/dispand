@@ -816,7 +816,8 @@ export const CONSEQUENCES: Record<string, (input: Input) => ConsequenceKind[]> =
   tools_add_from_catalog: () => ["information"],
   tools_delete: () => ["loss"],
   marketplaces_add: () => ["information"],
-  plugins_install: () => ["access"],
+  // Its setup's triggers start running too.
+  plugins_install: (input) => ["access", ...(((input.setup as { triggers?: unknown[] } | undefined)?.triggers?.length ?? 0) > 0 ? (["running"] as const) : [])],
   memory_add: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_update: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_remove: () => ["loss"],

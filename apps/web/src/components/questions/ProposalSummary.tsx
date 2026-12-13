@@ -115,6 +115,12 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
           ))}
       {/* The rights its agents get, as the server reviewed them. */}
       {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}
+      {kind === "access" && item.tool.startsWith("agents_") && Array.isArray(input.bundles) && (
+        <p className="mt-1 flex flex-wrap gap-1">
+          <span className="text-muted">{t("proposal.labels.bundles")}:</span>
+          <Value name="bundles" value={input.bundles} {...at} isRef={false} address={false} />
+        </p>
+      )}
       {kind === "access" && item.tool.startsWith("agents_") && input.dataTables !== undefined && (
         <p className="mt-1 flex flex-wrap gap-1">
           <span className="text-muted">{t("proposal.labels.dataTables")}:</span>
