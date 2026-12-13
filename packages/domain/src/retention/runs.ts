@@ -2,7 +2,7 @@ import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-or
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, chatQueue, cloudSessions, messageParts, messages, questions, runs, stepRuns } from "../db/schema.ts";
+import { artifacts, chatQueue, cloudSessions, messageParts, messages, proposals, questions, runs, stepRuns } from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
 
 // A run's content, and what retention does with it (`docs/architecture/retention.md`). Every
@@ -151,6 +151,12 @@ export const RUN_ROWS = [
       "spendingId",
     ],
   ),
+  // The agent's words leading its card go; the items, which are the workspace's configuration once made, stay.
+  rows(
+    proposals,
+    ["outcome", "difference", "groups"],
+    ["id", "ownerId", "runId", "agentId", "items", "plugin", "status", "questionId", "createdAt", "settledAt"],
+  ),
 ] as const;
 
 /**
@@ -222,6 +228,11 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .update(questions)
       .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
+    // A proposal still asked keeps its lead, as its question does.
+    await tx
+      .update(proposals)
+      .set({ outcome: null, difference: null, groups: null })
+      .where(and(eq(proposals.runId, runId), ne(proposals.status, "asked")));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

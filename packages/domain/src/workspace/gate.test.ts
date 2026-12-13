@@ -167,7 +167,11 @@ test("a Job's calls into a refused organization are tool errors, and an approved
   const s = await setup();
   const { harness, job, tool } = await jobIn(s.a, { bundles: ["configure", "data"] });
   const newAgent = { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief.", skillPackageIds: [], toolIds: [], bundles: ["data"], dataTables: "all" };
-  const proposalId = ((await tool("propose", { items: [{ tool: "agents_create", input: newAgent }] })) as { output: { proposalId: string } }).output.proposalId;
+  const proposalId = (
+    (await tool("propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "agents_create", input: newAgent }] })) as {
+      output: { proposalId: string };
+    }
+  ).output.proposalId;
   await approveAs(s.owner.db, proposalId, s.owner.ownerId);
   const allow = s.refuse();
   const refused = { ok: false, error: REFUSED };

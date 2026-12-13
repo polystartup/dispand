@@ -50,7 +50,10 @@ async function setup(directory: SkillsDirectory | null = fakeDirectory()) {
   /** Its session as a cloud harness runs it: the only one that can run steered today. */
   const onCloud = () => onCloudSession(context.db, job.runId);
   const approved = async (items: unknown[]) => {
-    const proposed = (await tool("propose", { items })) as { ok: true; output: { proposalId: string } };
+    const proposed = (await tool("propose", { outcome: "Set it up", difference: "It works once approved.", items })) as {
+      ok: true;
+      output: { proposalId: string };
+    };
     expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
     await approveAs(context.db, proposed.output.proposalId, context.ownerId);
     return proposed.output.proposalId;
@@ -78,6 +81,8 @@ test("skills search › runs only with the words its person approved, and its re
   // A search is approved on its own: never beside another item, whose output it could name.
   expect(
     await s.tool("propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
       items: [
         { tool: "tables_create", input: { name: "Clients" } },
         { tool: "skills_search", input: { queries: [{ $item: 0 }] } },
@@ -85,10 +90,28 @@ test("skills search › runs only with the words its person approved, and its re
     }),
   ).toMatchObject({ ok: false, error: expect.stringContaining("proposal of its own") });
   // Nothing the card can't show: an invisible character is refused.
-  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }] })).toMatchObject({ ok: false });
-  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }] })).toMatchObject({ ok: false });
+  expect(
+    await s.tool("propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
+      items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }],
+    }),
+  ).toMatchObject({ ok: false });
+  expect(
+    await s.tool("propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
+      items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }],
+    }),
+  ).toMatchObject({ ok: false });
   for (const hidden of ["cafe\u0301", "code\u2800review", "\uff43\uff4f\uff44\uff45 review"])
-    expect(await s.tool("propose", { items: [{ tool: "skills_search", input: { queries: [hidden] } }] })).toMatchObject({ ok: false });
+    expect(
+      await s.tool("propose", {
+        outcome: "Set it up",
+        difference: "It works once approved.",
+        items: [{ tool: "skills_search", input: { queries: [hidden] } }],
+      }),
+    ).toMatchObject({ ok: false });
   // Other words than the approved ones: refused, and nothing is sent.
   expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
   expect(dir.asked).toEqual([]);
@@ -168,7 +191,9 @@ test("skills search › reading the owner's marketplaces steers a cloud Job too"
 test("skills search › with the directory turned off, it can't be proposed or called", async () => {
   const s = await setup(null);
   await s.onCloud();
-  expect(await s.tool("propose", { items: [{ tool: "skills_search", input: search }] })).toMatchObject({
+  expect(
+    await s.tool("propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "skills_search", input: search }] }),
+  ).toMatchObject({
     ok: false,
     error: expect.stringContaining("turned off"),
   });

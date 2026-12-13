@@ -314,7 +314,7 @@ test("a run shows a pending proposal Approval with its items, in its snapshot an
     bundles: ["data", "configure"],
     dataTables: [s.clients.id],
   };
-  const made = await s.tool(job, "propose", { items: [{ tool: "agents_update", input }] });
+  const made = await s.tool(job, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "agents_update", input }] });
   const proposal = (made as { output: { proposalId: string } }).output.proposalId;
   const abort = new AbortController();
   onTestFinished(() => abort.abort());
@@ -362,7 +362,7 @@ test("a proposal declined with words in the chat: the agent is told them, the it
     bundles: ["data", "configure"],
     dataTables: [s.clients.id],
   };
-  const made = await s.tool(job, "propose", { items: [{ tool: "agents_update", input }] });
+  const made = await s.tool(job, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "agents_update", input }] });
   const proposal = (made as { output: { proposalId: string } }).output.proposalId;
   const approval = await s.ask(job.runId, {
     kind: "permission",

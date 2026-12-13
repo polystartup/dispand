@@ -144,7 +144,11 @@ test("the Assistant has the platform skill, and neither the owner nor a proposal
   await call(router.agents.update, fields, { context });
 
   const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
-  const proposed = await callPlatformTool(context, job, "propose", { items: [{ tool: "agents_update", input: { ...fields, skillPackageIds: [] } }] });
+  const proposed = await callPlatformTool(context, job, "propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
+    items: [{ tool: "agents_update", input: { ...fields, skillPackageIds: [] } }],
+  });
   expect(JSON.stringify(proposed)).toContain(`Item 1 (agents_update): ${reason}`);
   expect(await context.db.select().from(proposals).where(eq(proposals.runId, job.runId))).toEqual([]);
   expect(await context.db.select().from(agentSkills).where(eq(agentSkills.agentId, agentId))).toEqual([{ agentId, packageId: pkg!.id }]);

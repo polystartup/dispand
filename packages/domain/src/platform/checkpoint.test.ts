@@ -34,7 +34,7 @@ async function setup() {
   const tool = (as: JobIdentity, name: string, input: unknown) => callPlatformTool(owner, as, name, input);
   /** A proposal of `as`'s, approved by `by`: its id. */
   const approved = async (as: JobIdentity, items: unknown[], by = "mia") => {
-    const made = await tool(as, "propose", { items });
+    const made = await tool(as, "propose", { outcome: "Set it up", difference: "It works once approved.", items });
     expect(made, JSON.stringify(made)).toMatchObject({ ok: true });
     const id = (made as { output: { proposalId: string } }).output.proposalId;
     await approveAs(owner.db, id, by);
@@ -53,7 +53,10 @@ const change = { tool: "workspace_set_checkpoint", input: { checkpoint: 500, bef
 
 test("checkpoint › another agent with configure can't propose or make it", async () => {
   const s = await setup();
-  expect(await s.tool(s.other, "propose", { items: [change] })).toMatchObject({ ok: false, error: expect.stringMatching(/not a write you can propose/) });
+  expect(await s.tool(s.other, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [change] })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/not a write you can propose/),
+  });
   expect(await s.tool(s.other, "workspace_set_checkpoint", change.input)).toMatchObject({ ok: false, error: expect.stringMatching(/may not use/) });
   // Nor through the procedure, even with an item approved by a manager and a manager behind it.
   await expect(s.write(s.other, change.input, "mia")).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -99,11 +102,19 @@ test("checkpoint › Stem's approved item applies once", async () => {
 test("checkpoint › the proposal shows the before and after", async () => {
   const s = await setup();
   // Proposed from another value than the checkpoint's, it is refused before anyone is asked.
-  expect(await s.tool(s.stem, "propose", { items: [{ ...change, input: { checkpoint: 500, before: 80 } }] })).toMatchObject({
+  expect(
+    await s.tool(s.stem, "propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
+      items: [{ ...change, input: { checkpoint: 500, before: 80 } }],
+    }),
+  ).toMatchObject({
     ok: false,
     error: expect.stringMatching(/The checkpoint is 100 now/),
   });
-  expect(await s.tool(s.stem, "propose", { items: [{ ...change, input: { checkpoint: 500 } }] })).toMatchObject({ ok: false });
+  expect(
+    await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ ...change, input: { checkpoint: 500 } }] }),
+  ).toMatchObject({ ok: false });
   const id = await s.approved(s.stem, [change]);
   const view = await proposalView(s.owner.db, "mia", id);
   expect(view!.items).toMatchObject([{ tool: "workspace_set_checkpoint", input: { checkpoint: 500, before: 100 }, before: { checkpoint: 100 } }]);

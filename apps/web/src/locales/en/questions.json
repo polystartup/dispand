@@ -228,6 +228,7 @@
     "othersAsk": "Other enabled actions ask",
     "titles": {
       "tables_create": "Create a table",
+      "workspace_set_checkpoint": "Change the checkpoint",
       "tables_rename": "Rename a table",
       "tables_set_primitive": "Make a table primitive, or not",
       "fields_create": "Add a field to a table",
@@ -398,6 +399,7 @@
       "preferAgents": "Prefers agents"
     },
     "sentences": {
+      "workspace_set_checkpoint": "Pause the work one start leads to after {{checkpoint}} Jobs, until someone says it goes on (now {{before}}).",
       "tables_create": "Create a table named {{name}}.",
       "tables_rename": "Rename <0/> to {{name}}.",
       "tables_set_primitive_on": "Make <0/> a primitive table.",
@@ -500,7 +502,26 @@
       "deletedItems_other": "{{count}} items waiting for it go with it.",
       "agentPaused_one": "Its {{count}} paused Job stops.",
       "agentPaused_other": "Its {{count}} paused Jobs stop."
-    }
+    },
+    "covers": "Approving lets the agent make every change listed, in every group, once each. If one is refused, the changes already made stay made.",
+    "coversOne": "Approving lets the agent make exactly this change, once.",
+    "consequences": {
+      "title": "On approval",
+      "access": "Who gains access",
+      "information": "Who receives information",
+      "running": "What starts running, and when",
+      "costs": "What costs change",
+      "loss": "What will be lost",
+      "unclassified": "Other change"
+    },
+    "allTables": "every table",
+    "pollsEvery": "Polls <0/> every {{minutes}} minutes",
+    "turnsOn": "It turns on.",
+    "pollSends": "Each poll calls {{action}} with:",
+    "reviewAll_one": "Review {{count}} change",
+    "reviewAll_other": "Review {{count}} changes",
+    "groupCount_one": "{{count}} change",
+    "groupCount_other": "{{count}} changes"
   },
   "inbox": {
     "title": "Inbox",

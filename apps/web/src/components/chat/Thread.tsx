@@ -31,6 +31,7 @@ import {
   SETUP_TOOL,
   EVENT_TOOL,
   heldAttachments,
+  proposalStacks,
   QUESTION_TOOL,
   RECORD_TOOL,
   threadMessages,
@@ -40,7 +41,7 @@ import {
 } from "../../lib/assistant-runtime.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import { RecordedProposalScope } from "../questions/RecordedProposalScope.tsx";
-import { ProposalItems } from "../questions/ProposalItems.tsx";
+import { ProposalSummary } from "../questions/ProposalSummary.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
@@ -61,6 +62,8 @@ export const turnActionKey = (runId: string | null | undefined, action: "stop" |
 
 /** The chat's questions by id: a question's part of the thread only carries its id. */
 const Questions = createContext<Map<string, Question>>(new Map());
+/** The proposals asked since the same request, by the first of them (`proposalStacks`). */
+const Stacks = createContext<Map<string, string[]>>(new Map());
 const bubble = "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-[15px] leading-relaxed";
 
 const OwnerText: TextMessagePartComponent = ({ text }) => (
@@ -221,23 +224,40 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
   const answered = question.status === "answered";
   // Keep the scope the reader was already inspecting when a live decision arrives.
   const [wasPending] = useState(!answered);
+  const questions = useContext(Questions);
+  const stack = useContext(Stacks).get(question.id);
+  const awaiting = stack?.filter((id) => questions.get(id)?.status === "pending").length ?? 0;
   return (
-    <section
-      ref={ref}
-      tabIndex={-1}
-      aria-label={t("proposal")}
-      className="mr-6 flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-2xl border border-line bg-surface p-4"
-    >
-      <p className="text-[15px]">{answered ? answeredText(question) : t("questions:proposal.intro")}</p>
-      {answered ? <RecordedProposalScope proposal={question.proposal!} defaultOpen={wasPending} /> : <ProposalItems proposal={question.proposal!} />}
-      {asked !== null && (
-        <>
-          <p className="text-[13px] text-muted">{t("questions:proposal.says")}</p>
-          <p className="whitespace-pre-wrap break-words text-[15px]">{asked}</p>
-        </>
+    <>
+      {stack && stack.length > 1 && (
+        <p className="mr-6 px-1 text-[13px] text-muted">
+          {t("proposalStack", { count: stack.length })} · {t("awaiting", { count: awaiting })}
+        </p>
       )}
-      {children}
-    </section>
+      <section
+        ref={ref}
+        tabIndex={-1}
+        aria-label={t("proposal")}
+        className="mr-6 flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-2xl border border-line bg-surface p-4"
+      >
+        {answered ? (
+          <>
+            {question.proposal!.outcome && <p className="text-[15px] font-semibold">{question.proposal!.outcome}</p>}
+            <p className="text-[15px]">{answeredText(question)}</p>
+            <RecordedProposalScope proposal={question.proposal!} defaultOpen={wasPending} />
+          </>
+        ) : (
+          <ProposalSummary proposal={question.proposal!} />
+        )}
+        {asked !== null && (
+          <>
+            <p className="text-[13px] text-muted">{t("questions:proposal.says")}</p>
+            <p className="whitespace-pre-wrap break-words text-[15px]">{asked}</p>
+          </>
+        )}
+        {children}
+      </section>
+    </>
   );
 }
 
@@ -481,8 +501,10 @@ function ChatThreadView({
   // Emptied by retention: what it said is gone, and the thread says so where it was.
   const removed = run?.run.contentRemovedAt;
   // Nothing said yet, and nothing went wrong: the invitation to start.
-  const empty = !!removed || (threadMessages(run, chatStepId).length === 0 && run?.steps.find((s) => s.id === chatStepId)?.status !== "failed");
+  const messages = threadMessages(run, chatStepId);
+  const empty = !!removed || (messages.length === 0 && run?.steps.find((s) => s.id === chatStepId)?.status !== "failed");
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
+  const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   // An artifact's prompt goes after the draft, as the owner's words given back do (`ChatSessionHost`).
   const draft = useCallback(
     (text: string) => {
@@ -496,101 +518,103 @@ function ChatThreadView({
     <AssistantRuntimeProvider runtime={runtime} config={toolConfig}>
       <DraftPrompt.Provider value={canDraft && composer ? draft : undefined}>
         <Questions.Provider value={questions}>
-          <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
-            <ThreadPrimitive.Viewport
-              className={
-                centeredWelcome
-                  ? `flex min-h-0 flex-1 flex-col overflow-y-auto pt-6 ${empty ? "justify-center-safe" : ""}`
-                  : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
-              }
-              aria-live="polite"
-            >
-              {empty && (
-                <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-3 px-4 text-center text-muted">
-                  {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
-                  {removed ? (
-                    <p role="status" className="max-w-md text-sm">
-                      {t("contentRemoved", { when: format.date(removed) })}
-                    </p>
-                  ) : welcome ? (
-                    <>
-                      <p className="text-balance text-[23px] leading-tight font-medium tracking-[-0.025em] text-fg sm:text-[25px]">{t("howCanIHelp")}</p>
-                      <p className="max-w-md text-sm">{welcome}</p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-[16px] font-medium text-fg">{t("sayHello")}</p>
-                      <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
-                    </>
-                  )}
-                  {starterPrompts && canSend && !removed && (
-                    <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
-                      <div className="flex flex-wrap justify-center gap-2 px-4">
-                        <ThreadPrimitive.Suggestions>
-                          {() => (
-                            <SuggestionPrimitive.Trigger
-                              send={false}
-                              className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
-                            >
-                              <SuggestionPrimitive.Title />
-                            </SuggestionPrimitive.Trigger>
-                          )}
-                        </ThreadPrimitive.Suggestions>
-                      </div>
-                    </AuiIf>
-                  )}
-                </div>
-              )}
-              <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
-                <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
-              </div>
-              <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
-                {run && !removed && (
-                  <ChatSpending
-                    runId={run.run.id}
-                    chatStepId={chatStepId}
-                    paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
-                    messages={run.messages.length}
-                    turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
-                  />
+          <Stacks.Provider value={stacks}>
+            <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
+              <ThreadPrimitive.Viewport
+                className={
+                  centeredWelcome
+                    ? `flex min-h-0 flex-1 flex-col overflow-y-auto pt-6 ${empty ? "justify-center-safe" : ""}`
+                    : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
+                }
+                aria-live="polite"
+              >
+                {empty && (
+                  <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-3 px-4 text-center text-muted">
+                    {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
+                    {removed ? (
+                      <p role="status" className="max-w-md text-sm">
+                        {t("contentRemoved", { when: format.date(removed) })}
+                      </p>
+                    ) : welcome ? (
+                      <>
+                        <p className="text-balance text-[23px] leading-tight font-medium tracking-[-0.025em] text-fg sm:text-[25px]">{t("howCanIHelp")}</p>
+                        <p className="max-w-md text-sm">{welcome}</p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-[16px] font-medium text-fg">{t("sayHello")}</p>
+                        <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
+                      </>
+                    )}
+                    {starterPrompts && canSend && !removed && (
+                      <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
+                        <div className="flex flex-wrap justify-center gap-2 px-4">
+                          <ThreadPrimitive.Suggestions>
+                            {() => (
+                              <SuggestionPrimitive.Trigger
+                                send={false}
+                                className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
+                              >
+                                <SuggestionPrimitive.Title />
+                              </SuggestionPrimitive.Trigger>
+                            )}
+                          </ThreadPrimitive.Suggestions>
+                        </div>
+                      </AuiIf>
+                    )}
+                  </div>
                 )}
-                {children}
-              </div>
-              {centeredWelcome ? (
-                <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
-                  <div className="relative flex justify-center">
+                <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
+                  <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                </div>
+                <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
+                  {run && !removed && (
+                    <ChatSpending
+                      runId={run.run.id}
+                      chatStepId={chatStepId}
+                      paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
+                      messages={run.messages.length}
+                      turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
+                    />
+                  )}
+                  {children}
+                </div>
+                {centeredWelcome ? (
+                  <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
+                    <div className="relative flex justify-center">
+                      <ThreadPrimitive.ScrollToBottom
+                        aria-label={t("jump")}
+                        title={t("jump")}
+                        className="absolute bottom-2 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
+                      >
+                        <ArrowDown size={18} aria-hidden />
+                      </ThreadPrimitive.ScrollToBottom>
+                    </div>
+                    {composer}
+                  </ThreadPrimitive.ViewportFooter>
+                ) : (
+                  <div className="sticky bottom-0 flex h-0 justify-center">
                     <ThreadPrimitive.ScrollToBottom
                       aria-label={t("jump")}
                       title={t("jump")}
-                      className="absolute bottom-2 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
+                      className="absolute bottom-0 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
                     >
                       <ArrowDown size={18} aria-hidden />
                     </ThreadPrimitive.ScrollToBottom>
                   </div>
-                  {composer}
-                </ThreadPrimitive.ViewportFooter>
-              ) : (
-                <div className="sticky bottom-0 flex h-0 justify-center">
-                  <ThreadPrimitive.ScrollToBottom
-                    aria-label={t("jump")}
-                    title={t("jump")}
-                    className="absolute bottom-0 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
-                  >
-                    <ArrowDown size={18} aria-hidden />
-                  </ThreadPrimitive.ScrollToBottom>
-                </div>
+                )}
+              </ThreadPrimitive.Viewport>
+              {!centeredWelcome && composer}
+              {canDraft && composer && (
+                <SelectionToolbarPrimitive.Root className="z-50 rounded-lg border border-line bg-surface p-1 shadow-md">
+                  <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
+                    <Quote size={16} aria-hidden />
+                    {t("quoteReply")}
+                  </SelectionToolbarPrimitive.Quote>
+                </SelectionToolbarPrimitive.Root>
               )}
-            </ThreadPrimitive.Viewport>
-            {!centeredWelcome && composer}
-            {canDraft && composer && (
-              <SelectionToolbarPrimitive.Root className="z-50 rounded-lg border border-line bg-surface p-1 shadow-md">
-                <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
-                  <Quote size={16} aria-hidden />
-                  {t("quoteReply")}
-                </SelectionToolbarPrimitive.Quote>
-              </SelectionToolbarPrimitive.Root>
-            )}
-          </ThreadPrimitive.Root>
+            </ThreadPrimitive.Root>
+          </Stacks.Provider>
         </Questions.Provider>
       </DraftPrompt.Provider>
     </AssistantRuntimeProvider>

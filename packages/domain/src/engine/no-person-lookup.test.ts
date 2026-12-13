@@ -443,7 +443,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/proposals.ts",
     "createProposal",
-    "await db.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null });",
+    "await db.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome, difference, groups: groups ?? null, });",
     1,
     "copy",
   ],

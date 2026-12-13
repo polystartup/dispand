@@ -1,0 +1,280 @@
+import { ChevronDown } from "lucide-react";
+import { Collapsible } from "radix-ui";
+import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { useFormat } from "../../lib/format.ts";
+import { Button } from "../ui/button.tsx";
+import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
+import { PluginInstallItem } from "./PluginInstallItem.tsx";
+import {
+  ChangeConfig,
+  ConsultMode,
+  Consults,
+  DeletionHolds,
+  Id,
+  IRREVERSIBLE,
+  ProposalItems,
+  type ProposalView,
+  Sentence,
+  SPENDING,
+  SpendingLine,
+  Targets,
+  Value,
+} from "./ProposalItems.tsx";
+
+type Item = ProposalView["items"][number];
+type Kind = NonNullable<ProposalView["consequences"]>[number]["kind"];
+/** The order the closed card states them in. */
+const KINDS: Kind[] = ["access", "information", "running", "costs", "loss", "unclassified"];
+
+/**
+ * A proposal as its card shows it before a decision: the outcome and the difference approving
+ * makes (the agent's words), what approving does (the server's, from the items), then the
+ * items: one change whole, more in groups that only help reading.
+ */
+export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
+  const { t } = useTranslation("questions");
+  const single = proposal.items.length === 1;
+  return (
+    <>
+      {proposal.outcome ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">{proposal.outcome}</p>
+          {proposal.difference && <p className="text-[15px]">{proposal.difference}</p>}
+        </div>
+      ) : (
+        <p className="text-[15px]">{t("proposal.intro")}</p>
+      )}
+      {single && <ProposalItems proposal={proposal} />}
+      <Consequences proposal={proposal} brief={single} />
+      {!single && proposal.plugin && (
+        <p className="text-[13px] text-muted [overflow-wrap:anywhere]">
+          <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
+        </p>
+      )}
+      {!single && <Groups proposal={proposal} />}
+      {proposal.outcome && <p className="text-[13px] text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
+    </>
+  );
+}
+
+/**
+ * Every material consequence, on the closed card: by kind, each with the change it comes from.
+ * `brief`: the one change shows whole above, so only what each kind adds to it.
+ */
+function Consequences({ proposal, brief }: { proposal: ProposalView; brief: boolean }) {
+  const { t } = useTranslation("questions");
+  const list = proposal.consequences ?? [];
+  if (list.length === 0) return null;
+  return (
+    <div className="rounded-lg bg-soft p-3 text-[13px]">
+      <p className="font-medium">{t("proposal.consequences.title")}</p>
+      <dl className="mt-1 flex flex-col gap-2">
+        {KINDS.filter((kind) => list.some((c) => c.kind === kind)).map((kind) => (
+          <div key={kind}>
+            <dt className="text-muted">{t(`proposal.consequences.${kind}`)}</dt>
+            {list
+              .filter((c) => c.kind === kind)
+              .map((c) => (
+                <dd key={c.item} className="flex min-w-0 gap-1.5">
+                  {!brief && <span className="mt-1 text-faint">{c.item + 1}.</span>}
+                  <div className="min-w-0">
+                    <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
+                  </div>
+                </dd>
+              ))}
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** One change's consequence: what it does in a sentence, and what of it matters for this kind. */
+function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; proposal: ProposalView; brief: boolean }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const input = (item.input ?? {}) as Record<string, unknown>;
+  const at = { items: proposal.items, names: proposal.names };
+  return (
+    <>
+      {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}
+      {kind === "running" && <Starts input={input} before={item.before} {...at} />}
+      {kind === "loss" && !brief && (
+        <>
+          <DeletionHolds item={item} />
+          {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
+        </>
+      )}
+      {kind === "access" &&
+        item.tools
+          ?.filter((tool) => tool.runs.length > 0)
+          .map((tool, i) => (
+            <p key={i} className="mt-1">
+              <Id value={tool.toolId} {...at} />: {t("proposal.runsWithout", { runs: format.list(tool.runs) })}
+            </p>
+          ))}
+      {/* The rights its agents get, as the server reviewed them. */}
+      {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}
+      {kind === "access" && item.tool.startsWith("agents_") && Array.isArray(input.bundles) && (
+        <p className="mt-1 flex flex-wrap gap-1">
+          <span className="text-muted">{t("proposal.labels.bundles")}:</span>
+          <Value name="bundles" value={input.bundles} {...at} isRef={false} address={false} />
+        </p>
+      )}
+      {kind === "access" && item.tool.startsWith("agents_") && Array.isArray(input.selfLearning) && input.selfLearning.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          <span className="text-muted">{t("proposal.labels.selfLearning")}:</span>
+          <Targets value={input.selfLearning} />
+        </div>
+      )}
+      {/* A new agent given no tables gets every one. */}
+      {kind === "access" && item.tool.startsWith("agents_") && (input.dataTables !== undefined || item.tool === "agents_create") && (
+        <p className="mt-1 flex flex-wrap gap-1">
+          <span className="text-muted">{t("proposal.labels.dataTables")}:</span>
+          {(input.dataTables ?? "all") === "all" ? t("proposal.allTables") : <Value name="dataTables" value={input.dataTables} {...at} isRef address={false} />}
+        </p>
+      )}
+      {kind === "information" && item.tool.startsWith("agents_") && (
+        <>
+          {(asks(input.consultMode) || listed(input.consults)) && (
+            <div className="mt-1">
+              {asks(input.consultMode) && <ConsultMode value={input.consultMode} />}
+              {listed(input.consults) && <Consults value={input.consults} {...at} />}
+            </div>
+          )}
+          {(asks(input.escalateMode) || listed(input.escalations)) && (
+            <div className="mt-1">
+              {asks(input.escalateMode) && <ConsultMode value={input.escalateMode} people />}
+              {listed(input.escalations) && (
+                <Value
+                  name="escalations"
+                  value={input.escalations.map((e) => (e as { userId?: unknown } | null)?.userId ?? e)}
+                  {...at}
+                  isRef={false}
+                  address={false}
+                />
+              )}
+            </div>
+          )}
+        </>
+      )}
+      {kind === "information" && item.tool.startsWith("memory_") && <p className="mt-1">{t("proposal.workspaceLine")}</p>}
+    </>
+  );
+}
+
+const asks = (mode: unknown) => mode === "auto" || mode === "whitelist";
+const listed = (list: unknown): list is unknown[] => Array.isArray(list) && list.length > 0;
+
+/** When a trigger's Jobs start: its schedule, its poll or the change it waits for. */
+function Starts({
+  input,
+  before,
+  items,
+  names,
+}: {
+  input: Record<string, unknown>;
+  before?: Record<string, unknown>;
+  items: ProposalView["items"];
+  names: ProposalView["names"];
+}) {
+  const { t } = useTranslation("questions");
+  const describeSchedule = useDescribeSchedule();
+  const format = useFormat();
+  // A trigger turned on starts again as it is set up now.
+  const config = (input.config ?? before?.config) as
+    | {
+        kind?: string;
+        cron?: string;
+        timezone?: string;
+        interval?: number;
+        toolId?: unknown;
+        action?: string;
+        arguments?: unknown;
+        tableId?: unknown;
+        operations?: unknown;
+        fields?: unknown;
+      }
+    | undefined;
+  if (config?.kind === "schedule") return <p className="mt-1 font-medium">{describeSchedule(config.cron ?? "", config.timezone ?? "")}</p>;
+  // What each poll sends, whole: it goes out on its own, every time.
+  if (config?.kind === "poll")
+    return (
+      <>
+        <p className="mt-1 font-medium">
+          <Trans
+            t={t}
+            i18nKey="proposal.pollsEvery"
+            values={{ minutes: format.number((config.interval ?? 300) / 60, { maximumFractionDigits: 2 }) }}
+            components={[<Id value={config.toolId} items={items} names={names} />]}
+          />
+        </p>
+        <p className="mt-1">{t("proposal.pollSends", { action: String(config.action ?? "") })}</p>
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-mono text-[12.5px]">
+          {JSON.stringify(config.arguments ?? {}, null, 2)}
+        </pre>
+      </>
+    );
+  if (config?.kind === "primitive")
+    return (
+      <p className="mt-1">
+        <ChangeConfig config={config} items={items} names={names} />
+      </p>
+    );
+  return input.enabled === true ? <p className="mt-1">{t("proposal.turnsOn")}</p> : null;
+}
+
+/** An id an item points at that names nothing of the person's: its group opens, so the warning shows. */
+const namesForeign = (proposal: ProposalView, index: number) => {
+  const item = proposal.items[index]!;
+  const input = (item.input ?? {}) as Record<string, unknown>;
+  // Every place an id is read by name: the item's refs, consulted agents, a parent table, a trigger's table, fields and tool.
+  const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
+  const parent = (input.parent as { tableId?: unknown } | null | undefined)?.tableId;
+  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown };
+  const watched = config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields] : config.kind === "poll" ? [config.toolId] : [];
+  return [...item.refs.map((key) => input[key]), ...consulted, parent, ...watched]
+    .flat()
+    .some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
+};
+
+/** The items in the agent's groups, or all in one when it gave none; each group closed until opened. */
+function Groups({ proposal }: { proposal: ProposalView }) {
+  const groups = proposal.groups ?? [{ name: null, items: proposal.items.map((_, i) => i) }];
+  return (
+    <div className="flex flex-col border-b border-line">
+      {groups.map((group, i) => (
+        <Group key={i} proposal={proposal} name={group.name} items={group.items} />
+      ))}
+    </div>
+  );
+}
+
+function Group({ proposal, name, items }: { proposal: ProposalView; name: string | null; items: number[] }) {
+  const { t } = useTranslation("questions");
+  const foreign = items.some((i) => namesForeign(proposal, i));
+  const [open, setOpen] = useState(foreign);
+  // A refreshed proposal that now names something not the person's opens it again.
+  const [wasForeign, setWasForeign] = useState(foreign);
+  if (foreign !== wasForeign) {
+    setWasForeign(foreign);
+    if (foreign) setOpen(true);
+  }
+  return (
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="border-t border-line py-1">
+      <Collapsible.Trigger asChild>
+        <Button type="button" variant="ghost" className="group h-auto w-full justify-between text-left whitespace-normal">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {name ?? t("proposal.reviewAll", { count: items.length })}
+            {name && <span className="ml-2 font-normal text-muted">{t("proposal.groupCount", { count: items.length })}</span>}
+          </span>
+          <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
+        </Button>
+      </Collapsible.Trigger>
+      <Collapsible.Content className="mt-1 mb-2">
+        <ProposalItems proposal={proposal} only={items} label={name ?? undefined} />
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}

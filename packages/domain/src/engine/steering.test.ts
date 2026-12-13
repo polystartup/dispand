@@ -168,6 +168,8 @@ test("steered › Stem consults an agent without configure, and its conversation
   expect(offer?.remember).toMatchObject({ scopes: [], subject: { kind: "tool", toolId: "tool_mail", action: "read" } });
   // Proposed and approved, the row and the memory entry are made.
   const proposed = await callPlatformTool(s.context, job, "propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
     items: [
       { tool: "rows_create", input: row },
       { tool: "memory_add", input: entry },

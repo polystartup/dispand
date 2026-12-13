@@ -210,5 +210,9 @@
     "model-connected": "{{tool}} est connecté",
     "runner-connected": "{{tool}} est connecté sur son runner",
     "agent-set-up": "{{tool}} est configuré"
-  }
+  },
+  "proposalStack": "{{count}} propositions pour cette demande",
+  "awaiting_zero": "aucune n’attend de décision",
+  "awaiting_one": "{{count}} attend une décision",
+  "awaiting_other": "{{count}} attendent une décision"
 }

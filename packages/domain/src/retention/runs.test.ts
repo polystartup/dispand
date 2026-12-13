@@ -4,7 +4,20 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test } from "vitest";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
-import { artifacts, audit, chatQueue, cloudSessions, messageParts, messages, organizations, questions, runs, stepRuns, workspaces } from "../db/schema.ts";
+import {
+  artifacts,
+  audit,
+  chatQueue,
+  cloudSessions,
+  messageParts,
+  messages,
+  organizations,
+  proposals,
+  questions,
+  runs,
+  stepRuns,
+  workspaces,
+} from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -28,7 +41,6 @@ const OUTSIDE: Record<string, string> = {
   poll_items: "a polled item: its own content is retention's too, swept as an item",
   attachments: "files: a Job's go with the messages that carried them (`sweepAttachments`)",
   personal_grants: "ids and times of a personal action's grant",
-  proposals: "the configuration a Job proposed, which is the workspace's once made",
   plugin_conflicts: "a plugin update's conflicts still to decide: what the owner compares, kept until the plugin or its element goes",
   push_deliveries: "ids and times of a push",
 };
@@ -148,6 +160,17 @@ async function pastRun(
       ),
       question("pending", "question", { kind: "consult", agentId: "agt_books", question: "Still there?" }, null),
     ]);
+  await db.insert(proposals).values({
+    id: `${id}_prop`,
+    ownerId,
+    runId: id,
+    agentId: "agt_books",
+    items: [{ tool: "tables_create", input: { name: "Salaries" } }],
+    status: "approved",
+    outcome: "Track the salaries paid",
+    difference: "Each salary paid then gets a row.",
+    groups: [{ name: "Salaries are tracked", items: [0] }],
+  });
   await db.insert(cloudSessions).values({
     id: `${id}_ses`,
     stepRunId: `${id}_step`,
@@ -167,6 +190,7 @@ async function rowsOf(db: Db, id: string) {
     chat_queue: await db.select().from(chatQueue).where(eq(chatQueue.runId, id)).orderBy(chatQueue.id),
     artifacts: await db.select().from(artifacts).where(eq(artifacts.runId, id)),
     questions: await db.select().from(questions).where(eq(questions.runId, id)).orderBy(questions.id),
+    proposals: await db.select().from(proposals).where(eq(proposals.runId, id)),
   } as Record<string, Record<string, unknown>[]>;
 }
 

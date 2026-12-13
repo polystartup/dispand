@@ -52,7 +52,7 @@ async function world() {
   const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
   /** Proposes `items` under the setup's name, approves them as the owner's answer does, and applies them. */
   const apply = async (items: unknown[]) => {
-    const proposed = await tool("propose", { items, plugin: "Software factory" });
+    const proposed = await tool("propose", { outcome: "Set it up", difference: "It works once approved.", items, plugin: "Software factory" });
     if (!proposed.ok) throw new Error(proposed.error);
     const proposalId = (proposed.output as { proposalId: string }).proposalId;
     await approveAs(context.db, proposalId, context.ownerId);
@@ -325,6 +325,8 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
   const [plugin] = await w.context.db.select().from(plugins).where(eq(plugins.name, "Generated: Software factory"));
   expect(plugin!.definitions.agents.map((d) => d.name)).toEqual(["Developer", "Writer"]);
   const trigger = await w.tool("propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
     items: [
       { tool: "agents_draft", input: draft },
       { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "chat" } } },

@@ -112,6 +112,8 @@ test("a trigger on Jobs made through an approved proposal starts its Job when an
   const builderJob = { runId: await s.start(build.id), ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: builder.id };
   const tool = (name: string, input: unknown) => callPlatformTool(s.context, builderJob, name, input);
   const proposed = await tool("propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
     items: [
       {
         tool: "triggers_create",

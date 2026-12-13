@@ -7,6 +7,7 @@ import {
   CONSULT_TOOL,
   EVENT_TOOL,
   JOB_TOOL,
+  proposalStacks,
   QUESTION_TOOL,
   RECORD_TOOL,
   SETUP_TOOL,
@@ -396,4 +397,20 @@ test("a setup's event that woke the agent is Dispand's line, never the owner's m
   ]);
   expect(thread[1]!.content).toEqual([{ type: "tool-call", toolCallId: "e", toolName: EVENT_TOOL, args: {}, result: event }]);
   expect(work(thread[2]!)).toEqual({ from: at(5).getTime(), to: at(5).getTime(), live: true, steps: [] });
+});
+
+test("proposals asked since one request stack under the first of them; a new request starts a new stack", () => {
+  const thread = threadMessages(
+    snapshot(
+      [message("m1", "user", "Route urgent requests", 0), message("m2", "user", "And move my digest", 10)],
+      [question("q1", 1, "answered"), question("q2", 2), question("q3", 3), question("q4", 11)],
+    ),
+    "s_chat",
+  );
+  // q3 asks a choice, not a proposal: it stays out.
+  const stacks = proposalStacks(thread, (id) => id !== "q3");
+  expect([...stacks]).toEqual([
+    ["q1", ["q1", "q2"]],
+    ["q4", ["q4"]],
+  ]);
 });

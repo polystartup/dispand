@@ -438,7 +438,14 @@
   Inbox and the chat read the items from the server's row and shows each whole, with a name for every id
   an item points at (the agent, the harness, tools, skills, tables, a field with its table)
   as resolved for that owner; an id that names nothing of theirs is flagged. Which values of
-  an input are ids is the server's own table per tool: any other value is shown as data. A question for a proposal is not
+  an input are ids is the server's own table per tool: any other value is shown as data. The
+  card leads with the agent's outcome and difference sentence, and may hold the items in groups
+  the agent names (each item in exactly one, a write on what an earlier item creates in that
+  item's group, checked when proposed); what approving does (access gained, information sent,
+  what starts, costs, what is lost) is read by the server from the items (`CONSEQUENCES`,
+  every proposable tool classified, tested; a plugin install shows its whole setup as its access, its
+  triggers by name, since their kinds are the plugin's definitions), never from the agent's words, and shows on the
+  closed card. A group holding an id that names nothing of the owner's opens. A question for a proposal is not
   answerable where its items aren't shown: a run's view carries them (`runs.get`, `runs.stream`), and the chat shows them whole. Each card's controls
   answer only its own Question. Only Approve grants the listed scope. Requesting changes
   declines that proposal with the supplied feedback. If the scope is unavailable, the chat

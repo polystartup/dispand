@@ -236,7 +236,7 @@ async function scheduledReview() {
           config: { kind: "schedule", cron: "0 8 * * 1", timezone: "Europe/Paris" },
         },
       };
-      return { toolCalls: [{ id: "p", name: "propose", args: { items: [item] } }] };
+      return { toolCalls: [{ id: "p", name: "propose", args: { outcome: "Set it up", difference: "It works once approved.", items: [item] } }] };
     },
     (input) => {
       ids.proposalId = lastResult(input).proposalId;

@@ -203,7 +203,7 @@ test("the owner changes the Assistant's name, harness, model and instructions, a
 test("the Assistant's own Job can't propose stripping it: refused when proposed, with the reason", async () => {
   const { context, agentId, triggerId, fields } = await withAssistant();
   const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
-  const propose = (items: unknown) => callPlatformTool(context, job, "propose", { items });
+  const propose = (items: unknown) => callPlatformTool(context, job, "propose", { outcome: "Set it up", difference: "It works once approved.", items });
   const errorOf = (result: unknown) => JSON.stringify(result);
 
   expect(errorOf(await propose([{ tool: "agents_update", input: { ...fields, bundles: ["data"] } }]))).toContain(
@@ -304,7 +304,11 @@ test("the Assistant's review exists off, Mondays at 09:00, one at a time; the ow
   // Nor through a proposal.
   const { triggerId } = await call(router.agents.assistant, undefined, { context }).then((a) => a!);
   const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
-  const proposed = await callPlatformTool(context, job, "propose", { items: [{ tool: "triggers_delete", input: { id: reviewTriggerId } }] });
+  const proposed = await callPlatformTool(context, job, "propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
+    items: [{ tool: "triggers_delete", input: { id: reviewTriggerId } }],
+  });
   expect(JSON.stringify(proposed)).toContain("The Assistant's review can't be deleted");
   // A schedule the owner adds to the Assistant is theirs to delete.
   const extra = await call(
@@ -362,6 +366,8 @@ test("the day-one proposal's memory_add, approved and applied, writes the busine
     body: "SENTINEL-BUSINESS: a law firm.",
   };
   const proposed = (await callPlatformTool(context, job, "propose", {
+    outcome: "Set it up",
+    difference: "It works once approved.",
     items: [
       { tool: "tables_create", input: { name: "Matters" } },
       { tool: "memory_add", input: business },
@@ -397,12 +403,24 @@ test("a memory_add outside the Job's learning targets is refused when proposed, 
   await call(router.agents.update, { ...fields, selfLearning: ["agent"] }, { context });
   const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
   const entry = { path: "business.md", name: "Business", description: "How it works", type: "business", body: "A law firm." };
-  expect(await callPlatformTool(context, job, "propose", { items: [{ tool: "memory_add", input: { ...entry, scope: "workspace" } }] })).toEqual({
+  expect(
+    await callPlatformTool(context, job, "propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
+      items: [{ tool: "memory_add", input: { ...entry, scope: "workspace" } }],
+    }),
+  ).toEqual({
     ok: false,
     error: "Item 1 (memory_add): This agent may not write the workspace's memory: its self-learning doesn't include workspace.",
   });
   expect(await context.db.select().from(proposals).where(eq(proposals.runId, job.runId))).toEqual([]);
-  expect(await callPlatformTool(context, job, "propose", { items: [{ tool: "memory_add", input: { ...entry, scope: "agent" } }] })).toMatchObject({ ok: true });
+  expect(
+    await callPlatformTool(context, job, "propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
+      items: [{ tool: "memory_add", input: { ...entry, scope: "agent" } }],
+    }),
+  ).toMatchObject({ ok: true });
 });
 
 /** The owner of an organization with two workspaces, their requests in each, and a harness in each. */

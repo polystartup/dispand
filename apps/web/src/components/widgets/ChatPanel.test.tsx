@@ -555,6 +555,10 @@ function proposalQuestion(shown = true): RunSnapshot["questions"][number] {
           id: "prop_1",
           status: "asked",
           plugin: null,
+          outcome: null,
+          difference: null,
+          groups: null,
+          consequences: [],
           items: [
             {
               tool: "agents_update",

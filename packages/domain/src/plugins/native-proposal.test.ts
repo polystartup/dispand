@@ -45,6 +45,8 @@ async function world() {
     const preview = await tool("plugins_preview", { marketplaceId, entryName: "law-firm" });
     if (!preview.ok) throw new Error(preview.error);
     const proposed = await tool("propose", {
+      outcome: "Set it up",
+      difference: "It works once approved.",
       items: [
         {
           tool: "plugins_install",

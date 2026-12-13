@@ -52,7 +52,7 @@ in a memory your self-learning lets you write.
    and `tools_add` create something to name. For example, item 0 creates a table and item 1 adds a field to it:
 
    ```json
-   { "items": [
+   { "outcome": "Track new matters", "difference": "Each new matter is filed for the Clerk to pick up.", "items": [
      { "tool": "tables_create", "input": { "name": "Matters" } },
      { "tool": "fields_create", "input": { "tableId": { "$item": 0 }, "name": "Status", "type": "single-select", "choices": [{ "id": "open", "label": "Open" }] } },
      { "tool": "agents_create", "input": { "name": "Clerk", "harnessId": "<a harness id>", "systemPrompt": "…", "bundles": ["data"], "dataTables": [{ "$item": 0 }] } },
@@ -60,11 +60,20 @@ in a memory your self-learning lets you write.
    ] }
    ```
 
-4. Call `request_approval` with a short message and the proposal's id. The owner sees every
-   item whole and approves or declines it. A decline may come with the owner's words (what
+4. Lead with what the person gets, in their own words: `outcome`, a short title of the outcome
+   of their request ("Route urgent requests to On-call"), and `difference`, one sentence on
+   what approving changes ("Today every request goes to Support; urgent ones then reach
+   On-call."). With more than one item, add `groups`: a few short groups, each named after an
+   outcome of the request and listing its items' indexes. Every item goes in exactly one
+   group, and an item that configures what an earlier item creates (a field of its table, a
+   trigger or a permission of its agent) goes in that item's group. The card states on its own
+   who gains access, who receives information, what starts running, what costs change and
+   what is lost, from the items: don't repeat those in your words.
+5. Call `request_approval` with a short message and the proposal's id. The owner sees every
+   item and approves or declines the whole proposal. A decline may come with the owner's words (what
    they typed in the chat instead of approving): the proposal is then closed for good, so
    propose again with what they asked for and request approval of the new one.
-5. Once approved, call `proposal_apply` with the proposal's id: it makes the items in order,
+6. Once approved, call `proposal_apply` with the proposal's id: it makes the items in order,
    each checked like a direct call, and gives each one's outcome and the id it created. It
    stops at the first item refused (a name already taken, for example): what was made stays
    made, that item is spent, and items naming it can't run. Tell the owner what was made and
