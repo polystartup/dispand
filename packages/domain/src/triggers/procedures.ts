@@ -359,7 +359,7 @@ const update = memberProcedure
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context.db, context.access.workspaceId, await viewerOf(context), input.id);
   await refuseOwnDelete(context.db, row.pluginId);
-  const refused = await reviewGuard(context.db, row.id);
+  const refused = await reviewGuard(context.db, context.access.workspaceId, row.id);
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {

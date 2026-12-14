@@ -189,8 +189,8 @@ async function withPlugins(db: Db, rows: AgentRow[]) {
 }
 
 /** Refuses a change Stem can't take (`assistantGuard`), with its reason. */
-async function guard(db: Db, agentId: string, change: Parameters<typeof assistantGuard>[2]) {
-  const refused = await assistantGuard(db, agentId, change);
+async function guard(db: Db, workspaceId: string, agentId: string, change: Parameters<typeof assistantGuard>[3]) {
+  const refused = await assistantGuard(db, workspaceId, agentId, change);
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
 }
 
@@ -477,7 +477,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
   const current = await find(context, id);
   const seen = await visible(context);
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
-  await guard(context.db, id, { name: fields.name });
+  await guard(context.db, context.access.workspaceId, id, { name: fields.name });
   const { row, ended } = await context.db.transaction(async (tx) => {
     // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, current.workspaceId);
@@ -540,7 +540,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
   await refuseOwnDelete(context.db, row.pluginId);
-  await guard(context.db, input.id, "delete");
+  await guard(context.db, context.access.workspaceId, input.id, "delete");
   if (await agentInUse(context.db, context.access.workspaceId, input.id)) {
     throw new ORPCError("CONFLICT", message("agent.workflowUses"));
   }

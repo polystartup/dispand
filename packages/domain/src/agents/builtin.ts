@@ -35,16 +35,23 @@ export const REVIEW = {
 };
 
 /** Why this change of the agent can't be made, or null when it can: Stem is neither deleted nor renamed. */
-export async function assistantGuard(db: Db | Tx, agentId: string, change: "delete" | { name: string }): Promise<Message | null> {
-  const [agent] = await db.select({ builtIn: agents.builtIn, name: agents.name }).from(agents).where(eq(agents.id, agentId));
+export async function assistantGuard(db: Db | Tx, workspaceId: string, agentId: string, change: "delete" | { name: string }): Promise<Message | null> {
+  const [agent] = await db
+    .select({ builtIn: agents.builtIn, name: agents.name })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)));
   if (agent?.builtIn !== "assistant") return null;
   if (change === "delete") return say("agent.guard.delete");
   return change.name === agent.name ? null : say("agent.guard.rename");
 }
 
 /** Why this trigger can't be deleted, or null when it can: Stem's review is only turned off. */
-export async function reviewGuard(db: Db | Tx, triggerId: string): Promise<Message | null> {
-  const [trigger] = await db.select({ builtIn: triggers.builtIn }).from(triggers).where(eq(triggers.id, triggerId));
+export async function reviewGuard(db: Db | Tx, workspaceId: string, triggerId: string): Promise<Message | null> {
+  const [trigger] = await db
+    .select({ builtIn: triggers.builtIn })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId)));
   return trigger?.builtIn === "review" ? say("agent.guard.reviewDelete") : null;
 }
 

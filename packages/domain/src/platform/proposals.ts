@@ -290,13 +290,13 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
   return { ...item, toolPermissions };
 }
 
-/** Why an item could never be made, whoever approves it: Stem's place and its name, and its review's. */
-async function guardedItem(db: Db, tool: string, input: unknown): Promise<Message | null> {
+/** Why an item could never be made, whoever approves it: Stem's place and its name, and its review's. Another workspace's read as unknown. */
+async function guardedItem(db: Db, workspaceId: string, tool: string, input: unknown): Promise<Message | null> {
   // Parsed by the tool's own schema: these keys have these types.
   const { id, name } = input as { id: string; name: string };
-  if (tool === "agents_update") return assistantGuard(db, id, { name });
-  if (tool === "agents_delete") return assistantGuard(db, id, "delete");
-  return tool === "triggers_delete" ? reviewGuard(db, id) : null;
+  if (tool === "agents_update") return assistantGuard(db, workspaceId, id, { name });
+  if (tool === "agents_delete") return assistantGuard(db, workspaceId, id, "delete");
+  return tool === "triggers_delete" ? reviewGuard(db, workspaceId, id) : null;
 }
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
@@ -376,7 +376,7 @@ export async function createProposal(
     const touched = await tool.tables(db, job.workspaceId, given.data);
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return { error: `${at}: Not found` };
     // Refused now, with the reason, not after a person approved it.
-    const refused = await guardedItem(db, tool.name, given.data);
+    const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
     const kept = restoreRefs(given.data, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text.

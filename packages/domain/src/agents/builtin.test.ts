@@ -412,6 +412,22 @@ async function confineAgents(db: Db) {
   };
 }
 
+test("a proposal can't tell another workspace's Stem or its review from an id that isn't there", async () => {
+  const { ownerId, a, b } = await twoWorkspaces();
+  const inA = await call(router.agents.ensureAssistant, { harnessId: a.harness.id }, { context: a.context });
+  const inB = await call(router.agents.ensureAssistant, { harnessId: b.harness.id }, { context: b.context });
+  const { runId } = await call(router.jobs.start, { triggerId: inA.triggerId! }, { context: a.context });
+  const job = { runId, ownerId, workspaceId: a.context.workspaceId, agentId: inA.agentId };
+  const propose = async (tool: string, input: object) => {
+    const said = await callPlatformTool(a.context, job, "propose", { outcome: "Tidy up", difference: "Less to read.", items: [{ tool, input }] });
+    return JSON.stringify(said).replace(/prop_\w+/g, "prop");
+  };
+  const renamed = { name: "Concierge", harnessId: a.harness.id, systemPrompt: "", skillPackageIds: [], toolIds: [] };
+  expect(await propose("triggers_delete", { id: inB.reviewTriggerId })).toBe(await propose("triggers_delete", { id: "trigger_none" }));
+  expect(await propose("agents_delete", { id: inB.agentId })).toBe(await propose("agents_delete", { id: "agent_none" }));
+  expect(await propose("agents_update", { id: inB.agentId, ...renamed })).toBe(await propose("agents_update", { id: "agent_none", ...renamed }));
+});
+
 test("a person in two workspaces gets one Stem in each, made once per workspace however many times and at once", async () => {
   const { db, ownerId, a, b } = await twoWorkspaces();
   const inA = await call(router.agents.ensureAssistant, { harnessId: a.harness.id }, { context: a.context });
