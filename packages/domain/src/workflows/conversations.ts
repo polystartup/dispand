@@ -63,9 +63,10 @@ export const conversations = memberProcedure
       .select({ id: runs.id })
       .from(runs)
       .leftJoin(workflowVersions, savedVersion)
-      .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"])))
+      // A stopped one never ranks (below): it takes no place of one that does.
+      .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), sql`${runs.error} is distinct from ${STOPPED}`))
       .orderBy(
-        sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED} and ${runs.ownerId} is not distinct from ${actorId}) desc`,
+        sql`(${runs.status} = 'failed' and ${runs.ownerId} is not distinct from ${actorId}) desc`,
         sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`,
       )
       .limit(100);

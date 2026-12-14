@@ -432,6 +432,23 @@ test("without a search, the reader's own older failure and decision still outran
   expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });
 
+test("a hundred newer stopped conversations push no completed one out of the list", async () => {
+  const { db, shared, feed, inState } = await setup();
+  const old = new Date("2020-01-01T10:00:00Z");
+  await db.insert(runs).values([
+    { ...shared, id: "completed", status: "succeeded", createdAt: old, finishedAt: old },
+    ...Array.from({ length: 100 }, (_, i) => ({
+      ...shared,
+      id: `stopped-${i}`,
+      status: "failed" as const,
+      error: STOPPED,
+      finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
+    })),
+  ]);
+  expect((await feed()).map((s) => s.id)).toEqual(["completed"]);
+  expect(await inState("stopped")).toHaveLength(10);
+});
+
 test("one conversation is found by its id even when 11 newer ones push it out of the list and the search", async () => {
   const { owner, db, shared, trigger } = await setup();
   const ids = Array.from({ length: 12 }, (_, i) => `same${i}`);
