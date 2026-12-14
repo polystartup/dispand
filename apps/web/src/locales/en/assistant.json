@@ -1,7 +1,5 @@
 {
   "conversationPicker": "Conversation settings",
-  "privateChat": "Private chat",
-  "sharedChat": "Workspace chat",
   "agentDefault": "Agent default",
   "thisConversation": "This conversation",
   "agentsFailed": "Could not load agents.",

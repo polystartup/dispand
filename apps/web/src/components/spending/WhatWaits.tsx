@@ -27,7 +27,7 @@ const control = "w-full sm:w-auto";
 const CHANGED = ["spending", "questions", "runs", "jobs", "triggers"];
 
 /** Whether a budget holds anything this reader is told of. */
-const holdsAny = (w: Waits) => !!(w.started || w.triggers.length || w.workflowRuns || w.consults || w.items.length || w.other.jobs || w.other.items);
+const holdsAny = (w: Waits) => !!(w.started || w.triggers.length || w.workflowRuns || w.consults || w.items.length || w.other.items);
 
 /** A confirmation as its opener named it: its words, and the action on exactly what it counted, which says what it did. */
 type Asking = { title: string; body: string; act: string; keep: string; failed: string; run: () => Promise<string> };
@@ -126,7 +126,7 @@ export function SeeWhatWaits({
   className,
 }: {
   budgets: WaitsBudget[];
-  /** The reader manages the workspace: what started work they can't stop is (another person's chat), said as such. */
+  /** The reader manages the workspace: what started work they can't stop is (another person's chat or workflow run), said as such. */
   manages: boolean;
   label?: string;
   className?: string;
@@ -264,11 +264,8 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
         {g.runIds.length > 0 && <Opener label={t("waits.stop.open")} onClick={ask.stop(g.runIds)} />}
       </Group>
     );
-  // Started work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member.
-  const theirs = !!w?.started && w.started.runIds.length < w.started.count;
-  const other = w
-    ? [...(w.other.jobs ? [t("waits.otherJobs", { count: w.other.jobs })] : []), ...(w.other.items ? [t("waits.otherItems", { count: w.other.items })] : [])]
-    : [];
+  // Work someone else started that the reader can't stop: another person's chat or workflow run to a manager, anyone else's to a member.
+  const theirs = (g: JobGroup | null) => (g && g.runIds.length < g.count ? [t(manages ? "waits.startedByOthers" : "waits.ownOnly")] : []);
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h3 id={id} className="text-[14px] text-muted">
@@ -282,9 +279,9 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
       {w && !failed && !holdsAny(w) && <p className="text-[14px]">{t("waits.nothing")}</p>}
       {w && (
         <>
-          {jobs(w.started, t("waits.started"), theirs ? [t(manages ? "waits.chatsTheirs" : "waits.ownOnly")] : [])}
+          {jobs(w.started, t("waits.started"), theirs(w.started))}
           {w.triggers.map((g) => jobs(g, t("waits.jobsFrom", { name: g.deleted ? t("deleted", { name: g.name }) : g.name }), [], g.triggerId))}
-          {jobs(w.workflowRuns, t("waits.workflowRuns"))}
+          {jobs(w.workflowRuns, t("waits.workflowRuns"), theirs(w.workflowRuns))}
           {jobs(w.consults, t("waits.consults"))}
           {w.items.map((i) => (
             <Group
@@ -295,7 +292,7 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
               {i.pollItemIds.length + i.tableChangeIds.length > 0 && <Opener label={t("waits.drop.open")} onClick={ask.drop(i)} />}
             </Group>
           ))}
-          {other.length > 0 && <Group title={null} lines={other} />}
+          {w.other.items > 0 && <Group title={null} lines={[t("waits.otherItems", { count: w.other.items })]} />}
         </>
       )}
     </section>

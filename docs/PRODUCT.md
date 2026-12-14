@@ -209,7 +209,10 @@ Status: Prototype
     no choice to make: on the harness just connected, else on the workspace's oldest cloud
     harness, else its oldest CLI harness whose runner is connected, else its oldest harness.
     Its conversations are listed beside the chat, newest first, each named by its first
-    message; "New conversation" starts another, and the page's address reopens one. The chat fills
+    message; "New conversation" starts another, and the page's address reopens one. Everyone in
+    the workspace can read them, as any run: the sidebar lists the workspace's conversations,
+    naming who started each one that isn't yours, and someone else's opens read-only, live, with
+    its attachments. Only the person who started a conversation goes on with it. The chat fills
     the page beside the sidebar. "Stem settings" changes its harness and model for new
     conversations and Jobs; existing conversations keep theirs. Leaving the model empty uses
     the harness default, and picking another harness clears the model override.

@@ -428,8 +428,7 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
   expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
   expect(await past({ scope: "workspace" }, 0)).toBe(0);
 
-  // A workflow run's step naming the agent counts on its own, for whoever may read the run: another
-  // person's workflow runs are theirs alone.
+  // A workflow run's step naming the agent counts on its own, whoever started the run.
   const mia = await personContext(context, "mia", "member");
   const def = {
     trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
@@ -441,7 +440,7 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
     .values({ id: "run_mias", workspaceId: context.workspaceId, ownerId: "mia", source: "workflow", version: 1, def, status: "running" });
   await context.db.insert(stepRuns).values({ id: "run_mias_step", runId: "run_mias", nodeId: "n_note", status: "running", harnessId: harness.id });
   await recordCall(context.db, { stepRunId: "run_mias_step", at: new Date(), harness, model: "m", usage: { input: 50_000, output: 0 } });
-  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(2);
   expect((await call(router.spending.pastJobLimit, { subject: { scope: "agent", agentId: agent!.id }, cents: 2 }, { context: mia })).jobs).toBe(2);
 
   // A Job a budget holds counts: once the budget lets it go, its limit per Job holds it. One already held at its limit doesn't.
@@ -451,9 +450,9 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
       .set({ pendingAction: pendingAction as never })
       .where(eq(stepRuns.id, "step_1"));
   await mark({ kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } });
-  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(2);
   await mark({ kind: "start", paused: "jobLimit" });
-  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(0);
+  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
   await mark(null);
 
   // Lowered to what it spent, the Job's next call is held at its limit per Job.

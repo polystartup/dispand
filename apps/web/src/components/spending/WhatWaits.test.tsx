@@ -21,14 +21,14 @@ const at = (hour: number, minute: number) => new Date(2026, 11, 5, hour, minute)
 const time = (d: Date) => new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(d);
 const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}_${i + 1}`);
 
-/** A flood held by Mail triage's daily budget, as a manager reads it: one chat is another person's. */
+/** A flood held by Mail triage's daily budget, as a manager reads it: one chat and one workflow run are another person's. */
 const flood = (over: Partial<Waits> = {}): Waits => ({
   started: { count: 2, since: at(15, 0), runIds: ["run_mine"] },
   triggers: [
     { triggerId: "trg_mail", name: "New mail", deleted: false, count: 3, since: at(14, 2), runIds: ids("run", 3) },
     { triggerId: "trg_old", name: "Old mail", deleted: true, count: 1, since: null, runIds: ["run_old"] },
   ],
-  workflowRuns: { count: 1, since: at(14, 5), runIds: ["run_wf"] },
+  workflowRuns: { count: 2, since: at(14, 5), runIds: ["run_wf"] },
   consults: null,
   items: [
     {
@@ -42,7 +42,7 @@ const flood = (over: Partial<Waits> = {}): Waits => ({
       tableChangeIds: ids("fire", 2),
     },
   ],
-  other: { jobs: 2, items: 5 },
+  other: { items: 5 },
   ...over,
 });
 
@@ -70,21 +70,22 @@ test("What waits › groups and folded counts", async () => {
   const { sheet } = await open();
   expect(fake.spending.waits.mock.calls[0]![0]).toEqual({ subject });
   expect(within(sheet).getByRole("heading", { name: budget.about })).toBeTruthy();
-  // Another person's chat is counted, never stopped from here.
+  // Another person's chat or workflow run is counted, never stopped from here.
   const started = group(sheet, "Chats and Jobs people started");
   expect(started.textContent).toContain(`2 paused since ${time(at(15, 0))}`);
-  expect(started.textContent).toContain("A person's chat is stopped only by that person, from the chat.");
+  expect(started.textContent).toContain("Started by someone else: only they can stop their chats and workflow runs.");
   expect(group(sheet, "Jobs from New mail").textContent).toContain(`3 paused since ${time(at(14, 2))}`);
   // A deleted trigger's Jobs keep its name; a Job with no pause time says none.
   expect(within(group(sheet, "Jobs from Old mail (Deleted)")).getByText("1 paused")).toBeTruthy();
-  expect(group(sheet, "Workflow runs").textContent).toContain("1 paused");
+  expect(group(sheet, "Workflow runs").textContent).toContain("2 paused");
+  expect(group(sheet, "Workflow runs").textContent).toContain("Started by someone else: only they can stop their chats and workflow runs.");
+  expect(group(sheet, "Jobs from New mail").textContent).not.toContain("someone else");
   expect(within(sheet).queryByRole("heading", { name: "Consults" })).toBeNull();
   const items = group(sheet, "Items from New mail");
   expect(items.textContent).toContain(`23 items and 2 table changes waiting · first ${time(at(14, 10))}, last ${time(at(14, 20))}`);
   expect(within(items).getByRole("button", { name: "Drop these items" })).toBeTruthy();
   expect(within(sheet).getAllByRole("button", { name: "Stop these Jobs" })).toHaveLength(4);
   // What the reader may not see, unnamed.
-  expect(within(sheet).getByText("2 other Jobs")).toBeTruthy();
   expect(within(sheet).getByText("5 other items")).toBeTruthy();
 });
 
@@ -102,7 +103,7 @@ test("What waits › a member reads the items but can't drop them; nothing waiti
   expect(group(sheet, "Items from New mail").textContent).toContain("23 items and 2 table changes waiting");
   expect(within(sheet).queryByRole("button", { name: "Drop these items" })).toBeNull();
   cleanup();
-  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } });
+  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { items: 0 } });
   render(
     <QueryClientProvider client={createQueryClient()}>
       <SeeWhatWaits budgets={[budget]} manages={false} />

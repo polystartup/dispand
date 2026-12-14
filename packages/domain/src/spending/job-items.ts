@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { type AnsweredBy, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, workspaces } from "../db/schema.ts";
@@ -130,10 +130,10 @@ async function manages(db: Db | Tx, workspaceId: string, userId: string | null):
 /**
  * Whom a source's item goes to: its Job's person when they manage the workspace, else whoever last
  * set the limit that holds it while they manage, else the organization's owner. A workflow run's
- * item goes to its starter alone, the one person who may read it.
+ * item goes to its starter alone, the one person who may stop it.
  */
 async function recipient(db: Db | Tx, workspaceId: string, m: Member): Promise<string | null> {
-  // A workflow run is its starter's alone: its item is theirs, whatever their role.
+  // Everyone reads a workflow run, but only its starter stops it: its item is theirs, whatever their role.
   if (m.source.kind === "workflowRun") return m.personId;
   if (await manages(db, workspaceId, m.personId)) return m.personId;
   const s = await stepOf(db, m.stepId);
@@ -236,38 +236,34 @@ export async function reconcileJobLimits(
   return changed;
 }
 
-/** The members of a source's item that `reader` may read (`readable`), and how many more there are. */
-export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown }, readable: Parameters<typeof and>[number], now = new Date()) {
+/** The Jobs of a source's item among the runs `may` lets the caller see there. */
+export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown }, may: SQL | undefined, now = new Date()) {
   const p = q.payload as JobLimitPayload;
   const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
   const ids = ofSource.map((m) => m.runId);
-  // When each readable Job started and its agent: for the Inbox to name it and link to it.
-  const may = new Map(
+  // When each Job started and its agent: for the Inbox to name it and link to it.
+  const found = new Map(
     ids.length
       ? (
           await db
             .select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId })
             .from(runs)
-            .where(and(inArray(runs.id, ids), readable))
+            .where(and(inArray(runs.id, ids), may))
         ).map((r) => [r.id, r] as const)
       : [],
   );
   // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
   const byRun = new Map<string, Member>();
-  for (const m of ofSource) if (may.has(m.runId) && (byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
-  const shown = [...byRun.values()];
-  return {
-    jobs: shown.flatMap(({ runId, limitCents, spentMicros }) => {
-      const run = may.get(runId);
-      return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId }] : [];
-    }),
-    others: new Set(ofSource.filter((m) => !may.has(m.runId)).map((m) => m.runId)).size,
-  };
+  for (const m of ofSource) if (found.has(m.runId) && (byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
+  return [...byRun.values()].flatMap(({ runId, limitCents, spentMicros }) => {
+    const run = found.get(runId);
+    return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId }] : [];
+  });
 }
 
-/** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds, and that `readable` lets the caller read. */
-export async function answerable(db: Db | Tx, workspaceId: string, q: { payload: unknown }, runIds: string[], readable: Parameters<typeof and>[number]) {
-  const { jobs } = await itemJobs(db, workspaceId, q, readable);
+/** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds, and that `may` lets the caller act on. */
+export async function answerable(db: Db | Tx, workspaceId: string, q: { payload: unknown }, runIds: string[], may: SQL | undefined) {
+  const jobs = await itemJobs(db, workspaceId, q, may);
   const asked = new Set(runIds);
   return [...new Set(jobs.map((j) => j.runId).filter((id) => asked.has(id)))];
 }

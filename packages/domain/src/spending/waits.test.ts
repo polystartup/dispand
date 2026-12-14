@@ -129,16 +129,16 @@ async function flood() {
 
 const waits = (context: Owner, subject: object = { scope: "workspace" }) => call(router.spending.waits, { subject } as never, { context });
 
-test("what waits › a reached budget's work in groups, and what the reader may not see folded into unnamed counts", async () => {
+test("what waits › a reached budget's work in groups, and another person's Assistant's items folded into an unnamed count", async () => {
   const { owner } = await flood();
-  // Each group names what the reader may act on: a manager, any Job but another person's chat, and the items.
+  // Each group counts everyone's work and names what the reader may act on: a manager, any Job but another person's chat or workflow run, and the items.
   expect(await waits(owner)).toEqual({
-    started: { count: 2, since: null, runIds: ["run_button", "run_chat"] },
+    started: { count: 3, since: null, runIds: ["run_button", "run_chat"] },
     triggers: [
       { triggerId: "trg_mail", name: "Mail", deleted: false, count: 2, since: null, runIds: ["run_mail_1", "run_mail_2"] },
       { triggerId: "trg_gone", name: "Old mail", deleted: true, count: 1, since: null, runIds: ["run_gone"] },
     ],
-    workflowRuns: null,
+    workflowRuns: { count: 1, since: null, runIds: [] },
     consults: { count: 1, since: null, runIds: ["run_consult"] },
     items: [
       {
@@ -153,28 +153,27 @@ test("what waits › a reached budget's work in groups, and what the reader may 
       },
       { triggerId: "trg_mail", name: "Mail", pollItems: 0, tableChanges: 1, firstSeen: T3, lastSeen: T3, pollItemIds: [], tableChangeIds: ["fire"] },
     ],
-    // Mia's workflow run and her Stem's chat; her Stem's trigger's item.
-    other: { jobs: 2, items: 1 },
+    // Mia's Stem's trigger's item.
+    other: { items: 1 },
   });
 });
 
-test("what waits › folded groups name nothing, and every reader's groups add up to what the budget holds", async () => {
+test("what waits › folded items name nothing, and every reader's groups add up to what the budget holds", async () => {
   const { owner, mia } = await flood();
   const total = await waitingCounts(owner.db, owner.workspaceId, WORKSPACE);
-  const jobsOf = (w: Awaited<ReturnType<typeof waits>>) =>
-    [w.started, w.workflowRuns, w.consults, ...w.triggers].reduce((n, g) => n + (g?.count ?? 0), 0) + w.other.jobs;
+  const jobsOf = (w: Awaited<ReturnType<typeof waits>>) => [w.started, w.workflowRuns, w.consults, ...w.triggers].reduce((n, g) => n + (g?.count ?? 0), 0);
   const itemsOf = (w: Awaited<ReturnType<typeof waits>>) => w.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0) + w.other.items;
   for (const context of [owner, mia]) {
     const w = await waits(context);
     expect(jobsOf(w)).toBe(total.jobs + total.chats + total.consults + total.workflowRuns);
     expect(itemsOf(w)).toBe(total.pollItems + total.tableChanges);
   }
-  // Mia sees her own workflow run and her Stem's chat and trigger; to the owner, they are only counts.
+  // Mia sees her Stem's trigger; to the owner, its item is only a count.
   // She may stop only her own Jobs, not the owner's chat, and drops no items.
   const own = await waits(mia);
   expect(own.started?.runIds).toEqual(["run_button", "run_stem"]);
   expect(own.items.flatMap((i) => [...i.pollItemIds, ...i.tableChangeIds])).toEqual([]);
-  expect(own).toMatchObject({ started: { count: 3 }, workflowRuns: { count: 1 }, other: { jobs: 0, items: 0 } });
+  expect(own).toMatchObject({ started: { count: 3 }, workflowRuns: { count: 1, runIds: ["run_workflow"] }, other: { items: 0 } });
   expect(own.items.map((i) => i.name)).toContain("Mia's inbox");
   expect(JSON.stringify(await waits(owner))).not.toMatch(/mia|Mia/);
 });
@@ -184,11 +183,10 @@ test("what waits › an agent's, a trigger's and the reader's Stem's budget hold
   expect(await waits(owner, { scope: "agent", agentId: "agent_writer" })).toMatchObject({
     started: null,
     triggers: [{ triggerId: "trg_mail", count: 1 }],
-    other: { jobs: 0 },
   });
   // Nothing waits at Mail's own budget, nor at the owner's Stem's.
-  expect(await waits(owner, { scope: "trigger", triggerId: "trg_mail" })).toMatchObject({ started: null, triggers: [], other: { jobs: 0 } });
-  expect(await waits(owner, { scope: "stem" })).toMatchObject({ started: null, other: { jobs: 0 } });
+  expect(await waits(owner, { scope: "trigger", triggerId: "trg_mail" })).toMatchObject({ started: null, triggers: [] });
+  expect(await waits(owner, { scope: "stem" })).toMatchObject({ started: null });
   // Mia's Stem and its trigger hold nothing to anyone else, as ids that name nothing: her trigger's waiting item isn't even counted.
   for (const subject of [
     { scope: "agent", agentId: "stem_mia" },
@@ -200,7 +198,7 @@ test("what waits › an agent's, a trigger's and the reader's Stem's budget hold
     .update(stepRuns)
     .set({ pendingAction: held({ scope: "stem", id: "mia", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
-  expect(await waits(mia, { scope: "stem" })).toMatchObject({ started: { count: 1 }, other: { jobs: 0 } });
+  expect(await waits(mia, { scope: "stem" })).toMatchObject({ started: { count: 1 } });
 });
 
 test("what waits › a group of Jobs says since when its first one paused", async () => {
@@ -228,13 +226,13 @@ test("waits › stop acts on the named Jobs only, never on one that joined after
   expect(await statusOf(owner, "run_gone")).toBe("running");
 });
 
-test("waits › a member can't stop another person's Job through a group, and no one stops another person's chat, Stem or workflow run", async () => {
+test("waits › a member can't stop another person's Job through a group, and no one stops another person's chat, their Stem's included, or workflow run", async () => {
   const { owner, mia, harness } = await flood();
   // Mia stops her own button Job; the owner's Jobs she names stay paused.
   expect(await stop(mia, ["run_button", "run_mail_1", "run_chat"])).toEqual({ jobs: 1 });
   expect(await statusOf(owner, "run_button")).toBe("failed");
   expect(await statusOf(owner, "run_mail_1")).toBe("running");
-  // A manager stops any Job of a group, but not Mia's chat with a shared agent, her Stem's or her workflow run, even by id.
+  // A manager stops any Job of a group, but not Mia's chat with a shared agent, with her Stem or her workflow run, even by id.
   await owner.db.insert(runs).values({
     id: "run_mia_chat",
     workspaceId: owner.workspaceId,

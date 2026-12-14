@@ -61,12 +61,12 @@
   (the retry counts the item's Jobs). A row change still to match
   waits for its organization to be allowed again, so a refused organization keeps the runs that
   wrote those changes until then; the rest of retention goes on for it.
-- **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. Accepted: a Stem's question becomes the input of the consulted agent's Job, which every member who reads that agent's Jobs sees, as for any consult; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
+- **A person's Assistant, its triggers and its memory are theirs alone.** Other members neither see nor change them, and no Job of another person reads its memory. Its chats are runs like any other: the workspace reads them, and only their person goes on with them (below). We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. Accepted: a Stem's question becomes the input of the consulted agent's Job, which every member who reads that agent's Jobs sees, as for any consult; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
   Its spend is folded into the workspace's figures and never shown apart to anyone else: Settings ›
   Spending names a person's Stem's spend and models only to that person, and the Stems' sum only
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
-  Assistant keeps private (its chats, triggers and memory). Among the limits on some work, another
+  Assistant keeps private (its triggers and memory). Among the limits on some work, another
   person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
   holds now, naming none: in a workspace of two, that count tells a member whether the other
   person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
@@ -82,12 +82,12 @@
   own Stem, never as a shared Job they started (`privateViewer`). A Stem proposes and applies a price
   only on a model its person sees, checked in the write's transaction before the write, with the
   same refusal whether a price is set or not, so its refusals never tell another person's price
-  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader only
-  the runs and triggers they may see; another person's workflow runs, chats and Assistant's work and
-  items are only counted, as "other", which in a quiet workspace can tell that such work waits: we
+  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader every
+  run and the triggers they may see; the items that wait for another person's Assistant are only
+  counted, as "other", which in a quiet workspace can tell that such work waits: we
   accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
-  own, and a manager any other but another person's chat (another person's Stem's and workflow runs
-  they can't read); only managers drop waiting items. Each action acts on the ids its confirmation
+  own, and a manager any other but another person's chat or workflow run, which only that person
+  stops; only managers drop waiting items. Each action acts on the ids its confirmation
   named, checked again under the runs' locks in its transaction, and never from a Job
   (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
   its Inbox item, only while that item is open on its period; from a paused chat, only while the
@@ -100,10 +100,25 @@
   person their Job runs for, except that only that person's own Stem is told their Stem apart: the
   workspace reads any other agent's Job, so to it every Stem is another person's
   (`spending/procedures.ts`, `reader`).
+- **Every run of a workspace is readable in it, and reading one opens no control.** A run (an agent's
+  Job, a chat, a person's chat with their Assistant included, a workflow's run) is read by everyone who
+  may open its workspace and by that workspace's Jobs (`readableRun`, one condition): its steps, its
+  transcript as it streams, its artifacts and its cost, whoever started it, and lists name who did. A
+  run of another workspace answers like one that doesn't exist, to a person, a Job or a shared link. What a reader doesn't get: the messages
+  still queued in a chat, the items of a proposal (its addressee's, [Agents](agents.md)), a file
+  held or queued and not sent yet, and a tool's raw result, its person's. A file sent in a message is
+  read with that message.
+  Nothing that acts takes reading for a right. Only a run's person sends in it, changes its model,
+  interrupts or stops it, edits, steers or drops its queue, goes on with it once it ended, and signs a tool in from its setup
+  card. Its Questions and Approvals are answered by whoever each goes to. A manager may do three
+  things to another person's: acknowledge its failure, stop a Job a budget holds (never a chat or a
+  workflow run), and drop the items a budget holds back. A Job has none of these. Each of those checks it itself,
+  and a procedure that takes the id of something of a run fails its test until it is listed with who may use it
+  (`rpc/run-controls.test.ts`).
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
-  A shared job link allows inspection of an agent job and the messages committed to its transcript,
-  including a submitted message awaiting runner delivery. Editable queue entries and workflow runs stay owner-scoped. The server checks membership again
+  A shared job link opens the run for them, with the messages committed to its transcript,
+  including a submitted message awaiting runner delivery, and never its editable queue entries. The server checks membership again
   before delivering subsequent stream events. Other procedures admit their caller through a gate: `member` or `manager` in the workspace
   the request names, `orgOwner` in the organization it names, or `signedIn` with a check of the resource itself. Runner credentials and job tokens retain
   their separate grants.
@@ -119,4 +134,4 @@
   already write. Each time the profile dialog opens it shows only a text it read, successfully,
   for the person signed in then; a dialog left open while another account signs in elsewhere
   keeps what it showed until it is closed.
-- **One owner per organization; a workspace's data is its members'.** Each person's Assistant, pages, push devices and workflow runs are theirs alone.
+- **One owner per organization; a workspace's data is its members'.** Each person's Assistant, pages and push devices are theirs alone, and a run is its person's to act on.

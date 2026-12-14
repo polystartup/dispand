@@ -113,6 +113,7 @@ export const rowView = (given: Partial<Outputs["rows"]["list"]["rows"][number]> 
 
 export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Outputs["runs"]["list"][number] => ({
   id: "run_1",
+  startedBy: null,
   spend: { estimatedMicros: 0, subscriptionMicros: 0 },
   paused: null,
   source: "agent",

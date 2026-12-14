@@ -87,7 +87,7 @@ test.each([
   ["/settings/harnesses/runners?runner=r2&w=ws_b", "Processing runner"],
 ])("a link to %s opens the matching editor and preserves the workspace when closed", async (url, name) => {
   fake.runners.list.mockResolvedValue([runnerRow(), runnerRow({ id: "r2", name: "Processing runner" })]);
-  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.work.mockResolvedValue({ work: [], tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   fake.harnesses.list.mockResolvedValue([cloudHarness(), cloudHarness({ id: "h2", name: "Processing harness" })]);
   fake.harnesses.limits.mockResolvedValue([]);
@@ -114,7 +114,7 @@ test("a missing runner link leaves the list available without opening the enroll
 test("a late runner match leaves a manually opened draft intact", async () => {
   const box = runnerRow();
   fake.runners.list.mockResolvedValueOnce([box]).mockResolvedValue([box, runnerRow({ id: "late", name: "Indexed later" })]);
-  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.work.mockResolvedValue({ work: [], tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   await open("/settings/harnesses/runners?runner=late");
   await userEvent.click(await screen.findByRole("button", { name: /Workstation/ }));
@@ -131,7 +131,7 @@ test("a late runner match leaves a manually opened draft intact", async () => {
 
 test.each(["another runner", "another page"])("finishing a runner save leaves %s open", async (destination) => {
   fake.runners.list.mockResolvedValue([runnerRow(), runnerRow({ id: "r2", name: "Second" })]);
-  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.work.mockResolvedValue({ work: [], tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   fake.plugins.list.mockResolvedValue([]);
   let finish!: () => void;

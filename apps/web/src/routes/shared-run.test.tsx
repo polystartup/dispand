@@ -49,8 +49,8 @@ function streamJob(finish?: Promise<void>) {
   );
 }
 
-test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
+test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({
@@ -67,7 +67,7 @@ test("a shared job opens read-only and a denied refetch clears the cached result
   );
   expect(await screen.findByRole("heading", { name: "Engineering build" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
-  expect(fake.agents.list).not.toHaveBeenCalled();
+  expect(screen.getByText("Read-only: this run belongs to Ana.")).toBeTruthy();
   // Its spend is read in the reader's workspace: a run of another one shows none, and no alert.
   expect(fake.spending.job).toHaveBeenCalled();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -78,7 +78,7 @@ test("a shared job opens read-only and a denied refetch clears the cached result
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   fake.spending.job.mockResolvedValue({
@@ -104,7 +104,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   let done!: () => void;
   streamJob(new Promise<void>((resolve) => (done = resolve)));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
@@ -135,17 +135,16 @@ test("a Job that finishes while its page is open reads its spend once more: the 
 
 const chat = {
   id: "job",
-  scope: "workspace" as const,
   state: "completed" as const,
   title: "Old chat",
   agentName: "Clerk",
   agentId: "clerk",
   triggerId: "mail",
-  isStem: false,
+  startedBy: null,
   activityAt: new Date(0),
 };
 async function openChat(canContinue: boolean) {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });
@@ -164,7 +163,7 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
   expect(fake.runs.conversations).toHaveBeenCalledWith({ runId: "job" }, expect.anything());
 });
 
-test("a conversation the viewer may only read says so", async () => {
+test("one's own conversation whose chat is gone says it can't be continued", async () => {
   await openChat(false);
   expect(await screen.findByText("You can read this conversation but not continue it.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Continue in the chat" })).toBeNull();

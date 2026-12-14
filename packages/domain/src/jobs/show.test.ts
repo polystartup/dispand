@@ -82,11 +82,6 @@ test("jobs_show writes the Job's id only, published to the open chat, and its Au
 
 test("jobs_show refuses alike every Job its Job may not read, and a Job without configure, and writes nothing", async () => {
   const { context, clerk, job } = await setup();
-  // Another person's Job, in the same workspace.
-  const bob = await personContext(context, "user_bob", "member");
-  const bobs = await clerk.start(bob);
-  // Another agent's Assistant chat: a Job reads an Assistant's chats only when it is that Assistant.
-  const assistant = await assistantChat(context, clerk.harness.id);
   // The person's own Job in another workspace.
   // With two workspaces, the owner's requests name theirs (`a`).
   const { a, b } = await secondWorkspace(context);
@@ -94,20 +89,10 @@ test("jobs_show refuses alike every Job its Job may not read, and a Job without 
   // A workflow's run is no Job.
   const workflowRun = await clerk.start(a);
   await context.db.update(runs).set({ source: "workflow" }).where(eq(runs.id, workflowRun));
-  for (const id of ["run_missing", bobs, assistant.runId, elsewhere, workflowRun])
-    expect(await callPlatformTool(context, job, "jobs_show", { id })).toEqual(NOT_FOUND);
-  // The Assistant itself may show its own other chats.
-  const other = await call(
-    router.jobs.start,
-    { triggerId: (await context.db.select({ t: runs.triggerId }).from(runs).where(eq(runs.id, assistant.runId)))[0]!.t! },
-    { context: a },
-  );
-  const asAssistant = { runId: other.runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: assistant.agentId };
-  expect(await callPlatformTool(context, asAssistant, "jobs_show", { id: assistant.runId })).toMatchObject({ ok: true });
-
+  for (const id of ["run_missing", elsewhere, workflowRun]) expect(await callPlatformTool(context, job, "jobs_show", { id })).toEqual(NOT_FOUND);
   const plain = await agentIn(a, []);
   const bare = { runId: await plain.start(), ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: plain.agent.id };
-  expect(await callPlatformTool(context, bare, "jobs_show", { id: bobs })).toEqual({ ok: false, error: "This agent may not use jobs_show" });
+  expect(await callPlatformTool(context, bare, "jobs_show", { id: job.runId })).toEqual({ ok: false, error: "This agent may not use jobs_show" });
 
   expect(
     await context.db
@@ -119,9 +104,16 @@ test("jobs_show refuses alike every Job its Job may not read, and a Job without 
     .select()
     .from(audit)
     .where(and(eq(audit.action, "platform.call"), eq(audit.result, "refused")));
-  expect(refused).toHaveLength(6);
+  expect(refused).toHaveLength(4);
   // A refused call names no Job: its input may be any id the agent wrote.
   for (const row of refused) expect(row.resourceId).toBeNull();
+});
+
+test("jobs_show shows any Job of its workspace: another person's, and their chat with their Stem", async () => {
+  const { context, clerk, job } = await setup();
+  const bob = await personContext(context, "user_bob", "member");
+  for (const id of [await clerk.start(bob), (await assistantChat(bob, clerk.harness.id)).runId])
+    expect(await callPlatformTool(context, job, "jobs_show", { id })).toEqual({ ok: true, output: { id } });
 });
 
 test("a reference resolves only for a reader who may read its Job; to anyone else, as a run that doesn't exist", async () => {
@@ -130,8 +122,8 @@ test("a reference resolves only for a reader who may read its Job; to anyone els
   // A reference the tool wrote: an agent's Job of the workspace, which its members read.
   const shown = await clerk.start();
   expect(await callPlatformTool(context, job, "jobs_show", { id: shown })).toMatchObject({ ok: true });
-  // References the tool refuses to write, as an older or forged message would hold them: another
-  // workspace's Job, another person's Assistant chat.
+  // Another person's chat with their Stem, and one the tool refuses to write, as an older or forged
+  // message would hold it: another workspace's Job.
   const { a, b } = await secondWorkspace(context);
   const elsewhere = await (await agentIn(b, [])).start();
   const assistant = await assistantChat(a, clerk.harness.id);
@@ -146,19 +138,19 @@ test("a reference resolves only for a reader who may read its Job; to anyone els
       text: "jobs_show",
       result: { kind: "job", runId },
     });
-  // Bob reads the chat that holds them (an agent's Job, not an Assistant's chat)…
+  // Bob reads the chat that holds them…
   const held = (await call(router.runs.get, { runId: job.runId }, { context: bob })).messages.flatMap((m) =>
     m.result && "kind" in m.result && m.result.kind === "job" ? [m.result.runId] : [],
   );
   expect(held).toEqual([shown, elsewhere, assistant.runId]);
-  // …and only the Job he may read resolves: the others answer as a run that was never there.
+  // …and only the Jobs of his workspace resolve: the other answers as a run that was never there.
   const missing = await resolve(bob, "run_missing");
   expect(missing.get).toMatchObject({ code: "NOT_FOUND" });
   expect(missing.stream).toEqual(missing.get);
   expect(await resolve(bob, shown)).toEqual({ get: "read", stream: "read" });
   expect(await resolve(bob, elsewhere)).toEqual(missing);
-  expect(await resolve(bob, assistant.runId)).toEqual(missing);
-  // The owner reads all three: they belong to both workspaces, and the Assistant is theirs.
+  expect(await resolve(bob, assistant.runId)).toEqual({ get: "read", stream: "read" });
+  // The owner reads all three: they belong to both workspaces.
   for (const runId of [shown, elsewhere, assistant.runId]) expect(await resolve(context, runId)).toEqual({ get: "read", stream: "read" });
   // Once Bob leaves the workspace, the reference he could read answers him as missing too.
   await context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));

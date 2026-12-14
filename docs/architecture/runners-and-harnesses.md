@@ -89,7 +89,7 @@
   for good: a manager may move such a tool anyway (`abandon`), once told it drops that walk and its
   deferred items; the Audit row says so (`outcome: poll-abandoned`). Anything else holding the tool
   still keeps it. `runners.work` lists what is
-  still pinned to a runner, the Jobs the person may read, and tells a manager whether others remain.
+  still pinned to a runner, whoever started it.
   A workspace manager can call
   `runners.refreshClis` to send a live runner a `clis.request`. Its matching `clis.replied`
   replaces the stored CLI inventory, including when the report is empty. An unasked one is

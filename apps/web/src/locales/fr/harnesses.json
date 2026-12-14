@@ -390,7 +390,6 @@
     "job": "Un Job",
     "live": "en cours",
     "waiting": "en attente de démarrer ici",
-    "otherWork": "D’autres travaux restent sur ce runner.",
     "title": "Déplacer vers un autre runner",
     "text": "Ses harnais sont déplacés tout de suite : les prochaines sessions de ses agents démarrent sur l’autre runner. Ce qui tourne encore ici y reste jusqu’à la fin.",
     "target": "Autre runner",

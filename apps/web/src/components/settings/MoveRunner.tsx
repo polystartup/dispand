@@ -10,13 +10,13 @@ import type { Runner } from "./HarnessSheet.tsx";
 import { FormField } from "./parts.tsx";
 
 /**
- * What still runs on the runner, or waits for it there: the Jobs the person may read, each
- * linking to its run, and for a manager whether others remain (never how many).
+ * What still runs on the runner, or waits for it there: its Jobs, whoever started them, each
+ * linking to its run.
  */
 export function RunnerWork({ runner }: { runner: Runner }) {
   const { t } = useTranslation("harnesses");
   const { data } = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
-  if (!data || (!data.work.length && !data.otherWork && !data.tools.length)) return null;
+  if (!data || (!data.work.length && !data.tools.length)) return null;
   return (
     <section aria-labelledby="runner-work" className="space-y-2 text-[14px]">
       <h3 id="runner-work" className="text-[13px] font-medium text-muted">
@@ -32,7 +32,6 @@ export function RunnerWork({ runner }: { runner: Runner }) {
           </li>
         ))}
       </ul>
-      {data.otherWork && <p className="text-muted">{t("move.otherWork")}</p>}
       {data.tools.length > 0 && <p className="text-muted">{t("move.toolsHere", { names: data.tools.map((tool) => tool.name).join(", ") })}</p>}
     </section>
   );

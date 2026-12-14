@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { Auth } from "../auth.ts";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { agents, runs, tools as toolsTable, triggers, workspaces } from "../db/schema.ts";
+import { runs, tools as toolsTable, triggers, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -124,24 +124,17 @@ async function conversationPath(db: Db, ownerId: string, runId: string): Promise
       agentId: runs.agentId,
       triggerId: runs.triggerId,
       workspaceId: runs.workspaceId,
-      builtIn: agents.builtIn,
       config: triggers.config,
       enabled: triggers.enabled,
     })
     .from(runs)
-    .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(triggers, eq(triggers.id, runs.triggerId))
     .where(and(eq(runs.id, runId), eq(runs.ownerId, ownerId)));
   if (!run) return null;
   const w = new URLSearchParams({ w: run.workspaceId });
   const chat = run.enabled === true && run.config?.kind === "manual" && run.config.placement === "chat";
   if (!chat || !run.agentId || !run.triggerId) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${w.toString()}`;
-  const search = new URLSearchParams({ run: runId });
-  if (run.builtIn !== "assistant") {
-    search.set("agent", run.agentId);
-    search.set("trigger", run.triggerId);
-  }
-  search.set("w", run.workspaceId);
+  const search = new URLSearchParams({ run: runId, agent: run.agentId, trigger: run.triggerId, w: run.workspaceId });
   return `/assistant?${search.toString()}`;
 }
 

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { organizationMembers, runs, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, refusing } from "../runners/test-support.ts";
+import { ownerContext, personContext, refusing, secondWorkspace } from "../runners/test-support.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 type Reader = Awaited<ReturnType<typeof personContext>>;
@@ -54,7 +54,11 @@ async function streaming(
     await expect(next).rejects.toMatchObject(error);
     return next.catch((e: unknown) => e);
   };
-  return { owner, reader, refuse, ends };
+  const next = () => {
+    event();
+    return stream.next();
+  };
+  return { owner, reader, refuse, ends, next };
 }
 
 const unassign = (s: { owner: Owner }) => s.owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "reader"));
@@ -86,8 +90,15 @@ test("runs.stream ends at the next event, with the refusal, once the install ref
 
 test("runs.stream ends at the next event once the person may no longer read the run", async () => {
   const s = await streaming();
-  // Another person's run: no longer the reader's to see.
-  await s.ends(() => s.owner.db.update(runs).set({ ownerId: s.owner.ownerId }).where(eq(runs.id, "chat")), missing);
+  // A run of a workspace they have no role in.
+  await secondWorkspace(s.owner);
+  await s.ends(() => s.owner.db.update(runs).set({ workspaceId: "ws_b" }).where(eq(runs.id, "chat")), missing);
+});
+
+test("runs.stream goes on when the run is another person's: everyone in its workspace reads it", async () => {
+  const s = await streaming();
+  await s.owner.db.update(runs).set({ ownerId: s.owner.ownerId }).where(eq(runs.id, "chat"));
+  expect((await s.next()).value).toMatchObject({ type: "run" });
 });
 
 // The checks before the refusal answer first; the run's own visibility only once admitted.
@@ -98,14 +109,6 @@ test("runs.stream: someone removed from a refused organization's workspace gets 
     s.refuse();
   }, missing);
   expect(error).not.toHaveProperty("data.link");
-});
-
-test("runs.stream: a member of a refused organization gets the refusal even for a run they may no longer read", async () => {
-  const s = await streaming();
-  await s.ends(async () => {
-    await s.owner.db.update(runs).set({ ownerId: s.owner.ownerId }).where(eq(runs.id, "chat"));
-    s.refuse();
-  }, refused(s.owner.organizationId));
 });
 
 test("runs.stream: a run deleted in a refused organization answers NOT_FOUND, not the refusal", async () => {

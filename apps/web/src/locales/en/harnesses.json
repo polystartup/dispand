@@ -390,7 +390,6 @@
     "job": "A Job",
     "live": "running",
     "waiting": "waiting to start here",
-    "otherWork": "Other work remains on this runner.",
     "title": "Move to another runner",
     "text": "Its harnesses move at once, so its agents' next sessions start on the other runner. What still runs here stays until it ends.",
     "target": "Other runner",

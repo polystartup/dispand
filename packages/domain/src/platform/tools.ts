@@ -165,7 +165,7 @@ async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unkno
 /**
  * What deleting a trigger leaves of its own budget, for the person reading the proposal: its Jobs
  * keep it until it would reset; once reached, they stay paused and the items waiting for it go with
- * the trigger. Counted among the runs that person may read. None without a budget of its own.
+ * the trigger. None without a budget of its own.
  */
 async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const triggerId = (input as { id: string }).id;
@@ -175,7 +175,7 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   const applying = { scope: "trigger" as const, triggerId, name: null, budget };
   const row = await budgetRow(app.db, job.workspaceId, applying, (await limitsOf(app.db, job.workspaceId)).timeZone, now);
   if (!row.reached) return { budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
-  // The person the proposal goes to: only what they may read is counted.
+  // The person the proposal goes to.
   const person = job.ownerId;
   const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), { id: person, readable: readableRun({ db: app.db, ownerId: person }) });
   return {
@@ -203,7 +203,7 @@ async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readab
 
 /**
  * An agent's deletion: refused for the Job's own agent, whose deletion would stop the Job in the
- * middle of its call. Its paused Jobs stop with it: the person reads how many, among the runs they may read.
+ * middle of its call. Its paused Jobs stop with it: the person reads how many.
  */
 async function deletedAgentHolds(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const agentId = (input as { id: string }).id;
@@ -284,7 +284,7 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
 /** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
-  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
+  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. No person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
 const SPENDING_SAME = "Figures as spending_month says. Only reads.";
 
 /** The id of what a create returned: its view's `id`. */
@@ -586,7 +586,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "jobs.list",
     "configure",
-    "Lists the latest Jobs, newest first, of one agent or trigger or with one status if given: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
+    "Lists the workspace's latest Jobs, newest first, of one agent or trigger or with one status if given: what made each, whose it is when another person's (startedBy), how it went, when, and the ids of its Questions and Approvals still waiting.",
     { tables: none, filter: englishStored },
   ),
   tool(

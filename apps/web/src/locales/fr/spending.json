@@ -134,10 +134,8 @@
     "pausedSince_month": "{{count}} en pause depuis le {{time}}",
     "waiting_day": "{{list}} en attente · de {{first}} à {{last}}",
     "waiting_month": "{{list}} en attente · du {{first}} au {{last}}",
-    "chatsTheirs": "Seule la personne d’une conversation peut l’arrêter, depuis la conversation.",
+    "startedByOthers": "Lancées par quelqu’un d’autre : chacun est seul à pouvoir arrêter ses conversations et ses exécutions de workflow.",
     "ownOnly": "Vous ne pouvez arrêter que ceux que vous avez lancés.",
-    "otherJobs_one": "{{count}} autre Job",
-    "otherJobs_other": "{{count}} autres Jobs",
     "otherItems_one": "{{count}} autre élément",
     "otherItems_other": "{{count}} autres éléments",
     "stop": {

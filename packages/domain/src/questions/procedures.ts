@@ -282,8 +282,8 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   await checkListed(context);
   const rows = [...(await of(true)), ...(input.status === "all" ? await of(false).limit(MAX_DONE) : [])];
   const out = [];
-  // A reached budget's item that waits: what it holds now, as counts naming nothing, of the runs the
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone); none on a person's Stem's item.
+  // A reached budget's item that waits: what it holds now, as counts naming nothing, but the items of
+  // another person's Assistant's triggers; none on a person's Stem's item.
   const reader = { id: context.actorId, readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) };
   for (const q of rows.filter(isNotice)) {
     const p = q.payload;
@@ -294,14 +294,14 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
           ? { scope: "workspace" as const, period: p.period }
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
     const reads = await itemReads(context.db, context.access.workspaceId, context.actorId, q);
-    // A limit-per-Job item that waits: its Jobs the reader may read, each with its spend and limit, and how many others.
+    // A limit-per-Job item that waits: its Jobs, each with its spend and limit.
     const jobs = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, q, reader.readable) : null;
     out.push({
       ...noticeView(q),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
-      ...(jobs ? { jobLimit: jobs } : {}),
+      ...(jobs ? { jobLimit: { jobs } } : {}),
     });
   }
   return out;
@@ -476,8 +476,8 @@ const letGoOn = managerProcedure
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
-      // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker: another person's
-      // private work is never locked from here, as only runs the caller may read are), then the budget time zone's lock,
+      // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker: only the
+      // item's Jobs, which no chat or workflow run is among), then the budget time zone's lock,
       // shared: runs, the zone, then spending rows, the order every spending path takes them (`spending/reservations.ts`).
       // A limit's change takes the zone exclusively, so none commits between this read and this write.
       await lockRuns(tx, [], and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), activeRun, readable));
@@ -485,7 +485,7 @@ const letGoOn = managerProcedure
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
       // never lowers a limit raised since it was shown.
       const asked = new Set(input.runIds);
-      const held = (await itemJobs(tx, workspaceId, q, readable)).jobs.filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
+      const held = (await itemJobs(tx, workspaceId, q, readable)).filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
       // Only raised, checked in the write itself: another answer committed meanwhile with a higher amount keeps its own.
       const raised = held.length
         ? await tx
@@ -518,8 +518,8 @@ const letGoOn = managerProcedure
 
 /**
  * "Stop these 3 Jobs", once confirmed: of the Jobs its limit-per-Job item showed, those a limit per
- * Job still holds and the caller may read, checked again under their locks. Its addressee's (a
- * manager, or a workflow run's starter stopping their own run), with `budget.jobLimitAnswered`.
+ * Job still holds, checked again under their locks. Its addressee's: a manager, or a workflow run's
+ * starter stopping their own run, whoever else may read it. With `budget.jobLimitAnswered`.
  */
 const stopJobLimit = memberProcedure
   .use(notJob)
@@ -531,10 +531,11 @@ const stopJobLimit = memberProcedure
     const own = (q.payload as JobLimitPayload).source.kind === "workflowRun";
     if (!own && context.access.role !== "owner" && context.access.role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
-    const ids = await answerable(context.db, workspaceId, q, input.runIds, readable);
+    const may = own ? and(readable, eq(runs.ownerId, context.actorId)) : readable;
+    const ids = await answerable(context.db, workspaceId, q, input.runIds, may);
     if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
     const { stopped, out } = await context.db.transaction(async (tx) => {
-      const done = await context.engine.stopRuns(tx, ids, (locked) => answerable(tx, workspaceId, q, locked, readable));
+      const done = await context.engine.stopRuns(tx, ids, (locked) => answerable(tx, workspaceId, q, locked, may));
       if (done.stopped.length)
         await recordAudit(tx, {
           workspaceId,

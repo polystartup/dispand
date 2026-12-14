@@ -39,8 +39,9 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - every agent but other people's Assistants: its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
-- every agent Job's transcript but another person's Assistant chats (a workflow run stays its
-  starter's);
+- every run's transcript, whoever started it: an agent's Job, a chat with a person's Assistant, a
+  workflow's run. Reading one opens no control: sending, stopping and answering stay its person's
+  or its addressee's ([workspaces.md](workspaces.md));
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
   actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
@@ -59,8 +60,8 @@ they were removed gets nothing more, and an organization's refusal tells them no
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's Assistant, pages and
-Inbox; any stored secret's value; other workspaces.
+the workspace's settings, its Audit and its memberships; another person's Assistant (its chats are
+read, never continued), pages and Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
 outcome for the Job, never the item itself, which only its addressee reads and answers.
@@ -84,9 +85,11 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
   the sessions of the agents set on it; plugins, marketplaces and native plugin grants, which bring
   instructions and, on runners that allow it, code;
 - the workspace's settings, its Audit and who is in it;
-- acknowledging the failure of a Job it may read, another member's too (`runs.acknowledge`): the
+- acknowledging the failure of any run of the workspace, another member's too (`runs.acknowledge`): the
   failure leaves that member's Inbox and bell, the run stays failed, and an Audit row names the
-  manager. Never another person's Assistant chat or workflow run, which it can't read.
+  manager;
+- stopping another member's Job that a budget holds, but never their chat or workflow run
+  (`spending.stopJobs`).
 
 **Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
@@ -100,8 +103,8 @@ runner runs a plugin's code only on its own record, on its local native opt-in o
 
 **Reaches:** every workspace of the organization as its manager, its files limit and data
 retention, its members (assigning them to workspaces, removing, archiving and restoring them),
-handing over ownership, and invitations that let a new account set a password. Not another person's Assistant
-chats through the app.
+handing over ownership, and invitations that let a new account set a password. Not another person's Assistant,
+its triggers or its memory through the app.
 
 ## Authors of what agents read
 
@@ -126,7 +129,7 @@ instructions: **assume its author can steer any Job that reads it.**
 Assistant holds `data` and `configure`):
 
 - with `data`, read, write and delete the rows of its tables; with `configure`, create tables and
-  change their fields, and, on every table, read other Jobs' transcripts;
+  change their fields, and, on every table, read other Jobs' transcripts, people's chats included;
 - write memory where its agent's self-learning allows;
 - call the tool actions its agent lets run unasked, which by default are those the server declares
   read-only, or the catalog's list, and carry what it read in their arguments;

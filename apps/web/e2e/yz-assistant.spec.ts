@@ -1,7 +1,8 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
-import { openApp } from "./session.ts";
+import { openApp, signIn } from "./session.ts";
 import { rpc, stem } from "./fixtures.ts";
+import { hydrated } from "./hydrated.ts";
 
 /** The app of the project this spec runs in ("main-1" to "main-4" each have their own). */
 const server = () => test.info().project.use.baseURL!;
@@ -75,17 +76,12 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await expect(chat.getByText("A trigger does.")).toBeVisible();
 
   const recent = sidebar.getByRole("region", { name: "Conversations" });
-  const personal = recent.getByRole("button", { name: "Personal", exact: true });
-  await expect(personal).toHaveAttribute("aria-expanded", "true");
-  await personal.click();
-  await expect(personal).toHaveAttribute("aria-expanded", "false");
-  await expect(recent.getByRole("button", { name: "Workspace", exact: true })).toHaveAttribute("aria-expanded", "true");
-  await personal.click();
-  await expect(personal).toHaveAttribute("aria-expanded", "true");
+  // The open conversation is the marked one.
+  await expect(recent.getByRole("link", { name: /What fires a Job\?/ })).toHaveAttribute("aria-current", "page");
 
   // A new conversation starts empty, and is listed above the first.
   await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
-  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new&/);
   await expect(chat.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
   await expect(chat.getByText("A trigger does.")).toBeHidden();
   await chat.getByLabel("Message", { exact: true }).fill("And what stops one?");
@@ -186,4 +182,67 @@ test("a proposal in Stem's chat: approved or revised on its card while the messa
   const done = page.getByRole("region", { name: "Done" });
   await expect(done.getByRole("article").filter({ hasText: "May the harness run 2 at once?" })).toContainText("Approved");
   await expect(done.getByRole("article").filter({ hasText: "May the harness run 5 at once?" })).toContainText("Denied: Approve it, but three at most");
+});
+
+test("a colleague reads the conversation as it streams, with its file, and can't send in it or stop it", async ({ page, browser }) => {
+  test.skip(!runner || !harnessId, "needs Stem on the fake runner, from the first test");
+  await openApp(page);
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem" });
+  const chooser = page.waitForEvent("filechooser");
+  await chat.getByRole("button", { name: "Attach a file" }).click();
+  await (await chooser).setFiles({ name: "prices.txt", mimeType: "text/plain", buffer: Buffer.from("Tea: 4 euros") });
+  await expect(chat.getByText("prices.txt")).toBeVisible();
+  await chat.getByLabel("Message", { exact: true }).fill("Read our price list.");
+  await chat.getByRole("button", { name: "Send" }).click();
+  const { start } = await runner!.waitFor("session.start", WAIT_MS);
+  await runner!.waitFor("session.send", WAIT_MS);
+  runner!.emit(start.sessionId, { type: "text", delta: "I am reading it." });
+  await expect(chat.getByText("I am reading it.")).toBeVisible();
+  await expect(page).toHaveURL(/run=run_/);
+  const runId = new URL(page.url()).searchParams.get("run")!;
+
+  // Bo joins the workspace, in a browser of his own.
+  const bo = { name: "Bo", email: "bo@example.test", password: "a-colleague-password" };
+  const [scope] = await rpc<{ workspaceId: string; organizationId: string }[]>(page, "workspace/managed");
+  const { token } = await rpc<{ token: string }>(page, "workspace/invite", { ...scope, email: bo.email, role: "member" });
+  const elsewhere = await browser.newContext({ baseURL: server(), storageState: { cookies: [], origins: [] } });
+  try {
+    const his = await elsewhere.newPage();
+    await rpc(his, "workspace/registerInvitation", { token, email: bo.email, name: bo.name, password: bo.password });
+    await signIn(his, bo);
+
+    // The one list names who started it, and opens it on its run's page.
+    const listed = his.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Read our price list\./ });
+    await expect(listed).toContainText("Stem · Ada");
+    await listed.click();
+    await expect(his).toHaveURL(new RegExp(`/settings/workflows/runs/${runId}$`));
+    const read = his.getByRole("main");
+    await expect(read.getByText("Read-only: this run belongs to Ada.")).toBeVisible();
+    await expect(read.getByText("I am reading it.")).toBeVisible();
+    // What is said while his page is open reaches it.
+    runner!.emit(start.sessionId, { type: "text", delta: " Tea is at 4 euros." });
+    await expect(read.getByText("I am reading it. Tea is at 4 euros.")).toBeVisible();
+    const file = read.getByRole("link", { name: /prices\.txt/ });
+    const body = await his.request.get((await file.getAttribute("href"))!);
+    expect(await body.text()).toBe("Tea: 4 euros");
+    await his.screenshot({ path: test.info().outputPath("colleague-run.png"), animations: "disabled" });
+
+    // No way to act on it: none on the page, none in the chat's own address, none from the server.
+    await expect(his.getByLabel("Message", { exact: true })).toHaveCount(0);
+    await expect(read.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    await his.goto(`/assistant?run=${runId}`);
+    await hydrated(his);
+    await expect(his).toHaveURL(new RegExp(`/settings/workflows/runs/${runId}$`));
+    for (const [path, input] of [
+      ["sendChat", { runId, text: "From Bo" }],
+      ["stop", { runId }],
+    ] as const) {
+      const refused = await his.request.post(`/api/rpc/runs/${path}`, { headers: { "x-csrf-token": "orpc" }, data: { json: input } });
+      expect(refused.status(), path).toBe(404);
+    }
+    expect(runner!.received.filter((m) => m.type === "session.send" && m.text === "From Bo")).toEqual([]);
+  } finally {
+    await elsewhere.close();
+  }
 });

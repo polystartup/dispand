@@ -67,9 +67,9 @@
   (`packages/domain/src/messages/`); its starting name and instructions and the platform skill
   (`{{assistant}}`, filled as `skill.ts` bundles it) take the English value. The web's `/assistant` (`components/assistant/AssistantChat.tsx`)
   is its chat trigger's `ChatPanel` beside the list of its conversations (`runs.list` with
-  `kind: "chat"`, newest first, titled by the first message; a plain list of Jobs, not
+  `kind: "chat"` and `mine`, newest first, titled by the first message; a plain list of Jobs, not
   assistant-ui's thread list), the open one held in the URL's `run` (absent: the latest;
-  `new`: one that hasn't started), or first launch while there is no Stem: the harness
+  `new`: one that hasn't started; someone else's goes to its run's page, read-only, by `runs.access`'s `canManage`), or first launch while there is no Stem: the harness
   sheet when the owner has no harness, then a picker that calls `agents.ensureAssistant`.
   `onboarding.status` (Stem's id or null, and whether a harness exists) makes Home
   send an owner without a Stem there, from its route's `beforeLoad` (`getFirstLaunch`):
@@ -195,7 +195,7 @@
   `jobs_show` (`jobs/show.ts`, `JOBS_SHOW` in `platform/tools.ts`) shows a Job in the chat. It
   comes with `configure`, the bundle that lists and reads Jobs, and needs no proposal: it only
   writes to its own chat. It takes a Job's id and checks it with `readableRun` as the calling Job
-  reads (its person's Jobs in its workspace, never another Assistant's chat; a workflow's run is
+  reads (any Job of its workspace, whoever started it; a workflow's run is
   no Job), answering one "Not found" for anything else; then, in one transaction, a tool message
   whose `result` is `{ kind: "job", runId }`, the id and nothing read from the Job, published
   through `engine.settled`. Nothing of the Job is copied: each reader reads it through `runs.get`
@@ -397,8 +397,7 @@
   person from the same source still open and finished no later than it is acknowledged too, each
   with its own Audit row, as each run's Audit lists them; a failure that came after the item was
   shown stays, and a source's next failure starts a new item. The run page acknowledges that run
-  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
-  who may read it (`readableRun`, so never another person's Assistant chat or workflow run),
+  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace,
   checked at use on the locked run, in the run's own workspace whichever one the request names.
   The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
   acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one

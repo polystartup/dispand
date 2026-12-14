@@ -16,7 +16,9 @@ function Assistant() {
       agent={agent}
       trigger={trigger}
       onTarget={(agent, trigger) => void navigate({ search: { agent, trigger } })}
-      onOpen={(next, options) => void navigate({ search: { agent, trigger: options?.trigger ?? trigger, run: next }, replace: options?.replace })}
+      onOpen={(next, options) =>
+        void navigate({ search: { run: next, agent: options?.agent ?? agent, trigger: options?.trigger ?? trigger }, replace: options?.replace })
+      }
     />
   );
 }

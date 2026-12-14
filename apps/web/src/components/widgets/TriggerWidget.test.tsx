@@ -50,7 +50,7 @@ test("TriggerWidget with a button placement starts a Job on click", async () => 
   expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", timezone: localTimezone() });
   expect(fake.runs.start).not.toHaveBeenCalled();
   // Only this trigger's Jobs are followed.
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1" });
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", mine: true });
 });
 
 test("TriggerWidget with a chat placement starts the Job with the first message", async () => {

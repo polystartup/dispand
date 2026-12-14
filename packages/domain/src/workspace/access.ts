@@ -1,9 +1,9 @@
-import { and, eq, exists, inArray, isNotNull, not, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, organizationMembers, runs, workspaceMembers, workspaces } from "../db/schema.ts";
+import { agents, organizationMembers, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import type { InitialContext } from "../rpc/context.ts";
 
-export type RunReader = Pick<InitialContext, "db" | "job"> & { ownerId: string };
+export type RunReader = Pick<InitialContext, "db"> & { ownerId: string; job?: { runId: string } };
 
 /** The workspaces this person can open with their current organization and workspace memberships. */
 export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
@@ -22,28 +22,15 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
     .where(or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)));
 }
 
-/** A Job tool keeps its existing owner's rights within its own workspace. It never inherits a person's workspace grants. */
-export function readableRun(context: RunReader) {
-  const assistantChat = exists(
-    context.db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.id, runs.agentId), eq(agents.builtIn, "assistant"))),
-  );
-  // A Job reads its person's runs, but an Assistant's chats only when it is that Assistant's: a
-  // shared agent started by someone never reads their private conversations.
-  if (context.job)
-    return and(
-      inArray(runs.workspaceId, accessibleWorkspaces(context)),
-      eq(runs.ownerId, context.ownerId),
-      or(eq(runs.agentId, context.job.agentId), not(assistantChat)),
-    );
-  // A person reads their own runs and the workspace's agent Jobs, but no other person's Assistant chat.
-  return and(
-    inArray(runs.workspaceId, accessibleWorkspaces(context)),
-    or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat))),
-  );
-}
+/**
+ * The runs a reader may read: every run of the workspaces they may open, whoever started it; a Job,
+ * those of its own workspace. Reading one is no right to act on it: whatever changes a run, answers
+ * it or ends it says itself who may.
+ */
+export const readableRun = (context: RunReader) => inArray(runs.workspaceId, accessibleWorkspaces(context));
+
+/** Joins `user` as a run's person when that isn't `readerId`: the name a list or a run's page gives it, none on the reader's own. */
+export const otherStarter = (readerId: string) => and(eq(user.id, runs.ownerId), ne(user.id, readerId));
 
 /**
  * Whose private things (their own Stem's, apart from others') a reader sees: the person, or a Job

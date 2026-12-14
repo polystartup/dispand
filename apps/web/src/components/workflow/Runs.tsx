@@ -67,14 +67,14 @@ export function RunPaused({ paused, children }: { paused: "checkpoint" | "step" 
 /** How long a loaded page of finished runs, after the first, is shown before a refetch reads it again. */
 const OLDER_PAGE_MS = 60_000;
 
-/** The runs of one workflow, or of all of them (named then), newest first, a page at a time ("Load more"). */
-export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { title: string; text: string } }) {
+/** The runs of one workflow, or of all of them (named then), whoever started them (named when not the reader) or the reader's only (`mine`), newest first, a page at a time ("Load more"). */
+export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine?: true; empty?: { title: string; text: string } }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const triggerText = useTriggerText();
   const amount = useAmount();
   const client = useQueryClient();
-  const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) });
+  const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(mine && { mine }), ...(cursor ? { cursor } : {}) });
   const pages = useInfiniteQuery({
     ...orpc.runs.list.infiniteOptions({
       input,
@@ -138,6 +138,7 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
               {r.contentRemovedAt && <span className="shrink-0 text-[13px] text-muted">· {t("list.contentRemoved")}</span>}
             </span>
             <span className="shrink-0 text-[13px] text-muted">
+              {r.startedBy && `${r.startedBy} · `}
               {r.spend.estimatedMicros + r.spend.subscriptionMicros > 0 && `${amount({ ...r.spend, limitCents: null }).line} · `}
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("stillGoing")}
             </span>

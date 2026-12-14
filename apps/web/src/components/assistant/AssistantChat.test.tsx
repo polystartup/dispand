@@ -149,8 +149,8 @@ test("Stem's chat starts a Job of its chat trigger with the first message", asyn
   expect(screen.getByText("Describe your business or use case and how you'd like to automate it.")).toBeTruthy();
   await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?" }));
   expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone() });
-  // Only Stem's chat Jobs are followed.
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat" });
+  // Only the person's own conversations with Stem are followed.
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat", mine: true });
   // The URL takes the conversation it started.
   expect(opened).toEqual(["run_1"]);
 });
@@ -225,7 +225,7 @@ test("Stem without a chat gets one when its page opens, never the first run", as
   mount();
   expect(await screen.findByRole("region", { name: "Stem" })).toBeTruthy();
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "agent_a" }]);
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat" });
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat", mine: true });
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
 });
 
@@ -257,8 +257,33 @@ test("a conversation of a chat Stem no longer has opens on its run's page", asyn
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "made" });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.def.mockResolvedValue(chatDef("deleted", "agent_a"));
+  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
   mount("run_old");
   expect(await screen.findByText("run page run_old")).toBeTruthy();
+});
+
+test("someone else's conversation opens on its run's page, never in a chat: with the same agent and trigger, or without a Stem of one's own", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  mount("run_ana");
+  expect(await screen.findByText("run page run_ana")).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  cleanup();
+  fake.agents.assistant.mockResolvedValue(null);
+  mount("run_ana");
+  expect(await screen.findByText("run page run_ana")).toBeTruthy();
+});
+
+test("a conversation whose owner can't be read gets no composer", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  fake.runs.access.mockRejectedValue(new Error("network"));
+  mount("run_ana");
+  expect(await screen.findByText("run page run_ana")).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
 });
 
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {

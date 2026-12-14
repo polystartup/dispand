@@ -25,20 +25,24 @@ type Props = {
   trigger?: string;
   onTarget?: (agent?: string, trigger?: string) => void;
   /** Opens a conversation (absent: the latest), by putting it in the URL. */
-  onOpen: (run: string | undefined, options?: { replace?: boolean; trigger?: string }) => void;
+  onOpen: (run: string | undefined, options?: { replace?: boolean; agent?: string; trigger?: string }) => void;
 };
 
 /** Chat targets come from the same workspace-scoped lists used in the agent editor. */
-export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) {
+export function AssistantChat({ run, onOpen, agent: named, trigger, onTarget }: Props) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const assistantName = t("messages:agent.assistant.name");
   const assistant = useQuery(orpc.agents.assistant.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
+  const stemId = assistant.data?.agentId;
+  // Absent for Stem's chat, whether the URL names no agent or, as a conversation's link does, Stem itself.
+  const agent = named === stemId ? undefined : named;
+  // Someone else's conversation is read on its run's page, whether or not the reader has a chat with its agent.
+  const access = useQuery({ ...orpc.runs.access.queryOptions({ input: { runId: run ?? "" } }), enabled: !!run && run !== NEW_CONVERSATION, retry: false });
   const selected = agents.data?.find((item) => item.id === agent && !item.builtIn);
   const triggers = useQuery({ ...orpc.triggers.list.queryOptions({ input: { agentId: agent ?? "" } }), enabled: !!selected });
   const chats = triggers.data?.filter((item) => item.enabled && item.config.kind === "manual" && item.config.placement === "chat");
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
-  const stemId = assistant.data?.agentId;
   const target = agent ?? stemId;
   const targetName = selected ? qualifiedName(selected.plugin?.name ?? null, selected.name) : assistantName;
   // Anyone who may start the agent's Jobs may talk to it: without a chat trigger that is on, the server makes one.
@@ -94,6 +98,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
       ))}
     </select>
   );
+  if (run && access.data && !access.data.canManage) return <Navigate to="/settings/workflows/runs/$runId" params={{ runId: run }} replace />;
   if (agent && selected && chat)
     return (
       <Conversation
@@ -105,7 +110,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         triggerPicker={triggerPicker}
         onPickAgent={onTarget}
         run={run}
-        onOpen={(id, options) => onOpen(id, { ...options, trigger: chat.id })}
+        onOpen={onOpen}
       />
     );
   if (!agent && assistant.data?.triggerId)
@@ -123,15 +128,15 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         onOpen={onOpen}
       />
     );
-  if (!agent && assistant.data === null && !assistant.error)
+  if (!agent && assistant.data === null && !assistant.error && !access.isLoading)
     return <FirstRun agentPicker={agents.data?.some((item) => !item.builtIn) && agentPicker} onStart={() => setJustMet(true)} />;
   return (
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
       {triggerPicker}
-      {(agent ? agents.error || triggers.error : assistant.error) || openFailed ? (
+      {(agent ? agents.error || triggers.error || (!selected && assistant.error) : assistant.error) || openFailed ? (
         <p role="alert">{t("loadFailed", { assistant: targetName })}</p>
-      ) : agent && agents.data && (!selected || (chats && !chat && !lacksChat)) ? (
+      ) : agent && agents.data && !assistant.isPending && (!selected || (chats && !chat && !lacksChat)) ? (
         <div className="space-y-2">
           <p role="status">{t("chatUnavailable")}</p>
           {selected && (
@@ -169,18 +174,19 @@ function Conversation({
   onPickAgent?: (id?: string) => void;
 } & Pick<Props, "run" | "onOpen">) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat" } }));
+  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat", mine: true } }));
   const surfaceKey = `assistant:${triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
   const sessions = useChatSessions();
   const selected = run === undefined ? chosen : run === NEW_CONVERSATION ? null : run;
   const runId = selected === undefined ? (jobs.data?.[0]?.id ?? null) : selected;
   const [startedHere, setStartedHere] = useState<string>();
-  // A bookmark can outlive the first page of history. Confirm its trigger before attaching a composer.
+  // A bookmark can outlive the first page of history. Confirm it is the person's, with this chat, before attaching a composer.
   const unlisted = !!runId && runId !== startedHere && !!jobs.data && !jobs.data.some((job) => job.id === runId);
   const definition = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: unlisted, staleTime: Infinity });
+  const access = useQuery({ ...orpc.runs.access.queryOptions({ input: { runId: runId ?? "" } }), enabled: unlisted, retry: false });
   const field = definition.data?.trigger.field;
-  const matches = !unlisted || (field?.type === "chat" && field.id === triggerId && field.agentId === agentId);
+  const matches = !unlisted || (!!access.data?.canManage && field?.type === "chat" && field.id === triggerId && field.agentId === agentId);
   useEffect(() => {
     if (jobs.data && matches) setChosen(runId);
   }, [jobs.data, matches, runId, setChosen]);
@@ -206,21 +212,21 @@ function Conversation({
         <Starting assistantName={assistantName} />
       </FirstMeeting>
     );
-  if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
-  // Started in another chat, such as one deleted since: still readable, on its run's page.
+  if (!jobs.data || (unlisted && (definition.isPending || access.isPending))) return <p>{t("common:loading")}</p>;
+  // Someone else's, or started in another chat, such as one deleted since: still readable, on its run's page.
   if (!matches && definition.data) return <Navigate to="/settings/workflows/runs/$runId" params={{ runId }} replace />;
   if (!matches)
     return (
       <div className="space-y-3 p-4">
         {agentPicker}
         <p role="alert">{t("chatUnavailable")}</p>
-        <Button onClick={() => onOpen(NEW_CONVERSATION)}>{t("newConversation")}</Button>
+        <Button onClick={() => onOpen(NEW_CONVERSATION, { agent: agentId, trigger: triggerId })}>{t("newConversation")}</Button>
       </div>
     );
   const title = jobs.data.find((job) => job.id === runId)?.title ?? t("newChat");
   const open = (id: string) => {
     if (id === NEW_CONVERSATION) sessions.newConversation(surfaceKey);
-    onOpen(id);
+    onOpen(id, { agent: agentId, trigger: triggerId });
   };
   return (
     <div className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col bg-surface" : "flex min-h-0 flex-1 flex-col bg-surface"}>
@@ -229,7 +235,6 @@ function Conversation({
           <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
             {title}
           </h1>
-          <span className="text-[13px] text-muted">{t(stem ? "privateChat" : "sharedChat")}</span>
           {triggerPicker}
         </div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={() => open(NEW_CONVERSATION)}>
@@ -257,7 +262,7 @@ function Conversation({
           runId={runId}
           onRunStarted={(id) => {
             setStartedHere(id);
-            onOpen(id, { replace: true });
+            onOpen(id, { replace: true, agent: agentId, trigger: triggerId });
           }}
           welcome={stem ? t("welcome") : undefined}
           firstMeeting={justMet && jobs.data.length === 0}
@@ -269,14 +274,10 @@ function Conversation({
 
 /** The page before Stem's chat, laid out as that chat: its header, the greeting, and in the composer's place what is still missing. */
 function FirstMeeting({ title, actions, greeting, children }: { title: string; actions?: ReactNode; greeting?: ReactNode; children?: ReactNode }) {
-  const { t } = useTranslation("assistant");
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       <header className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-3">
-        <div>
-          <h1 className="text-sm font-semibold min-[521px]:text-base">{title}</h1>
-          <span className="text-[13px] text-muted">{t("privateChat")}</span>
-        </div>
+        <h1 className="text-sm font-semibold min-[521px]:text-base">{title}</h1>
         {actions}
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 py-6">

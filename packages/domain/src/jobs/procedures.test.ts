@@ -64,9 +64,13 @@ test("refuses a disabled trigger and a schedule trigger; another person of the w
     .join("; ");
   const other = { ...context, headers: new Headers({ cookie }) };
   const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: other });
-  // Eve's Job, listed among her runs, not the trigger author's.
-  expect(await call(router.runs.list, {}, { context })).toEqual([]);
-  expect((await call(router.runs.list, {}, { context: other })).map((r) => r.id)).toEqual([runId]);
+  // Eve's Job: everyone's list names her, hers says nothing, and only hers has it among her own.
+  for (const list of [(c: typeof context) => call(router.runs.list, {}, { context: c }), (c: typeof context) => call(router.jobs.list, {}, { context: c })]) {
+    expect(await list(context)).toMatchObject([{ id: runId, startedBy: "Eve" }]);
+    expect(await list(other)).toMatchObject([{ id: runId, startedBy: null }]);
+  }
+  expect(await call(router.runs.list, { mine: true }, { context })).toEqual([]);
+  expect((await call(router.runs.list, { mine: true }, { context: other })).map((r) => r.id)).toEqual([runId]);
 });
 
 test("runs.list filters by agentId and by workflowId", async () => {

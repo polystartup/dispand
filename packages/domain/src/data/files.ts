@@ -352,7 +352,7 @@ export async function attachmentsById(db: Db, workspaceId: string, ids: string[]
   return Object.fromEntries(found.map((a) => [a.id, attachmentView(a)]));
 }
 
-/** Other Job readers can download only a file attached to a person's committed transcript message. */
+/** A table's file and a conversation's sent one are the workspace's to download; any other (held, queued, a tool's raw result) its owner's. */
 export async function openAttachment(db: Db, store: FileStore, userId: string, id: string) {
   // The file's workspace, under SYSTEM; the person's membership there, then the read in its scope.
   const [placed] = await inScope(SYSTEM, () =>
@@ -369,15 +369,16 @@ async function readAttachment(db: Db, store: FileStore, userId: string, id: stri
   const [row] = await db
     .select({ file: attachments })
     .from(attachments)
-    .leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId)))
+    .leftJoin(runs, eq(runs.id, attachments.jobId))
     .where(
       and(
         eq(attachments.id, id),
         or(
           // A table's file: any member of its workspace, where `openAttachment` admitted the person.
           isNotNull(attachments.tableId),
-          and(eq(attachments.ownerId, userId), isNull(attachments.jobId)),
-          and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(attachments.ownerId, userId), inUserMessage)),
+          // Not sent yet (held in the composer, or in the queue), or a tool's raw result: its owner's.
+          eq(attachments.ownerId, userId),
+          and(readableRun({ db, ownerId: userId }), inUserMessage),
         ),
       ),
     );

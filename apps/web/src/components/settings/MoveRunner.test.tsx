@@ -39,7 +39,7 @@ function sheet() {
 }
 
 test("MoveRunner › a manager moves the harnesses to another runner, asked once, and is told what moved and what to check there", async () => {
-  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.work.mockResolvedValue({ work: [], tools: [] });
   fake.runners.move.mockResolvedValue({
     harnesses: [
       { id: "h1", name: "Claude" },
@@ -83,7 +83,7 @@ test("MoveRunner › the card lists what still runs on the runner, and the delet
 });
 
 test("MoveRunner › a tool its stuck poll holds can be moved anyway, its walk and waiting items dropped, on the manager's word", async () => {
-  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.work.mockResolvedValue({ work: [], tools: [] });
   fake.runners.move.mockResolvedValueOnce({
     harnesses: [{ id: "h1", name: "Claude" }],
     bypass: [],

@@ -21,6 +21,7 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continuer dans le chat",
+    "theirs": "En lecture seule : cette exécution appartient à {{name}}.",
     "readOnly": "Vous pouvez lire cette conversation, mais pas la poursuivre.",
     "failed": "Impossible de charger cette exécution.",
     "runs": "Exécutions",

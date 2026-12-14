@@ -29,7 +29,7 @@ const item = (runIds: string[], source: Source = { kind: "trigger", triggerId: "
   createdAt: new Date("2026-12-04T15:00:00Z"),
   answeredAt: null,
   answeredBy: null,
-  jobLimit: { jobs: runIds.map(job), others: 1 },
+  jobLimit: { jobs: runIds.map(job) },
 });
 
 const ui = (n: Notice, onDone?: (said: string) => void) => (
@@ -44,7 +44,7 @@ test("JobLimitItem › the answer names only the shown Jobs, for them only, and 
   fake.questions.letGoOn.mockResolvedValue({ jobs: 2 });
   const onDone = vi.fn();
   render(ui(item(["run_a", "run_b"]), onDone));
-  const card = screen.getByRole("article", { name: "Notice: 3 Jobs of Invoice clerk reached their $5 limit" });
+  const card = screen.getByRole("article", { name: "Notice: 2 Jobs of Invoice clerk reached their $5 limit" });
   expect(within(card).getAllByRole("listitem")).toHaveLength(2);
   expect(within(card).getByText("For these 2 Jobs only. New Jobs of New invoice keep its limit per Job.")).toBeTruthy();
   expect(within(card).getByRole("link", { name: "Open the Jobs" })).toBeTruthy();

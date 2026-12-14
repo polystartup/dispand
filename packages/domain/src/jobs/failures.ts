@@ -96,9 +96,8 @@ export async function failureOf(db: Db, runId: string) {
 }
 
 /**
- * Acknowledges the run's failure as `reader`: its person, or a manager of its workspace who may
- * read it (`readableRun`, so never another person's Assistant chat), checked at use on the locked
- * run. With `earlier`, the Inbox's item it is the latest of too: every failure of the same person
+ * Acknowledges the run's failure as `reader`: its person, or a manager of its workspace, checked at
+ * use on the locked run. With `earlier`, the Inbox's item it is the latest of too: every failure of the same person
  * from the same source (`failureSource`) still open, finished no later than it, so a new failure
  * the item didn't show yet stays. Null when it isn't theirs to acknowledge (NOT_FOUND for the
  * caller). `acknowledged` false when nothing needed an acknowledgement. No status changes; one

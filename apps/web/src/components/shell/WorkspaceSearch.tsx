@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
-import { conversationTarget } from "../../lib/conversation-link.ts";
+import { conversationLink } from "../../lib/conversation-link.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import type { ShellPerson, ShellWorkspace } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
@@ -38,8 +38,7 @@ const groupOrder = [
   "runners",
   "people",
   "tables",
-  "personalConversations",
-  "workspaceConversations",
+  "conversations",
 ] as const;
 type Group = (typeof groupOrder)[number];
 
@@ -100,8 +99,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     runners: [],
     people: [],
     tables: [],
-    personalConversations: [],
-    workspaceConversations: [],
+    conversations: [],
   };
   function staticHit(group: Group, label: string, select: () => void) {
     if (matches(label)) groups[group].push({ key: `nav-${group}-${label}`, label, select });
@@ -159,11 +157,11 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   }
   if (enabled && !conversations.isError) {
     for (const row of conversations.data ?? []) {
-      groups[row.scope === "personal" ? "personalConversations" : "workspaceConversations"].push({
+      groups.conversations.push({
         key: `conversation-${row.id}`,
         label: row.title ?? t("shell:history.untitled"),
-        detail: [row.agentName ?? t("shell:history.unknownAgent"), t(`shell:history.state.${row.state}`)].join(" · "),
-        select: () => void navigate(conversationTarget(row)),
+        detail: [row.agentName ?? t("shell:history.unknownAgent"), row.startedBy, t(`shell:history.state.${row.state}`)].filter(Boolean).join(" · "),
+        select: () => void navigate(conversationLink(row)),
       });
     }
   }

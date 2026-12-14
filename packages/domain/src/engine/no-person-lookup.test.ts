@@ -123,14 +123,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
-  // A person downloading a Job's file: only a file of the Job's own person (a tool's raw result stays theirs).
-  [
-    "data/files.ts",
-    "readAttachment",
-    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(attachments.ownerId, userId), inUserMessage)))));",
-    1,
-    "caller",
-  ],
   [
     "platform/tools.ts",
     "PLUGIN_DECIDE.run",
@@ -227,7 +219,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
-  // `jobs_show`: what its Job may read is its person's Jobs (`readableRun`, the Job's own reader), and the person written on its message.
+  // `jobs_show`: its reader is its Job, as any Job's read (`readableRun`), and the person written on its message.
   [
     "jobs/show.ts",
     "showJob",

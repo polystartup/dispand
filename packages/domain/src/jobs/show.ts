@@ -29,7 +29,7 @@ export function showJob(app: PlatformApp, job: JobIdentity, input: z.infer<typeo
   return traces.startActiveSpan("jobs.show", { attributes: { "dispand.job.id": job.runId } }, async (span): Promise<ToolResult> => {
     try {
       const made = await app.db.transaction(async (tx) => {
-        // What this Job may read: its person's Jobs in its workspace, never another Assistant's chat.
+        // What this Job may read: its workspace's Jobs, whoever started them.
         const [shown] = await tx
           .select({ id: runs.id })
           .from(runs)

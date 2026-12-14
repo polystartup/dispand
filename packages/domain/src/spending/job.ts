@@ -93,8 +93,7 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
  * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
  * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
  * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
- * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
- * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
+ * reader who may open the run, whoever started it: every limit on its work is then theirs to read. The run is read first, with its checkpoint; each read after it is of that run.
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
   const [run] = await db

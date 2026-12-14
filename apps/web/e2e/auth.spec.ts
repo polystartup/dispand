@@ -21,7 +21,7 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await expect(sidebar.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: /^Inbox/ })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: "Add page" })).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "View All" })).toHaveAttribute("href", "/work");
+  await expect(sidebar.getByRole("link", { name: "View All" })).toHaveAttribute("href", "/settings/workflows/runs");
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
 
   const menu = await accountMenu(page);

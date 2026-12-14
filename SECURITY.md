@@ -72,7 +72,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`no-person-lookup.test.ts`](packages/domain/src/engine/no-person-lookup.test.ts): "no code finds a run's rows by the run's person, but the listed sites".
 - **An organization's refusal tells an outsider nothing.**
   [`gate.test.ts`](packages/domain/src/workspace/gate.test.ts): "a person who isn't a member of the refused organization still gets NOT_FOUND there".
-- **A person's Assistant is theirs alone.**
+- **Every run of a workspace is readable in it, and reading one opens no control.** Who may send, stop, answer or edit what waits is checked by each of those, never by whether the run can be read.
+  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "run controls › every procedure that takes a run, a step, a question, a queued message or a file of one says who may use it",
+  "run controls › only its person sends in a chat, changes its model or its queue, interrupts, stops, answers or sets it up: never a colleague, a manager, the owner or another Job",
+  "run controls › a manager, not a member, sees to a colleague's failure and stops their Job at a budget, but never their chat or workflow run",
+  "run controls › a reader gets neither the unsent queue nor the items of a proposal that goes to someone else, and a file once it was sent",
+  "run controls › everyone in the workspace reads a person's chat with their Stem, its Jobs too; someone of another workspace, or their Job, finds no run".
+- **A person's Assistant, its triggers and its memory are theirs alone.**
   [`levels.test.ts`](packages/domain/src/rpc/levels.test.ts): "a member neither sees nor changes another person's Assistant";
   [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "no Job consults an Assistant, another person's or its own person's".
 

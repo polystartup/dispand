@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, not } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import { harnesses, runners, runs, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
@@ -124,8 +124,7 @@ const move = managerProcedure
 
 /**
  * What still runs on a runner, or waits for it: its sessions and the steps pinned to it (a
- * session that keeps its transcript there). Only the Jobs the person may read are listed; a
- * manager, who alone can revoke it, is also told whether others remain, never how many.
+ * session that keeps its transcript there), whoever started them.
  */
 const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
   const rows = await context.db
@@ -134,7 +133,6 @@ const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(a
       agentName: runs.agentName,
       status: stepRuns.status,
       live: isNotNull(stepRuns.startDeliveredAt).mapWith(Boolean),
-      readable: sql<boolean>`coalesce(${readableRun({ db: context.db, ownerId: context.actorId, job: context.job })}, false)`.mapWith(Boolean),
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
@@ -142,23 +140,19 @@ const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(a
       and(
         eq(stepRuns.runnerId, input.runnerId),
         eq(runs.workspaceId, context.access.workspaceId),
+        readableRun({ db: context.db, ownerId: context.actorId, job: context.job }),
         inArray(stepRuns.status, OPEN_STEP),
         not(isNull(stepRuns.sessionId)),
       ),
     )
     .orderBy(asc(stepRuns.startedAt), asc(stepRuns.id));
-  const manager = context.access.role === "owner" || context.access.role === "manager";
   // Its runner tools still here: a tool left by a move (a poll's walk, its items) stops working once the runner is revoked.
   const left = await context.db
     .select({ id: tools.id, name: tools.name })
     .from(tools)
     .where(and(eq(tools.workspaceId, context.access.workspaceId), eq(tools.kind, "runner"), eq(tools.runnerId, input.runnerId)))
     .orderBy(asc(tools.name));
-  return {
-    tools: left,
-    work: rows.filter((r) => r.readable).map(({ runId, agentName, status, live }) => ({ runId, agentName, status, live })),
-    ...(manager ? { otherWork: rows.some((r) => !r.readable) } : {}),
-  };
+  return { tools: left, work: rows };
 });
 
 export const moveProcedures = { move, work };

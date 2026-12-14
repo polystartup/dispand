@@ -120,7 +120,7 @@ test("its person acknowledges a failure once: it leaves the bell and the Inbox, 
   expect((await s.context.db.select().from(runs).where(eq(runs.id, stopped)))[0]!.failureAcknowledgedAt).toBeNull();
 });
 
-test("a manager acknowledges a member's shared Job; no member but its person, and nobody another person's Assistant chat or workflow run", async () => {
+test("a manager acknowledges any failed run of the workspace, a person's Stem chat or workflow run too; no member but its person", async () => {
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   await expect(s.acknowledge(s.bob, job)).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -131,9 +131,13 @@ test("a manager acknowledges a member's shared Job; no member but its person, an
   const { agentId } = await call(router.agents.ensureAssistant, { harnessId: s.harness.id }, { context: s.mia });
   const chat = await s.run({ ownerId: "user_mia", agentId });
   const workflowRun = await s.run({ ownerId: "user_mia", source: "workflow", agentId: null });
-  for (const as of [s.max, s.context]) for (const id of [chat, workflowRun]) await expect(s.acknowledge(as, id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  for (const id of [chat, workflowRun]) await expect(s.acknowledge(s.bob, id)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await s.count(s.mia)).toEqual({ count: 2 });
-  for (const id of [chat, workflowRun]) expect(await s.acknowledge(s.mia, id)).toEqual({ acknowledged: true });
+  for (const [as, id] of [
+    [s.max, chat],
+    [s.context, workflowRun],
+  ] as const)
+    expect(await s.acknowledge(as, id)).toEqual({ acknowledged: true });
   expect(await s.count(s.mia)).toEqual({ count: 0 });
 });
 
@@ -236,8 +240,8 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
-  expect(await access(s.mia)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: true });
-  expect(await access(s.max)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.mia)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
   for (const as of [s.mia, s.max]) expect(await access(as)).toMatchObject({ acknowledged: { at: expect.any(Date), by: "user_max" }, canAcknowledge: false });
@@ -245,10 +249,14 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   expect(await access(s.bob)).toMatchObject({ acknowledged: null, canAcknowledge: false });
   // Acknowledged on upgrade, or by a person deleted since: by nobody.
   const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
-  expect(await access(s.context, old)).toEqual({ canManage: true, acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null }, canAcknowledge: false });
+  expect(await access(s.context, old)).toMatchObject({
+    canManage: true,
+    acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
+    canAcknowledge: false,
+  });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
-  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false });
+  expect(await access(s.context, stopped)).toMatchObject({ canManage: true, acknowledged: null, canAcknowledge: false });
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
   const here = { ...s.context, headers: a.headers };

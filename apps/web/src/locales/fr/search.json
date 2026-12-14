@@ -19,7 +19,6 @@
     "runners": "Runners",
     "people": "Personnes",
     "tables": "Structures de données",
-    "personalConversations": "Conversations personnelles",
-    "workspaceConversations": "Conversations de l’espace"
+    "conversations": "Conversations"
   }
 }

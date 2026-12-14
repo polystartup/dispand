@@ -144,19 +144,25 @@ test("runners.move › another workspace's runner can't be the target", async ()
   });
 });
 
-test("runners.work › the card lists only readable work; a manager's says other work remains, with no count, and a member's says nothing of it", async () => {
+test("runners.work › the card lists every Job there, whoever started it, to a member as to a manager", async () => {
   const s = await setup();
   const mia = await personContext(s.context, "mia", "manager");
   const pat = await personContext(s.context, "pat", "member");
-  // The owner's Assistant chat: theirs alone to read.
+  // The owner's chat with their Stem.
   const runId = await pinnedJob(s, true);
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: s.context })).toMatchObject({ otherWork: false, work: [{ live: false }] });
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: pat })).toEqual({ tools: [], work: [] });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: s.context })).toEqual({
+    tools: [],
+    work: [expect.objectContaining({ runId, live: false })],
+  });
+  for (const context of [mia, pat])
+    expect(await call(router.runners.work, { runnerId: s.source }, { context })).toEqual({ tools: [], work: [expect.objectContaining({ runId })] });
   // Its start reached the source: moved, the chat's session stays pinned where it ran, and the card still says so.
   await s.context.db.update(stepRuns).set({ startDeliveredAt: new Date() }).where(eq(stepRuns.runId, runId));
   await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
-  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({
+    tools: [],
+    work: [expect.objectContaining({ runId, live: true })],
+  });
 });
 
 test("runners.move › a chat continued after the move starts on the target, told the conversation", async () => {
@@ -227,7 +233,7 @@ test("runners.move › a start the dead source never got runs on the target, kee
   expect(adapter.starts.map((st) => (st.harness as CliHarness).runnerId)).toEqual([s.source, s.target]);
   expect((await stepOf(second)).queuedAt).not.toBeNull();
   // Nothing is pinned to the source any more: revoking it fails no Job.
-  expect(await call(router.runners.work, { runnerId: s.source }, { context })).toEqual({ tools: [], work: [], otherWork: false });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context })).toEqual({ tools: [], work: [] });
 });
 
 test("runners.move › a start the source never got that waits in the harness's queue keeps its place there", async () => {

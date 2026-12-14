@@ -3,26 +3,20 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, messages, questions, runs, stepRuns, triggers, user } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
-import { inPlacedScope, memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { inPlacedScope, memberProcedure, signedInProcedure, type Admitted } from "../rpc/context.ts";
 import { placeOfRun } from "../workspace/authorize.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
-import { privateViewer, readableRun } from "../workspace/access.ts";
+import { otherStarter, readableRun } from "../workspace/access.ts";
 import { message } from "../messages/index.ts";
 
-/**
- * The workspace's Jobs a reader sees: all but other people's Assistant chats, which stay their own.
- * To a shared Job, every Assistant is another person's (`privateViewer`).
- */
-async function visibleJobs(c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">) {
-  const viewer = await privateViewer({ db: c.db, job: c.job, ownerId: c.actorId });
-  return and(eq(runs.workspaceId, c.access.workspaceId), eq(runs.source, "agent"), or(isNull(agents.builtIn), eq(runs.ownerId, viewer)));
-}
+/** The workspace's Jobs, whoever started them. */
+const jobsOf = (c: Pick<Admitted, "access">) => and(eq(runs.workspaceId, c.access.workspaceId), eq(runs.source, "agent"));
 
 /** Starts a Job of a manual trigger, in the owner's `timezone` when the browser gives it; a chat placement also gives the conversation's session. */
 const start = memberProcedure
@@ -78,8 +72,7 @@ const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(
   const [run] = await context.db
     .select({ id: runs.id, workspaceId: runs.workspaceId, cause: runs.cause })
     .from(runs)
-    .leftJoin(agents, eq(agents.id, runs.agentId))
-    .where(and(eq(runs.id, input.runId), await visibleJobs(context)));
+    .where(and(eq(runs.id, input.runId), jobsOf(context)));
   if (!run) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return consultsOfJob(context.db, run);
 });
@@ -88,22 +81,27 @@ const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(
  * A Job as `jobs.list` and `jobs.get` show it: what made it, how it went, never its token or
  * snapshot. A poll item's id is what the tool read (it may be a subject line), so it stays out,
  * as in a trigger's polls for a Job. `agentId` is null once its agent was deleted, and
- * `agentName` then says so (`agent-name.ts`).
+ * `agentName` then says so (`agent-name.ts`). `startedBy` names its person, when not the reader.
  */
-function jobView({ run: r, agentName }: { run: typeof runs.$inferSelect; agentName: string | null }) {
+function jobView({ run: r, agentName, startedBy }: { run: typeof runs.$inferSelect; agentName: string | null; startedBy: string | null }) {
   const { id, agentId, triggerId, status, error, createdAt, finishedAt } = r;
   const cause = r.cause?.kind === "poll" ? { kind: r.cause.kind, triggerId: r.cause.triggerId, depth: r.cause.depth } : r.cause;
-  return { id, agentId, agentName, triggerId, status, cause, error, createdAt, finishedAt };
+  return { id, agentId, agentName, startedBy, triggerId, status, cause, error, createdAt, finishedAt };
 }
 
-/** Jobs with their agent's name, as `jobView` takes them. */
-const selectJobs = (db: Db) => db.select({ run: runs, agentName: jobAgentNameSql }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId));
+/** Jobs with their agent's name and, when not `readerId`, their person's, as `jobView` takes them. */
+const selectJobs = (db: Db, readerId: string) =>
+  db
+    .select({ run: runs, agentName: jobAgentNameSql, startedBy: user.name })
+    .from(runs)
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(user, otherStarter(readerId));
 
 /** How many Jobs `jobs.list` gives, newest first. */
 export const JOBS_PAGE = 50;
 
 /**
- * The owner's latest Jobs, of one agent or one trigger, or with one status: who ran, why, how it
+ * The workspace's latest Jobs, of one agent or one trigger, or with one status: who ran, why, how it
  * went, and the ids of its Questions and Approvals still waiting. No workflow run.
  */
 const list = memberProcedure
@@ -115,11 +113,10 @@ const list = memberProcedure
     }),
   )
   .handler(async ({ input, context }) => {
-    const rows = await selectJobs(context.db)
+    const rows = await selectJobs(context.db, context.actorId)
       .where(
         and(
-          await visibleJobs(context),
-          eq(runs.source, "agent"),
+          jobsOf(context),
           input.agentId ? eq(runs.agentId, input.agentId) : undefined,
           input.triggerId ? eq(runs.triggerId, input.triggerId) : undefined,
           input.status ? eq(runs.status, input.status) : undefined,
@@ -157,7 +154,7 @@ const get = signedInProcedure
   )
   .handler(async ({ input, context }) =>
     inPlacedScope(context, await placeOfRun(context.db, input.id), jobNotFound, async () => {
-      const [job] = await selectJobs(context.db).where(and(eq(runs.id, input.id), readableRun(context), eq(runs.source, "agent")));
+      const [job] = await selectJobs(context.db, context.ownerId).where(and(eq(runs.id, input.id), readableRun(context), eq(runs.source, "agent")));
       if (!job) throw jobNotFound();
       const { run } = job;
       const [transcript, [total], asked, steps] = await Promise.all([

@@ -252,7 +252,7 @@ test("the item counts what waits and names no Job, chat or person", async () => 
   expect(await context.db.select().from(questions).where(eq(questions.runId, "run_1"))).toEqual([]);
 });
 
-test("the item's counts leave out another person's Assistant chats and its triggers' waiting items", async () => {
+test("the item counts everyone's held chats, and leaves out the items waiting for another person's Assistant", async () => {
   const context = await ownerContext();
   await personContext(context, "pat", "member");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
@@ -296,7 +296,7 @@ test("the item's counts leave out another person's Assistant chats and its trigg
   });
   await reach(context, workspaceBudget(1000));
   const [item] = await notices(context);
-  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 0, pollItems: 0 });
+  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 1, pollItems: 0 });
 });
 
 test("a trigger's budget opens its item, named by the trigger and its agent, and its push names the agent", async () => {
@@ -640,7 +640,7 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   items = await reachedItems(context);
   expect(items.map((i) => i.notice.notice === "reached" && i.notice.reopened?.kind)).toEqual(["job", "chat", undefined]);
   await sender.flush();
-  // Zoe's own Assistant chat stays hers: it opens nothing for whoever the item goes to.
+  // Zoe's chat with her own Stem is a chat like any other: everyone in the workspace reads it.
   await call(router.questions.acknowledge, { questionId: items[0]!.id }, { context });
   await context.db.insert(agents).values({
     id: "stem_zoe",
@@ -653,13 +653,13 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   });
   await run("stem_chat_zoe", "zoe", true, "stem_zoe");
   await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
-  expect(await reachedItems(context)).toHaveLength(3);
+  expect(await reachedItems(context)).toHaveLength(4);
   await sender.flush();
-  expect(sent).toHaveLength(3);
-  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(2);
+  expect(sent).toHaveLength(4);
+  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(3);
 });
 
-test("an item opened again for a person's own work never moves: its addressee gone, it closes as waited, and tells no one else", async () => {
+test("an item opened again for a person's own work moves like any other once its addressee no longer manages, and stays once per person", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context: pat });
@@ -682,24 +682,18 @@ test("an item opened again for a person's own work never moves: its addressee go
   expect(reopened!.notice).toMatchObject({ reachedAt: (first!.notice as { reachedAt: string }).reachedAt, amounts: { reserveMicros: null } });
 
   await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
-  expect(await reachedItems(owner)).toEqual([]);
-  const [closed] = await owner.db
-    .select({ status: questions.status, answer: questions.answer, by: questions.answeredBy })
-    .from(questions)
-    .where(eq(questions.id, reopened!.id));
-  expect(closed).toEqual({ status: "answered", answer: { kind: "notice", action: "waited" }, by: { type: "nobody" } });
+  expect(await reachedItems(owner)).toMatchObject([{ id: reopened!.id, status: "pending" }]);
   expect(
     await owner.db
       .select({ id: audit.id })
       .from(audit)
       .where(and(eq(audit.action, "question.rerouted"), eq(audit.resourceId, reopened!.id))),
-  ).toEqual([]);
-  // Told to Pat, chosen by nobody: a member reads only that Pat was told.
-  expect(await toldOf(owner.db, owner.workspaceId, { scope: "workspace", period: "month" })).toMatchObject({ answer: null });
-  // Still once per person: Pat's next chat this period opens nothing more.
+  ).toHaveLength(1);
+  // Still once per person: answered, Pat's next chat this period opens nothing more.
+  await call(router.questions.acknowledge, { questionId: reopened!.id }, { context: owner });
   await chat("chat_pat_2");
   await reachFor(owner, workspaceBudget(1000), "chat_pat_2");
-  expect(await reachedItems(owner)).toEqual([]);
+  expect(await reachedItems(owner)).toHaveLength(1);
 });
 
 test("a Stem's item its reset closes is told in the Audit by the stem actor, naming no item, person or Job", async () => {

@@ -19,18 +19,18 @@ export const TITLE_LENGTH = 80;
 const states = ["approval", "question", "failed", "working", "completed", "paused", "queued", "stopped", "waiting", "idle"] as const;
 type Conversation = {
   id: string;
-  scope: "personal" | "workspace";
   state: (typeof states)[number];
   title: string | null;
   agentName: string | null;
   agentId: string | null;
   triggerId: string | null;
-  isStem: boolean;
+  /** Who started it, when not the reader. */
+  startedBy: string | null;
   canContinue: boolean;
   activityAt: Date;
 };
 
-/** A person's readable conversations in the selected workspace. Filter and rank before applying each audience's limit. */
+/** The workspace's conversations, whoever started each. Filtered and ranked before the limit applies. */
 export const conversations = memberProcedure
   .use(notJob)
   .input(
@@ -52,23 +52,20 @@ export const conversations = memberProcedure
     const searchText = search ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0` : undefined;
     const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
     const filter = or(searchText, selected);
-    // Without a search, only open runs and each audience's latest ended ones (failures first, as they
-    // rank) can reach its top three: summarizing every readable run would grow with the history.
-    const workspaceScope = sql`(${runs.source} = 'agent' and ${agents.builtIn} is distinct from 'assistant')`;
-    const latestEnded = (inWorkspace: boolean) =>
-      db
-        .select({ id: runs.id })
-        .from(runs)
-        .leftJoin(workflowVersions, savedVersion)
-        .leftJoin(agents, eq(agents.id, runs.agentId))
-        .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), inWorkspace ? workspaceScope : sql`not ${workspaceScope}`))
-        .orderBy(sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
-        .limit(100);
+    // Without a search, only open runs and the latest ended ones (the reader's own failures first, as they
+    // rank) can reach the top: summarizing every run of the workspace would grow with its history.
+    const latestEnded = db
+      .select({ id: runs.id })
+      .from(runs)
+      .leftJoin(workflowVersions, savedVersion)
+      .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"])))
+      .orderBy(
+        sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED} and ${runs.ownerId} is not distinct from ${actorId}) desc`,
+        sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`,
+      )
+      .limit(100);
     // One run asked by id (a conversation outside the lists) skips the shortlist and the ranking cut.
-    const shortlist =
-      filter || input.runId
-        ? undefined
-        : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded(true)), inArray(runs.id, latestEnded(false)));
+    const shortlist = filter || input.runId ? undefined : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded));
     const stale: string[] = [];
     // The hop check and ranking see one snapshot. A failed check hides just that decision.
     const result = await db.transaction(
@@ -94,8 +91,8 @@ export const conversations = memberProcedure
         return tx.execute(sql`
       with summary as (
         select runs.id,
-          case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
-          coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
+          runs.agent_id as "agentId", runs.trigger_id as "triggerId", starter.name as "startedBy",
+          runs.owner_id is not distinct from ${actorId} as mine,
           coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
@@ -123,6 +120,7 @@ export const conversations = memberProcedure
         left join agents field_agent on runs.source = 'workflow' and field_agent.id = (${field})->>'agentId'
           and field_agent.workspace_id = runs.workspace_id and (field_agent.built_in is null or field_agent.owner_id = ${actorId})
         left join triggers on triggers.id = runs.trigger_id
+        left join "user" starter on starter.id = runs.owner_id and starter.id <> ${actorId}
         left join roots on roots.id = runs.root_id
         cross join lateral (
           select max(created_at) as latest, max(position) filter (where role = 'assistant') as last_assistant,
@@ -154,15 +152,16 @@ export const conversations = memberProcedure
         ) steps
         where ${and(visibleChat, shortlist, input.runId ? eq(runs.id, input.runId) : undefined)}
       ), prioritized as (
-        select summary.*, case state when 'approval' then 1 when 'question' then 2 when 'failed' then 3
-          when 'working' then 4 when 'completed' then 5 else 6 end as priority from summary
+        -- Another person's failure is theirs to see to: to this reader, one more ended conversation.
+        select summary.*, case when state = 'approval' then 1 when state = 'question' then 2 when state = 'failed' and mine then 3
+          when state = 'working' then 4 when state in ('completed', 'failed') then 5 else 6 end as priority from summary
       ), ranked as (
-        select prioritized.*, row_number() over (partition by scope order by
+        select prioritized.*, row_number() over (order by
           ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
         from prioritized where ${input.runId ? sql`true` : (filter ?? sql`priority < 6`)}
       )
-      select id, scope, state, title, "agentName", "agentId", "triggerId", "isStem", "canContinue", "activityAt"
-      from ranked where position <= ${input.runId || filter ? 10 : 3} order by scope, position
+      select id, state, title, "agentName", "agentId", "triggerId", "startedBy", "canContinue", "activityAt"
+      from ranked where position <= ${input.runId || filter ? 10 : 6} order by position
     `);
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

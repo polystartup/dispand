@@ -156,7 +156,7 @@ test("a person's Stem's item tells no amount and offers no top-up", () => {
 });
 
 test("an open item offers what waits on its budget, a person's Stem's on their own", async () => {
-  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } });
+  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { items: 0 } });
   show(notice(reached({ scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" })));
   await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
   const sheet = screen.getByRole("dialog", { name: "What waits" });
@@ -300,10 +300,9 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
         { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk" },
         { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk" },
       ],
-      others: 1,
     },
   });
-  const item = screen.getByRole("article", { name: "Notice: 3 Jobs of Invoice clerk reached their $5 limit" });
+  const item = screen.getByRole("article", { name: "Notice: 2 Jobs of Invoice clerk reached their $5 limit" });
   expect(within(item).getByText("They wait before their next model call, until someone answers: a limit per Job never resets.")).toBeTruthy();
   expect(within(item).queryByRole("button", { name: "Acknowledge" })).toBeNull();
 });

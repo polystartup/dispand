@@ -31,7 +31,7 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
+  them: any of the workspace's, whoever started it, chats included, never a workflow's run. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
   its Jobs, their transcripts, Questions and Approvals (only its configuration goes): a Job still
   going is stopped first, and a Job whose agent is gone has no agent to authorize it, so its token
   is refused and it never runs again; it is read under the same rules as any other Job.
@@ -262,7 +262,12 @@
   list doesn't steer the Job.
   Such a tool marks the Job before it runs (`callPlatformTool`), so a failure to mark makes and
   returns nothing, and a Job whose session is on a CLI harness is refused those tools before
-  anything is fetched or an item is taken. A Job's reads of rows and other Jobs aren't counted as steering.
+  anything is fetched or an item is taken. A Job's reads of rows and other Jobs aren't counted as
+  steering, and we accept it: text from outside that one Job took in (a mail, a page, a skill) can reach, by its
+  transcript, a Job that configures, whoever started either. Counting such a read would mark nearly every Job that looks into
+  another, and the approval of every change it makes would mean less. What bounds it: only a Job on every table reads a transcript, it comes as a
+  tool's result, never as instructions, and what the reader then changes about what agents may do
+  is still applied only as a person approved it, item by item.
 - **Stem's question leaves its conversation only after its person said so.** Before the first
   consult a Stem Job makes (`builtIn` `assistant`; every other agent's consults are unchanged), the
   engine sends nothing: `openConsult` checks the Job's decision (`runs.consult_decision`,

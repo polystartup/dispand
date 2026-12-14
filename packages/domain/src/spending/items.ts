@@ -21,7 +21,6 @@ import { orgOwner } from "../engine/routing.ts";
 import type { StoredQuestion } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
-import { readableRun } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
@@ -180,14 +179,8 @@ export async function subjectOf(db: Db | Tx, q: Pick<NoticeRow, "payload" | "spe
 }
 
 /** Opens `payload` as a notice on spending row `spendingId`, to the recipient of `subject`'s budget. */
-async function openNotice(
-  tx: Tx,
-  workspaceId: string,
-  spendingId: string,
-  payload: NoticePayload,
-  { subject, to }: { subject?: Subject; to?: string } = {},
-): Promise<string | null> {
-  const addressee = to ?? (await budgetRecipient(tx, workspaceId, subject));
+async function openNotice(tx: Tx, workspaceId: string, spendingId: string, payload: NoticePayload, subject?: Subject): Promise<string | null> {
+  const addressee = await budgetRecipient(tx, workspaceId, subject);
   if (!addressee) return null;
   const id = newId("q");
   await tx
@@ -486,7 +479,7 @@ export async function openReached(
   workspaceId: string,
   b: Applying,
   r: Reach,
-  { now = new Date(), reopened, to }: { now?: Date; reopened?: ReachedPayload["reopened"]; to?: string } = {},
+  { now = new Date(), reopened }: { now?: Date; reopened?: ReachedPayload["reopened"] } = {},
 ): Promise<string | null> {
   // One still open grows; one from before a raise (a smaller budget) closes as raised, and this reach opens its own.
   for (const open of (await itemsOn(tx, r.spendingId)).filter((i) => i.status === "pending")) {
@@ -526,7 +519,7 @@ export async function openReached(
         }),
     ...(reopened ? { reopened } : {}),
   };
-  return openNotice(tx, workspaceId, r.spendingId, payload, { subject: b, ...(to ? { to } : {}) });
+  return openNotice(tx, workspaceId, r.spendingId, payload, b);
 }
 
 /**
@@ -545,9 +538,6 @@ export async function reopenFor(
   if (b.scope === "stem") return null;
   const items = await itemsOn(tx, r.spendingId);
   if (items.length === 0 || items.some((i) => i.status === "pending")) return null;
-  const to = await budgetRecipient(tx, workspaceId, b);
-  if (!to) return null;
-  // Only work its recipient may read: another person's Assistant chats stay theirs.
   const [run] = await tx
     .select({
       ownerId: runs.ownerId,
@@ -555,7 +545,7 @@ export async function reopenFor(
       chat: sql<boolean>`coalesce(${runs.def}->'trigger'->'field'->>'type' = 'chat', false)`,
     })
     .from(runs)
-    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), readableRun({ db: tx, ownerId: to })));
+    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId)));
   const [chat] = await tx
     .select({ id: stepRuns.id })
     .from(stepRuns)
@@ -566,9 +556,8 @@ export async function reopenFor(
   const person = run?.ownerId;
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
-  // To whom its run was checked against: the line it carries is theirs to read.
-  // Only the period's figures, as it was first told: nothing of the run that reopened it but its line, which a move hides.
-  const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
+  // Only the period's figures, as it was first told: nothing of the run that reopened it but its line.
+  const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
   await recordAudit(tx, {
     workspaceId,
@@ -665,32 +654,15 @@ async function ownerOf(db: Db | Tx, workspaceId: string): Promise<string | null>
 /**
  * A pending notice of the workspace whose addressee lost the role it reached them by (a person's
  * Stem's: no longer in the workspace; any other: no longer managing it) goes to whoever it goes to
- * now (`budgetRecipient`), with `question.rerouted`; one opened again for a person's own work closes
- * instead. One whose addressee still may answer it stays with them. How many moved or closed.
+ * now (`budgetRecipient`), with `question.rerouted`. One whose addressee still may answer it stays
+ * with them. How many moved.
  */
 export async function readdressNotices(db: Db, workspaceId: string): Promise<number> {
   let moved = 0;
   for (const q of (await pendingOf(db, workspaceId)).filter(isNotice)) {
     const subject = await subjectOf(db, q);
     if (q.addresseeId && (await mayAnswer(db, workspaceId, subject, q.addresseeId))) continue;
-    // One opened again for a person's own work never moves: whoever it would go to may not read that
-    // work. It closes as waited, by nobody, as it would at its reset; its key for once per person stays.
-    if (q.payload.notice === "reached" && q.payload.reopened) {
-      await db.transaction(async (tx) => {
-        if (!(await close(tx, q.id, { kind: "notice", action: "waited" }, { type: "nobody" }))) return;
-        moved++;
-        await recordAudit(tx, {
-          workspaceId,
-          ownerId: null,
-          actor: { type: "scheduler" },
-          action: "question.answered",
-          resource: { type: "question", id: q.id },
-          details: { questionKind: "notice", decision: "waited", answeredBy: "nobody" },
-        });
-      });
-      continue;
-    }
-    // A workflow run's limit-per-Job item stays with its starter, the one person who may read it.
+    // A workflow run's limit-per-Job item stays with its starter, the one person who may stop it.
     if (q.payload.notice === "jobLimit" && q.payload.source.kind === "workflowRun") continue;
     // A limit-per-Job item goes to the organization's owner, even while its limit's last setter manages.
     const to = q.payload.notice === "jobLimit" ? await ownerOf(db, workspaceId) : await budgetRecipient(db, workspaceId, subject);

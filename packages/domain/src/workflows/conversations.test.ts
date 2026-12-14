@@ -43,7 +43,7 @@ async function setup() {
   return { owner, db, harnessId, trigger, shared, feed, inState };
 }
 
-test("classifies by readership, opens only current chat targets, and reads the saved workflow version", async () => {
+test("lists everyone's conversations and who started each, opens only the reader's own current chats, and reads the saved workflow version", async () => {
   const { owner, db, harnessId, trigger, shared } = await setup();
   const peer = await personContext(owner, "pat", "member");
   const { a, b } = await secondWorkspace(owner);
@@ -97,18 +97,22 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const list = (context: typeof a | typeof peer, query?: string) => call(router.runs.conversations, { query }, { context });
   expect(await list(a)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ id: "shared", scope: "workspace", canContinue: true, isStem: false }),
-      expect.objectContaining({ id: "my-stem", scope: "personal", canContinue: true, isStem: true }),
-      expect.objectContaining({ id: "extra-stem", scope: "personal", canContinue: false }),
-      expect.objectContaining({ id: "legacy1", scope: "personal", canContinue: false, title: "Mail", agentName: "Clerk" }),
+      expect.objectContaining({ id: "shared", startedBy: null, canContinue: true }),
+      expect.objectContaining({ id: "my-stem", startedBy: null, canContinue: true }),
+      expect.objectContaining({ id: "extra-stem", canContinue: false }),
+      expect.objectContaining({ id: "peer-stem", startedBy: "pat", agentName: "Stem", canContinue: false }),
+      expect.objectContaining({ id: "legacy1", canContinue: false, title: "Mail", agentName: "Clerk" }),
     ]),
   );
-  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["extra-stem", "legacy1", "my-stem", "shared"]);
+  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["extra-stem", "legacy1", "my-stem", "peer-stem", "shared"]);
   expect((await list(peer, "mail")).map((s) => [s.id, s.canContinue]).sort()).toEqual([
+    ["extra-stem", false],
+    ["legacy1", false],
+    ["my-stem", false],
     ["peer-stem", true],
     ["shared", false],
   ]);
-  expect((await list(a, "Stem")).map((s) => s.id).sort()).toEqual(["extra-stem", "my-stem"]);
+  expect((await list(a, "Stem")).map((s) => s.id).sort()).toEqual(["extra-stem", "my-stem", "peer-stem"]);
   expect(await list(b, "mail")).toEqual([]);
   await db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, "my-stem"));
   expect(await list(a, "mail")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "my-stem", canContinue: false })]));
@@ -188,6 +192,9 @@ test("one decision outranks another, meaningful activity outranks creation, and 
     ["approve", "approval"],
     ["ask", "question"],
     ["failed", "failed"],
+    ["busy", "working"],
+    ["recent-9", "completed"],
+    ["recent-8", "completed"],
   ]);
   expect(await feed("Clerk")).toHaveLength(10);
   expect(await inState("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
@@ -349,9 +356,10 @@ test("a failed eligibility check or reroute keeps other conversations visible", 
     await tx.execute(sql`select 1/0`);
     return false;
   });
+  // The failure is the owner's to see to: to Pat, one more ended conversation, after the work under way.
   const unrelatedAndWorking = [
-    { id: "other", state: "failed" },
     { id: "shared", state: "working" },
+    { id: "other", state: "failed" },
   ];
   expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
   expect(await forViewer(peer)).toMatchObject([
@@ -389,8 +397,9 @@ test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a rout
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
 });
 
-test("without a search, an audience's older failure still outranks a hundred newer completions; a search reaches older ones", async () => {
-  const { db, shared, feed } = await setup();
+test("without a search, the reader's own older failure still outranks a hundred newer completions, another person's doesn't; a search reaches older ones", async () => {
+  const { owner, db, shared, feed } = await setup();
+  const peer = await personContext(owner, "pat", "member");
   const old = new Date("2020-01-01T10:00:00Z");
   await db.insert(runs).values([
     { ...shared, id: "old-failure", status: "failed", createdAt: old, finishedAt: old },
@@ -405,6 +414,7 @@ test("without a search, an audience's older failure still outranks a hundred new
   const ids = (await feed()).map((s) => s.id);
   expect(ids).toContain("old-failure");
   expect(ids).not.toContain("old-success");
+  expect((await call(router.runs.conversations, {}, { context: peer })).map((s) => s.id)).not.toContain("old-failure");
   expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });
 

@@ -134,10 +134,8 @@
     "pausedSince_month": "{{count}} paused since {{time}}",
     "waiting_day": "{{list}} waiting · first {{first}}, last {{last}}",
     "waiting_month": "{{list}} waiting · first {{first}}, last {{last}}",
-    "chatsTheirs": "A person's chat is stopped only by that person, from the chat.",
+    "startedByOthers": "Started by someone else: only they can stop their chats and workflow runs.",
     "ownOnly": "You can stop only the ones you started.",
-    "otherJobs_one": "{{count}} other Job",
-    "otherJobs_other": "{{count}} other Jobs",
     "otherItems_one": "{{count}} other item",
     "otherItems_other": "{{count}} other items",
     "stop": {

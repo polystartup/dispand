@@ -243,16 +243,16 @@ test("a sign-in started from the setup card comes back to the conversation, and 
     expect(done.status).toBe(303);
     return done.headers.get("location");
   };
-  // Another agent's chat opens with its agent and trigger, in the conversation's workspace.
+  // A chat opens with its agent and trigger, in the conversation's workspace.
   expect(await signIn(w.job.runId)).toBe(`/assistant?run=${w.job.runId}&agent=${w.builder.id}&trigger=${w.go.id}&w=${w.context.workspaceId}`);
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ steps: [], ready: true });
   // The step it cleared wakes that conversation's agent (`Engine.wakeChat`), as Dispand's event, once.
   expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: "Mail" }, w.context.ownerId]]);
 
-  // Stem's opens by its run alone, as the sidebar opens it.
-  const { triggerId } = await stemOf(w.context, w.harness.id);
+  // Stem's as any other's.
+  const { agentId, triggerId } = await stemOf(w.context, w.harness.id);
   const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
-  expect(await signIn(stem)).toBe(`/assistant?run=${stem}&w=${w.context.workspaceId}`);
+  expect(await signIn(stem)).toBe(`/assistant?run=${stem}&agent=${agentId}&trigger=${triggerId}&w=${w.context.workspaceId}`);
 
   // A Job with no chat to open (a button's, a schedule's, a chat since turned off): its Job's page.
   const jobPage = (runId: string) => `/settings/workflows/runs/${runId}?w=${w.context.workspaceId}`;

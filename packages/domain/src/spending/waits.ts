@@ -100,7 +100,6 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
         eq(runs.workspaceId, workspaceId),
         inArray(runs.status, ACTIVE_RUN),
         by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
-        // Only the runs a person may read, when they read the counts: another person's workflow runs and chats are theirs alone.
         reader?.readable,
       ),
     );
@@ -168,18 +167,23 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
-  /** What the reader may not see: another person's workflow runs, chats and Assistant's work, and its items. */
-  other: { jobs: number; items: number };
+  /** What the reader may not see: the items of another person's Assistant. */
+  other: { items: number };
 };
 
 /** A step of a chat, as `Engine` tells one: started from a chat, or held before its start at the chat its Job's trigger names. */
 const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
 
 /**
- * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
- * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
- * chat (their Stem's and workflow runs aren't theirs to read). Read by the steps' marks, before the
- * runs are locked, and again under their locks (`Engine.stopRuns`), with `stillHeld`.
+ * Whether `reader` may stop this paused run: their own, or, when they manage the workspace, any but
+ * another person's chat or workflow run. Being readable never makes a run theirs to stop.
+ */
+const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; source: string; chat: boolean }) =>
+  r.ownerId === reader.id || (reader.manages && !r.chat && r.source !== "workflow");
+
+/**
+ * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks,
+ * before the runs are locked, and again under their locks (`Engine.stopRuns`), with `stillHeld`.
  */
 export async function stoppable(
   tx: Tx,
@@ -189,14 +193,14 @@ export async function stoppable(
   runIds: string[],
 ): Promise<string[]> {
   const rows = await tx
-    .select({ id: runs.id, ownerId: runs.ownerId, chat: sql<boolean>`bool_or(${chatStep})` })
+    .select({ id: runs.id, ownerId: runs.ownerId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(inArray(runs.id, runIds), eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable))
     .groupBy(runs.id)
     // Held by this budget, as told: a step of the run bears its mark.
     .having(sql`bool_or(${heldByMark(by)})`);
-  return rows.filter((r) => r.ownerId === reader.id || (reader.manages && !r.chat)).map((r) => r.id);
+  return rows.filter((r) => mayStop(reader, r)).map((r) => r.id);
 }
 
 /**
@@ -296,13 +300,13 @@ export async function dropWaiting(
 }
 
 /** What a budget that holds nothing, or one the reader may not see, holds. */
-export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
+export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { items: 0 } };
 
 /**
  * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
  * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,
  * and a Job that kept no trigger (made before Jobs kept theirs) with the started ones; and its
- * waiting items by trigger. Runs and triggers the reader may not see are only counted. Read
+ * waiting items by trigger. The items of triggers the reader may not see are only counted. Read
  * from the same marks and waiting items as `waitingCounts`, so the groups and `other` add up to it.
  */
 export async function whatWaits(
@@ -312,13 +316,12 @@ export async function whatWaits(
   reader: { id: string; readable: SQL | undefined; manages: boolean },
 ): Promise<WhatWaits> {
   const group = sql<string>`case
-    when not coalesce(${reader.readable ?? sql`true`}, false) then 'other'
     when bool_or(${chatStep}) or ${runs.cause}->>'kind' in ('user', 'stem') then 'started'
     when ${runs.source} = 'workflow' then 'workflow'
     when ${runs.cause}->>'kind' = 'consult' then 'consult'
     when ${runs.jobTriggerId} is not null then 'trigger'
     else 'started' end`;
-  const heldHere = and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by));
+  const heldHere = and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable, heldByMark(by));
   const held = await db
     .select({
       runId: runs.id,
@@ -327,6 +330,7 @@ export async function whatWaits(
       triggerName: runs.jobTriggerName,
       live: triggers.name,
       ownerId: runs.ownerId,
+      source: runs.source,
       chat: sql<boolean>`bool_or(${chatStep})`,
     })
     .from(stepRuns)
@@ -334,7 +338,7 @@ export async function whatWaits(
     .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
     .where(heldHere)
     .groupBy(runs.id, triggers.name);
-  // When each held Job last paused, from its `job.paused`: only the visible ones' are read.
+  // When each held Job last paused, from its `job.paused`.
   const paused = new Map(
     (
       await db
@@ -353,9 +357,8 @@ export async function whatWaits(
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
-    // As `stoppable` reads them: the reader's own, or, for a manager, any but another person's chat.
     const runIds = rows
-      .filter((r) => r.ownerId === reader.id || (reader.manages && !r.chat))
+      .filter((r) => mayStop(reader, r))
       .map((r) => r.runId)
       .sort();
     return { count: rows.length, since: times.length ? new Date(Math.min(...times)) : null, runIds: runIds.slice(0, MAX_IDS) };
@@ -429,6 +432,6 @@ export async function whatWaits(
     workflowRuns: groupOf(held.filter((h) => h.group === "workflow")),
     consults: groupOf(held.filter((h) => h.group === "consult")),
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    other: { jobs: held.filter((h) => h.group === "other").length, items: otherItems },
+    other: { items: otherItems },
   };
 }

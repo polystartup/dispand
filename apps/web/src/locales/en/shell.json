@@ -85,8 +85,6 @@
   },
   "history": {
     "heading": "Conversations",
-    "personal": "Personal",
-    "workspace": "Workspace",
     "viewAll": "View All",
     "empty": "No conversations to show.",
     "untitled": "Untitled conversation",

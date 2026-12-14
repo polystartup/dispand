@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, MessageCircleQuestionMark, ShieldCheck } from "lucide-react";
+import { Check, CircleAlert, LoaderCircle, MessageCircleQuestionMark, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
-import { conversationTarget, type Conversation } from "../../lib/conversation-link.ts";
+import { conversationLink, type Conversation } from "../../lib/conversation-link.ts";
 import { useFormat } from "../../lib/format.ts";
 
-const audiences = ["personal", "workspace"] as const;
 const icons = { approval: ShieldCheck, question: MessageCircleQuestionMark, failed: CircleAlert, working: LoaderCircle, completed: Check };
 
 function ConversationRow({ row, today, onNavigate }: { row: Conversation; today: string; onNavigate: () => void }) {
@@ -15,12 +14,13 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
   const format = useFormat();
   const Icon = icons[row.state as keyof typeof icons];
   const status = t(`history.state.${row.state}`);
-  const agent = row.agentName ?? t("history.unknownAgent");
+  // Its agent, and who started it when that isn't the reader.
+  const who = [row.agentName ?? t("history.unknownAgent"), row.startedBy].filter(Boolean).join(" · ");
   const needsAttention = row.state === "approval" || row.state === "question" || row.state === "failed";
   const time = row.activityAt.toDateString() === today ? format.time(row.activityAt) : format.date(row.activityAt, { month: "short", day: "numeric" });
   return (
     <Link
-      {...conversationTarget(row)}
+      {...conversationLink(row)}
       onClick={onNavigate}
       activeOptions={{ exact: true, includeSearch: true }}
       className="block rounded-lg px-3 py-2 hover:bg-hover"
@@ -33,8 +33,8 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
         </time>
       </span>
       <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
-        <span className="min-w-0 truncate" title={agent}>
-          {agent}
+        <span className="min-w-0 truncate" title={who}>
+          {who}
         </span>
         <span className="inline-flex max-w-[75%] shrink-0 items-center gap-1">
           {Icon && (
@@ -48,31 +48,6 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
         </span>
       </span>
     </Link>
-  );
-}
-
-function Audience({ scope, rows, today, onNavigate }: { scope: Conversation["scope"]; rows: Conversation[]; today: string; onNavigate: () => void }) {
-  const { t } = useTranslation("shell");
-  const [expanded, setExpanded] = useState(true);
-  const Chevron = expanded ? ChevronDown : ChevronRight;
-  return (
-    <div>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className="flex min-h-9 w-full items-center gap-1 rounded-lg px-3 text-left text-xs font-medium text-muted hover:bg-hover"
-      >
-        <Chevron size={14} aria-hidden />
-        {t(`history.${scope}`)}
-      </button>
-      {expanded &&
-        (rows.length ? (
-          rows.map((row) => <ConversationRow key={row.id} row={row} today={today} onNavigate={onNavigate} />)
-        ) : (
-          <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
-        ))}
-    </div>
   );
 }
 
@@ -101,18 +76,16 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
         <p role="status" className="px-3 py-2 text-xs text-muted">
           {t("history.loading")}
         </p>
+      ) : feed.data.length ? (
+        feed.data.map((row) => <ConversationRow key={row.id} row={row} today={new Date(feed.dataUpdatedAt).toDateString()} onNavigate={onNavigate} />)
       ) : (
-        audiences.map((scope) => (
-          <Audience
-            key={scope}
-            scope={scope}
-            today={new Date(feed.dataUpdatedAt).toDateString()}
-            rows={feed.data.filter((row) => row.scope === scope)}
-            onNavigate={onNavigate}
-          />
-        ))
+        <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
       )}
-      <Link to="/work" onClick={onNavigate} className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline">
+      <Link
+        to="/settings/workflows/runs"
+        onClick={onNavigate}
+        className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline"
+      >
         {t("history.viewAll")}
       </Link>
     </section>
