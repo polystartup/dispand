@@ -783,7 +783,7 @@ test("fallback approver › whoever an Approval goes to once its starter is gone
   const s = await asksFallback();
   const abort = new AbortController();
   onTestFinished(() => abort.abort());
-  const stream = (await call(router.runs.stream, { runId: s.job.runId }, { context: s.mia, signal: abort.signal }))[Symbol.asyncIterator]();
+  const stream = await call(router.runs.stream, { runId: s.job.runId }, { context: s.mia, signal: abort.signal });
   const first = (await stream.next()).value as { type: "snapshot"; questions: Awaited<ReturnType<typeof s.inRun>>[] };
   const shown = [(await s.inInbox(s.mia))!, await s.inRun(s.mia), await s.inJob(s.mia), first.questions.find((i) => i.id === s.q)!].map((i) => i.proposal);
   for (const proposal of shown) {
