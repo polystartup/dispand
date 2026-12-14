@@ -59,6 +59,7 @@ test("the plugin's definitions are set up with the install: each agent's rights 
     notImported: [],
     reviewed: "r".repeat(64),
     nativeAvailable: false,
+    community: false,
   });
   fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", toolIds: [], agentIds: [], setup: { outcomes: [], waiting: [] } });
   const onClose = vi.fn();
@@ -108,6 +109,7 @@ test("what the setup didn't make is listed after the install, which stays open o
     notImported: [],
     reviewed: "r".repeat(64),
     nativeAvailable: false,
+    community: false,
   });
   fake.plugins.install.mockResolvedValue({
     pluginId: "plugin_1",
@@ -138,6 +140,7 @@ const plain = {
   notImported: [],
   reviewed: "r".repeat(64),
   nativeAvailable: false,
+  community: false,
 };
 
 test("a plugin changed since it was read is read again for the owner to review, and the install waits", async () => {
@@ -185,6 +188,7 @@ test("what a plugin leaves out is explained in the page's language", async () =>
     notImported: [{ component: "hook", name: "hooks", reason: say("notImported.hooks") }],
     reviewed: "r".repeat(64),
     nativeAvailable: false,
+    community: false,
   });
   render(
     <I18nextProvider i18n={createI18n("fr")}>
@@ -212,6 +216,7 @@ test("what the plugin runs natively is on the install screen: its hooks, its ser
     notImported: [],
     reviewed: "r".repeat(64),
     nativeAvailable: true,
+    community: false,
   });
   render(
     <QueryClientProvider client={createQueryClient()}>

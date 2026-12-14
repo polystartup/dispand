@@ -55,3 +55,17 @@ test("a member sees which plugins are granted, and can't change them", async () 
   await waitFor(() => expect(screen.getByRole("region", { name: "Native plugins" }).textContent).toContain("scribe"));
   expect(screen.queryByRole("checkbox")).toBeNull();
 });
+
+test("granting a community plugin says it is one, that the agent's Jobs then ask before each change, and that it never runs natively", async () => {
+  fake.plugins.list.mockResolvedValue([
+    marketplacePlugin({ id: "plugin_a", name: "forge" }),
+    marketplacePlugin({ id: "plugin_c", name: "review-kit", community: true }),
+  ]);
+  fake.agents.nativePlugins.mockResolvedValue([]);
+  mount();
+  const review = (await screen.findByRole("checkbox", { name: /review-kit/ })).closest("label")!.textContent!;
+  expect(review).toContain("Community plugin.");
+  expect(review).toContain("Every Job of an agent given it asks you before each change it makes.");
+  expect(review).toContain("runs in no Job");
+  expect(screen.getByRole("checkbox", { name: /forge/ }).closest("label")!.textContent).not.toContain("Community");
+});

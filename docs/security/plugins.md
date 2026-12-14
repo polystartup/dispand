@@ -69,7 +69,9 @@
   `community`, whoever proposed it; nothing in the install's input decides it, and an install by
   hand from another source isn't one. The mark is on the package, so it stays through updates and
   an uninstall that leaves the package to its owner; an update read from such a repository marks
-  it too, and nothing unmarks it. The reviewed token binds the source address and every skill
+  it too, and nothing unmarks it. The plugin carries the same mark (`plugins.community`, set by an
+  install, an update or an approval of its native revision), as one with no skill imported has no
+  package. The reviewed token binds the source address and every skill
   file's digest as well as the commit, so an entry pointed at another folder or mirror of the
   same commit is a new review. A session that gets such a package steers its
   Job before it starts ([agents](agents.md)); on a runner that can't start it steered, the step fails
@@ -82,6 +84,16 @@
   stored with the proposal: a skill too large for a proposal (64 KiB) can't be proposed, and a
   manager installs it by hand. The card's files never reach the Job: `plugins_preview` still gives
   it names, descriptions and the token only.
+- **A community plugin's native version reaches no session.** It holds the plugin's skills whole, so
+  an agent granted it is steered from its start, and a steered session loads no native plugin
+  (`asRun`): its agents use the workspace copy of the plugin's skills and tools.
+  `nativePluginForRunner` refuses its files whatever the digest, and a session started before the
+  mark goes on in a steered start. On the bare install, a native plugin sits in the CLI account,
+  where every unsteered session of that CLI loads it and no steered one does, so `workspacePlugin`
+  refuses to add a community plugin or skill there; removing one is always possible. One installed
+  there before it was marked stays, as it was read then, until a manager removes it or moves it
+  with an update: Dispand uninstalls nothing by itself. The grant, the install screen and the
+  harness's workspace skills say so.
 - **Native plugins are an explicit runner-local opt-in.** `runners.plugins`
   and `runners.workspacePlugin` admit only the manager who registered the runner, and check CLI harness
   membership. Neither is a Job tool. Protocol 15's native requests run only

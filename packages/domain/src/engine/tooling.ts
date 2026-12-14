@@ -84,21 +84,34 @@ export async function toolingOf(
 ): Promise<Tooling> {
   const tooling = await permittedTooling(db, run, agentId);
   if (run.steeredAt) return asksAlways(tooling);
-  // A community skill reaches only a steered Job, whatever way its package came to the session: checked here, at each read.
-  const community = await communityPackages(
-    db,
-    tooling.skills.map((s) => s.packageId),
-  );
-  return community.size ? { ...tooling, skills: tooling.skills.filter((s) => !community.has(s.packageId)) } : tooling;
+  // Community content reaches only a steered Job, whatever way it came to the session: checked here, at each read.
+  const community = await communityIn(db, tooling);
+  if (!community.size) return tooling;
+  return {
+    ...tooling,
+    skills: tooling.skills.filter((s) => !community.has(s.packageId)),
+    nativePlugins: tooling.nativePlugins.filter((p) => !community.has(p.pluginId)),
+  };
 }
 
-/** Which of `ids` are community skill packages (`plugins/community.ts`). */
-async function communityPackages(db: Db | Tx, ids: string[]): Promise<Set<string>> {
-  if (!ids.length) return new Set();
-  const rows = await db
-    .select({ id: skillPackages.id })
-    .from(skillPackages)
-    .where(and(inArray(skillPackages.id, ids), eq(skillPackages.community, true)));
+/** The ids of the community skill packages and native plugins `tooling` holds (`plugins/community.ts`). */
+async function communityIn(db: Db | Tx, tooling: Pick<Tooling, "skills" | "nativePlugins">): Promise<Set<string>> {
+  const packageIds = tooling.skills.map((s) => s.packageId);
+  const pluginIds = tooling.nativePlugins.map((p) => p.pluginId);
+  const rows = [
+    ...(packageIds.length
+      ? await db
+          .select({ id: skillPackages.id })
+          .from(skillPackages)
+          .where(and(inArray(skillPackages.id, packageIds), eq(skillPackages.community, true)))
+      : []),
+    ...(pluginIds.length
+      ? await db
+          .select({ id: plugins.id })
+          .from(plugins)
+          .where(and(inArray(plugins.id, pluginIds), eq(plugins.community, true)))
+      : []),
+  ];
   return new Set(rows.map((r) => r.id));
 }
 
@@ -353,21 +366,15 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
 }
 
 /**
- * Marks the run steered when the session of its step `nodeId` gets a community skill (`plugins/community.ts`): its agent's
- * skills as the session reads them, its person's `/` picks included. Called before every start (`SessionStarts.launchHere`);
+ * Marks the run steered when the session of its step `nodeId` gets community content (`plugins/community.ts`): its agent's
+ * skills as the session reads them, its person's `/` picks included, and the native plugins it is granted. Called before every start (`SessionStarts.launchHere`);
  * whether it gets one.
  */
-export async function steerByCommunitySkill(db: Db, runId: string, nodeId: string): Promise<boolean> {
+export async function steerByCommunity(db: Db, runId: string, nodeId: string): Promise<boolean> {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   const agentId = run && (await stepAgentId(db, run, nodeId));
   if (!run || !agentId) return false;
-  const community =
-    (
-      await communityPackages(
-        db,
-        (await permittedTooling(db, run, agentId)).skills.map((s) => s.packageId),
-      )
-    ).size > 0;
+  const community = (await communityIn(db, await permittedTooling(db, run, agentId))).size > 0;
   if (community) await db.transaction((tx) => markSteered(tx, runId, "community-skill"));
   return community;
 }

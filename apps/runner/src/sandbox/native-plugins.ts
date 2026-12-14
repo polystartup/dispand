@@ -8,12 +8,13 @@ import { isNativePluginPath } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { checkFiles, MAX_BYTES, PluginRefused, writeReadOnly } from "../plugin-servers.ts";
 import { parse, stringify } from "yaml";
+import { StartAgain } from "../failure.ts";
 import { FRONTMATTER, readCapped, unlock } from "../skills.ts";
 import { NATIVE_PLUGINS } from "./worker.ts";
 
 type Files = { path: string; content: Buffer }[];
 export type NativePluginRef = { pluginId: string; digest: string; managedServers?: string[] };
-/** Fetches one plugin's files at `digest`; throws `PluginRefused` in the runner's words. */
+/** Fetches one plugin's files at `digest`; throws `PluginRefused` in the runner's words, or `StartAgain` for one no unsteered session may have now. */
 export type FetchNative = (pluginId: string, digest: string) => Promise<Files>;
 
 const Body = z.object({ files: z.array(z.object({ path: z.string().max(255), base64: z.base64() })).max(500) });
@@ -34,6 +35,7 @@ export function fetchNativePlugin(server: string, token: string): FetchNative {
     }
     if (res.status !== 200) {
       await res.body?.cancel();
+      if (res.status === 409) throw new StartAgain(`the native plugin ${pluginId} became a community one`);
       throw new PluginRefused(`Dispand refused the native plugin ${pluginId} (HTTP ${res.status})`);
     }
     try {

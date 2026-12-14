@@ -447,6 +447,12 @@ async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Re
   return names;
 }
 
+/** What a read of the plugin at `url` marks: from a repository the skill directory gave this workspace, community from here on, never unmarked. */
+async function communityMark(tx: Tx, row: PluginRow, url: string): Promise<{ community?: true }> {
+  const market = row.marketplaceId ? await findMarketplace(tx, row.workspaceId, row.marketplaceId) : null;
+  return (await fromDirectory(tx, row.workspaceId, market ? [url, market.url] : [url])) ? { community: true } : {};
+}
+
 /**
  * Updates the plugin to its entry's current commit. What its owner left alone follows the
  * plugin; what they changed stays, with the plugin's new value underneath, unless its conflict's
@@ -526,14 +532,12 @@ export const update = managerProcedure
         if (quiet("agent").length) await lockAgents(tx, inArray(agentsTable.id, quiet("agent")), "no key update");
         if (quiet("trigger").length) await lockTriggers(tx, inArray(triggersTable.id, quiet("trigger")), "no key update");
         const skill = await skillPlan(tx, row, contents, input.take, true);
+        const community = await communityMark(tx, row, url);
         if (skill) {
           const { skills } = validatePackage(skill.files);
-          // Read now from a repository the skill directory gave this workspace: a community skill from here on, never unmarked.
-          const market = row.marketplaceId ? await findMarketplace(tx, context.access.workspaceId, row.marketplaceId) : null;
-          const community = await fromDirectory(tx, context.access.workspaceId, market ? [url, market.url] : [url]);
           await tx
             .update(skillPackages)
-            .set({ updatedAt: sql`now()`, ...(community ? { community } : {}) })
+            .set({ updatedAt: sql`now()`, ...community })
             .where(eq(skillPackages.id, skill.packageId));
           await store(tx, skill.packageId, skill.files, skills);
           await storeUpstream(tx, skill.packageId, skill.next);
@@ -573,6 +577,7 @@ export const update = managerProcedure
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
             ...(movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha) : {}),
+            ...community,
             updatedAt: sql`now()`,
           })
           .where(eq(pluginsTable.id, row.id));
@@ -783,7 +788,7 @@ export const approveNative = managerProcedure
         if (!same(locked)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
         await tx
           .update(pluginsTable)
-          .set(await nativePin(tx, row.id, files, input.sha))
+          .set({ ...(await nativePin(tx, row.id, files, input.sha)), ...(await communityMark(tx, row, read.url)) })
           .where(eq(pluginsTable.id, row.id));
         const actor = context.job ? { type: "job" as const, runId: context.job.runId } : { type: "user" as const, userId: context.actorId };
         await recordAudit(tx, {

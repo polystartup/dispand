@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import type { Harness, Runner } from "./HarnessSheet.tsx";
 import { Check, cliLabels, toggled } from "./parts.tsx";
+import { CommunityNote } from "./PluginNative.tsx";
 import { refusal } from "../../lib/refusal.ts";
 
 type CliHarness = Extract<Harness, { type: "cli" }>;
@@ -246,7 +247,7 @@ export function NativePluginReview({
   const workspace = useQuery(orpc.runners.workspaceSkills.queryOptions());
   // Read for this review, not from the cache: a plugin installed since is offered.
   const candidates = workspace.isFetchedAfterMount
-    ? (workspace.data ?? []).filter((item) => item.resource.kind === "plugin" && !!item.sourceKey && !item.unavailable)
+    ? (workspace.data ?? []).filter((item) => item.resource.kind === "plugin" && !!item.sourceKey && !item.unavailable && !item.community)
     : [];
   // The runner is asked only when a plugin could install natively.
   const [target] = useNativeTargets(candidates.length ? [harness] : [], runner ? [runner] : []);
@@ -393,11 +394,12 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
                 <p className="text-muted">{item.skills.join(", ") || t("native.noImported")}</p>
                 <p className="text-muted">{active ? state : t("native.fallback", { state })}</p>
                 {item.unavailable && <p className="text-muted">{item.unavailable}</p>}
+                {item.community && <CommunityNote kind={item.resource.kind} />}
                 <div className="mt-2 flex gap-2">
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={!available || !target?.add || !!binding || !!item.unavailable || !!action || reviewing}
+                    disabled={!available || !target?.add || !!binding || !!item.unavailable || item.community || !!action || reviewing}
                     onClick={() => setAction({ resource: item.resource, name: item.name, action: "add", sourceKey: item.sourceKey })}
                   >
                     {t("native.install")}

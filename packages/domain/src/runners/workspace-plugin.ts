@@ -36,6 +36,8 @@ export const workspaceSkills = managerProcedure.handler(async ({ context }) => {
         /** The runner / CLI pairs left out of that native install: never ticked by default there. */
         nativeDeclined: plugin.nativeDeclined,
         skills: names.filter((s) => packageIds.includes(s.packageId)).map((s) => s.name),
+        /** Community content (`plugins/community.ts`): never installed natively (`workspacePlugin`). */
+        community: plugin.community,
         unavailable: sourceKey ? null : "Native installation requires a verified Git plugin. Update older imports before installing.",
       };
     }),
@@ -47,6 +49,7 @@ export const workspaceSkills = managerProcedure.handler(async ({ context }) => {
         files.filter((f) => f.packageId === pkg.id).map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })),
       ),
       skills: names.filter((s) => s.packageId === pkg.id).map((s) => s.name),
+      community: pkg.community,
       unavailable: null,
       nativeWanted: false,
       nativeDeclined: [],
@@ -105,12 +108,18 @@ export const workspacePlugin = managerProcedure
     let operation: PluginOperation;
     let sourceKey: string | undefined;
     let name: string;
+    // An install here is the CLI account's: every unsteered session of that CLI loads it and no steered one does, so
+    // community content never goes there. Removing one is always possible.
+    const refuseCommunity = (community: boolean) => {
+      if (community && input.action === "add") throw new ORPCError("BAD_REQUEST", message("runners.communityNative"));
+    };
     if (input.resource.kind === "plugin") {
       const [plugin] = await context.db
         .select()
         .from(plugins)
         .where(and(eq(plugins.id, input.resource.id), eq(plugins.workspaceId, context.access.workspaceId)));
       if (!plugin) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
+      refuseCommunity(plugin.community);
       name = plugin.name;
       sourceKey = pluginNativeKey(plugin);
       if (input.action === "add") {
@@ -132,6 +141,7 @@ export const workspacePlugin = managerProcedure
         .where(and(eq(skillPackages.id, input.resource.id), eq(skillPackages.workspaceId, context.access.workspaceId)));
       if (!pkg) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
       if (pkg.pluginId) throw new ORPCError("BAD_REQUEST", message("runners.wholePlugin"));
+      refuseCommunity(pkg.community);
       name = pkg.name;
       const files = await context.db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
       sourceKey = workspaceNativeKey(files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })));

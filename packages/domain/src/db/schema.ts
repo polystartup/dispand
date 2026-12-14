@@ -1830,6 +1830,11 @@ export const plugins = pgTable(
     nativeWanted: boolean("native_wanted").notNull().default(false),
     /** The runner / CLI pairs the person left out of that native install: never ticked by default in their review. */
     nativeDeclined: jsonb("native_declined").$type<{ runnerId: string; kind: string }[]>().notNull().default([]),
+    /**
+     * Read from a repository the skill directory gave (`plugins/community.ts`), as its skill package's own mark says, which a
+     * plugin with no skill imported doesn't have: its native version reaches no session. Never unset.
+     */
+    community: boolean("community").notNull().default(false),
     installedAt: timestamp("installed_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

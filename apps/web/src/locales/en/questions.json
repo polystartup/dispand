@@ -154,7 +154,9 @@
     "community": {
       "title": "Community skill",
       "warning": "This text becomes instructions to the agents given this skill. Read it before you approve.",
+      "plugin": "Community plugin",
       "steers": "Every Job of an agent given it asks you before each change it makes.",
+      "native": "Its native version is never installed and runs in no Job: agents use only its workspace copy.",
       "source": "Source",
       "commit": "Commit",
       "license": "License",

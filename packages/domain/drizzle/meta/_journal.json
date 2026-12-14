@@ -1219,6 +1219,13 @@
       "when": 1797258266472,
       "tag": "0173_proposal_run_content",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1797263904652,
+      "tag": "0174_community_plugins",
+      "breakpoints": true
     }
   ]
 }

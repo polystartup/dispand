@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { CommunityNote } from "./PluginNative.tsx";
 
 /**
  * The native plugins granted to an agent: in a container runner its conversations mount each one
@@ -42,6 +43,7 @@ export function NativePlugins({ agentId }: { agentId: string }) {
                   />
                   <span className="min-w-0">
                     <span className="block font-medium">{p.name}</span>
+                    {p.community && <CommunityNote />}
                     {p.nativeBehind && <span className="block text-[13px] text-muted">{t("nativePlugins.behind")}</span>}
                   </span>
                 </label>

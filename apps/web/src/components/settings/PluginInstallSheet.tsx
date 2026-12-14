@@ -11,7 +11,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
 import { addNatively, installedOn, NativeProgress, NativeTargetPicker, type Progress, useNativeTargets } from "./NativeSkills.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
-import { RunsNatively } from "./PluginNative.tsx";
+import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
 
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
 
@@ -217,16 +217,20 @@ function InstallForm({
         )}
       </Section>
 
-      <RunsNatively after={preview.runsNatively} />
+      {!preview.community && <RunsNatively after={preview.runsNatively} />}
 
       <Section id="install-native" title={t("install.native")}>
-        <Check
-          checked={native}
-          disabled={!preview.nativeAvailable}
-          onChange={() => setNative((value) => !value)}
-          label={t("install.nativeLabel")}
-          detail={preview.nativeAvailable ? t("install.nativeDetail") : t("install.nativeUnavailable")}
-        />
+        {preview.community ? (
+          <CommunityNote />
+        ) : (
+          <Check
+            checked={native}
+            disabled={!preview.nativeAvailable}
+            onChange={() => setNative((value) => !value)}
+            label={t("install.nativeLabel")}
+            detail={preview.nativeAvailable ? t("install.nativeDetail") : t("install.nativeUnavailable")}
+          />
+        )}
         {native && (
           <>
             <p className="text-[13px] text-muted">{t("harnesses:native.warning")}</p>

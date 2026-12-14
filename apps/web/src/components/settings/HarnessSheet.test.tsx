@@ -143,6 +143,7 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
       skills: [],
       unavailable: null,
       nativeWanted: true,
+      community: false,
       nativeDeclined: [],
     },
     {
@@ -153,6 +154,7 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
       skills: [],
       unavailable: null,
       nativeWanted: false,
+      community: false,
       nativeDeclined: [],
     },
   ]);
