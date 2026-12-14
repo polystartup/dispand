@@ -302,10 +302,11 @@ async function requireOwnedRun(context: RunReader, runId: string) {
 /**
  * A question as a run shows it. Keep proposal scope after a decision so the conversation
  * retains what was approved or declined; authorization still depends on question status. Its
- * items are the question's addressee's alone to read (`proposalView`), whoever else reads the run.
+ * items are the question's addressee's alone to read (`proposalView`), whoever else reads the run,
+ * and the Job's that made it.
  */
-export async function runQuestion(db: Db, readerId: string, q: ReturnType<typeof questionView>) {
-  return { ...q, proposal: q.proposalId ? await proposalView(db, readerId, q.proposalId) : null };
+export async function runQuestion(db: Db, reader: Parameters<typeof proposalView>[1], q: ReturnType<typeof questionView>) {
+  return { ...q, proposal: q.proposalId ? await proposalView(db, reader, q.proposalId) : null };
 }
 
 async function readRun(context: RunReader, runId: string) {

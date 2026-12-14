@@ -798,15 +798,21 @@ const strings = (value: unknown): string[] =>
  * ids (`refs`), and a name for each of those ids as they are now. An id with no name here names
  * nothing the reader may open: the Inbox says so. Null for anyone but the addressee its Approval has
  * now, read with it (a question moved on, `QuestionFlow.readdress`, takes the right with it), or, while
- * none asks for it, its Job's person.
+ * none asks for it, its Job's person. A Job reads those it made itself alone, to revise and apply them:
+ * what its person is sent is that person's, not a Job's in their name.
  */
-export async function proposalView(db: Db, readerId: string, proposalId: string) {
+export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "runId" | "ownerId">, proposalId: string) {
+  const readerId = typeof reader === "string" ? reader : reader.ownerId;
+  const reads =
+    typeof reader === "string"
+      ? or(eq(questions.addresseeId, readerId), and(isNull(proposals.questionId), eq(proposals.ownerId, readerId)))
+      : eq(proposals.runId, reader.runId);
   const [found] = await db
     .select({ row: proposals, workspaceId: runs.workspaceId })
     .from(proposals)
     .innerJoin(runs, eq(runs.id, proposals.runId))
     .leftJoin(questions, eq(questions.id, proposals.questionId))
-    .where(and(eq(proposals.id, proposalId), or(eq(questions.addresseeId, readerId), and(isNull(proposals.questionId), eq(proposals.ownerId, readerId)))));
+    .where(and(eq(proposals.id, proposalId), reads));
   if (!found) return null;
   const { row, workspaceId } = found;
   return {
