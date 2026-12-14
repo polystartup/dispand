@@ -221,7 +221,7 @@ test("an answered proposal keeps the decision visible above its recorded scope",
 test("a proposal is never approved where its writes aren't shown", () => {
   mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: null });
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-  expect(screen.getByRole("link", { name: /Inbox/ })).toBeTruthy();
+  expect(screen.getByText(/Only the person it was sent to can read and answer it/)).toBeTruthy();
 });
 
 test("a request that names a proposal which isn't attached says that approving approves words only", () => {

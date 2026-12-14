@@ -473,8 +473,8 @@
   closed card. A group holding a flagged id opens. A question for a proposal is not
   answerable where its items aren't shown: a run's view carries them (`runs.get`, `runs.stream`), and the chat shows them whole. Each card's controls
   answer only its own Question. Only Approve grants the listed scope. Requesting changes
-  declines that proposal with the supplied feedback. If the scope is unavailable, the chat
-  directs the owner to the Inbox. A conversation draft cannot answer an Approval. A request
+  declines that proposal with the supplied feedback. To anyone else the chat
+  says that only the person it was sent to can read and answer it. A conversation draft cannot answer an Approval. A request
   naming a proposal that isn't attached (another run's, one already asked, none) is words only,
   and says so. A `proposal` argument that isn't an id is refused as a bad call by the runner
   and by cloud sessions, so it never becomes a request in words in its place.

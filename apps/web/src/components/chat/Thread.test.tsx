@@ -149,10 +149,11 @@ test.each([
   unsubscribe();
 });
 
-test("a proposal the run can't show is not answered in the chat: it sends the owner to the Inbox", () => {
+test("a proposal sent to someone else is not answered in the chat, which says so and offers no Inbox", () => {
   const payload = { kind: "permission", toolName: "request_approval", input: { message: "May I add a clerk?", proposal: "prop_1" }, canAlwaysAllow: false };
   mount(run([], [question("q1", 1, { payload, proposalId: "prop_1", proposal: null })]));
-  expect(screen.getByRole("link", { name: /Inbox/ })).toBeTruthy();
+  expect(screen.getByText("This asks for a proposal to be approved. Only the person it was sent to can read and answer it.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Inbox/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 });
 

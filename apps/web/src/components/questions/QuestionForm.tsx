@@ -283,15 +283,12 @@ function Permission({
   const input = readable(payload.input);
   // An approval the agent asked for in its own words (`request_approval`): the words, not a tool call.
   const asked = approvalWords(payload);
-  // For a proposal, a yes approves its listed writes: never answered where they aren't shown.
+  // For a proposal, a yes approves its listed writes: never answered where they aren't shown, to anyone but whom it was sent to.
   if (proposalId && !proposal) {
     return (
       <div className="flex flex-col gap-2 text-[15px]">
         {asked !== null && <p className="whitespace-pre-wrap break-words">{asked}</p>}
-        <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">
-          {/* eslint-disable-next-line jsx-a11y/anchor-has-content -- Trans puts the translated words in the link */}
-          <Trans t={t} i18nKey="proposal.inInbox" components={[<a href="/inbox" className="text-accent underline" />]} />
-        </p>
+        <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">{t("proposal.notForYou")}</p>
       </div>
     );
   }
