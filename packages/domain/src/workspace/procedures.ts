@@ -34,7 +34,6 @@ const setCheckpoint = managerProcedure.input(z.object({ checkpoint: Checkpoint, 
   const { checkpoint, before } = input;
   if (context.job && before === undefined) throw new ORPCError("BAD_REQUEST", message("workspace.checkpointBefore"));
   await context.db.transaction(async (tx) => {
-    if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
     const returning = { checkpoint: workspaceSettings.checkpoint };
     const [set] =
       before === undefined
@@ -55,6 +54,8 @@ const setCheckpoint = managerProcedure.input(z.object({ checkpoint: Checkpoint, 
               .set({ checkpoint })
               .where(and(eq(workspaceSettings.workspaceId, workspaceId), eq(workspaceSettings.checkpoint, before)))
               .returning(returning);
+    // Read once the write holds its row, so a role lost while it waited refuses it; the refusal undoes the write.
+    if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
     if (!set) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: await checkpointOf(tx, workspaceId) }));
   });
   return { checkpoint };
