@@ -62,7 +62,7 @@
   waits for its organization to be allowed again, so a refused organization keeps the runs that
   wrote those changes until then; the rest of retention goes on for it.
 - **A person's Assistant, its triggers and its memory are theirs alone.** Other members neither see nor change them, and no Job of another person reads its memory. Its chats are runs like any other: the workspace reads them, and only their person goes on with them (below). We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. Accepted: a Stem's question becomes the input of the consulted agent's Job, which every member who reads that agent's Jobs sees, as for any consult; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
-  Its spend is folded into the workspace's figures and never shown apart to anyone else: Settings ›
+  Its spend is folded into the workspace's figures and never totalled apart to anyone else (each of its runs shows its own cost, as any run): Settings ›
   Spending names a person's Stem's spend and models only to that person, and the Stems' sum only
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
@@ -82,8 +82,8 @@
   own Stem, never as a shared Job they started (`privateViewer`). A Stem proposes and applies a price
   only on a model its person sees, checked in the write's transaction before the write, with the
   same refusal whether a price is set or not, so its refusals never tell another person's price
-  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader every
-  run, with the trigger that started it, and the triggers they may see; the items that wait for another person's Assistant are only
+  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) counts and links for a reader every
+  run it holds, a trigger's Jobs under that trigger's name, whoever it is; the items that wait for another person's Assistant are only
   counted, as "other", which in a quiet workspace can tell that such work waits: we
   accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
   own, and a manager any other but another person's chat or workflow run, which only that person
@@ -102,7 +102,8 @@
   (`spending/procedures.ts`, `reader`).
 - **Every run of a workspace is readable in it, and reading one opens no control.** A run (an agent's
   Job, a chat, a person's chat with their Assistant included, a workflow's run) is read by everyone who
-  may open its workspace and by that workspace's Jobs (`readableRun`, one condition): the definition it ran
+  may open its workspace (`readableRun`, one condition; an agent's Job reads the other Jobs among them, through the
+  tools its agent was given, [Agents](agents.md)): the definition it ran
   (what started it and its instructions then, a person's Assistant's trigger included), its steps and what each gave, its
   transcript as it streams, its artifacts and its cost, whoever started it, and lists name who did. A
   run of another workspace answers like one that doesn't exist, to a person, a Job or a shared link. What a reader doesn't get: the messages

@@ -76,8 +76,8 @@
   "pausedBy": {
     "agent_day": "En pause : le budget quotidien de {{agent}} est atteint ; il reprend à minuit",
     "agent_month": "En pause : le budget mensuel de {{agent}} est atteint ; il reprend le mois prochain",
-    "stem_day": "En pause : le budget quotidien de votre Stem est atteint ; il reprend à minuit",
-    "stem_month": "En pause : le budget mensuel de votre Stem est atteint ; il reprend le mois prochain",
+    "stem_day": "En pause : le budget quotidien de Stem est atteint ; il reprend à minuit",
+    "stem_month": "En pause : le budget mensuel de Stem est atteint ; il reprend le mois prochain",
     "trigger_day": "En pause : le budget quotidien de son déclencheur {{trigger}} est atteint ; il reprend à minuit",
     "trigger_month": "En pause : le budget mensuel de son déclencheur {{trigger}} est atteint ; il reprend le mois prochain",
     "never": {
@@ -87,8 +87,8 @@
       "agent_month": "En pause : cet appel demande plus que tout le budget mensuel de {{agent}} ; il reprend une fois ce budget relevé",
       "trigger_day": "En pause : cet appel demande plus que tout le budget quotidien de son déclencheur {{trigger}} ; il reprend une fois ce budget relevé",
       "trigger_month": "En pause : cet appel demande plus que tout le budget mensuel de son déclencheur {{trigger}} ; il reprend une fois ce budget relevé",
-      "stem_day": "En pause : cet appel demande plus que tout le budget quotidien de votre Stem ; il reprend une fois ce budget relevé",
-      "stem_month": "En pause : cet appel demande plus que tout le budget mensuel de votre Stem ; il reprend une fois ce budget relevé"
+      "stem_day": "En pause : cet appel demande plus que tout le budget quotidien de Stem ; il reprend une fois ce budget relevé",
+      "stem_month": "En pause : cet appel demande plus que tout le budget mensuel de Stem ; il reprend une fois ce budget relevé"
     }
   },
   "work": {
@@ -122,8 +122,8 @@
     "agent_month": "En pause : {{name}} a atteint son budget mensuel ({{amount}}).",
     "trigger_day": "En pause : son déclencheur {{name}} a atteint son budget quotidien ({{amount}}).",
     "trigger_month": "En pause : son déclencheur {{name}} a atteint son budget mensuel ({{amount}}).",
-    "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
-    "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
+    "stem_day": "En pause : Stem a atteint son budget quotidien ({{amount}}).",
+    "stem_month": "En pause : Stem a atteint son budget mensuel ({{amount}}).",
     "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
   },
   "goesOn": {

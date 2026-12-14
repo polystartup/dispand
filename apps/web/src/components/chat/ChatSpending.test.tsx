@@ -190,7 +190,7 @@ test("a member reads whom the item went to and what they chose, and gets no top-
 test("a person's own Stem's budget offers no top-up: it only resets", async () => {
   fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }));
   mount(true);
-  expect((await screen.findByRole("status")).textContent).toContain("Paused: your Stem reached its daily budget ($10).");
+  expect((await screen.findByRole("status")).textContent).toContain("Paused: Stem reached its daily budget ($10).");
   expect(screen.queryByRole("button")).toBeNull();
 });
 

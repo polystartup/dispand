@@ -65,6 +65,7 @@ export function RunSteps({
         unpriced={unpriced.has(step.id)}
         zone={zone}
         manages={manages}
+        chat={def?.trigger.field.type === "chat" && def.trigger.field.id === step.nodeId}
       />
     );
   };
@@ -133,6 +134,7 @@ function StepCard({
   unpriced,
   zone,
   manages,
+  chat,
 }: {
   step: Step;
   name: string;
@@ -144,6 +146,7 @@ function StepCard({
   unpriced: boolean;
   zone: string;
   manages: boolean;
+  chat: boolean;
 }) {
   const { t } = useTranslation("runs");
   const amount = useAmount();
@@ -242,7 +245,7 @@ function StepCard({
             <p className="text-[13px] text-muted">{t("transcriptRemoved", { count: transcript.length })}</p>
           ) : (
             // A chat is read for what was said in it; another step, for what it gave.
-            <Fold title={t("transcript", { count: transcript.length })} open={step.interactive}>
+            <Fold title={t("transcript", { count: transcript.length })} open={chat}>
               <ChatTranscript messages={transcript} />
             </Fold>
           ))}
