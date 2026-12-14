@@ -339,7 +339,10 @@
   of these changes, or the checkpoint, is refused when it is made if its Approval would go to
   someone who doesn't manage the workspace (`addresseeOf`), and the agent is told the names of
   those who do, which every member reads anyway; that check only spares a useless question, since
-  the Approval can move and roles change. It is refused too unless the setting is still the
+  the Approval can move and roles change. The role counts as it is at the write, not when the
+  person answered: a member's yes applies only if they manage the workspace by then, when they
+  could make the change themselves. What a lowering would pause is counted when it is proposed,
+  for the person it is then asked of, and not again if the Approval moves. It is refused too unless the setting is still the
   `before` it names. At apply, the same writes run as the approver,
   one workspace's at a time, in one transaction that also checks that the approver still manages
   the workspace, that the setting is still its `before`, that a price's harness still has the

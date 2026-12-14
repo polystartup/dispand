@@ -257,7 +257,7 @@ export const AuditDetails = z
     why: z.enum(["reset", "top-up", "raise", "removal"]),
     /** How a budget's or a limit per Job's item was answered. */
     answer: z.enum(["topped-up", "waited", "muted", "let-go-on", "stopped", "reset", "raised", "removed"]),
-    /** A change a person approved and their Stem applied, the person as the actor: never the Stem's chat or proposal. */
+    /** On rows from before any agent could propose a budget: a change a person approved and their Stem applied. No longer written. */
     via: z.enum(["stem"]),
   })
   .partial();

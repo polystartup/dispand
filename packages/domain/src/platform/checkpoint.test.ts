@@ -85,13 +85,17 @@ test("checkpoint › a role lost while the write waits for its row refuses it", 
   const s = await setup();
   // Stands for another transaction that takes the role as the write gets its lock: a check read before the write would miss it.
   await s.owner.db.execute(
-    sql`create function lose_role() returns trigger language plpgsql as $$ begin update workspace_members set role = 'member' where user_id = 'mia'; return new; end $$`,
+    sql`create function lose_role() returns trigger language plpgsql as $$ begin update workspace_members set role = 'member' where user_id = 'mia' and workspace_id = new.workspace_id; return new; end $$`,
   );
-  await s.owner.db.execute(sql`create trigger lose_role before insert or update on workspace_settings for each row execute function lose_role()`);
+  // Of this test's workspace alone: the next tests share the database.
+  await s.owner.db.execute(
+    sql.raw(
+      `create trigger lose_role before insert or update on workspace_settings for each row when (new.workspace_id = '${s.owner.workspaceId}') execute function lose_role()`,
+    ),
+  );
   try {
     await expect(s.write(s.stem, change.input, "mia")).rejects.toMatchObject({ code: "FORBIDDEN" });
   } finally {
-    // The next tests share this database.
     await s.owner.db.execute(sql`drop function lose_role() cascade`);
   }
   expect(await s.checkpoint()).toBe(100);

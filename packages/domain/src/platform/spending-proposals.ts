@@ -5,7 +5,6 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses } from "../db/schema.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { english } from "../messages/index.ts";
-import { canonicalHash } from "./approvals.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { jobsPast } from "../spending/past.ts";
 import {
@@ -27,7 +26,7 @@ import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
 import { type Change, harnessPrices } from "../spending/settings.ts";
 import { privateViewer, readableRun } from "../workspace/access.ts";
 import { manages } from "../workspace/authorize.ts";
-import { canonical } from "./approvals.ts";
+import { canonical, canonicalHash } from "./approvals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
