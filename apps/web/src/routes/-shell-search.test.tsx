@@ -97,7 +97,7 @@ test("workspace settings follow account preferences and a single picker restores
   ]);
   const dividers = within(menu).getAllByRole("separator");
   expect(dividers).toHaveLength(2);
-  const switcher = within(menu).getByRole("menuitem", { name: /switch workspace/ });
+  const switcher = within(menu).getByRole("menuitem", { name: /switch workspace/, description: "Current workspace" });
   expect(dividers[0]?.nextElementSibling).toBe(switcher);
   expect(within(switcher).getByText("Alpha")).toBeTruthy();
   expect(within(switcher).getByText("Current workspace")).toBeTruthy();
