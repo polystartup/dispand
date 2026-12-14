@@ -539,6 +539,19 @@ test("a community plugin or skill says so, and can't be installed natively, nor 
   await waitFor(() => expect(nothing).toHaveBeenCalled());
 });
 
+test("a community plugin installed natively before it was marked says its copy still loads, and can be uninstalled", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([{ ...plugin, community: true }]);
+  fake.runners.plugins.mockResolvedValue({
+    targets: [target],
+    packages: [{ name: plugin.nativeName, harness: "codex", installed: true, enabled: true, pending: false, sourceKey: "pinned-source" }],
+  });
+  mount(<NativeWorkspaceSkills harness={harness} runner={runner} />);
+  await userEvent.click(screen.getByText("Workspace skills on Review"));
+  expect(await screen.findByText(/A native copy is still installed here/)).toBeTruthy();
+  expect(screen.queryByText(/runs in no Job/)).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Uninstall natively" }).disabled).toBe(false);
+});
+
 test("installing a community plugin says what that means and offers no native install", async () => {
   fake.plugins.preview.mockResolvedValue({
     runsNatively: [{ key: "hook:Stop", kind: "hook", label: "Stop", text: "./a.sh" }],

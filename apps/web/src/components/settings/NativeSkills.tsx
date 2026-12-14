@@ -394,7 +394,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
                 <p className="text-muted">{item.skills.join(", ") || t("native.noImported")}</p>
                 <p className="text-muted">{active ? state : t("native.fallback", { state })}</p>
                 {item.unavailable && <p className="text-muted">{item.unavailable}</p>}
-                {item.community && <CommunityNote kind={item.resource.kind} />}
+                {item.community && <CommunityNote kind={item.resource.kind} installed={!!binding} />}
                 <div className="mt-2 flex gap-2">
                   <Button
                     size="sm"

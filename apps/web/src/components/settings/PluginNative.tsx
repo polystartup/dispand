@@ -10,12 +10,15 @@ import { LineDiff } from "../questions/LineDiff.tsx";
 export type NativeEntry = { key: string; kind: "hook" | "server" | "file" | "unreadable" | "declaration" | "instructions"; label: string; text: string | null };
 
 /** Says a plugin, or a workspace skill, is a community one and what that means where its native version is granted or installed. */
-export function CommunityNote({ kind = "plugin" }: Readonly<{ kind?: "plugin" | "skill" }>) {
+export function CommunityNote({
+  kind = "plugin",
+  installed,
+}: Readonly<{ kind?: "plugin" | "skill"; /** A copy is still on the CLI account. */ installed?: boolean }>) {
   const { t } = useTranslation("questions");
   return (
     <span className="block text-[13px] text-muted">
       <span className="font-medium text-fg">{t(kind === "plugin" ? "plugin.community.plugin" : "plugin.community.title")}.</span> {t("plugin.community.steers")}{" "}
-      {t("plugin.community.native")}
+      {t(installed ? "plugin.community.installed" : "plugin.community.native")}
     </span>
   );
 }
