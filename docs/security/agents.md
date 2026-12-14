@@ -342,14 +342,17 @@
   the Approval can move and roles change. The role counts as it is at the write, not when the
   person answered: a member's yes applies only if they manage the workspace by then, when they
   could make the change themselves. What a lowering would pause is counted when it is proposed,
-  for the person it is then asked of, and not again if the Approval moves. It is refused too unless the setting is still the
+  among the runs the person it is then asked of may read, and not again if the Approval moves: who
+  it moves to reads that number, which names no run. We accept that. It is refused too unless the setting is still the
   `before` it names. At apply, the same writes run as the approver,
   one workspace's at a time, in one transaction that also checks that the approver still manages
   the workspace, that the setting is still its `before`, that a price's harness still has the
   provider and address the person approved and its model is one the person sees, and that the limit per Job an agent's or a trigger's
   Jobs inherit is still the one the person read (a removed override, or one set where there was
   none); any of these failing undoes the write, and the agent proposes again. `budget.set` records the
-  approver. A proposal lists these
+  approver and the trace of the Job that applied it, as that Job's `platform.call` does: a trace
+  holds ids, names and counts, never a conversation's text, and opens no run to who may not read
+  it. A proposal lists these
   changes and the checkpoint before any other write, so a raise is never one line among many.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
