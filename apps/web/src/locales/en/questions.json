@@ -183,7 +183,7 @@
     "sendFeedback": "Send feedback",
     "intro": "The agent asks you to approve these changes. Approving lets it make exactly these, once each.",
     "says": "The agent says:",
-    "inInbox": "This asks you to approve a proposal: changes to what agents may do. <0>Read and answer it in the Inbox</0>.",
+    "notForYou": "This asks for a proposal to be approved. Only the person it was sent to can read and answer it.",
     "unattached": "This request names a proposal that isn't attached to it. Approving approves these words only: no listed change.",
     "label": "What is proposed",
     "none": "none",
