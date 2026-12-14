@@ -158,7 +158,8 @@ test.each(["Stem", "another agent"])(
     const s = await setup();
     const clerk = await s.agent("Clerk");
     const key = `agent-without-trigger:${clerk.id}`;
-    const triggerId = asker === "Stem" ? s.assistant.triggerId : (await s.button((await s.agent("Builder", { bundles: ["configure"] })).id)).id;
+    const builder = asker === "Stem" ? null : await s.agent("Builder", { bundles: ["configure"] });
+    const triggerId = builder ? (await s.button(builder.id)).id : s.assistant.triggerId;
     const { runId } = await call(router.jobs.start, { triggerId }, { context: s.context });
     const [declined] = await s.context.db
       .insert(questions)
@@ -176,6 +177,11 @@ test.each(["Stem", "another agent"])(
       })
       .returning();
     expect(await s.review()).toEqual([]);
+    // The answer outlives the agent that asked.
+    if (builder) {
+      await call(router.agents.delete, { id: builder.id }, { context: s.context });
+      expect(await s.review()).toEqual([]);
+    }
     await s.context.db
       .update(questions)
       .set({ answeredAt: new Date(NOW.getTime() - 31 * DAY) })

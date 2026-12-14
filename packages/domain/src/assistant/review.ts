@@ -101,7 +101,8 @@ export async function reviewSignals(
         .select({ payload: questions.payload, answer: questions.answer })
         .from(questions)
         .innerJoin(runs, eq(runs.id, questions.runId))
-        .innerJoin(agents, eq(agents.id, runs.agentId))
+        // A deleted agent's still count: its Job keeps the answer, with no agent.
+        .leftJoin(agents, eq(agents.id, runs.agentId))
         .where(
           and(
             eq(questions.addresseeId, personId),

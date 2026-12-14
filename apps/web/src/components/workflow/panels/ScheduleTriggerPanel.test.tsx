@@ -19,7 +19,7 @@ function setup(opts: { field?: ScheduleField; fires?: ScheduleFire[]; enabled?: 
     return (
       <ScheduleTriggerPanel
         field={field}
-        schedule={{ enabled: opts.enabled ?? true, nextFireAt: new Date("2026-11-06T08:00:00Z") }}
+        schedule={{ enabled: opts.enabled ?? true }}
         fires={opts.fires ?? []}
         // Thursday 5 Nov 2026, 10:05 in Paris.
         {...(opts.systemClock ? {} : { now: new Date("2026-11-05T09:05:00Z") })}

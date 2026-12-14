@@ -236,7 +236,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
             <>
               <ScheduleTriggerPanel
                 field={{ id: "trigger", key: "trigger", type: "schedule", label: name, ...schedule }}
-                schedule={trigger?.nextFireAt ? { enabled, nextFireAt: trigger.nextFireAt } : null}
+                schedule={trigger ? { enabled } : null}
                 fires={(trigger?.lastFires ?? []).map((f) => ({
                   scheduledFor: f.scheduledFor,
                   status: f.status,

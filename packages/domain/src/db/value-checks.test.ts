@@ -187,6 +187,9 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
     await run(statement);
   for (const c of checks) await run(`alter table ${c.tbl} add constraint "${c.conname}" ${c.def.replace(/ NOT VALID$/, "")} not valid`);
 
+  await migrateTo(db, "0155_validate_value_checks");
+  const builtIn = (await run(`select distinct built_in from triggers`)) as unknown as { rows: { built_in: string | null }[] };
+  expect(builtIn.rows).toEqual([{ built_in: null }]);
   await migrateDb(db);
 
   const { rows: left } = (await db.execute(sql`select conname from pg_constraint where contype = 'c' and not convalidated`)) as unknown as {

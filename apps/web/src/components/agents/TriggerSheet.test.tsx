@@ -106,6 +106,16 @@ test("TriggerSheet edits a trigger without changing its kind, and deletes it", a
   expect(fake.triggers.delete.mock.calls[0]![0]).toEqual({ id: "trigger_1" });
 });
 
+test("TriggerSheet turns on a schedule made off, which has no next run yet", async () => {
+  const review = triggerRow({ id: "review", kind: "schedule", enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } });
+  expect(review).not.toHaveProperty("nextFireAt");
+  fake.triggers.update.mockResolvedValue(review);
+  const { user } = mount(review);
+  await user.click(screen.getByRole("switch", { name: "Paused" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "review", enabled: true, config: review.config });
+});
+
 test("TriggerSheet doesn't save while the schedule shown can't be saved", async () => {
   const { user } = mount();
   await user.type(screen.getByLabelText("Name"), "Morning mail");
