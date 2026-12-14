@@ -16,6 +16,8 @@ type Props = {
   tools?: ReactNode;
   open: boolean;
   waiting?: "question" | "proposal";
+  /** Set when none of what waits is the reader's to answer: whom it waits for, or null when no name can be given. */
+  waitsFor?: string | null;
   busy: boolean;
   error: string | null;
   /** The messages queued while the agent works (`QueuedMessages`). */
@@ -35,6 +37,7 @@ export function ChatComposer({
   tools,
   open,
   waiting,
+  waitsFor,
   busy,
   error,
   queued,
@@ -80,7 +83,9 @@ export function ChatComposer({
       {/* Closed, what still waits is a checkpoint's Approval, which can outlive its run: its answer decides the root's work. */}
       {waiting && (
         <p className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted">
-          {t(!open ? "answerAboveOver" : waiting === "proposal" ? "draftWhileWaiting" : "answerAbove")}
+          {waitsFor
+            ? t("waitsForPerson", { name: waitsFor })
+            : t(waitsFor === null ? "waitsForOther" : !open ? "answerAboveOver" : waiting === "proposal" ? "draftWhileWaiting" : "answerAbove")}
         </p>
       )}
       {queued}

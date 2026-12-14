@@ -106,6 +106,15 @@ function useChatDefinition(workflowId: string | undefined, runId: string | null,
   return workflowId ? versionDef : jobDef;
 }
 
+/** Whom these questions wait for when none is the reader's to answer: their name if it is one member, else null. */
+function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | undefined {
+  const theirs = pending.length > 0 && pending.every((q) => q.waitsFor !== undefined);
+  const [id, ...others] = theirs ? new Set(pending.map((q) => q.waitsFor)) : [];
+  const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!id && others.length === 0 });
+  if (!theirs) return undefined;
+  return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
+}
+
 /** Mounted until sign-out: background operations remain attached to their original composer. */
 export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
@@ -152,6 +161,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const open = !unavailable && takesMessages(run, runId, chatStep);
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
   const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
+  const waitsFor = useWaitsFor(pending);
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
   const canSteer = !pending.some((q) => q.proposalId) && !(waiting && steering?.interruptsTools);
   const { draftSelection, picker, saving } = useConversationPicker(
@@ -303,6 +313,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
             tools={composerTools ?? picker}
             open={open}
             waiting={waiting}
+            waitsFor={waitsFor}
             busy={sending || stopping || deciding}
             error={typeof error === "string" ? error : error && !open ? t("over") : null}
             queued={<QueuedMessages queued={new Map((run?.queue ?? []).map((q) => [q.id, q]))} onEdit={editQueued} steering={canSteer ? steering : null} />}

@@ -399,6 +399,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   its questions keep their own section). An Approval of a proposal carries its `proposalView` for its addressee in the run's
   snapshot and stream (`runs.get`, `runs.stream`): each proposal card shows its complete scope and answers its own Question
   through `questions.answer`. Requesting changes sends a denial with the revision feedback.
+  A pending question that is not the reader's to answer carries whom it waits for (`waitsFor`, null for an agent): the composer
+  then names them, from the members every member lists (`agents.people`), or says it waits for someone else.
   The composer keeps the conversation draft separate from that decision. The agent's text goes through `components/chat/AgentText.tsx` (the library's markdown
   primitive with a `urlTransform`, `img` and `a` overrides and `skipHtml`). Nothing else
   imports the library. The thread uses message copy actions and a jump-to-latest control;

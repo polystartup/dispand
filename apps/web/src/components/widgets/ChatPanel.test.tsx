@@ -603,10 +603,16 @@ test("a pending proposal offers approval outside the composer", async () => {
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
 });
 
-test("a proposal the thread can't show offers no Approve, and sending waits", async () => {
-  fake.runs.stream.mockImplementation(streamOf(snapshot([proposalQuestion(false)])));
+test.each([
+  { who: "a member", waitsFor: "user_mia", hint: "Waiting for Mia to answer the question above." },
+  { who: "someone no longer in the workspace", waitsFor: "user_gone", hint: "Waiting for an answer from someone else." },
+  { who: "an agent", waitsFor: null, hint: "Waiting for an answer from someone else." },
+])("a proposal sent to $who offers no Approve, and sending waits for them by name when the reader may know it", async ({ waitsFor, hint }) => {
+  fake.agents.people.mockResolvedValue([{ id: "user_mia", name: "Mia", profile: false }]);
+  fake.runs.stream.mockImplementation(streamOf(snapshot([{ ...proposalQuestion(false), waitsFor }])));
   mount("run_1");
-  expect(await screen.findByText("Answer the question above to continue.")).toBeTruthy();
+  expect(await screen.findByText(hint)).toBeTruthy();
+  expect(screen.queryByText("Answer the question above to continue.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").disabled).toBe(true);
 });
