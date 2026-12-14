@@ -837,3 +837,21 @@ test("ProposalItems › before and after lines", () => {
   // The change's raw input is never shown as a row of its own.
   expect(rows[0]).not.toContain("agent_mail");
 });
+
+test("a write whose values retention removed says so, and still names where it wrote", () => {
+  const swept = (tool: string, input: unknown) => ({ tool, input, refs: ["tableId"], used: true, contentRemoved: true });
+  render(
+    <ProposalItems
+      proposal={{
+        id: "prop_old",
+        status: "approved",
+        names: { table_1: { kind: "table", name: "Clients" } },
+        items: [swept("rows_create", { tableId: "table_1" }), swept("memory_add", { scope: "workspace" })],
+      }}
+    />,
+  );
+  const [row, memory] = screen.getAllByRole("listitem");
+  expect(row!.textContent).toMatch(/Add a row to a table.*Retention removed this change’s content\..*Clients/);
+  expect(memory!.textContent).toMatch(/Retention removed this change’s content\..*workspace/);
+  expect(memory!.textContent).not.toContain("{{path}}");
+});

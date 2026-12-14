@@ -1260,6 +1260,8 @@ export type ProposalItem = {
   pending?: true;
   createdId?: string;
   failed?: true;
+  /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
+  contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
 };

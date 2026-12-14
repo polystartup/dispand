@@ -29,6 +29,7 @@ export type ProposalView = {
     failed?: boolean;
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
+    /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
   }[];
   names: Record<string, { kind: string; name: string; detail?: Text }>;
@@ -197,6 +198,7 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
   const { t, i18n } = useTranslation("questions");
   const word = useWord();
   const fieldType = useFieldTypeLabel();
+  if (item.contentRemoved) return <p className="mt-1 text-[13px] text-muted">{t("proposal.contentRemoved")}</p>;
   const key = `proposal.sentences.${item.tool}${variantOf(item)}`;
   const count = typeof (item.input as { maxWorking?: unknown } | null)?.maxWorking === "number" ? (item.input as { maxWorking: number }).maxWorking : undefined;
   if (!i18n.exists(`questions:${key}`, { count }))

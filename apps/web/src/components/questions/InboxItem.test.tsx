@@ -346,3 +346,24 @@ test("Stem's consult in the Inbox shows its card while it waits, then what it as
     cleanup();
   }
 });
+
+test("a decided approval whose words retention removed still reads as an approval asked and given", () => {
+  mount({
+    ...approval,
+    status: "answered",
+    payload: { kind: "permission", toolName: "request_approval", input: {}, canAlwaysAllow: false },
+    answer: { kind: "permission", decision: "allow" },
+    answeredAt: at,
+    answeredBy: { type: "user", userId: "u" },
+    proposal: {
+      id: "prop_1",
+      status: "approved",
+      names: {},
+      items: [{ tool: "rows_update", input: { id: "row_1" }, refs: [], used: true, contentRemoved: true }],
+    },
+  });
+  expect(screen.getByText("Asked for your approval.")).toBeTruthy();
+  expect(screen.queryByText(/request_approval/)).toBeNull();
+  expect(screen.getByText("Approved")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "1 proposed change" })).toBeTruthy();
+});
