@@ -40,14 +40,9 @@
       "sides": "{{changes}} modifie l’espace de travail et {{keeps}} ne le modifie pas : un agent qui modifie l’espace de travail et un agent qui ne le modifie pas ne se consultent jamais."
     },
     "guard": {
-      "delete": "L’Assistant ne peut pas être supprimé.",
-      "bundles": "L’Assistant continue de travailler sur les données et de modifier les tables.",
-      "tables": "L’Assistant continue de travailler sur toutes les tables.",
-      "skill": "L’Assistant garde sa compétence de plateforme.",
-      "reviewDelete": "La revue de l’Assistant ne peut pas être supprimée : désactivez-la plutôt.",
-      "chatDelete": "Le chat de l’Assistant ne peut pas être supprimé.",
-      "chatOff": "Le chat de l’Assistant ne peut pas être désactivé.",
-      "chatStays": "Le chat de l’Assistant reste un chat."
+      "delete": "Stem ne peut pas être supprimé.",
+      "rename": "Stem ne peut pas être renommé.",
+      "reviewDelete": "La revue de Stem ne peut pas être supprimée : désactivez-la plutôt."
     }
   },
   "tools": {
@@ -214,7 +209,7 @@
       "notApplicable": "Ce n’est pas un changement de cette table qui puisse être appliqué.",
       "notConflict": "Ce n’est pas un champ en conflit.",
       "stemScope": "Stem décide des champs d’agents, d’outils et de déclencheurs et des fichiers de compétences en conflit que vous n’avez pas repris, et des tables dont vous n’avez rien coché.",
-      "assistantFirst": "Configurez d’abord l’Assistant : Stem est l’Assistant.",
+      "assistantFirst": "Configurez d’abord Stem.",
       "notShown": "Il n’était pas sur l’écran de la mise à jour.",
       "unreachable": "Son runner n’a pas pu être interrogé, ou l’installation a changé depuis.",
       "nativeBlocked": "L’aperçu natif a été bloqué.",
@@ -556,8 +551,8 @@
     "queuedGone": "Ce message en attente a déjà été envoyé ou retiré.",
     "steerUnavailable": "Ce message ne peut pas rejoindre le tour de l’agent maintenant : il partira à la fin du tour.",
     "chatRunnerGone": "Le runner de la conversation n’est plus disponible.",
-    "skillChatOnly": "Les compétences ne peuvent être invoquées que dans les conversations de l’Assistant.",
-    "skillWait": "Attendez que l’Assistant ait fini son tour avant de charger une autre compétence.",
+    "skillChatOnly": "Les compétences ne peuvent être invoquées que dans les conversations de Stem.",
+    "skillWait": "Attendez que Stem ait fini son tour avant de charger une autre compétence.",
     "skillCodexTools": "Cette compétence apporte des outils que cette conversation Codex ne peut pas charger en cours de route : démarrez une nouvelle conversation pour l’utiliser.",
     "fail": {
       "stopped": "Arrêté.",

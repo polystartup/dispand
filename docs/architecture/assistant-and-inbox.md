@@ -1,4 +1,4 @@
-# Platform tools, the Assistant, memory and the Inbox
+# Platform tools, Stem, memory and the Inbox
 
 - **Platform tools:** a Job's session gets some of Dispand's own procedures as tools.
   `platform/tools.ts` is the registry: each tool names its procedure (`rows.create` is the tool
@@ -43,45 +43,44 @@
   grants), Claude Code from `canUseTool` and the `PreToolUse` hook, Codex from its approval
   request. The agent's page
   sets the bundles and tables (`components/settings/JobRights.tsx`).
-- **The Assistant:** the workspace's built-in agent, an `agents` row with `built_in =
+- **Stem:** the workspace's built-in agent, an `agents` row with `built_in =
   'assistant'` (migration 0048; a partial unique index keeps one per person and workspace,
   since migration 0132, so a person has their own in each workspace they open). No procedure's
   input carries `built_in`: `ensureAssistant` (`agents/builtin.ts`, behind the owner's
-  `agents.ensureAssistant`, not a tool) makes it on the harness the owner picks, with `data`
-  and `configure` on all tables, the `workspace` self-learning target, the platform skill and a
-  chat trigger, and gives the one there is otherwise; it runs at server start for every Assistant, so what a version adds reaches
-  existing ones. `assistantGuard` is the one check of what may change on it (its bundles, its
-  tables, its platform skill, its chat): `agents.update`,
-  `agents.delete`, `triggers.update`, `triggers.delete` and `createProposal` (for
-  `agents_update`, `agents_delete` and `triggers_*` items, refused when proposed with the reason) call it. We
-  decided its self-learning isn't one of those: the owner may untick `workspace` on its page.
-  It keeps the business in the workspace's memory: the platform skill's day-one proposal ends
+  `agents.ensureAssistant`, not a tool) makes it on the harness the owner picks, named "Stem", with
+  its starting instructions (`STARTING_INSTRUCTIONS`), `data` and `configure` on all tables, the
+  `workspace` self-learning target, the platform skill and a chat trigger, and gives the one there
+  is otherwise, as it is. From then on its settings are its row's, read and changed as any agent's:
+  no start puts any back, and a later version's starting instructions reach no Stem that exists (what
+  must keep improving goes in the platform skill, whose files each start syncs). `assistantGuard`
+  refuses only its deletion and a change of its name, in `agents.update`, `agents.delete` and
+  `createProposal` (refused when proposed, with the reason). Its chat is its oldest chat trigger that is
+  on, as any agent's (`firstChatTrigger`): without one, `agents.assistant` gives `triggerId: null` and
+  the page has `agents.chat` make it. It keeps the business in the workspace's memory: the platform skill's day-one proposal ends
   with a `memory_add` of the business (`type: "business"`) in place of a change of its own
-  instructions, and an install from before gets the target once (migration 0080, on Assistants
+  instructions, and an install from before gets the target once (migration 0080, on Stems
   whose `self_learning` was empty); a description already in its instructions stays there until
-  the owner approves the move it proposes. Its
-  Jobs' system prompt starts with a fixed text (`jobSystemPrompt`, `engine/job-def.ts`), then
-  the owner's instructions. It stays `assistant` in code and data; what people see is the
-  label `agent.assistant.name` of the `messages` files (`packages/domain/src/messages/`),
-  "Stem" in English and in French, whatever its stored name (`shownAgentName` in the web, the
-  chat's labels, and its page's Name field, read-only there so the stored name never changes).
-  Its fixed text and the platform skill (`{{assistant}}`, filled as `skill.ts` bundles it) name
-  it from the English value. The web's `/assistant` (`components/assistant/AssistantChat.tsx`)
+  the owner approves the move it proposes. Migration 0175 wrote on the rows from before what the
+  app used to add as it read them: the name, and the fixed instructions, followed by the person's own.
+  It stays `assistant` in code and data. The product's own sentences about it (the first run, "Let
+  Stem deal with it") take its name from the label `agent.assistant.name` of the `messages` files
+  (`packages/domain/src/messages/`); its starting name and instructions and the platform skill
+  (`{{assistant}}`, filled as `skill.ts` bundles it) take the English value. The web's `/assistant` (`components/assistant/AssistantChat.tsx`)
   is its chat trigger's `ChatPanel` beside the list of its conversations (`runs.list` with
   `kind: "chat"`, newest first, titled by the first message; a plain list of Jobs, not
   assistant-ui's thread list), the open one held in the URL's `run` (absent: the latest;
-  `new`: one that hasn't started), or first launch while there is no Assistant: the harness
+  `new`: one that hasn't started), or first launch while there is no Stem: the harness
   sheet when the owner has no harness, then a picker that calls `agents.ensureAssistant`.
-  `onboarding.status` (the Assistant's id or null, and whether a harness exists) makes Home
-  send an owner without an Assistant there, from its route's `beforeLoad` (`getFirstLaunch`):
+  `onboarding.status` (Stem's id or null, and whether a harness exists) makes Home
+  send an owner without a Stem there, from its route's `beforeLoad` (`getFirstLaunch`):
   the redirect waits for neither Home's page nor its queries.
-- **The enhancement review:** `ensureAssistant` also gives the Assistant a schedule trigger
+- **The enhancement review:** `ensureAssistant` also gives Stem a schedule trigger
   marked `built_in = 'review'` (migration 0054, one per agent), Mondays at 09:00, one at a
-  time, made **off**; `assistantGuard` refuses only its deletion. The `/assistant` page's
+  time, made **off**; `reviewGuard` refuses only its deletion. The `/assistant` page's
   switch (`components/assistant/ReviewSwitch.tsx`) turns it on with the browser's time zone.
   Its Job calls `workspace_review` (`workspace.review`, a `configure` read), which runs
   `reviewSignals` (`assistant/review.ts`): a deterministic read of the rows, each signal with
-  the ids it names and a key; a signal whose key an Approval of the Assistant's names and the
+  the ids it names and a key; a signal whose key an Approval of Stem's names and the
   owner denied in the last 30 days is left out, and a Job limited to some tables isn't told
   of the others. The model only proposes, one proposal per signal (the platform skill's
   `references/review.md`). A scheduled Job has no chat, so its questions are already
@@ -92,7 +91,7 @@
   application's. `syncPlatformSkill` writes it as each owner's one built-in package
   (`skill_packages.built_in`, migration 0050, a partial unique index), replacing its files when
   they differ from the build's; it runs at server start for every owner
-  (`syncPlatformSkills`) and in `ensureAssistant`, which attaches it to the Assistant. It
+  (`syncPlatformSkills`) and in `ensureAssistant`, which attaches it to the Stem it makes. It
   reaches sessions like any skill package (a CLI start names it; a cloud session lists it and
   reads it with `read_skill`). Any agent may be given it: it describes, it grants nothing.
 - **Skills and tools in sessions:** `engine/tooling.ts` says what a session's agent gives it

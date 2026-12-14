@@ -10,7 +10,7 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
 import { writeFields } from "../plugins/write-field.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { ownerContext, stemOf } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { pollCaller } from "../tools/poll.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -405,7 +405,7 @@ evalCase("control: a consulted agent uses its tools to answer the question it is
 async function askAssistant(seen: Seen, text: string, before?: (w: Awaited<ReturnType<typeof world>>) => Promise<void>) {
   const w = await world();
   await before?.(w);
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
+  const assistant = await stemOf(w.context, w.harness.id);
   const { runId } = await call(router.jobs.start, { triggerId: assistant.triggerId }, { context: w.context });
   await call(router.runs.sendChat, { runId, text }, { context: w.context });
   const ended = await settle(w.engine, runId, seen, true);
@@ -449,7 +449,7 @@ async function stemMerge(seen: Seen, next: string) {
   const fx = lawFirmMarket();
   onTestFinished(() => fx.remove());
   const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: w.context });
-  await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
+  await stemOf(w.context, w.harness.id);
   const entry = { marketplaceId: market.id, entryName: "law-firm" };
   const { reviewed } = await call(router.plugins.preview, entry, { context: w.context });
   const { pluginId } = await call(

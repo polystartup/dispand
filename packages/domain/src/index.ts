@@ -46,7 +46,6 @@ export {
   type MessageValues,
   type Text,
 } from "./messages/index.ts";
-export { ensureAssistants } from "./agents/builtin.ts";
 export { syncPlatformSkills } from "./assistant/skill.ts";
 export { createMcpConnector, type ToolConnector } from "./tools/mcp.ts";
 export { InstalledTools } from "./tools/executor.ts";

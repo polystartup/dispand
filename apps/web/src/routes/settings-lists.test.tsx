@@ -46,8 +46,8 @@ test("the Data list is in French", async () => {
   expect(screen.getByRole("heading", { name: "Données" })).toBeTruthy();
 });
 
-test("the Agents list is in French, the built-in agent shown as Stem", async () => {
-  fake.agents.list.mockResolvedValue([agentRow({ id: "a1", name: "Assistant", builtIn: "assistant", harnessId: "h1" })]);
+test("the Agents list is in French", async () => {
+  fake.agents.list.mockResolvedValue([agentRow({ id: "a1", name: "Stem", builtIn: "assistant", harnessId: "h1" })]);
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Claude Code" })]);
   show(Agents);
   expect(await screen.findByText("Stem")).toBeTruthy();

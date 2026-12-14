@@ -1,6 +1,5 @@
 import type { Answer } from "@dispand/runner-protocol";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { crossesSides } from "../agents/consults.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type ConsultDecision, questions, runs } from "../db/schema.ts";
@@ -41,7 +40,7 @@ export async function mustConfirm(
 ): Promise<{ steers: boolean } | null> {
   // Both agents exist: `consultProblem` checked the pair just before.
   const [asker] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, run.agentId!));
-  if (!crossesSides(asker!)) return null;
+  if (asker!.builtIn !== "assistant") return null;
   const [consulted] = await tx.select({ bundles: agents.bundles }).from(agents).where(eq(agents.id, consultedId));
   const steers = configures(run.snapshot?.bundles) && !configures(consulted!.bundles);
   if (run.consultDecision === "continue-steering" || (run.consultDecision === "continue" && !steers)) return null;

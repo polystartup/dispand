@@ -13,7 +13,7 @@ import { Status } from "../components/workflow/Runs.tsx";
 import { nodesOf } from "@dispand/domain/workflows/model";
 import { orpc } from "../lib/api.ts";
 import { conversationTarget } from "../lib/conversation-link.ts";
-import { useAgentName } from "../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useFormat } from "../lib/format.ts";
 import { POLL_MS, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
@@ -26,7 +26,6 @@ function RunPage() {
   const { t } = useTranslation("runs");
   const stored = useStored();
   const format = useFormat();
-  const agentName = useAgentName();
   const { runId } = Route.useParams();
   const check = useQuery({
     ...orpc.runs.access.queryOptions({ input: { runId } }),
@@ -85,7 +84,7 @@ function RunPage() {
     );
   if (!state || !run) return null;
 
-  const agentNames = new Map(agents.data?.map((a) => [a.id, agentName(a)]));
+  const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
   const peopleNames = new Map(people.data?.map((p) => [p.id, p.name]));
   // A Job of a deleted agent names it as it kept it, on its steps too.
   if (job.data)

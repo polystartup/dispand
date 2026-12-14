@@ -49,7 +49,7 @@ function placed(headers: Headers, place: { organizationId: string; workspaceId: 
   return headers;
 }
 
-/** First launch, before the owner's Assistant is made: Home's guard sends the owner to its page. */
+/** First launch, before the owner's Stem is made: Home's guard sends the owner to its page. */
 export async function firstLaunch(place: { organizationId: string; workspaceId: string } | null = null) {
   const { getApp } = await import("./app.ts");
   const app = await getApp();

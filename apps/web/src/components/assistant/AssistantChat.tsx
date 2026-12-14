@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, LockKeyhole, Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
-import { useAgentName } from "../../lib/agent-name.ts";
+import { Link, Navigate } from "@tanstack/react-router";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -34,30 +34,32 @@ type Props = {
 export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const assistantName = t("messages:agent.assistant.name");
-  const nameOf = useAgentName();
   const assistant = useQuery(orpc.agents.assistant.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
   const selected = agents.data?.find((item) => item.id === agent && !item.builtIn);
   const triggers = useQuery({ ...orpc.triggers.list.queryOptions({ input: { agentId: agent ?? "" } }), enabled: !!selected });
   const chats = triggers.data?.filter((item) => item.enabled && item.config.kind === "manual" && item.config.placement === "chat");
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
+  const stemId = assistant.data?.agentId;
+  const target = agent ?? stemId;
+  const targetName = selected ? qualifiedName(selected.plugin?.name ?? null, selected.name) : assistantName;
   // Anyone who may start the agent's Jobs may talk to it: without a chat trigger that is on, the server makes one.
   // Pending until the list shows the chat it gave, so one open is asked at a time; a failure is shown, not retried.
   const opening = useMutation(
     orpc.agents.chat.mutationOptions({
-      onSuccess: async () => {
-        // A list that didn't load fails the open: it would otherwise still lack the chat and ask again.
-        if ((await triggers.refetch()).isError) throw new Error("triggers.list");
+      onSuccess: async (_, { agentId }) => {
+        // A read that didn't load fails the open: it would otherwise still lack the chat and ask again.
+        if ((await (agentId === stemId ? assistant : triggers).refetch()).isError) throw new Error("agents.chat");
       },
     }),
   );
   // Stem was started on this page: its chat takes over from the first run.
   const [justMet, setJustMet] = useState(false);
-  const lacksChat = !!selected && !trigger && chats?.length === 0;
-  const openFailed = opening.isError && opening.variables?.agentId === agent;
+  const lacksChat = agent ? !!selected && !trigger && chats?.length === 0 : assistant.data?.triggerId === null;
+  const openFailed = opening.isError && opening.variables?.agentId === target;
   useEffect(() => {
-    if (lacksChat && !opening.isPending && !openFailed) opening.mutate({ agentId: agent! });
-  }, [lacksChat, agent, opening, openFailed]);
+    if (lacksChat && !opening.isPending && !openFailed) opening.mutate({ agentId: target! });
+  }, [lacksChat, target, opening, openFailed]);
   const agentPicker = (
     <div className="flex min-w-0 max-w-full items-center gap-2 text-[13px] text-muted">
       <select
@@ -72,7 +74,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
           ?.filter((item) => !item.builtIn)
           .map((item) => (
             <option key={item.id} value={item.id}>
-              {nameOf(item)}
+              {qualifiedName(item.plugin?.name ?? null, item.name)}
             </option>
           ))}
       </select>
@@ -100,7 +102,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         key={chat.id}
         agentId={selected.id}
         triggerId={chat.id}
-        assistantName={nameOf(selected)}
+        assistantName={targetName}
         agentPicker={agentPicker}
         triggerPicker={triggerPicker}
         onPickAgent={onTarget}
@@ -108,11 +110,13 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         onOpen={(id, options) => onOpen(id, { ...options, trigger: chat.id })}
       />
     );
-  if (!agent && assistant.data)
+  if (!agent && assistant.data?.triggerId)
     return (
       <Conversation
         key={assistant.data.triggerId}
-        {...assistant.data}
+        agentId={assistant.data.agentId}
+        triggerId={assistant.data.triggerId}
+        reviewTriggerId={assistant.data.reviewTriggerId}
         stem
         justMet={justMet}
         assistantName={assistantName}
@@ -128,8 +132,8 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
       {triggerPicker}
-      {(agent ? agents.error || triggers.error || openFailed : assistant.error) ? (
-        <p role="alert">{t("loadFailed", { assistant: selected ? nameOf(selected) : assistantName })}</p>
+      {(agent ? agents.error || triggers.error : assistant.error) || openFailed ? (
+        <p role="alert">{t("loadFailed", { assistant: targetName })}</p>
       ) : agent && agents.data && (!selected || (chats && !chat && !lacksChat)) ? (
         <div className="space-y-2">
           <p role="status">{t("chatUnavailable")}</p>
@@ -209,6 +213,8 @@ function Conversation({
       </FirstMeeting>
     );
   if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
+  // Started in another chat, such as one deleted since: still readable, on its run's page.
+  if (!matches && definition.data) return <Navigate to="/settings/workflows/runs/$runId" params={{ runId }} replace />;
   if (!matches)
     return (
       <div className="space-y-3 p-4">

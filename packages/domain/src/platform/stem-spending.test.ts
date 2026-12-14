@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { agents, audit, harnesses, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { callPlatformTool, type JobIdentity, toolsOf } from "./call.ts";
 import { proposalView } from "./proposals.ts";
@@ -26,8 +26,8 @@ async function setup() {
     workspaceId: owner.workspaceId,
     agentId,
   });
-  const miaStem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: mia });
-  const leaStem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: lea });
+  const miaStem = await stemOf(mia, harness.id);
+  const leaStem = await stemOf(lea, harness.id);
   const stem = await start(mia, "mia", miaStem.triggerId, miaStem.agentId);
   const leas = await start(lea, "lea", leaStem.triggerId, leaStem.agentId);
   const made = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: mia });

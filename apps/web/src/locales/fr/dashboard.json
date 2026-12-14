@@ -5,13 +5,13 @@
   },
   "help": {
     "title": "Aide",
-    "subtitle": "Les réponses sur Dispand seront ici. En attendant, demandez à l’Assistant."
+    "subtitle": "Les réponses sur Dispand seront ici. En attendant, demandez à Stem."
   },
   "home": {
     "welcome": "Bienvenue, {{name}}",
     "subtitle": "Lancez vos workflows et discutez avec vos agents.",
     "failed": "Impossible de charger l’Accueil.",
-    "empty": "Ajoutez un widget pour lancer un workflow d’ici, ou demandez à l’Assistant d’en préparer un."
+    "empty": "Ajoutez un widget pour lancer un workflow d’ici, ou demandez à Stem d’en préparer un."
   },
   "page": {
     "addWidget": "Ajouter un widget",

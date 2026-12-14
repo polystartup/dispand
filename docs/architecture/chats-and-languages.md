@@ -187,8 +187,8 @@ same keys.
   plugin's, another area's not yet keyed, `reasonOf(err)`); the page renders it with `useText()`
   (`lib/message.ts`). The same holds for what the workflow editor shows: a workflow issue
   (`WorkflowIssue.message`), a refused link (`connect`) and a schedule's problem (`cronProblem`) are
-  keyed messages, which the procedures that refuse a save or a start throw as they are. So are the
-  Assistant's guard reasons (`assistantGuard`), why a consult isn't allowed (`pairProblem`), what
+  keyed messages, which the procedures that refuse a save or a start throw as they are. So are
+  Stem's guard reasons (`assistantGuard`, `reviewGuard`), why a consult isn't allowed (`pairProblem`), what
   still holds a tool (`toolHolder`) and why a poll may not read an action (`pollProblem`): each
   returns a `Message`, and what stores one (a skipped poll's reason) keeps it as a stored message
   (`pollProblemText`). The engine's refusals are keyed too (`engine.*`); a checkpoint's Approval

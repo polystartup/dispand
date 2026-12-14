@@ -275,7 +275,6 @@ export const auditRow = (given: Partial<Outputs["audit"]["list"]["rows"][number]
   actor: { type: "job", runId: "run_1" },
   actorAgentId: "agent_1",
   agentName: "Writer",
-  agentBuiltIn: null,
   actorName: null,
   byYou: false,
   jobId: "run_1",

@@ -8,7 +8,6 @@ import {
   createSecretBox,
   DatabaseLocked,
   DataEvents,
-  ensureAssistants,
   guardedFetch,
   inScope,
   InstalledTools,
@@ -191,10 +190,8 @@ export function startApp(app: App): Promise<void> {
 
 async function startBackground(app: App): Promise<void> {
   const { db, secrets, engine, files } = app;
-  // Every owner's platform skill holds this build's files, and each Assistant gets what this
-  // version adds to it, before anything starts one of its Jobs.
+  // Every owner's platform skill holds this build's files, before anything starts a Job that reads it.
   await syncPlatformSkills(db);
-  await ensureAssistants(db);
   // Headers sealed before they were bound to their tool's origin, sealed again before any tool call.
   await resealToolHeaders(db, secrets);
   // Tool URLs saved with their secrets in plain, sealed before any listing or tool call shows or uses them.

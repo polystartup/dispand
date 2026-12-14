@@ -7,7 +7,6 @@ import { qualifies } from "../engine/routing.ts";
 import { logError } from "../log.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
-import { ASSISTANT_NAME } from "../engine/job-def.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { awaitingPersonalConsent } from "../questions/consent.ts";
 import { listedEscalations } from "../questions/procedures.ts";
@@ -97,8 +96,7 @@ export const conversations = memberProcedure
         select runs.id,
           case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
           coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
-          case when coalesce(agents.built_in, field_agent.built_in) = 'assistant' then ${ASSISTANT_NAME}
-            else coalesce(${jobAgentNameSql}, field_agent.name) end as "agentName",
+          coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
             and agents.id = (${field})->>'agentId'

@@ -14,7 +14,7 @@ import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { handleRunnerAttachment } from "../runners/attachments.ts";
 import { pair } from "../runners/pairing.ts";
-import { ownerContext, recordingHub, recordScopes, refusing, runnerWithClis } from "../runners/test-support.ts";
+import { ownerContext, recordingHub, recordScopes, refusing, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { MAX_FILE_BYTES, MAX_JOB_BYTES, sweepAttachments } from "./files.ts";
 
@@ -27,7 +27,7 @@ async function setup() {
   const base = await ownerContext();
   const { runnerId, token } = await createRunnerWithToken(base);
   const harness = await call(router.harnesses.create, { name: "CLI", kind: "claude-code", runnerId, permissionMode: "default" }, { context: base });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: base });
+  const assistant = await stemOf(base, harness.id);
   const sent: ServerToRunner[] = [];
   const hub = recordingHub(sent);
   const engine = new Engine(base.db, new CliHarnessAdapter(base.db, hub, base.secrets), undefined, undefined, undefined, base.secrets);

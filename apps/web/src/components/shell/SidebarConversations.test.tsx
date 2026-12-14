@@ -44,7 +44,7 @@ const row: Conversation = {
   scope: "personal",
   state: "approval",
   title: "Travel receipts",
-  agentName: "Assistant",
+  agentName: "Stem",
   agentId: "stem",
   triggerId: "personal-trigger",
   isStem: true,

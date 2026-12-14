@@ -52,12 +52,12 @@ test("a run whose content retention removed is still listed, and says so", async
   expect(screen.getAllByText("· Content removed")).toHaveLength(1);
 });
 
-test("the runs list is in French, and shows the built-in agent as Stem", async () => {
+test("the runs list is in French", async () => {
   const { I18nextProvider } = await import("react-i18next");
   const { createI18n } = await import("../../lib/i18n.ts");
   fake.runs.list.mockResolvedValue([job("run_1", "agent_1", null)]);
   fake.workflows.list.mockResolvedValue([]);
-  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Assistant", builtIn: "assistant" })]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Stem", builtIn: "assistant" })]);
   render(
     <I18nextProvider i18n={createI18n("fr")}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

@@ -91,7 +91,7 @@ export default defineConfig({
   // order is auth.spec.ts, which needs a first launch (it comes first), and zzz-telemetry, which reads
   // the whole chain's telemetry. "main-1" takes
   // every spec the others don't name, so a new spec always runs. "custom-setup", "assistant" (the
-  // day-one acceptance) and "harness-choice" need an app with nothing set up (first launch: no harness, no Assistant).
+  // day-one acceptance) and "harness-choice" need an app with nothing set up (first launch: no harness, no Stem).
   projects,
   webServer: [
     { command: "node e2e/collector.mjs", url: `${COLLECTOR}/health`, reuseExistingServer },

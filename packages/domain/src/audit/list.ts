@@ -33,7 +33,6 @@ export type AuditRow = Omit<typeof audit.$inferSelect, "at"> & {
   at: string;
   agentName: string | null;
   /** Set when that agent is the built-in one: the page shows its label, not the stored name. */
-  agentBuiltIn: "assistant" | null;
   /** A person actor's name as it is now; null once they are deleted. */
   actorName: string | null;
   /** Whether the person actor is the one reading. */
@@ -94,7 +93,6 @@ export async function listAudit(
       row: audit,
       at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       agentName: jobAgentNameSql,
-      agentBuiltIn: agents.builtIn,
       actorName: user.name,
     })
     .from(audit)
@@ -120,11 +118,10 @@ export async function listAudit(
     return { ...row, details };
   };
   return {
-    rows: page.map(({ row, at, agentName, agentBuiltIn, actorName }) => ({
+    rows: page.map(({ row, at, agentName, actorName }) => ({
       ...shown(row),
       at,
       agentName,
-      agentBuiltIn,
       actorName,
       byYou: row.actor.type === "user" && row.actor.userId === viewerId,
     })),

@@ -40,14 +40,9 @@
       "sides": "{{changes}} changes the workspace and {{keeps}} doesn't: an agent that changes the workspace and one that doesn't never consult each other."
     },
     "guard": {
-      "delete": "The Assistant can't be deleted.",
-      "bundles": "The Assistant keeps working on data and changing tables.",
-      "tables": "The Assistant keeps working on all tables.",
-      "skill": "The Assistant keeps its platform skill.",
-      "reviewDelete": "The Assistant's review can't be deleted: turn it off instead.",
-      "chatDelete": "The Assistant's chat can't be deleted.",
-      "chatOff": "The Assistant's chat can't be turned off.",
-      "chatStays": "The Assistant's chat stays a chat."
+      "delete": "Stem can't be deleted.",
+      "rename": "Stem can't be renamed.",
+      "reviewDelete": "Stem's review can't be deleted: turn it off instead."
     }
   },
   "tools": {
@@ -214,7 +209,7 @@
       "notApplicable": "This is not a change of this table that can be applied.",
       "notConflict": "This is not a field in conflict.",
       "stemScope": "Stem decides the fields of agents, tools and triggers and the skill files in conflict that you didn't take, and the tables you ticked nothing of.",
-      "assistantFirst": "Set the Assistant up first: Stem is the Assistant.",
+      "assistantFirst": "Set Stem up first.",
       "notShown": "It wasn't on the update's screen.",
       "unreachable": "Its runner couldn't be asked, or the install changed since.",
       "nativeBlocked": "The native preview was blocked.",
@@ -556,8 +551,8 @@
     "queuedGone": "This queued message was already sent or removed.",
     "steerUnavailable": "This message can't join the agent's turn now: it goes when the turn ends.",
     "chatRunnerGone": "The chat's runner is no longer available.",
-    "skillChatOnly": "Skills can be invoked in Assistant chats only.",
-    "skillWait": "Wait for the Assistant to finish its turn before loading another skill.",
+    "skillChatOnly": "Skills can be invoked in Stem's chats only.",
+    "skillWait": "Wait for Stem to finish its turn before loading another skill.",
     "skillCodexTools": "This skill brings tools this Codex chat can't load mid-conversation: start a new chat to use it.",
     "fail": {
       "stopped": "Stopped.",

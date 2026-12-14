@@ -423,6 +423,12 @@ export function asCli<H extends { type: string }>(harness: H): Extract<H, { type
 }
 export { openGuardedDb, pgliteClient, recordScopes } from "../db/test-support.ts";
 
+/** The caller's Stem, made on `harnessId` if they had none, with the chat it is made with. */
+export async function stemOf(context: Awaited<ReturnType<typeof ownerContext>>, harnessId: string) {
+  const stem = await call(router.agents.ensureAssistant, { harnessId }, { context });
+  return { ...stem, triggerId: stem.triggerId! };
+}
+
 /**
  * The Job's session as a cloud harness runs it (`onCloudHarness`): what may read text from outside
  * the workspace (`PlatformTool.steers`) until a CLI session can run steered.

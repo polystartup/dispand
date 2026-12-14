@@ -7,7 +7,7 @@ import { hydrated } from "./hydrated.ts";
 
 // The day-one acceptance: the lawyer's first conversation, from a fresh install to the mail
 // tool's page, and the studio's setup in a second one, on a fresh install of its own (see
-// playwright.config.ts), the Assistant on a cloud harness whose model follows a script.
+// playwright.config.ts), Stem on a cloud harness whose model follows a script.
 const SERVER = "http://localhost:3102";
 const WAIT_MS = 20_000;
 const expect = baseExpect.configure({ timeout: WAIT_MS });
@@ -94,11 +94,11 @@ async function triggers(page: Page): Promise<Trigger[]> {
   return (await Promise.all(agents.map((a) => rpc<Trigger[]>(page, "triggers/list", { agentId: a.id })))).flat();
 }
 
-test("the lawyer: a fresh install's Assistant sets up the whole workspace from one description and one approval", async ({ page }) => {
+test("the lawyer: a fresh install's Stem sets up the whole workspace from one description and one approval", async ({ page }) => {
   model = await startFakeModel("scripted-model");
   research = await startFakeMcp([{ name: "search_case_law", description: "Search published decisions", annotations: { readOnlyHint: true } }]);
 
-  // Fresh install: the owner signs up and lands on the Assistant, which says what it is and asks for a model.
+  // Fresh install: the owner signs up and lands on Stem, which says what it is and asks for a model.
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await hydrated(page);
@@ -292,7 +292,7 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
     expect.objectContaining({ path: "business.md", type: "business", body: BUSINESS, author: expect.objectContaining({ type: "agent" }) }),
   ]);
   const assistant = await rpc<{ systemPrompt: string; selfLearning: string[]; skills: { packageId: string }[] }>(page, "agents/get", { id: ids.assistant });
-  expect(assistant.systemPrompt).toBe("");
+  expect(assistant.systemPrompt).toMatch(/^You are Stem, the built-in agent of this Dispand workspace.* for the owner to approve\.$/);
   expect(assistant.selfLearning).toEqual(["workspace"]);
   expect(assistant.skills.map((s) => s.packageId)).toEqual([ids.platformSkill]);
   await page.goto("/settings/memory");
@@ -1068,7 +1068,7 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);
-  // An earlier conversation of the Assistant: a Job still going, as a chat stays open until it is stopped.
+  // An earlier conversation of Stem: a Job still going, as a chat stays open until it is stopped.
   const chats = await rpc<{ id: string; status: string; title: string | null }[]>(page, "runs/list", { agentId: ids.assistant, kind: "chat" });
   const earlier = chats.find((c) => c.status === "running" || c.status === "waiting")!;
   expect(earlier).toBeTruthy();

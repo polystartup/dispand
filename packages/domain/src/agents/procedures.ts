@@ -188,9 +188,9 @@ async function withPlugins(db: Db, rows: AgentRow[]) {
   return rows.map((r) => ({ ...toAgent(r), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
 }
 
-/** Refuses a change the Assistant can't take (`builtin.ts`), with its reason. */
-async function guard(db: Db, agentId: string, change: Parameters<typeof assistantGuard>[2]) {
-  const refused = await assistantGuard(db, agentId, change);
+/** Refuses a change Stem can't take (`assistantGuard`), with its reason. */
+async function guard(db: Db, workspaceId: string, agentId: string, change: Parameters<typeof assistantGuard>[3]) {
+  const refused = await assistantGuard(db, workspaceId, agentId, change);
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
 }
 
@@ -208,8 +208,8 @@ async function requireHarness(db: Db, workspaceId: string, harnessId: string, ef
 type Reader = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">;
 
 /**
- * The workspace's agents a reader sees: all but other people's Assistants, which stay their own. A
- * Job sees its person's only as that very Assistant (`privateViewer`): to a shared Job, every one is
+ * The workspace's agents a reader sees: all but other people's Stems, which stay their own. A
+ * Job sees its person's only as that very Stem (`privateViewer`): to a shared Job, every one is
  * another person's. Read before a transaction, as it reads outside it.
  */
 async function visible({ db, job, actorId, access }: Reader) {
@@ -477,7 +477,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
   const current = await find(context, id);
   const seen = await visible(context);
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
-  await guard(context.db, id, { kind: "update", bundles, dataTables: input.dataTables, skillPackageIds });
+  await guard(context.db, context.access.workspaceId, id, { name: fields.name });
   const { row, ended } = await context.db.transaction(async (tx) => {
     // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, current.workspaceId);
@@ -540,7 +540,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
   await refuseOwnDelete(context.db, row.pluginId);
-  await guard(context.db, input.id, { kind: "delete" });
+  await guard(context.db, context.access.workspaceId, input.id, "delete");
   if (await agentInUse(context.db, context.access.workspaceId, input.id)) {
     throw new ORPCError("CONFLICT", message("agent.workflowUses"));
   }
@@ -734,7 +734,7 @@ const people = memberProcedure.handler(async ({ context }) =>
   (await members(context.db, context.access.workspaceId)).map(({ id, name, description }) => ({ id, name, profile: !!description })),
 );
 
-/** The person's Assistant in the workspace and its chat trigger, or null when they have none there yet. */
+/** The person's Stem in the workspace and its chat, or null when they have none there yet. */
 const assistant = memberProcedure.handler(({ context }) => findAssistant(context.db, context.actorId, context.access.workspaceId));
 
 /**
@@ -755,8 +755,8 @@ async function stemHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">,
 }
 
 /**
- * Makes the person's Assistant in the workspace on this harness (none named: `stemHarness`), or gives the one there
- * is (left on its own harness).
+ * Makes the person's Stem in the workspace on this harness (none named: `stemHarness`), or gives the one there
+ * is (as it is, on its own harness).
  */
 const ensure = memberProcedure.input(z.object({ harnessId: z.string().optional() })).handler(async ({ input, context }) => {
   const harnessId = input.harnessId ?? (await stemHarness(context.db, context.hub, context.access.workspaceId));
@@ -773,8 +773,6 @@ const chat = memberProcedure
   .input(z.object({ agentId: z.string().max(64) }))
   .handler(async ({ input, context }) => {
     const agent = await find(context, input.agentId);
-    // A built-in agent's chat is its own (`ensureAssistant`).
-    if (agent.builtIn) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     const triggerId = await ensureChat(context.db, agent.id, context.actorId);
     if (!triggerId) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     return { triggerId };

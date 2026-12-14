@@ -25,7 +25,7 @@ export function notificationPermission(): NotificationPermission | "unsupported"
   }
 }
 
-type Fresh = { kind: string; agent: { name: string; builtIn?: string | null } | null; workflow: { name: string } | null };
+type Fresh = { kind: string; agent: { name: string } | null; workflow: { name: string } | null };
 
 /**
  * The sentence a push says too (`messages:push.*`, `packages/domain/src/push/sender.ts`): the newest
@@ -36,7 +36,7 @@ async function notify(i18n: I18n, fresh: Fresh[]) {
   try {
     if (notificationPermission() !== "granted" || (await currentSubscription().catch(() => null))) return;
     const newest = fresh[0]!;
-    const agent = newest.agent?.builtIn === "assistant" ? i18n.t("messages:agent.assistant.name") : ((newest.workflow ?? newest.agent)?.name ?? "");
+    const agent = (newest.workflow ?? newest.agent)?.name ?? "";
     const body = i18n.t(newest.kind === "approval" ? "messages:push.approval" : "messages:push.question", { agent, count: fresh.length });
     new Notification("Dispand", { body, tag: "dispand-inbox" });
   } catch {

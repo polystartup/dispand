@@ -14,6 +14,7 @@ const { agentRow, attachment, chatDef, cliHarness, cloudHarness, runRow, trigger
 // The harness form reads the tab's workspace (`lib/workspace.tsx`), whose search middleware is made as it loads.
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: unknown }) => children,
+  Navigate: ({ params }: { params: { runId: string } }) => `run page ${params.runId}`,
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
 }));
@@ -25,7 +26,7 @@ const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { ORPCError } = await import("@orpc/client");
 
 beforeEach(() => {
-  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" })]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" })]);
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Cloud", model: "gpt" })]);
   fake.harnesses.models.mockResolvedValue([]);
 });
@@ -135,7 +136,7 @@ function streams(byRun: Record<string, RunSnapshot>) {
     })();
 }
 
-test("the Assistant's chat starts a Job of its chat trigger with the first message", async () => {
+test("Stem's chat starts a Job of its chat trigger with the first message", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.start.mockResolvedValue({ runId: "run_1" });
@@ -148,7 +149,7 @@ test("the Assistant's chat starts a Job of its chat trigger with the first messa
   expect(screen.getByText("Describe your business or use case and how you'd like to automate it.")).toBeTruthy();
   await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?" }));
   expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone() });
-  // Only the Assistant's chat Jobs are followed.
+  // Only Stem's chat Jobs are followed.
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat" });
   // The URL takes the conversation it started.
   expect(opened).toEqual(["run_1"]);
@@ -157,7 +158,7 @@ test("the Assistant's chat starts a Job of its chat trigger with the first messa
 test("choosing an agent switches the conversation, defaults and start trigger together", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
   ]);
   fake.triggers.list.mockResolvedValue([
@@ -195,7 +196,7 @@ test("choosing an agent switches the conversation, defaults and start trigger to
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
     agentRow({ id: "writer", name: "Spec Writer", harnessId: "h1" }),
   ]);
   const made = triggerRow({ id: "made", name: "Chat", config: { kind: "manual", placement: "chat" } });
@@ -215,6 +216,51 @@ test("an agent without a chat trigger is talked to straight away, in the chat th
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "writer" }]);
   await user.type(screen.getByLabelText("Message"), "Draft the spec{Enter}");
   await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone() }));
+});
+
+test("Stem without a chat gets one when its page opens, never the first run", async () => {
+  fake.agents.assistant
+    .mockResolvedValueOnce({ agentId: "agent_a", triggerId: null, reviewTriggerId: null })
+    .mockResolvedValue({ agentId: "agent_a", triggerId: "made", reviewTriggerId: null });
+  fake.agents.chat.mockResolvedValue({ triggerId: "made" });
+  fake.runs.list.mockResolvedValue([]);
+  mount();
+  expect(await screen.findByRole("region", { name: "Stem" })).toBeTruthy();
+  expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "agent_a" }]);
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat" });
+  expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
+});
+
+test("Stem's chat that can't be made says so once, without asking again", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: null, reviewTriggerId: null });
+  fake.agents.chat.mockRejectedValue(new Error("network"));
+  mount();
+  expect(await screen.findByText("Could not load Stem.")).toBeTruthy();
+  expect(fake.agents.chat).toHaveBeenCalledTimes(1);
+});
+
+test("an agent's chat that can't be made says so under the agent's name, its plugin's first", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.agents.list.mockResolvedValue([
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "writer", name: "Writer", harnessId: "h1", plugin: { id: "plugin_1", name: "specs" } }),
+  ]);
+  fake.triggers.list.mockResolvedValue([]);
+  fake.agents.chat.mockRejectedValue(new Error("network"));
+  fake.runs.list.mockResolvedValue([]);
+  const { user } = mount();
+  await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
+  await user.click(await screen.findByRole("button", { name: /Writer/ }));
+  expect(await screen.findByText("Could not load specs/Writer.")).toBeTruthy();
+  expect(fake.agents.chat).toHaveBeenCalledTimes(1);
+});
+
+test("a conversation of a chat Stem no longer has opens on its run's page", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "made", reviewTriggerId: null });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatDef("deleted", "agent_a"));
+  mount("run_old");
+  expect(await screen.findByText("run page run_old")).toBeTruthy();
 });
 
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {
@@ -546,7 +592,7 @@ test("first run is in French and names Stem", async () => {
   expect(screen.getByRole("button", { name: "Utiliser plutôt Claude Code ou Codex" })).toBeTruthy();
 });
 
-test("returning to the Assistant restores its selected conversation while explicit URLs still win", async () => {
+test("returning to Stem restores its selected conversation while explicit URLs still win", async () => {
   fake.harnesses.list.mockResolvedValue([]);
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([job("run_new", "Newer chat", new Date(2000)), job("run_old", "Older chat", new Date(1000))]);

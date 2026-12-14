@@ -11,7 +11,7 @@ import { StateTabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
-import { shownAgentName } from "../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 
 const TABS = ["settings", "triggers", "jobs", "memory"] as const;
 
@@ -22,7 +22,6 @@ export const Route = createFileRoute("/_app/settings/agents/$id")({
 
 function EditAgent() {
   const { t } = useTranslation("agents");
-  const { t: tm } = useTranslation("messages");
   const { id } = Route.useParams();
   const { tab, memory } = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -31,7 +30,10 @@ function EditAgent() {
   const [resets, setResets] = useState(0);
   return (
     <>
-      <PageHeader title={agent.data ? shownAgentName(tm, agent.data) : t("page.fallbackTitle")} subtitle={t("page.subtitle")} />
+      <PageHeader
+        title={agent.data ? qualifiedName(agent.data.plugin?.name ?? null, agent.data.name) : t("page.fallbackTitle")}
+        subtitle={t("page.subtitle")}
+      />
       {agent.error && (
         <p role="alert" className="text-[14px] text-danger">
           {t("page.failed")}

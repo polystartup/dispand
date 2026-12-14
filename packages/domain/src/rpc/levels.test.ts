@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
-import { runnerWithClis, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { runnerWithClis, jobIdentity, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { eq } from "drizzle-orm";
 import { agents, questions, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -133,7 +133,7 @@ test("levels › a member neither sees nor changes another person's Assistant", 
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
-  const { agentId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: owner });
+  const { agentId } = await stemOf(owner, harness.id);
   const pat = await personContext(owner, "pat", "member");
   expect((await call(router.agents.list, undefined, { context: pat })).map((a) => a.id)).not.toContain(agentId);
   const missing = { code: "NOT_FOUND" };
@@ -150,7 +150,7 @@ test("levels › a member triggers and starts another person's agent, and sees i
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: owner });
+  const assistant = await stemOf(owner, harness.id);
   const chat = await call(router.jobs.start, { triggerId: assistant.triggerId }, { context: owner });
   const pat = await personContext(owner, "pat", "member");
   const trigger = await call(
@@ -187,7 +187,7 @@ test("levels › a shared agent's Job, started by a person, can't read that pers
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: owner });
+  const assistant = await stemOf(owner, harness.id);
   const chat = await call(router.jobs.start, { triggerId: assistant.triggerId }, { context: owner });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: owner });
   const button = await call(
@@ -205,7 +205,7 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
-  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: owner });
+  const stem = await stemOf(owner, harness.id);
   // A model no shared agent uses: naming it would tell the Assistant apart.
   await owner.db.update(agents).set({ model: "owners-pick" }).where(eq(agents.id, stem.agentId));
   const chat = await call(router.jobs.start, { triggerId: stem.triggerId }, { context: owner });

@@ -6,7 +6,7 @@ import { agents, audit, messages, plugins, proposals, stepRuns, tools } from "..
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { handleToolOAuthCallback } from "../tools/oauth.ts";
 import { startFakeAuthServer } from "../tools/test-auth-server.ts";
@@ -250,7 +250,7 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: "Mail" }, w.context.ownerId]]);
 
   // Stem's opens by its run alone, as the sidebar opens it.
-  const { triggerId } = await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
+  const { triggerId } = await stemOf(w.context, w.harness.id);
   const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
   expect(await signIn(stem)).toBe(`/assistant?run=${stem}&w=${w.context.workspaceId}`);
 

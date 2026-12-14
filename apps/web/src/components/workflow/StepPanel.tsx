@@ -17,7 +17,7 @@ import { ScheduleTriggerPanel, type ScheduleFire } from "./panels/ScheduleTrigge
 import { DataPanel } from "./panels/DataPanel.tsx";
 import { LoopPanel } from "./panels/LoopPanel.tsx";
 
-type Agent = { id: string; name: string; builtIn?: string | null; plugin?: { name: string } | null };
+type Agent = { id: string; name: string; plugin?: { name: string } | null };
 const TRIGGER_KINDS = ["button", "chat", "schedule"] as const;
 
 /** The configuration of one node: its name, then its type's body (agent and prompt, a condition, a loop or a data step). */

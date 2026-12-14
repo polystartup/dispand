@@ -6,8 +6,8 @@ import { type Message, say } from "../messages/index.ts";
 // Consults: an agent asks another agent one question mid-Job. Who may consult whom is listed on
 // the asking agent (`agent_consults`), each entry a grant. A question steers the agent that
 // answers it and an answer steers the one that asked, so a pair stays on one side of
-// `configure`: both agents have it, or neither has. Stem (the Assistant) is the one asker that
-// reaches both sides: an answer from the other side makes its Job steered (`engine/steering.ts`).
+// `configure`: both agents have it, or neither has. Stem, while it has `configure`, is the one asker
+// that reaches both sides: an answer from the other side makes its Job steered (`engine/steering.ts`).
 
 export { ROUTING_MODES, type RoutingMode } from "../db/schema.ts";
 
@@ -21,8 +21,9 @@ export function definedConsultMode(d: { consultMode?: RoutingMode; consults: unk
 /** At most this many agents in a Job's ask tool, as a whitelist holds. */
 export const MAX_CONSULTS = 50;
 
-/** Whether an agent consults on both sides of `configure`: only Stem does. */
-export const crossesSides = (asker: { builtIn: string | null }): boolean => asker.builtIn === "assistant";
+/** Whether an agent consults on both sides of `configure`: only Stem does, and only while it has it. */
+export const crossesSides = (asker: { builtIn: string | null; bundles: string[] }): boolean =>
+  asker.builtIn === "assistant" && asker.bundles.includes("configure");
 
 /**
  * Why `askerId` may not consult `consultedId`, or null when the pair is allowed: never itself,

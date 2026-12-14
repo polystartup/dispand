@@ -8,16 +8,19 @@ import { workspaceScopes } from "../engine/discovery.ts";
 import { organizationMembers, skillFiles, skillPackages, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
-import { ASSISTANT_NAME } from "../engine/job-def.ts";
+import messages from "../messages/en.json" with { type: "json" };
 import { PLATFORM_SKILL, type SkillFile, validatePackage } from "../skills/package.ts";
 import { store } from "../skills/procedures.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 
-// The platform skill: what the Assistant knows of Dispand, shipped with the application. Its
-// files are bundled from `./skill/` at build time, with `{{assistant}}` written as its shown name, so the package is the build's: each workspace
+// The platform skill: what Stem knows of Dispand, shipped with the application. Its
+// files are bundled from `./skill/` at build time, with `{{assistant}}` written as Stem's name, so the package is the build's: each workspace
 // has one built-in package, read-only to everyone, whose files a start replaces with these.
 
 const traces = tracer("assistant");
+
+/** The name Stem is made with, and the platform skill calls it by. */
+export const STEM_NAME = messages.agent.assistant.name;
 
 const skillDirectory = fileURLToPath(new URL("./skill/", import.meta.url));
 
@@ -26,7 +29,7 @@ export const PLATFORM_SKILL_FILES: SkillFile[] = globSync("**/*", { cwd: skillDi
   .filter((entry) => entry.isFile())
   .map((entry) => {
     const path = join(entry.parentPath, entry.name);
-    const text = readFileSync(path, "utf8").replaceAll("{{assistant}}", ASSISTANT_NAME);
+    const text = readFileSync(path, "utf8").replaceAll("{{assistant}}", STEM_NAME);
     return { path: relative(skillDirectory, path).split(sep).join("/"), content: new TextEncoder().encode(text) };
   })
   .sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -89,13 +92,4 @@ async function syncHere(db: Db): Promise<void> {
   for (const { workspaceId, ownerId } of rows) {
     await syncPlatformSkill(db, workspaceId, ownerId).catch((err: unknown) => logError("assistant.skill.sync failed", err));
   }
-}
-
-/** The workspace's platform skill package, or null before it was written. */
-export async function platformSkillOf(db: Db | Tx, workspaceId: string): Promise<string | null> {
-  const [pkg] = await db
-    .select({ id: skillPackages.id })
-    .from(skillPackages)
-    .where(and(eq(skillPackages.workspaceId, workspaceId), eq(skillPackages.builtIn, true)));
-  return pkg?.id ?? null;
 }

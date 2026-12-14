@@ -200,16 +200,6 @@ test("every action, resource and detail has its words in English and French", ()
   }
 });
 
-test("the built-in agent's rows show its label, not the stored name", async () => {
-  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
-  fake.audit.list.mockResolvedValue({
-    rows: [row("aud_1", { agentName: "Assistant", agentBuiltIn: "assistant", actor: { type: "agent", agentId: "agent_1" } })],
-    next: null,
-  });
-  mount(<AuditList />);
-  expect(await screen.findByText("Stem")).toBeTruthy();
-});
-
 test("a Stem's row reads that a Stem's Job paused at its budget, and names no one", async () => {
   fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
   // The row as the writer stores it: no person, Job, agent, resource id or trace.

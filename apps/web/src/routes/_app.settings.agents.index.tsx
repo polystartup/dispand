@@ -8,7 +8,7 @@ import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
-import { useAgentName } from "../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 
 export const Route = createFileRoute("/_app/settings/agents/")({
   // `saved`: an agent was just created, so the list offers the next step.
@@ -18,7 +18,6 @@ export const Route = createFileRoute("/_app/settings/agents/")({
 
 function Agents() {
   const { t } = useTranslation("agents");
-  const agentName = useAgentName();
   const { saved } = Route.useSearch();
   const agents = useQuery(orpc.agents.list.queryOptions());
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
@@ -61,7 +60,7 @@ function Agents() {
           {agents.data.map((a) => (
             <li key={a.id}>
               <Link to="/settings/agents/$id" params={{ id: a.id }} className="flex items-center justify-between gap-4 py-4 transition hover:bg-hover">
-                <span className="truncate text-[15px] font-medium">{agentName(a)}</span>
+                <span className="truncate text-[15px] font-medium">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
                 <span className="truncate text-[13px] text-muted">{harnessName.get(a.harnessId)}</span>
               </Link>
             </li>

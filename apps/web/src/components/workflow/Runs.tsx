@@ -9,7 +9,7 @@ import { Tabs } from "../settings/Tabs.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { useAgentName } from "../../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
@@ -72,7 +72,6 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
   const { t } = useTranslation("runs");
   const format = useFormat();
   const triggerText = useTriggerText();
-  const agentName = useAgentName();
   const amount = useAmount();
   const client = useQueryClient();
   const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(cursor ? { cursor } : {}) });
@@ -100,7 +99,7 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
   // A page that fails to load more keeps the pages already shown, and its button to try again.
   const runs = { error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
-  const agentNames = new Map(agents.data?.map((a) => [a.id, agentName(a)]));
+  const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
 
   if (runs.error)
     return (
@@ -134,7 +133,7 @@ export function RunList({ workflowId, empty }: { workflowId?: string; empty?: { 
                   {r.workflowId ? (r.workflowName ?? t("list.workflow")) : (jobAgent(r, agentNames) ?? t("list.job"))}
                 </span>
               )}
-              {/* A conversation is named by its first message, as the Assistant's list names it. */}
+              {/* A conversation is named by its first message, as Stem's list names it. */}
               <span className="min-w-0 truncate text-[13px] text-muted">{r.title ?? triggerText(r.trigger)}</span>
               {r.contentRemovedAt && <span className="shrink-0 text-[13px] text-muted">· {t("list.contentRemoved")}</span>}
             </span>

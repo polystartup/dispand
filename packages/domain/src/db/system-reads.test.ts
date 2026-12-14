@@ -5,7 +5,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq, getTableColumns, getTableName, isTable, type Table } from "drizzle-orm";
 import ts from "typescript";
 import { expect, onTestFinished, test } from "vitest";
-import { ensureAssistants } from "../agents/builtin.ts";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
@@ -325,7 +324,6 @@ async function systemStatements() {
     ["Engine.redrain", () => engine.redrain()],
     ["Engine.recover", () => engine.recover()],
     ["syncPlatformSkills", () => syncPlatformSkills(recorder.db)],
-    ["ensureAssistants", () => ensureAssistants(recorder.db)],
     ["purgeArchivedPeople", () => purgeArchivedPeople({ db: recorder.db }, NOW)],
     ["openUpgradeNotices", () => openUpgradeNotices(recorder.db, NOW)],
   ];

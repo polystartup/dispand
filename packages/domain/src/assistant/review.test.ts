@@ -10,7 +10,7 @@ import { newId } from "../ids.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, pendingQuestion, runEnded } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, pendingQuestion, runEnded, stemOf } from "../runners/test-support.ts";
 import type { ReviewSignal } from "./review.ts";
 
 // The Assistant's review of the workspace: each signal found and not found, read from the rows
@@ -25,7 +25,7 @@ async function setup() {
   const context = { ...base, now: () => NOW };
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const assistant = await stemOf(context, harness.id);
   const review = () => call(router.workspace.review, undefined, { context });
   const kinds = async () => (await review()).map((s) => s.key);
   const agent = (name: string, more: object = {}) => call(router.agents.create, { name, harnessId: harness.id, systemPrompt: "", ...more }, { context });
@@ -259,7 +259,7 @@ async function scheduledReview() {
   await context.db
     .insert(modelPrices)
     .values({ harnessId: cloud.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: cloud.id }, { context });
+  const assistant = await stemOf(context, cloud.id);
   const clerk = await call(router.agents.create, { name: "Clerk", harnessId: cloud.id, systemPrompt: "" }, { context });
   await call(
     router.triggers.update,

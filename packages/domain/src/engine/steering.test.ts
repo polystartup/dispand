@@ -26,7 +26,7 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, steeredAsks } from "../platform/steered.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun } from "../runners/test-support.ts";
+import { approveAs, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun, stemOf } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
@@ -81,7 +81,7 @@ async function setup(scripts: { stem: Turn[]; expert: Turn[] }) {
     { context },
   );
   const builder = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
-  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const stem = await stemOf(context, harness.id);
   return { context, engine, harness, table, expert, builder, stem };
 }
 
@@ -461,7 +461,7 @@ test("steered › a Stem on an older runner keeps the same-side reach: refused a
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
   const builder = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
-  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const stem = await stemOf(context, harness.id);
   const { runId } = await call(router.jobs.start, { triggerId: stem.triggerId }, { context });
   const step = await whenRun(context.engine, runId, async () => {
     const found = await sessionStep(context.db, runId);
@@ -494,7 +494,7 @@ test("steered › a Stem session on a runner that takes steered starts lists the
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
   const builder = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
-  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const stem = await stemOf(context, harness.id);
   const { runId } = await call(router.jobs.start, { triggerId: stem.triggerId }, { context });
   const step = await whenRun(context.engine, runId, async () => {
     const found = await sessionStep(context.db, runId);

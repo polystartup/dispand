@@ -6,7 +6,7 @@ import { orpc } from "../lib/api.ts";
 import { getFirstLaunch } from "../server/session.ts";
 
 export const Route = createFileRoute("/_app/")({
-  // First launch, a fresh install's or one from before the Assistant: its page, which starts it.
+  // First launch, a fresh install's or one from before Stem: its page, which starts it.
   // Read at every visit, before Home loads: no flash of the dashboard, and no stale status.
   beforeLoad: async ({ context, search }) => {
     // In the tab's workspace, as the page will be (`?w`, else the only one).

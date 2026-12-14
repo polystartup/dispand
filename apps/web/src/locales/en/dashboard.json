@@ -5,13 +5,13 @@
   },
   "help": {
     "title": "Help",
-    "subtitle": "Answers about Dispand will live here. Meanwhile, ask the Assistant."
+    "subtitle": "Answers about Dispand will live here. Meanwhile, ask Stem."
   },
   "home": {
     "welcome": "Welcome, {{name}}",
     "subtitle": "Start your workflows and talk with your agents.",
     "failed": "Could not load Home.",
-    "empty": "Add a widget to start a workflow from here, or ask the Assistant to set one up."
+    "empty": "Add a widget to start a workflow from here, or ask Stem to set one up."
   },
   "page": {
     "addWidget": "Add widget",

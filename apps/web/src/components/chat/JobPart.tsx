@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
-import { useAgentName } from "../../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useFormat } from "../../lib/format.ts";
 import { useRunWatch } from "../../lib/run-watch.ts";
 import { Status } from "../workflow/Runs.tsx";
@@ -20,13 +20,12 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
   const { t } = useTranslation("chat");
   const format = useFormat();
   const stored = useStored();
-  const agentName = useAgentName();
   const { state, interrupted, syncedAt, unavailable } = useRunWatch(result?.runId ?? null, { background: true });
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !!state });
   if (!result) return null;
   const run = state?.run;
   const agent = run && agents.data?.find((a) => a.id === run.agentId);
-  const name = agent ? agentName(agent) : (run?.deletedAgentName ?? null);
+  const name = agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : (run?.deletedAgentName ?? null);
   // Its last recorded change, never the time it was last heard from: a quiet Job isn't a stalled one.
   const last =
     state &&

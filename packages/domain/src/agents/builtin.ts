@@ -1,39 +1,31 @@
 import { firstChatTrigger } from "./chat-trigger.ts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { eachScope } from "../db/scope.ts";
-import { workspaceScopes } from "../engine/discovery.ts";
-import { platformSkillOf, syncPlatformSkill } from "../assistant/skill.ts";
+import { STEM_NAME, syncPlatformSkill } from "../assistant/skill.ts";
 import { agents, agentSkills, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { errorKind, logError } from "../log.ts";
+import { errorKind } from "../log.ts";
 import { type Message, say } from "../messages/index.ts";
-import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { DEFAULT_TIMEZONE } from "../workflows/schedule.ts";
 
-// The workspace's Assistant: an agent like the others, marked `builtIn: "assistant"`, one per
-// person in each workspace they open. Its name, harness, model and instructions are the owner's to change; what makes it the
-// Assistant (its bundles over every table, its platform skill, its chat) is not, and `assistantGuard` is the one
-// place that says so, for the owner's procedures and for proposals alike.
+// Stem: an agent like the others, marked `builtIn: "assistant"`, one per person in each workspace they open. It is made
+// with the settings below, and they are its row's from then on: nothing puts them back. Only its place and its name are
+// not its person's to change (`assistantGuard`, for the procedures and for proposals alike).
 
 const traces = tracer("assistant");
 
-/** What the Assistant's Jobs may always do, on every table. */
-export const ASSISTANT_BUNDLES: Bundle[] = ["data", "configure"];
-
-/** What may be about to change on an agent, its triggers included. */
-export type AgentChange =
-  | { kind: "delete" }
-  /** An update: only what it gives changes (`agents.update` leaves the rest as it is). */
-  | { kind: "update"; bundles?: Bundle[]; dataTables?: TableScope; skillPackageIds?: string[] }
-  | { kind: "trigger"; triggerId: string; delete?: boolean; enabled?: boolean; config?: TriggerConfig };
+/** The instructions Stem is made with. A later version's reach no Stem that exists: what must keep improving goes in the platform skill. */
+export const STARTING_INSTRUCTIONS = [
+  `You are ${STEM_NAME}, the built-in agent of this Dispand workspace: the agent that knows how the platform works, how this workspace is configured, and the business it runs.`,
+  "You answer questions about the platform, the setup and the business by reading them through your tools, and you configure the workspace by proposing changes for the owner to approve.",
+].join(" ");
 
 /**
- * The Assistant's review of the workspace: a schedule, Mondays at 09:00, made off. Turning it on is
- * the owner's (the switch on the Assistant's page sets their time zone then). One at a time: a
- * review waiting on the owner's answers isn't doubled by the next Monday's.
+ * Stem's review of the workspace: a schedule, Mondays at 09:00, made off. Turning it on is its
+ * person's (the switch on Stem's page sets their time zone then). One at a time: a review waiting
+ * on their answers isn't doubled by the next Monday's.
  */
 export const REVIEW = {
   name: "Review the workspace",
@@ -42,63 +34,36 @@ export const REVIEW = {
   config: { kind: "schedule", cron: "0 9 * * 1", timezone: DEFAULT_TIMEZONE } satisfies TriggerConfig,
 };
 
-const isChat = (config: TriggerConfig) => config.kind === "manual" && config.placement === "chat";
-
-/** The Assistant's chat: its oldest chat trigger, which the guard keeps. */
-async function chatTriggerOf(db: Db | Tx, agentId: string): Promise<string | null> {
-  const [row] = await firstChatTrigger(db, agentId);
-  return row?.id ?? null;
-}
-
-/** The Assistant's review trigger (`REVIEW`), whatever the owner renamed it. */
-async function reviewTriggerOf(db: Db | Tx, agentId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ id: triggers.id })
-    .from(triggers)
-    .where(and(eq(triggers.agentId, agentId), eq(triggers.builtIn, "review")));
-  return row?.id ?? null;
-}
-
-/**
- * Why this change can't be made, or null when it can: the agent isn't the Assistant, or the change
- * keeps what makes it one. The Assistant can't be deleted, lose `data` or `configure`, be limited
- * to some tables, lose its platform skill, or lose its chat (deleted, turned off or made a button).
- */
-export async function assistantGuard(db: Db | Tx, agentId: string, change: AgentChange): Promise<Message | null> {
-  const [agent] = await db.select({ builtIn: agents.builtIn, workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId));
+/** Why this change of the agent can't be made, or null when it can: Stem is neither deleted nor renamed. */
+export async function assistantGuard(db: Db | Tx, workspaceId: string, agentId: string, change: "delete" | { name: string }): Promise<Message | null> {
+  const [agent] = await db
+    .select({ builtIn: agents.builtIn, name: agents.name })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)));
   if (agent?.builtIn !== "assistant") return null;
-  if (change.kind === "delete") return say("agent.guard.delete");
-  if (change.kind === "update") {
-    if (change.bundles && !ASSISTANT_BUNDLES.every((b) => change.bundles!.includes(b))) return say("agent.guard.bundles");
-    if (change.dataTables !== undefined && change.dataTables !== "all") return say("agent.guard.tables");
-    if (change.skillPackageIds) {
-      const platform = await platformSkillOf(db, agent.workspaceId);
-      if (platform && !change.skillPackageIds.includes(platform)) return say("agent.guard.skill");
-    }
-    return null;
-  }
-  if (change.delete && (await reviewTriggerOf(db, agentId)) === change.triggerId) return say("agent.guard.reviewDelete");
-  if (change.triggerId !== (await chatTriggerOf(db, agentId))) return null;
-  if (change.delete) return say("agent.guard.chatDelete");
-  if (change.enabled === false) return say("agent.guard.chatOff");
-  if (change.config && !isChat(change.config)) return say("agent.guard.chatStays");
-  return null;
+  if (change === "delete") return say("agent.guard.delete");
+  return change.name === agent.name ? null : say("agent.guard.rename");
 }
 
-/** The person's Assistant in the workspace (its row's key, `agents_one_assistant_idx`). */
-const assistantOf = (ownerId: string, workspaceId: string) =>
-  and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, ownerId), eq(agents.builtIn, "assistant"));
+/** Why this trigger can't be deleted, or null when it can: Stem's review is only turned off. */
+export async function reviewGuard(db: Db | Tx, workspaceId: string, triggerId: string): Promise<Message | null> {
+  const [trigger] = await db
+    .select({ builtIn: triggers.builtIn })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId)));
+  return trigger?.builtIn === "review" ? say("agent.guard.reviewDelete") : null;
+}
 
-/** The person's Assistant in the workspace and its chat, or null when there is none yet. */
-export async function findAssistant(
-  db: Db | Tx,
-  ownerId: string,
-  workspaceId: string,
-): Promise<{ agentId: string; triggerId: string; reviewTriggerId: string | null } | null> {
+/** The person's Stem in the workspace, with the chat `/assistant` opens (null while it has none that is on) and its review. */
+export type Assistant = { agentId: string; triggerId: string | null; reviewTriggerId: string | null };
+
+/** The person's Stem in the workspace (its row's key, `agents_one_assistant_idx`), or null when there is none yet. */
+export async function findAssistant(db: Db | Tx, ownerId: string, workspaceId: string): Promise<Assistant | null> {
   // One statement: the agent with its chat and its review (`triggers_one_review_idx`: one at most).
   const [agent] = await db
     .select({
-      id: agents.id,
+      agentId: agents.id,
       triggerId: sql<string | null>`(${firstChatTrigger(db, agents.id)})`,
       reviewTriggerId: sql<string | null>`(${db
         .select({ id: triggers.id })
@@ -106,22 +71,16 @@ export async function findAssistant(
         .where(and(eq(triggers.agentId, agents.id), eq(triggers.builtIn, "review")))})`,
     })
     .from(agents)
-    .where(assistantOf(ownerId, workspaceId));
-  return agent?.triggerId ? { agentId: agent.id, triggerId: agent.triggerId, reviewTriggerId: agent.reviewTriggerId } : null;
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, ownerId), eq(agents.builtIn, "assistant")));
+  return agent ?? null;
 }
 
 /**
- * Makes the person's Assistant in the workspace, on `harnessId`, unless there is one: then it is left on its own
- * harness, and only what it lacks (its platform skill, its chat, its review) is added. The platform skill is
- * written from the build's files first (`syncPlatformSkill`). One row per person and workspace whatever runs it at
- * once (the partial unique index). `harnessId` must be the workspace's: the caller checks it.
+ * Makes the person's Stem in the workspace, on `harnessId`, with its platform skill (written from the build's files
+ * first, `syncPlatformSkill`), its chat and its review; the one there is, is given as it is. One row per person and
+ * workspace whatever runs it at once (the partial unique index). `harnessId` must be the workspace's: the caller checks it.
  */
-export async function ensureAssistant(
-  db: Db,
-  ownerId: string,
-  harnessId: string,
-  workspaceId: string,
-): Promise<{ agentId: string; triggerId: string; reviewTriggerId: string | null }> {
+export async function ensureAssistant(db: Db, ownerId: string, harnessId: string, workspaceId: string): Promise<Assistant> {
   return inSpan(traces, "assistant.ensure", {}, errorKind, (span) =>
     db.transaction(async (tx) => {
       const [made] = await tx
@@ -130,10 +89,10 @@ export async function ensureAssistant(
           id: newId("agent"),
           ownerId,
           workspaceId,
-          name: "Assistant",
+          name: STEM_NAME,
           harnessId,
-          systemPrompt: "",
-          bundles: ASSISTANT_BUNDLES,
+          systemPrompt: STARTING_INSTRUCTIONS,
+          bundles: ["data", "configure"],
           allTables: true,
           selfLearning: ["workspace"],
           // Every agent its side allows: Stem answers for the whole workspace.
@@ -142,55 +101,20 @@ export async function ensureAssistant(
         })
         .onConflictDoNothing()
         .returning({ id: agents.id });
-      const [agent] = made ? [made] : await tx.select({ id: agents.id }).from(agents).where(assistantOf(ownerId, workspaceId));
-      span.setAttributes({ "dispand.agent.id": agent!.id, "dispand.result": made ? "created" : "existing" });
-      if (made) emitLog("assistant", "info", "assistant.created", { "dispand.agent.id": made.id });
-      const packageId = await syncPlatformSkill(tx, workspaceId, ownerId);
-      await tx.insert(agentSkills).values({ agentId: agent!.id, packageId }).onConflictDoNothing();
-      // Off, so no time to fire: turning it on computes its next Monday (`scheduleColumns`).
-      await tx
-        .insert(triggers)
-        .values({
-          id: newId("trigger"),
-          ownerId,
-          agentId: agent!.id,
-          kind: "schedule",
-          name: REVIEW.name,
-          instructions: REVIEW.instructions,
-          config: REVIEW.config,
-          enabled: false,
-          concurrency: "one-at-a-time",
-          builtIn: "review",
-        })
-        .onConflictDoNothing();
-      const reviewTriggerId = await reviewTriggerOf(tx, agent!.id);
-      const found = await chatTriggerOf(tx, agent!.id);
-      if (found) return { agentId: agent!.id, triggerId: found, reviewTriggerId };
-      const triggerId = newId("trigger");
-      await tx
-        .insert(triggers)
-        .values({ id: triggerId, ownerId, agentId: agent!.id, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } });
-      return { agentId: agent!.id, triggerId, reviewTriggerId };
+      if (made) {
+        const agentId = made.id;
+        const packageId = await syncPlatformSkill(tx, workspaceId, ownerId);
+        await tx.insert(agentSkills).values({ agentId, packageId });
+        await tx.insert(triggers).values([
+          { id: newId("trigger"), ownerId, agentId, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
+          // Off, so no time to fire: turning it on computes its next Monday (`scheduleColumns`).
+          { id: newId("trigger"), ownerId, agentId, kind: "schedule", ...REVIEW, enabled: false, concurrency: "one-at-a-time", builtIn: "review" },
+        ]);
+        emitLog("assistant", "info", "assistant.created", { "dispand.agent.id": agentId });
+      }
+      const assistant = (await findAssistant(tx, ownerId, workspaceId))!;
+      span.setAttributes({ "dispand.agent.id": assistant.agentId, "dispand.result": made ? "created" : "existing" });
+      return assistant;
     }),
   );
-}
-
-/**
- * At server start: every Assistant, each in its own workspace, gets what it lacks, so what a new version adds to it
- * reaches installs that already have one. A failure is logged and doesn't stop the server.
- */
-export async function ensureAssistants(db: Db): Promise<void> {
-  await eachScope(db, workspaceScopes, () => ensureHere(db));
-}
-
-async function ensureHere(db: Db): Promise<void> {
-  const rows = await db
-    .select({ ownerId: agents.ownerId, harnessId: agents.harnessId, workspaceId: agents.workspaceId })
-    .from(agents)
-    .where(eq(agents.builtIn, "assistant"));
-  for (const row of rows) {
-    // An Assistant always has its person: it is deleted with them (`dispand_person_deleted()`).
-    if (!row.ownerId) continue;
-    await ensureAssistant(db, row.ownerId, row.harnessId, row.workspaceId).catch((err: unknown) => logError("assistant.ensure failed", err));
-  }
 }

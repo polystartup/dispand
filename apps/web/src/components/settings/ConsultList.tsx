@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTranslation } from "react-i18next";
-import { useAgentName } from "../../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 
 export type ConsultEntry = { agentId: string };
 export type ConsultMode = "disabled" | "auto" | "whitelist";
@@ -43,9 +43,9 @@ export function ConsultList({
   onChange: (entries: ConsultEntry[]) => void;
 }) {
   const { t } = useTranslation("agents");
-  const agentName = useAgentName();
-  // Stem reaches both sides of `configure`; every other agent its own.
-  const sameSide = (a: OtherAgent) => stem || configures(a.bundles) === configures(bundles);
+  // Stem, while it has `configure`, reaches both its sides; every other agent its own.
+  const bothSides = stem && configures(bundles);
+  const sameSide = (a: OtherAgent) => bothSides || configures(a.bundles) === configures(bundles);
   // Nothing consults a Stem: the server never offers one.
   const others = agents.filter((a) => a.id !== agentId && !a.builtIn && sameSide(a));
   const addable = others.filter((a) => !entries.some((e) => e.agentId === a.id));
@@ -71,7 +71,7 @@ export function ConsultList({
       </div>
       {mode === "auto" ? (
         <div className="space-y-1 text-[13px]">
-          <p>{t(stem ? "consults.stemAuto" : "consults.auto")}</p>
+          <p>{t(bothSides ? "consults.stemAuto" : "consults.auto")}</p>
           <p className="text-faint">{t("consults.autoCount", { count: Math.min(others.length, AUTO_CAP) })}</p>
           {others.length > AUTO_CAP && <p className="text-faint">{t("consults.autoCapped", { max: AUTO_CAP })}</p>}
         </div>
@@ -82,7 +82,7 @@ export function ConsultList({
           <ul className={`divide-y divide-line rounded-xl border border-line ${editable ? "" : "opacity-60"}`}>
             {entries.map((e) => {
               const agent = agents.find((a) => a.id === e.agentId);
-              const name = agent ? agentName(agent) : e.agentId;
+              const name = agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : e.agentId;
               const inactive = agent && !sameSide(agent);
               return (
                 <li key={e.agentId} className="space-y-1 px-3 py-2 text-[14px]">
@@ -115,7 +115,7 @@ export function ConsultList({
           <SelectContent>
             {addable.map((a) => (
               <SelectItem key={a.id} value={a.id}>
-                {agentName(a)}
+                {qualifiedName(a.plugin?.name ?? null, a.name)}
               </SelectItem>
             ))}
           </SelectContent>

@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { messages, questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
 import type { CliHarness } from "./harness.ts";
 import { STEERED_ON_CLI } from "./errors.ts";
@@ -24,7 +24,7 @@ async function chat({ assistant = false } = {}) {
   onTestFinished(() => engine.stop());
   let triggerId: string;
   if (assistant) {
-    ({ triggerId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context }));
+    ({ triggerId } = await stemOf(context, harness.id));
   } else {
     const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "Be brief." }, { context });
     ({ id: triggerId } = await call(

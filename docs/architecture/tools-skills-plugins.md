@@ -222,7 +222,7 @@
   every tool on Ask and adds no plugin server the install left unticked (it waits for Set up,
   which shows its address), and a poll of an agent it makes waits (a poll runs its action
   unasked); the sheet lists what was refused or left waiting.
-  The Assistant proposes the same install: `plugins_discover`, `plugins_preview` and
+  Stem proposes the same install: `plugins_discover`, `plugins_preview` and
   `plugins_list` are `configure` reads, and `plugins_install` is a grant (a proposal item) whose
   input carries `plugins_preview`'s `reviewed` and the `setup` pick. Every install requires
   the token, whatever it picks; from a Job, it also refuses MCP servers, settings, agent files

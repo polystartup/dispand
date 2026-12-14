@@ -83,8 +83,8 @@ the chat's composer as well.
 
 ## {{assistant}}
 
-{{assistant}} is the workspace's built-in agent: it works on the data and changes tables on
-every table, and its chat is the {{assistant}} entry of the sidebar. It can't be deleted, lose
-those rights, this skill or its chat; its name, harness, model, instructions and learning are
-the owner's to change. It keeps the business in the workspace's memory
+{{assistant}} is the workspace's built-in agent: it starts working on the data and changing tables
+on every table, and its chat is the {{assistant}} entry of the sidebar. It can't be deleted or
+renamed; its other settings (instructions, harness, model, rights, tables, skills, chat, learning)
+are the owner's to change, as any agent's. It keeps the business in the workspace's memory
 ([memory.md](memory.md)).

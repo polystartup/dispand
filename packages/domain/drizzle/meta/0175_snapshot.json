@@ -1,6 +1,6 @@
 {
-  "id": "18d90a85-feff-486b-8f99-48c6e492df57",
-  "prevId": "0c09c586-22c1-4696-bfab-f79554038fbb",
+  "id": "9021348e-348d-4318-8b2a-d2d3c13750f0",
+  "prevId": "c9929b7f-8ec3-45e0-82a6-23e7c7d16928",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4382,6 +4382,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "community": {
+          "name": "community",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "installed_at": {
           "name": "installed_at",

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { orpc } from "../../lib/api.ts";
-import { useAgentName } from "../../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
 
 export function AssistantSettings({
@@ -27,14 +27,13 @@ export function AssistantSettings({
   error?: string;
 }) {
   const { t } = useTranslation(["assistant", "agents", "harnesses", "messages", "common"]);
-  const nameOf = useAgentName();
   const [open, setOpen] = useState(false);
   const agents = useQuery(orpc.agents.list.queryOptions());
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const agent = agents.data?.find((row) => row.id === agentId);
   const harnessId = selection?.harnessId ?? agent?.harnessId ?? "";
   const harness = harnesses.data?.find((h) => h.id === harnessId);
-  const name = agent ? nameOf(agent) : t("chooseAgent");
+  const name = agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : t("chooseAgent");
   const model = selection ? selection.model : agent?.model;
   const effort = selection ? selection.effort : agent?.effort;
   const resolvedEffort = effort ?? harness?.effort ?? null;
@@ -78,7 +77,7 @@ export function AssistantSettings({
         )}
         <HarnessModelPicker
           agentPicker={{
-            agents: (agents.data ?? []).map((row) => (row.builtIn ? { ...row, name: nameOf(row) } : row)),
+            agents: agents.data ?? [],
             selectedId: agentId,
             onSelect: (id) => {
               if (id === agentId) return;

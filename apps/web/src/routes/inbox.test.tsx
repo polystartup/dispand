@@ -45,7 +45,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   createdAt: new Date("2026-11-16T09:00:00Z"),
   orphaned: false,
   workflow: null,
-  agent: { id: "agent_stem", name: "Stem", builtIn: "assistant" },
+  agent: { id: "agent_stem", name: "Stem" },
   trigger: null,
   run: { id: "run_1" },
   step: { name: "Stem" },
@@ -88,7 +88,7 @@ test("an agent's inbox shows read-only, filtered by actor, and the actor stays i
       ...approval("pending", []),
       id: "q_c",
       kind: "consult",
-      agent: { id: "agent_asker", name: "Asker", builtIn: null },
+      agent: { id: "agent_asker", name: "Asker" },
       step: { name: "Asker" },
       update: null,
       consultRunId: "run_c",
@@ -126,7 +126,7 @@ test("your runs that failed by themselves wait with what you are asked, until yo
         createdAt: new Date("2026-11-16T09:00:00Z"),
         finishedAt: new Date("2026-11-16T09:01:00Z"),
         workflow: null,
-        agent: { id: "agent_clerk", name: "Clerk", builtIn: null },
+        agent: { id: "agent_clerk", name: "Clerk" },
       },
     ])
     .mockResolvedValue([]);

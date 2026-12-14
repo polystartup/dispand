@@ -24,7 +24,7 @@ import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { discoverUnlisted } from "../tools/store.ts";
-import { jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace } from "./test-support.ts";
+import { jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
 
 // A manager moves a runner's harnesses to another runner of the workspace, so the old one can be
 // revoked: steps not started yet and a chat's next session follow; live sessions stay.
@@ -42,7 +42,7 @@ async function setup() {
 /** A Job on the source whose session start was written, never delivered (no runner is connected): it stays pinned there. */
 async function pinnedJob(s: Awaited<ReturnType<typeof setup>>, assistant = false, runner = s.source) {
   const triggerId = assistant
-    ? (await call(router.agents.ensureAssistant, { harnessId: s.harness.id }, { context: s.context })).triggerId
+    ? (await stemOf(s.context, s.harness.id)).triggerId
     : (
         await call(
           router.triggers.create,

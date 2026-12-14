@@ -107,7 +107,6 @@ function waitingItems(db: Db) {
       payload: questions.payload,
       route: questions.route,
       agentName: jobAgentNameSql,
-      builtIn: agents.builtIn,
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,
@@ -249,7 +248,7 @@ export class PushSender {
         try {
           // The language the user chose in Settings, else the one that browser shows.
           const language = (newest.chosen ?? newest.language) as Language;
-          const agent = newest.builtIn === "assistant" ? rendered(language, "agent.assistant.name") : (newest.agentName ?? newest.workflowName ?? "");
+          const agent = newest.agentName ?? newest.workflowName ?? "";
           const kind = newest.kind === "approval" ? "approval" : "question";
           // A reached budget's item: whose, by its agent's name then, never an amount.
           const budget = newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "reached" ? newest.payload : null;

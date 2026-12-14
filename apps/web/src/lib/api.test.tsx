@@ -154,7 +154,7 @@ test("a trigger refusal, a schedule's and a workflow's issue show in French, the
 });
 
 test("an agents refusal and a tools refusal show in French, the agent's name as typed", async () => {
-  expect(await refusal((await client("fr")).fails.guard())).toBe("L’Assistant ne peut pas être supprimé.");
+  expect(await refusal((await client("fr")).fails.guard())).toBe("Stem ne peut pas être supprimé.");
   expect(await refusal((await client("fr")).fails.holder())).toBe("L’agent « Searcher » utilise cet outil : il reste sur son runner.");
   expect(await refusal((await client("en")).fails.holder())).toBe("The agent “Searcher” uses this tool: it stays on its runner.");
   // A refinement of the tools area, through the server's own validation.

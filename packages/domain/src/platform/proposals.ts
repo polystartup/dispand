@@ -21,16 +21,15 @@ import {
   type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
-import { assistantGuard, type AgentChange } from "../agents/builtin.ts";
+import { assistantGuard, reviewGuard } from "../agents/builtin.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
-import { english, isMessageKey, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
+import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
 import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
-import type { Bundle, TableScope } from "./bundles.ts";
+import type { TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
-import type { TriggerConfig } from "../triggers/model.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { visible } from "../triggers/procedures.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
@@ -291,34 +290,13 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
   return { ...item, toolPermissions };
 }
 
-/** The agent an item would change and how, for the Assistant's guard; null for any other write. */
-async function agentChangeOf(db: Db, workspaceId: string, tool: string, input: unknown): Promise<[string, AgentChange] | null> {
+/** Why an item could never be made, whoever approves it: Stem's place and its name, and its review's. Another workspace's read as unknown. */
+async function guardedItem(db: Db, workspaceId: string, tool: string, input: unknown): Promise<Message | null> {
   // Parsed by the tool's own schema: these keys have these types.
-  const {
-    id = "",
-    bundles,
-    dataTables,
-    skillPackageIds,
-    enabled,
-    config,
-  } = input as {
-    id?: string;
-    bundles?: Bundle[];
-    dataTables?: TableScope;
-    skillPackageIds?: string[];
-    enabled?: boolean;
-    config?: TriggerConfig;
-  };
-  if (tool === "agents_update") return [id, { kind: "update", bundles, dataTables, skillPackageIds }];
-  if (tool === "agents_delete") return [id, { kind: "delete" }];
-  if (tool !== "triggers_update" && tool !== "triggers_delete") return null;
-  const [trigger] = await db
-    .select({ agentId: triggers.agentId })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId)));
-  if (!trigger) return null;
-  return [trigger.agentId, { kind: "trigger", triggerId: id, delete: tool === "triggers_delete", enabled, config }];
+  const { id, name } = input as { id: string; name: string };
+  if (tool === "agents_update") return assistantGuard(db, workspaceId, id, { name });
+  if (tool === "agents_delete") return assistantGuard(db, workspaceId, id, "delete");
+  return tool === "triggers_delete" ? reviewGuard(db, workspaceId, id) : null;
 }
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
@@ -397,9 +375,8 @@ export async function createProposal(
     // about it. A table an earlier item creates is outside a Job limited to some tables.
     const touched = await tool.tables(db, job.workspaceId, given.data);
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return { error: `${at}: Not found` };
-    // What the Assistant can't lose is refused now, with the reason, not after a person approved it.
-    const change = await agentChangeOf(db, job.workspaceId, tool.name, given.data);
-    const refused = change && (await assistantGuard(db, change[0], change[1]));
+    // Refused now, with the reason, not after a person approved it.
+    const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
     const kept = restoreRefs(given.data, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text.

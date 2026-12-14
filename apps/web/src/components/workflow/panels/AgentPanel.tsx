@@ -6,10 +6,10 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "re
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { useAgentName } from "../../../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { FormField } from "../../settings/parts.tsx";
 
-type Agent = { id: string; name: string; builtIn?: string | null; plugin?: { name: string } | null };
+type Agent = { id: string; name: string; plugin?: { name: string } | null };
 
 /** An agent-driven node's body (a chat trigger or an agent step): agent, prompt, expected outputs. */
 export function AgentPanel({
@@ -26,7 +26,6 @@ export function AgentPanel({
   onChange: (def: WorkflowDef) => void;
 }) {
   const { t } = useTranslation("workflows");
-  const agentName = useAgentName();
   const nodeId = node.id;
   const trigger = def.trigger.field;
   const isTrigger = node.kind === "trigger";
@@ -53,7 +52,7 @@ export function AgentPanel({
           <SelectContent>
             {agents.map((a) => (
               <SelectItem key={a.id} value={a.id}>
-                {agentName(a)}
+                {qualifiedName(a.plugin?.name ?? null, a.name)}
               </SelectItem>
             ))}
           </SelectContent>

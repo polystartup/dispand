@@ -686,7 +686,7 @@ test.each(["succeeded", "failed"] as const)("a %s Job chat sends to the same con
   expect(fake.jobs.start).not.toHaveBeenCalled();
 });
 
-test("Assistant slash picker selects without sending and passes a Dispand skill on submission", async () => {
+test("Stem slash picker selects without sending and passes a Dispand skill on submission", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [{ name: "office:tidy", description: "Tidy tables", source: "dispand", skillId: "skill_tidy" }],
     nativeUnavailable: false,
@@ -713,7 +713,7 @@ test("Assistant slash picker selects without sending and passes a Dispand skill 
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/office:tidy these rows", skillId: "skill_tidy" }));
 });
 
-test("Assistant picker supports arrows, Tab, mouse, Escape and discovery fallback", async () => {
+test("Stem picker supports arrows, Tab, mouse, Escape and discovery fallback", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [
       { name: "first", description: "First", source: "harness" },
@@ -934,7 +934,7 @@ test("dropping files cannot attach to a proposal answer", async () => {
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test.each(["loading", "empty"])("Assistant slash %s results allow Tab to leave the input", async (state) => {
+test.each(["loading", "empty"])("Stem slash %s results allow Tab to leave the input", async (state) => {
   fake.assistantCommands.mockImplementation(() =>
     state === "loading" ? new Promise(() => {}) : Promise.resolve({ entries: [], nativeUnavailable: false, skillsOnly: false }),
   );
@@ -960,7 +960,7 @@ test.each(["loading", "empty"])("Assistant slash %s results allow Tab to leave t
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test("Assistant slash choice during approval never submits or approves, including IME Enter", async () => {
+test("Stem slash choice during approval never submits or approves, including IME Enter", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [{ name: "tidy", description: "Tidy tables", source: "dispand", skillId: "skill_tidy" }],
     nativeUnavailable: false,
@@ -988,7 +988,7 @@ test("Assistant slash choice during approval never submits or approves, includin
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test("Assistant same-name commands retain their source identity and manual edits do not reuse a different skill", async () => {
+test("Stem same-name commands retain their source identity and manual edits do not reuse a different skill", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [
       { name: "tidy", description: "Native tidy", source: "harness" },

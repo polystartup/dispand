@@ -11,11 +11,11 @@ const audiences = ["personal", "workspace"] as const;
 const icons = { approval: ShieldCheck, question: MessageCircleQuestionMark, failed: CircleAlert, working: LoaderCircle, completed: Check };
 
 function ConversationRow({ row, today, onNavigate }: { row: Conversation; today: string; onNavigate: () => void }) {
-  const { t } = useTranslation(["shell", "messages"]);
+  const { t } = useTranslation("shell");
   const format = useFormat();
   const Icon = icons[row.state as keyof typeof icons];
   const status = t(`history.state.${row.state}`);
-  const agent = row.isStem ? t("messages:agent.assistant.name") : (row.agentName ?? t("history.unknownAgent"));
+  const agent = row.agentName ?? t("history.unknownAgent");
   const needsAttention = row.state === "approval" || row.state === "question" || row.state === "failed";
   const time = row.activityAt.toDateString() === today ? format.time(row.activityAt) : format.date(row.activityAt, { month: "short", day: "numeric" });
   return (

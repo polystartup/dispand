@@ -1,5 +1,4 @@
 import { expect, onTestFinished, test } from "vitest";
-import { ensureAssistants } from "../agents/builtin.ts";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { ownerContext, recordScopes } from "../runners/test-support.ts";
 import { secretAad } from "../secrets.ts";
@@ -29,7 +28,6 @@ async function installed() {
   /** Each routine, one after the other. */
   const routines = async () => {
     await syncPlatformSkills(recorder.db);
-    await ensureAssistants(recorder.db);
     await resealToolHeaders(recorder.db, base.secrets);
   };
   return { base, a: { organizationId: base.organizationId, workspaceId: base.workspaceId }, b, recorder, routines };

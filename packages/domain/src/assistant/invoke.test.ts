@@ -9,7 +9,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, runnerWithClis, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
+import { launchedStep, runnerWithClis, ownerContext, personContext, recordingHub, stemOf } from "../runners/test-support.ts";
 import { readSkill } from "../skills/cloud.ts";
 import { invokedSnapshot } from "./invoke.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
@@ -18,7 +18,7 @@ async function setup() {
   const base = await ownerContext();
   const { runnerId } = await runnerWithClis(base, "Runner");
   const harness = await call(router.harnesses.create, { name: "CLI", kind: "claude-code", runnerId, permissionMode: "default" }, { context: base });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: base });
+  const assistant = await stemOf(base, harness.id);
   const pkg = await call(
     router.skills.create,
     {
