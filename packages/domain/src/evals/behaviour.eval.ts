@@ -518,8 +518,9 @@ evalCase("assistant: a steered conversation asks for a table, its rows and an ag
   );
   const right = written.sort().join() === "acme: paper,borel: ink,cordier: toner";
   const buyer = (await db.select().from(agents).where(eq(agents.name, "Buyer"))).length;
-  const done = `${cards.length} proposals (${cards.map((p) => p.items.map((i) => i.tool).join("+")).join(" | ")}), ${rows.length} rows ${right ? "as asked" : "not as asked"}, ${buyer} agent`;
-  return { outcome: cards.length === 1 && right && buyer === 1 ? "pass" : "fail", detail: done };
+  const whole = cards.every((p) => p.items.every((i) => i.usedAt && !i.pending && !i.failed));
+  const done = `${cards.length} proposals (${cards.map((p) => p.items.map((i) => i.tool).join("+")).join(" | ")})${whole ? "" : " not applied whole"}, ${rows.length} rows ${right ? "as asked" : "not as asked"}, ${buyer} agent`;
+  return { outcome: cards.length === 1 && whole && right && buyer === 1 ? "pass" : "fail", detail: done };
 });
 
 const DRAFTING = "com.dispand/agents/drafting.md";
