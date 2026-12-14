@@ -5,6 +5,7 @@ import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import * as stepRows from "../engine/step-rows.ts";
 import { router } from "../rpc/router.ts";
 import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
@@ -157,8 +158,24 @@ test("job limit item › an answer acts only on the Jobs it showed, and nothing 
   expect(item!.jobLimit!.jobs.map((j) => j.runId).sort()).toEqual([a, b].sort());
   await expect(call(router.questions.acknowledge, { questionId: item!.id }, { context: withEngine })).rejects.toMatchObject({ code: "CONFLICT" });
 
-  // Shown Job A only: B stays held, and the item stays open for it.
-  expect(await call(router.questions.letGoOn, { questionId: item!.id, runIds: [a, "run_gone"], cents: 1000 }, { context: withEngine })).toEqual({ jobs: 1 });
+  // Shown Job A only: B stays held, and the item stays open for it. A run that isn't the item's, a colleague's chat or
+  // workflow run among those the caller may read, isn't even locked.
+  await engine.db
+    .insert(runs)
+    .values({ id: "run_other", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "workflow", version: 1, status: "running" });
+  const { lockRuns } = stepRows;
+  let locked: { id: string }[] = [];
+  const locks = vi.spyOn(stepRows, "lockRuns").mockImplementationOnce(async (tx, runIds, where) => {
+    locked = await tx.select({ id: runs.id }).from(runs).where(where);
+    return lockRuns(tx, runIds, where);
+  });
+  onTestFinished(() => {
+    locks.mockRestore();
+  });
+  expect(await call(router.questions.letGoOn, { questionId: item!.id, runIds: [a, "run_gone", "run_other"], cents: 1000 }, { context: withEngine })).toEqual({
+    jobs: 1,
+  });
+  expect(locked).toEqual([{ id: a }]);
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, a)))[0]!.status).toBe("succeeded"));
   expect((await engine.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, b)))[0]).toEqual({ limit: null });
   const [still] = await items(withEngine);

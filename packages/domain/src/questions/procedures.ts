@@ -474,17 +474,18 @@ const letGoOn = managerProcedure
     // A workflow run's limit is its run's, for all its agent steps: raising one step's alone needs the agent's limit raised in settings.
     if ((q.payload as JobLimitPayload).source.kind === "workflowRun") throw new ORPCError("BAD_REQUEST", message("inbox.jobLimit.workflowRun"));
     const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
+    // Only the item's Jobs are locked, which no chat or workflow run is among, whatever the caller names.
+    const shown = await answerable(context.db, workspaceId, q, input.runIds, readable);
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
-      // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker: only the
-      // item's Jobs, which no chat or workflow run is among), then the budget time zone's lock,
+      // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker), then the budget time zone's lock,
       // shared: runs, the zone, then spending rows, the order every spending path takes them (`spending/reservations.ts`).
       // A limit's change takes the zone exclusively, so none commits between this read and this write.
-      await lockRuns(tx, [], and(eq(runs.workspaceId, workspaceId), inArray(runs.id, input.runIds), activeRun, readable));
+      await lockRuns(tx, [], and(eq(runs.workspaceId, workspaceId), inArray(runs.id, shown), activeRun, readable));
       await lockedZone(tx, workspaceId);
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
       // never lowers a limit raised since it was shown.
-      const asked = new Set(input.runIds);
+      const asked = new Set(shown);
       const held = (await itemJobs(tx, workspaceId, q, readable)).filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
       // Only raised, checked in the write itself: another answer committed meanwhile with a higher amount keeps its own.
       const raised = held.length
