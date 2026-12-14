@@ -69,7 +69,8 @@ export async function packageForRunner(
   const files = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   // Read after the files: an update writes them and the mark in one transaction, so its files never go under the mark before it.
   const [now] = await db.select({ community: skillPackages.community }).from(skillPackages).where(eq(skillPackages.id, pkg.id));
-  if (now?.community) {
+  if (!now) return null;
+  if (now.community) {
     const [session] = sessionId
       ? await db
           .select({ unsteered: UNSTEERED_SESSION })

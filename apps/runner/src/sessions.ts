@@ -24,7 +24,7 @@ import { codexMcpServers, mcpConfigFor, ToolRefused, withJobServer } from "./mcp
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
 import { fetchPackages, removeSkills, sessionPluginsDir, type SkillPackage, writeSkills } from "./skills.ts";
 import { resolveWorkdir } from "./workdir.ts";
-import { failure, Told } from "./failure.ts";
+import { failure, StartAgain, Told } from "./failure.ts";
 import { fallbackPackages, nativeSkillAliases, resolveSkillAlias } from "./native-skills.ts";
 import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
@@ -878,8 +878,8 @@ export class Sessions {
     } catch (err) {
       // Stopped meanwhile (a tool server failing as it was cut, say): ended as a stopped start is.
       if (stopped()) return await halt();
-      // Its worker goes with the rest, once (`cleanUp`).
-      void cleanUp();
+      // Its worker goes with the rest, once (`cleanUp`); first when Dispand starts the session again, which writes the same folders.
+      await (err instanceof StartAgain ? cleanUp() : void cleanUp());
       // The server learns why the session didn't start, in words that hold nothing of this machine.
       emit(failure("start", err, start.sessionId));
     } finally {
