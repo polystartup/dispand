@@ -753,7 +753,8 @@ test("a name shows for the table, the field, the agent and the tool an item poin
     workspaceId: context.workspaceId,
     name: "Mail",
     kind: "http",
-    url: "https://example.com/mcp",
+    // A token the start-up pass left in plain: masked here as in `tools.get`.
+    url: "https://example.com/mcp?token=sk-plain",
     transport: "streamable-http",
   });
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
@@ -783,7 +784,7 @@ test("a name shows for the table, the field, the agent and the tool an item poin
     [table.id]: { kind: "table", name: "Clients" },
     [field.id]: { kind: "field", name: field.name, detail: say("data.field.ofTable", { table: "Clients" }) },
     [s.agent.id]: { kind: "agent", name: "Builder" },
-    tool_mail: { kind: "tool", name: "Mail" },
+    tool_mail: { kind: "tool", name: "Mail", detail: { text: "https://example.com/mcp?token=${token}" } },
   });
   expect(proposal!.names).not.toHaveProperty("tool_eve");
   // `action` is not an id: it is never read as a name.

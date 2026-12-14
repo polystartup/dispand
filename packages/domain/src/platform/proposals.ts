@@ -31,6 +31,7 @@ import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } fro
 import type { Bundle, TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
+import { splitSecretUrl } from "../tools/store.ts";
 import { visible } from "../triggers/procedures.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
@@ -1078,7 +1079,7 @@ export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem
         .select({ id: toolsTable.id, name: toolsTable.name, kind: toolsTable.kind, url: toolsTable.url })
         .from(toolsTable)
         .where(and(inArray(toolsTable.id, w), eq(toolsTable.workspaceId, workspaceId))),
-    (r) => ({ name: r.name, detail: r.kind === "http" ? { text: r.url ?? "" } : say("tools.onRunner") }),
+    (r) => ({ name: r.name, detail: r.kind === "http" ? { text: splitSecretUrl(r.url ?? "").url } : say("tools.onRunner") }),
   );
   await found(
     "plugin",
