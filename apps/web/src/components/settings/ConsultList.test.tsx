@@ -105,6 +105,13 @@ describe("ConsultList", () => {
     expect(seen).toHaveBeenLastCalledWith([{ agentId: "agent_arch" }]);
   });
 
+  test("a pick whose agent is gone shows by its id, and can be removed", async () => {
+    const seen = vi.fn();
+    render(<Harness initial={[{ agentId: "agent_gone" }]} onChange={seen} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Remove agent_gone" }));
+    expect(seen).toHaveBeenLastCalledWith([]);
+  });
+
   test("Stem: every agent on both sides of configure, never a Stem", async () => {
     render(<Harness initial={[{ agentId: "agent_arch" }]} mode="auto" stem />);
     expect(screen.getByText("Any agent of this workspace")).toBeTruthy();

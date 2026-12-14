@@ -104,6 +104,12 @@ test("an agent's entry offers Accept and Revert with what accepting does; a pers
   expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
 });
 
+test("an entry whose agent is gone says a deleted agent wrote it", async () => {
+  show({ index: "", entries: [{ ...agents, author: { ...clerk, name: null } }], removed: [] });
+  await userEvent.setup().click(await screen.findByRole("button", { name: /Acme/ }));
+  expect(screen.getByText(/^A deleted agent · /)).toBeTruthy();
+});
+
 test("a removed entry is listed under Removed with Restore", async () => {
   show({ index: "", entries: [mine], removed: [{ ...agents, removedAt: when }] });
   fake.memories.restore.mockResolvedValue({ id: "mem_2" });

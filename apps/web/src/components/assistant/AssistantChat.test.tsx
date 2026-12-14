@@ -239,6 +239,22 @@ test("Stem's chat that can't be made says so once, without asking again", async 
   expect(fake.agents.chat).toHaveBeenCalledTimes(1);
 });
 
+test("an agent's chat that can't be made says so under the agent's name, its plugin's first", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.agents.list.mockResolvedValue([
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "writer", name: "Writer", harnessId: "h1", plugin: { id: "plugin_1", name: "specs" } }),
+  ]);
+  fake.triggers.list.mockResolvedValue([]);
+  fake.agents.chat.mockRejectedValue(new Error("network"));
+  fake.runs.list.mockResolvedValue([]);
+  const { user } = mount();
+  await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
+  await user.click(await screen.findByRole("button", { name: /Writer/ }));
+  expect(await screen.findByText("Could not load specs/Writer.")).toBeTruthy();
+  expect(fake.agents.chat).toHaveBeenCalledTimes(1);
+});
+
 test("a conversation of a chat Stem no longer has opens on its run's page", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "made", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([]);

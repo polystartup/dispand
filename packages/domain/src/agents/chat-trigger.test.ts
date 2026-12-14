@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { audit, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
+import { ensureChat } from "./chat-trigger.ts";
 
 async function setup() {
   const owner = await ownerContext();
@@ -62,6 +63,12 @@ test("no chat without the right to start the agent's Jobs", async () => {
   const member = await personContext(owner, "user_di", "member");
   await expect(call(router.agents.chat, { agentId: stem.agentId }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await chatsOf(owner, agent.id)).toEqual([]);
+});
+
+test("an agent deleted while its chat opens gets none", async () => {
+  const { owner, agent } = await setup();
+  await call(router.agents.delete, { id: agent.id }, { context: owner });
+  expect(await ensureChat(owner.db, agent.id, owner.ownerId)).toBeNull();
 });
 
 test("Stem's chat, deleted, is made again when its person opens it; the Audit keeps only its kind", async () => {

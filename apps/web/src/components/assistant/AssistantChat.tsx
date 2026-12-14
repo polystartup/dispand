@@ -42,6 +42,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
   const stemId = assistant.data?.agentId;
   const target = agent ?? stemId;
+  const targetName = selected ? qualifiedName(selected.plugin?.name ?? null, selected.name) : assistantName;
   // Anyone who may start the agent's Jobs may talk to it: without a chat trigger that is on, the server makes one.
   // Pending until the list shows the chat it gave, so one open is asked at a time; a failure is shown, not retried.
   const opening = useMutation(
@@ -101,7 +102,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         key={chat.id}
         agentId={selected.id}
         triggerId={chat.id}
-        assistantName={qualifiedName(selected.plugin?.name ?? null, selected.name)}
+        assistantName={targetName}
         agentPicker={agentPicker}
         triggerPicker={triggerPicker}
         onPickAgent={onTarget}
@@ -132,7 +133,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
       {agentPicker}
       {triggerPicker}
       {(agent ? agents.error || triggers.error : assistant.error) || openFailed ? (
-        <p role="alert">{t("loadFailed", { assistant: selected ? qualifiedName(selected.plugin?.name ?? null, selected.name) : assistantName })}</p>
+        <p role="alert">{t("loadFailed", { assistant: targetName })}</p>
       ) : agent && agents.data && (!selected || (chats && !chat && !lacksChat)) ? (
         <div className="space-y-2">
           <p role="status">{t("chatUnavailable")}</p>
