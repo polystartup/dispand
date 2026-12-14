@@ -67,7 +67,7 @@ export function ChatComposer({
           e.currentTarget.closest("form")?.requestSubmit();
         }
       }}
-      className={`${tools ? "w-full basis-full" : "flex-[1_1_12rem]"} min-h-11 min-w-0 resize-none bg-transparent px-2 py-2 text-base leading-relaxed sm:text-[15px] outline-hidden! placeholder:text-faint disabled:opacity-60`}
+      className={`${tools ? "w-full basis-full" : "flex-[1_1_12rem]"} min-h-11 min-w-0 resize-none bg-transparent px-2 py-2 text-base leading-relaxed sm:text-[15px] focus-visible:outline-hidden! placeholder:text-faint disabled:opacity-60`}
     />
   );
   return (
