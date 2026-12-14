@@ -12,13 +12,13 @@ export type NativeEntry = { key: string; kind: "hook" | "server" | "file" | "unr
 /** Says a plugin, or a workspace skill, is a community one and what that means where its native version is granted or installed. */
 export function CommunityNote({
   kind = "plugin",
-  installed,
-}: Readonly<{ kind?: "plugin" | "skill"; /** A copy is still on the CLI account. */ installed?: boolean }>) {
+  onHarness,
+}: Readonly<{ kind?: "plugin" | "skill"; /** Shown for a CLI account, which may still hold a copy installed before the mark. */ onHarness?: boolean }>) {
   const { t } = useTranslation("questions");
   return (
     <span className="block text-[13px] text-muted">
       <span className="font-medium text-fg">{t(kind === "plugin" ? "plugin.community.plugin" : "plugin.community.title")}.</span> {t("plugin.community.steers")}{" "}
-      {t(installed ? "plugin.community.installed" : "plugin.community.native")}
+      {t(onHarness ? "plugin.community.onHarness" : "plugin.community.native")}
     </span>
   );
 }

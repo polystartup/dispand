@@ -547,7 +547,7 @@ test("a community plugin installed natively before it was marked says its copy s
   });
   mount(<NativeWorkspaceSkills harness={harness} runner={runner} />);
   await userEvent.click(screen.getByText("Workspace skills on Review"));
-  expect(await screen.findByText(/A native copy is still installed here/)).toBeTruthy();
+  expect(await screen.findByText(/A copy installed earlier still loads/)).toBeTruthy();
   expect(screen.queryByText(/runs in no Job/)).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Uninstall natively" }).disabled).toBe(false);
 });

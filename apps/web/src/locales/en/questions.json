@@ -157,7 +157,7 @@
       "plugin": "Community plugin",
       "steers": "Every Job of an agent given it asks you before each change it makes.",
       "native": "Its native version is never installed and runs in no Job: agents use only its workspace copy.",
-      "installed": "A native copy is still installed here: sessions of this CLI load it without asking. Uninstall it.",
+      "onHarness": "Its native version can't be installed here. A copy installed earlier still loads in this CLI's other sessions, which don't ask before each change: uninstall it.",
       "source": "Source",
       "commit": "Commit",
       "license": "License",
