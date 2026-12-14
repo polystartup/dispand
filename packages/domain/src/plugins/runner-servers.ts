@@ -1,7 +1,7 @@
 import { PluginServer } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { and, eq } from "drizzle-orm";
-import type { Db, Tx } from "../db/client.ts";
+import { type Db, inSnapshot, type Tx } from "../db/client.ts";
 import { agentNativePlugins, agents, harnesses, pluginFiles, pluginNativeFiles, plugins, tools } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
@@ -148,7 +148,11 @@ export function nativePluginForRunner(
     { attributes: { "dispand.runner.id": runnerId, "dispand.plugin.id": pluginId } },
     async (span) => {
       try {
-        const granted = await grantedOnRunner(db, runnerId, pluginId);
+        // Under one snapshot: the mark, the digest and the files are of one moment.
+        const { granted, files } = await inSnapshot(db, async (tx) => {
+          const granted = await grantedOnRunner(tx, runnerId, pluginId);
+          return { granted, files: granted && !granted.community && granted.digest === digest ? await pinnedFiles(tx, pluginId) : [] };
+        });
         if (granted?.community) {
           span.setAttribute("dispand.result", "unsteered");
           counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "unsteered" });
@@ -159,10 +163,6 @@ export function nativePluginForRunner(
           counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "not-found" });
           return null;
         }
-        const files = await db
-          .select({ path: pluginNativeFiles.path, content: pluginNativeFiles.content })
-          .from(pluginNativeFiles)
-          .where(eq(pluginNativeFiles.pluginId, pluginId));
         span.setAttributes({ "dispand.result": "sent", "dispand.files.count": files.length });
         counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "sent" });
         return { files: files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })) };
