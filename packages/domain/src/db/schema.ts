@@ -829,7 +829,6 @@ export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
  */
 export type PollCursor = { lastPoll: string; startedAt: string; token: string | null };
 
-const BUILT_IN_TRIGGERS = ["review"] as const;
 /** What makes an agent work: each firing creates a Job. A schedule's next fire is claimed by the scheduler. */
 export const triggers = pgTable(
   "triggers",
@@ -854,8 +853,6 @@ export const triggers = pgTable(
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     // A poll walking its tool's continuation: where the walk is (null between walks).
     pollCursor: jsonb("poll_cursor").$type<PollCursor>(),
-    // `"review"`: the Assistant's scheduled review of the workspace (`agents/builtin.ts`), one per agent. No input sets it.
-    builtIn: text("built_in", { enum: BUILT_IN_TRIGGERS }),
     // A plugin's trigger (`plugins/`): its plugin, its name there, the plugin's values of its fields and the ones its owner changed.
     pluginId: text("plugin_id").references((): AnyPgColumn => plugins.id, { onDelete: "set null" }),
     pluginComponent: text("plugin_component"),
@@ -869,12 +866,8 @@ export const triggers = pgTable(
     index("triggers_due_idx")
       .on(t.nextFireAt)
       .where(sql`${t.enabled}`),
-    uniqueIndex("triggers_one_review_idx")
-      .on(t.agentId)
-      .where(sql`${t.builtIn} = 'review'`),
     oneOf(t.kind, TRIGGER_KINDS),
     oneOf(t.concurrency, TRIGGER_CONCURRENCIES),
-    oneOf(t.builtIn, BUILT_IN_TRIGGERS),
   ],
 );
 

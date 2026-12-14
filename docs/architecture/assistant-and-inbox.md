@@ -74,13 +74,13 @@
   `onboarding.status` (Stem's id or null, and whether a harness exists) makes Home
   send an owner without a Stem there, from its route's `beforeLoad` (`getFirstLaunch`):
   the redirect waits for neither Home's page nor its queries.
-- **The enhancement review:** `ensureAssistant` also gives Stem a schedule trigger
-  marked `built_in = 'review'` (migration 0054, one per agent), Mondays at 09:00, one at a
-  time, made **off**; `reviewGuard` refuses only its deletion. The `/assistant` page's
-  switch (`components/assistant/ReviewSwitch.tsx`) turns it on with the browser's time zone.
-  Its Job calls `workspace_review` (`workspace.review`, a `configure` read), which runs
+- **The enhancement review:** `ensureAssistant` also gives Stem an ordinary schedule trigger
+  (`REVIEW`), Mondays at 09:00, one at a time, made **off**. Nothing marks it: it is turned on,
+  edited and deleted from the agent's triggers, and an agent with `configure` can be given another.
+  Its Job calls `workspace_review` (`workspace.review`, a `configure` read), whose hours are in the
+  workspace's budget time zone (UTC until one is set) and which runs
   `reviewSignals` (`assistant/review.ts`): a deterministic read of the rows, each signal with
-  the ids it names and a key; a signal whose key an Approval of Stem's names and the
+  the ids it names and a key; a signal whose key an Approval names and the
   owner denied in the last 30 days is left out, and a Job limited to some tables isn't told
   of the others. The model only proposes, one proposal per signal (the platform skill's
   `references/review.md`). A scheduled Job has no chat, so its questions are already

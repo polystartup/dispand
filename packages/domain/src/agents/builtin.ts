@@ -23,9 +23,8 @@ export const STARTING_INSTRUCTIONS = [
 ].join(" ");
 
 /**
- * Stem's review of the workspace: a schedule, Mondays at 09:00, made off. Turning it on is its
- * person's (the switch on Stem's page sets their time zone then). One at a time: a review waiting
- * on their answers isn't doubled by the next Monday's.
+ * The review of the workspace Stem is made with: a schedule like any other, Mondays at 09:00, off until someone turns
+ * it on. One at a time: a review waiting on their answers isn't doubled by the next Monday's.
  */
 export const REVIEW = {
   name: "Review the workspace",
@@ -45,31 +44,13 @@ export async function assistantGuard(db: Db | Tx, workspaceId: string, agentId: 
   return change.name === agent.name ? null : say("agent.guard.rename");
 }
 
-/** Why this trigger can't be deleted, or null when it can: Stem's review is only turned off. */
-export async function reviewGuard(db: Db | Tx, workspaceId: string, triggerId: string): Promise<Message | null> {
-  const [trigger] = await db
-    .select({ builtIn: triggers.builtIn })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId)));
-  return trigger?.builtIn === "review" ? say("agent.guard.reviewDelete") : null;
-}
-
-/** The person's Stem in the workspace, with the chat `/assistant` opens (null while it has none that is on) and its review. */
-export type Assistant = { agentId: string; triggerId: string | null; reviewTriggerId: string | null };
+/** The person's Stem in the workspace, with the chat `/assistant` opens (null while it has none that is on). */
+export type Assistant = { agentId: string; triggerId: string | null };
 
 /** The person's Stem in the workspace (its row's key, `agents_one_assistant_idx`), or null when there is none yet. */
 export async function findAssistant(db: Db | Tx, ownerId: string, workspaceId: string): Promise<Assistant | null> {
-  // One statement: the agent with its chat and its review (`triggers_one_review_idx`: one at most).
   const [agent] = await db
-    .select({
-      agentId: agents.id,
-      triggerId: sql<string | null>`(${firstChatTrigger(db, agents.id)})`,
-      reviewTriggerId: sql<string | null>`(${db
-        .select({ id: triggers.id })
-        .from(triggers)
-        .where(and(eq(triggers.agentId, agents.id), eq(triggers.builtIn, "review")))})`,
-    })
+    .select({ agentId: agents.id, triggerId: sql<string | null>`(${firstChatTrigger(db, agents.id)})` })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, ownerId), eq(agents.builtIn, "assistant")));
   return agent ?? null;
@@ -108,7 +89,7 @@ export async function ensureAssistant(db: Db, ownerId: string, harnessId: string
         await tx.insert(triggers).values([
           { id: newId("trigger"), ownerId, agentId, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
           // Off, so no time to fire: turning it on computes its next Monday (`scheduleColumns`).
-          { id: newId("trigger"), ownerId, agentId, kind: "schedule", ...REVIEW, enabled: false, concurrency: "one-at-a-time", builtIn: "review" },
+          { id: newId("trigger"), ownerId, agentId, kind: "schedule", ...REVIEW, enabled: false, concurrency: "one-at-a-time" },
         ]);
         emitLog("assistant", "info", "assistant.created", { "dispand.agent.id": agentId });
       }

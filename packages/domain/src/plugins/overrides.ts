@@ -78,7 +78,6 @@ export const ELEMENT_FIELDS = {
       "nextFireAt",
       "lastCheckedAt",
       "pollCursor",
-      "builtIn",
       "pluginId",
       "pluginComponent",
       "upstream",

@@ -7,11 +7,11 @@ import { lifecycle } from "./lifecycle.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
-import { agents, organizations, triggers, workspaceSettings } from "../db/schema.ts";
+import { organizations, workspaceSettings } from "../db/schema.ts";
 import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob, personOrTheirStem } from "../rpc/context.ts";
-import { DEFAULT_TIMEZONE } from "../workflows/schedule.ts";
+import { limitsOf } from "../spending/limits.ts";
 import { privateViewer } from "./access.ts";
 
 /** How many Jobs of one root cause go before a person is asked to let them go on. */
@@ -102,20 +102,12 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict: input.strict };
 });
 
-/**
- * What could be better in the workspace (`assistant/review.ts`). Hours are read in the time zone
- * of the Assistant's review, which is the owner's once they turned it on.
- */
+/** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
 const review = memberProcedure.handler(async ({ context }) => {
-  // Whose Assistant the reader sees: a shared Job reads neither its review's time zone nor its signals.
+  // Whose Assistant the reader sees: a shared Job doesn't read its signals.
   const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
-  const [assistantReview] = await context.db
-    .select({ config: triggers.config })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.ownerId, sees), eq(agents.workspaceId, context.access.workspaceId), eq(triggers.builtIn, "review"), eq(agents.builtIn, "assistant")));
-  const timezone = assistantReview?.config.kind === "schedule" ? assistantReview.config.timezone : DEFAULT_TIMEZONE;
-  return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, sees }, (context.now ?? (() => new Date()))(), timezone);
+  const { timeZone } = await limitsOf(context.db, context.access.workspaceId);
+  return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, sees }, (context.now ?? (() => new Date()))(), timeZone);
 });
 
 export const workspace = {

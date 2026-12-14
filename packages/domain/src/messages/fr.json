@@ -41,8 +41,7 @@
     },
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
-      "rename": "Stem ne peut pas être renommé.",
-      "reviewDelete": "La revue de Stem ne peut pas être supprimée : désactivez-la plutôt."
+      "rename": "Stem ne peut pas être renommé."
     }
   },
   "tools": {

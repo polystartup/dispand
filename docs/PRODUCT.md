@@ -212,10 +212,10 @@ Status: Prototype
     the page beside the sidebar. "Stem settings" changes its harness and model for new
     conversations and Jobs; existing conversations keep theirs. Leaving the model empty uses
     the harness default, and picking another harness clears the model override.
-  - Stem's **weekly review** is off until the owner turns it on, on Stem's
-    page (Mondays at 09:00 in their time zone; the schedule stays editable on Stem's
-    agent page, and the review can be turned off but not deleted). It looks for agents with no
-    trigger, tables no agent works on, tools waiting for a sign-in, Questions open more than
+  - Stem's **weekly review** is a trigger like any other: a schedule it is made with, Mondays at
+    09:00, turned off. The owner turns it on from Stem's triggers, where its time and time zone are
+    set, and can edit or delete it; another agent with `configure` can be given one. It looks for
+    agents with no trigger, tables no agent works on, tools waiting for a sign-in, Questions open more than
     three days and buttons pressed at the same hour often enough to be a schedule, and asks for
     one change per finding as an Approval in the Inbox; it carries out only what is approved,
     and doesn't raise a finding again for 30 days once its change was declined. The same review
@@ -298,7 +298,7 @@ Status: Prototype
 
 An agent’s runner-tool action permissions appear with its other tool permissions. Approved reads and drafts run without repeated questions; actions that require approval still ask. Taking a permission back also restricts sessions already running.
 
-Stem uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker; weekly review lives under Stem options. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
+Stem uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
 
 Stem and dashboard chat widgets open a combined picker from the composer. It shows the agent, named harness, model and reasoning effort; a cloud or terminal icon identifies where the conversation runs. Clicking a column heading searches its options. Plugin agents are grouped under their plugin, and agent search matches qualified names.
 

@@ -6,7 +6,6 @@ import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerF
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
-import { reviewGuard } from "../agents/builtin.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
 import { memberProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -359,8 +358,6 @@ const update = memberProcedure
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context.db, context.access.workspaceId, await viewerOf(context), input.id);
   await refuseOwnDelete(context.db, row.pluginId);
-  const refused = await reviewGuard(context.db, context.access.workspaceId, row.id);
-  if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
     // What this call deleted, under the lock: a concurrent delete or rename isn't recorded as this one's.

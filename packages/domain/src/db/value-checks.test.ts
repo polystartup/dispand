@@ -222,9 +222,9 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
   // 3. A setting: its default, or the nearest value in its range.
   expect(await one("organizations", "content_retention_days")).toEqual([1]);
   expect(await one("push_subscriptions", "language")).toEqual(["en"]);
-  expect(await read(`select id, built_in, concurrency, kind from triggers order by id`)).toEqual([
-    { id: "tr1", built_in: null, concurrency: "parallel", kind: "schedule" },
-    { id: "tr2", built_in: null, concurrency: "parallel", kind: "manual" },
+  expect(await read(`select id, concurrency, kind from triggers order by id`)).toEqual([
+    { id: "tr1", concurrency: "parallel", kind: "schedule" },
+    { id: "tr2", concurrency: "parallel", kind: "manual" },
   ]);
   // 4. What a row is: what its other columns say, or the plain kind under a person's content, or none.
   expect(await read(`select id, source from runs order by id`)).toEqual([

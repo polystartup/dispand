@@ -42,8 +42,8 @@ const hourIn = (timezone: string) => {
  * that stands for it (its kind and its id): agents with no trigger; tables no agent but
  * Stem works on; tools waiting for their owner to sign in;
  * Questions and Approvals open more than three days; a button started at least four times in two
- * weeks within one hour of the day in `timezone`. A signal is left out when an Approval of
- * Stem's that names its key was denied in the last 30 days: the owner said no to it.
+ * weeks within one hour of the day in `timezone`. A signal is left out when an Approval that
+ * names its key was denied in the last 30 days, whichever agent asked: the owner said no to it.
  */
 /** The workspace's agents a person sees: all but other people's Assistants. */
 const visibleAgents = (workspaceId: string, personId: string) =>
@@ -106,9 +106,8 @@ export async function reviewSignals(
           and(
             eq(questions.addresseeId, personId),
             inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
-            eq(agents.builtIn, "assistant"),
             // The decisions the reader may see: to a shared Job, the person's Assistant's are private.
-            eq(agents.ownerId, sees),
+            or(isNull(agents.builtIn), eq(agents.ownerId, sees)),
             eq(questions.kind, "approval"),
             eq(questions.status, "answered"),
             gte(questions.answeredAt, new Date(now.getTime() - DECLINED_DAYS * DAY)),

@@ -1,11 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Loader2, LockKeyhole, Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus } from "lucide-react";
+import { Loader2, LockKeyhole, Maximize2, Minimize2, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate } from "@tanstack/react-router";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { api, orpc } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -15,7 +14,6 @@ import { useChatSelection, useChatSessions } from "../../lib/chat-sessions.tsx";
 import { ChatPanel } from "../widgets/ChatPanel.tsx";
 // This page always shows a chat: its code arrives with the page, not one request after it.
 import "../widgets/ChatSessionHost.tsx";
-import { ReviewSwitch } from "./ReviewSwitch.tsx";
 import { StemGreeting } from "./StemGreeting.tsx";
 
 import { NEW_CONVERSATION } from "../../lib/chat-sessions-context.ts";
@@ -116,7 +114,6 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         key={assistant.data.triggerId}
         agentId={assistant.data.agentId}
         triggerId={assistant.data.triggerId}
-        reviewTriggerId={assistant.data.reviewTriggerId}
         stem
         justMet={justMet}
         assistantName={assistantName}
@@ -153,7 +150,6 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
 function Conversation({
   triggerId,
   agentId,
-  reviewTriggerId,
   stem,
   justMet,
   assistantName,
@@ -165,7 +161,6 @@ function Conversation({
 }: {
   triggerId: string;
   agentId: string;
-  reviewTriggerId?: string | null;
   stem?: boolean;
   justMet?: boolean;
   assistantName: string;
@@ -189,7 +184,6 @@ function Conversation({
   useEffect(() => {
     if (jobs.data && matches) setChosen(runId);
   }, [jobs.data, matches, runId, setChosen]);
-  const [settings, setSettings] = useState(false);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     if (!expanded) return;
@@ -241,11 +235,6 @@ function Conversation({
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={() => open(NEW_CONVERSATION)}>
           <MessageSquarePlus aria-hidden />
         </Button>
-        {stem && (
-          <Button variant="ghost" size="icon" aria-label={t("options", { assistant: assistantName })} onClick={() => setSettings(true)}>
-            <MoreHorizontal aria-hidden />
-          </Button>
-        )}
         <Button
           variant="ghost"
           size="icon"
@@ -256,17 +245,6 @@ function Conversation({
           {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
         </Button>
       </header>
-      {settings && (
-        <Sheet open onOpenChange={setSettings}>
-          <SheetContent className="bg-surface">
-            <SheetHeader>
-              <SheetTitle>{t("options", { assistant: assistantName })}</SheetTitle>
-              <SheetDescription>{t("optionsText", { assistant: assistantName })}</SheetDescription>
-            </SheetHeader>
-            <div className="p-4">{reviewTriggerId && <ReviewSwitch triggerId={reviewTriggerId} />}</div>
-          </SheetContent>
-        </Sheet>
-      )}
       <section aria-label={t("chat", { assistant: assistantName })} className="flex min-h-0 flex-1 flex-col">
         <ChatPanel
           surfaceKey={surfaceKey}
