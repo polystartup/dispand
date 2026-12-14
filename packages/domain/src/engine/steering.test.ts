@@ -687,10 +687,10 @@ test("consult confirm › an unattended Stem Job's consult waits on a question i
   ids.builder = s.builder.id;
   await call(
     router.triggers.update,
-    { id: s.stem.reviewTriggerId!, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    { id: s.stem.reviewId, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
     { context: s.context },
   );
-  const [review] = await s.context.db.select({ at: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, s.stem.reviewTriggerId!));
+  const [review] = await s.context.db.select({ at: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, s.stem.reviewId));
   const [runId] = await new Scheduler(s.context.db, s.engine, { now: () => new Date(review!.at!.getTime() + 30_000) }).tick();
   if (!runId) throw new Error("the review didn't fire");
   const q = await confirmOf(s, runId);

@@ -81,8 +81,8 @@ export function ScheduleTriggerPanel({
   runLink = (runId, children) => <a href={`/settings/workflows/runs/${runId}`}>{children}</a>,
 }: {
   field: ScheduleField;
-  /** The saved schedule; null until the first save with this trigger lands. */
-  schedule: { enabled: boolean; nextFireAt: Date } | null;
+  /** Whether the saved schedule is on; null until the first save with this trigger lands. */
+  schedule: { enabled: boolean } | null;
   fires: ScheduleFire[];
   now?: Date;
   onChange: (field: ScheduleField) => void;

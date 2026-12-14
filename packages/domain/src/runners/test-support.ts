@@ -423,10 +423,15 @@ export function asCli<H extends { type: string }>(harness: H): Extract<H, { type
 }
 export { openGuardedDb, pgliteClient, recordScopes } from "../db/test-support.ts";
 
-/** The caller's Stem, made on `harnessId` if they had none, with the chat it is made with. */
+/** The caller's Stem, made on `harnessId` if they had none, with the chat and the review it is made with. */
 export async function stemOf(context: Awaited<ReturnType<typeof ownerContext>>, harnessId: string) {
   const stem = await call(router.agents.ensureAssistant, { harnessId }, { context });
-  return { ...stem, triggerId: stem.triggerId! };
+  const { triggers } = schema;
+  const [review] = await context.db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .where(and(eq(triggers.agentId, stem.agentId), eq(triggers.kind, "schedule")));
+  return { ...stem, triggerId: stem.triggerId!, reviewId: review!.id };
 }
 
 /**

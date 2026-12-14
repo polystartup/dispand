@@ -121,7 +121,7 @@ test("a Question open more than three days is a signal; a newer one, an answered
   expect(await s.review()).toEqual([{ key: `question-open:${old.id}`, kind: "question-open", questionId: old.id, runId, since: old.createdAt }]);
 });
 
-test("a button started four times in two weeks within one hour of the day is a signal, read in the review's time zone", async () => {
+test("a button started four times in two weeks within one hour of the day is a signal, read in the workspace's budget time zone", async () => {
   const s = await setup();
   const clerk = await s.agent("Clerk");
   const go = await s.button(clerk.id);
@@ -132,7 +132,7 @@ test("a button started four times in two weeks within one hour of the day is a s
       .set({ createdAt: new Date(at) })
       .where(eq(runs.id, runId));
   };
-  // 09:xx in Paris (UTC+1 in November), on four days; one of them 15 days ago, out of the window.
+  // 08:xx UTC, on four days; one of them 15 days ago, out of the window.
   for (const at of ["2026-10-28T08:10:00Z", "2026-11-02T08:05:00Z", "2026-11-04T08:40:00Z", "2026-11-09T08:55:00Z", "2026-11-12T13:00:00Z"]) await startAt(at);
   expect(await s.review()).toEqual([]);
   await startAt("2026-11-11T08:30:00Z");
@@ -144,52 +144,57 @@ test("a button started four times in two weeks within one hour of the day is a s
       agentId: clerk.id,
       name: "Go",
       starts: 4,
-      hour: 9,
-      timezone: "Europe/Paris",
+      hour: 8,
+      timezone: "UTC",
     },
   ]);
-  // In the time zone the owner turned the review on in, the hour is theirs.
-  await call(
-    router.triggers.update,
-    { id: s.assistant.reviewTriggerId!, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "America/New_York" } },
-    { context: s.context },
-  );
+  await call(router.spending.setTimeZone, { timeZone: "America/New_York" }, { context: s.context });
   expect(await s.review()).toMatchObject([{ hour: 3, timezone: "America/New_York" }]);
 });
 
-test("a signal whose proposal the owner declined in the last 30 days is left out; one declined before comes back", async () => {
-  const s = await setup();
-  const clerk = await s.agent("Clerk");
-  const key = `agent-without-trigger:${clerk.id}`;
-  const { runId } = await call(router.jobs.start, { triggerId: s.assistant.triggerId }, { context: s.context });
-  const [declined] = await s.context.db
-    .insert(questions)
-    .values({
-      id: newId("q"),
-      ownerId: s.context.ownerId,
-      addresseeId: s.context.ownerId,
-      runId,
-      placement: "notifications",
-      kind: "approval",
-      status: "answered",
-      payload: { kind: "permission", toolName: "request_approval", input: { message: `Give the Clerk a button? [${key}]` }, canAlwaysAllow: false },
-      answer: { kind: "permission", decision: "deny" },
-      answeredAt: new Date(NOW.getTime() - 29 * DAY),
-    })
-    .returning();
-  expect(await s.review()).toEqual([]);
-  await s.context.db
-    .update(questions)
-    .set({ answeredAt: new Date(NOW.getTime() - 31 * DAY) })
-    .where(eq(questions.id, declined!.id));
-  expect(await s.kinds()).toEqual([key]);
-  // An allowance is no "no".
-  await s.context.db
-    .update(questions)
-    .set({ answeredAt: NOW, answer: { kind: "permission", decision: "allow" } })
-    .where(eq(questions.id, declined!.id));
-  expect(await s.kinds()).toEqual([key]);
-});
+test.each(["Stem", "another agent"])(
+  "a signal whose proposal %s made and the owner declined in the last 30 days is left out; one declined before comes back",
+  async (asker) => {
+    const s = await setup();
+    const clerk = await s.agent("Clerk");
+    const key = `agent-without-trigger:${clerk.id}`;
+    const builder = asker === "Stem" ? null : await s.agent("Builder", { bundles: ["configure"] });
+    const triggerId = builder ? (await s.button(builder.id)).id : s.assistant.triggerId;
+    const { runId } = await call(router.jobs.start, { triggerId }, { context: s.context });
+    const [declined] = await s.context.db
+      .insert(questions)
+      .values({
+        id: newId("q"),
+        ownerId: s.context.ownerId,
+        addresseeId: s.context.ownerId,
+        runId,
+        placement: "notifications",
+        kind: "approval",
+        status: "answered",
+        payload: { kind: "permission", toolName: "request_approval", input: { message: `Give the Clerk a button? [${key}]` }, canAlwaysAllow: false },
+        answer: { kind: "permission", decision: "deny" },
+        answeredAt: new Date(NOW.getTime() - 29 * DAY),
+      })
+      .returning();
+    expect(await s.review()).toEqual([]);
+    // The answer outlives the agent that asked.
+    if (builder) {
+      await call(router.agents.delete, { id: builder.id }, { context: s.context });
+      expect(await s.review()).toEqual([]);
+    }
+    await s.context.db
+      .update(questions)
+      .set({ answeredAt: new Date(NOW.getTime() - 31 * DAY) })
+      .where(eq(questions.id, declined!.id));
+    expect(await s.kinds()).toEqual([key]);
+    // An allowance is no "no".
+    await s.context.db
+      .update(questions)
+      .set({ answeredAt: NOW, answer: { kind: "permission", decision: "allow" } })
+      .where(eq(questions.id, declined!.id));
+    expect(await s.kinds()).toEqual([key]);
+  },
+);
 
 test("workspace_review is a configure read; a Job limited to some tables isn't told of the others", async () => {
   const s = await setup();
@@ -263,7 +268,7 @@ async function scheduledReview() {
   const clerk = await call(router.agents.create, { name: "Clerk", harnessId: cloud.id, systemPrompt: "" }, { context });
   await call(
     router.triggers.update,
-    { id: assistant.reviewTriggerId!, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    { id: assistant.reviewId, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
     { context },
   );
   const scheduler = new Scheduler(context.db, engine, { now: () => now });
@@ -280,7 +285,7 @@ async function scheduledReview() {
 test("a scheduled review proposes in the Inbox, and applies the proposal once the owner approves it", async () => {
   const r = await scheduledReview();
   const [run] = await r.context.db.select().from(runs).where(eq(runs.id, r.runId));
-  expect(run).toMatchObject({ triggerId: r.assistant.reviewTriggerId });
+  expect(run).toMatchObject({ triggerId: r.assistant.reviewId });
   // No one watches a scheduled Job's chat: the request is an Inbox item, with the proposal shown whole.
   expect(r.approval).toMatchObject({ placement: "notifications", kind: "approval", proposalId: r.ids.proposalId });
   const item = (await call(router.questions.list, { status: "pending" }, { context: r.context })).find((i) => i.id === r.approval.id)!;

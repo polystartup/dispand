@@ -41,8 +41,7 @@
     },
     "guard": {
       "delete": "Stem can't be deleted.",
-      "rename": "Stem can't be renamed.",
-      "reviewDelete": "Stem's review can't be deleted: turn it off instead."
+      "rename": "Stem can't be renamed."
     }
   },
   "tools": {

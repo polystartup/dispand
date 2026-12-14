@@ -187,6 +187,9 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
     await run(statement);
   for (const c of checks) await run(`alter table ${c.tbl} add constraint "${c.conname}" ${c.def.replace(/ NOT VALID$/, "")} not valid`);
 
+  await migrateTo(db, "0155_validate_value_checks");
+  const builtIn = (await run(`select distinct built_in from triggers`)) as unknown as { rows: { built_in: string | null }[] };
+  expect(builtIn.rows).toEqual([{ built_in: null }]);
   await migrateDb(db);
 
   const { rows: left } = (await db.execute(sql`select conname from pg_constraint where contype = 'c' and not convalidated`)) as unknown as {
@@ -222,9 +225,9 @@ test("0155 repairs each row a check refuses by one rule, then validates every ch
   // 3. A setting: its default, or the nearest value in its range.
   expect(await one("organizations", "content_retention_days")).toEqual([1]);
   expect(await one("push_subscriptions", "language")).toEqual(["en"]);
-  expect(await read(`select id, built_in, concurrency, kind from triggers order by id`)).toEqual([
-    { id: "tr1", built_in: null, concurrency: "parallel", kind: "schedule" },
-    { id: "tr2", built_in: null, concurrency: "parallel", kind: "manual" },
+  expect(await read(`select id, concurrency, kind from triggers order by id`)).toEqual([
+    { id: "tr1", concurrency: "parallel", kind: "schedule" },
+    { id: "tr2", concurrency: "parallel", kind: "manual" },
   ]);
   // 4. What a row is: what its other columns say, or the plain kind under a person's content, or none.
   expect(await read(`select id, source from runs order by id`)).toEqual([

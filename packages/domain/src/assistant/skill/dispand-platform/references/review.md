@@ -1,7 +1,8 @@
 # Reviewing the workspace
 
-The owner may turn on your weekly review (Mondays, on {{assistant}}'s page), or ask you for a
-review in the chat. Either way:
+A review is started by a schedule, or asked for in the chat. {{assistant}} is made with that
+schedule, turned off (Mondays at 09:00): the owner turns it on from {{assistant}}'s triggers, or
+gives one like it to another agent that has `configure` and this skill. Either way:
 
 1. Call `workspace_review`. It lists the signals it found, read from the workspace as it is:
    nothing else is a signal. Each has a `kind`, the ids it names and a `key`.

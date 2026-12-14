@@ -1,6 +1,6 @@
 {
-  "id": "c9929b7f-8ec3-45e0-82a6-23e7c7d16928",
-  "prevId": "18d90a85-feff-486b-8f99-48c6e492df57",
+  "id": "9391480e-c70d-47b3-b6e0-a3595170d6c0",
+  "prevId": "9021348e-348d-4318-8b2a-d2d3c13750f0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9280,12 +9280,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "built_in": {
-          "name": "built_in",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "plugin_id": {
           "name": "plugin_id",
           "type": "text",
@@ -9357,22 +9351,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "triggers_one_review_idx": {
-          "name": "triggers_one_review_idx",
-          "columns": [
-            {
-              "expression": "agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"triggers\".\"built_in\" = 'review'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -9427,10 +9405,6 @@
         "triggers_concurrency_check": {
           "name": "triggers_concurrency_check",
           "value": "\"triggers\".\"concurrency\" in ('parallel', 'one-at-a-time')"
-        },
-        "triggers_built_in_check": {
-          "name": "triggers_built_in_check",
-          "value": "\"triggers\".\"built_in\" in ('review')"
         }
       },
       "isRLSEnabled": false

@@ -11,8 +11,6 @@
   "manageTriggers": "Manage chat triggers",
   "loadFailed": "Could not load {{assistant}}.",
   "conversationsFailed": "Could not load {{assistant}}'s conversations.",
-  "options": "{{assistant}} options",
-  "optionsText": "Settings for {{assistant}}.",
   "chat": "{{assistant}}",
   "settings": "{{assistant}} settings",
   "newChat": "New chat",
@@ -41,7 +39,5 @@
   "skillsOnly": "Codex skills · built-in commands are not exposed by the harness.",
   "commandsLabel": "Commands and skills",
   "sourceHarness": "Harness",
-  "commandsNone": "No matching commands or skills.",
-  "review": "Weekly review",
-  "reviewText": "Every Monday, {{assistant}} looks for what could be better and asks for each change in your Inbox."
+  "commandsNone": "No matching commands or skills."
 }

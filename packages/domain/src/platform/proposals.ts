@@ -21,7 +21,7 @@ import {
   type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
-import { assistantGuard, reviewGuard } from "../agents/builtin.ts";
+import { assistantGuard } from "../agents/builtin.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
@@ -321,13 +321,12 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
   return { ...item, toolPermissions };
 }
 
-/** Why an item could never be made, whoever approves it: Stem's place and its name, and its review's. Another workspace's read as unknown. */
+/** Why an item could never be made, whoever approves it: Stem's place and its name. Another workspace's reads as unknown. */
 async function guardedItem(db: Db, workspaceId: string, tool: string, input: unknown): Promise<Message | null> {
   // Parsed by the tool's own schema: these keys have these types.
   const { id, name } = input as { id: string; name: string };
   if (tool === "agents_update") return assistantGuard(db, workspaceId, id, { name });
-  if (tool === "agents_delete") return assistantGuard(db, workspaceId, id, "delete");
-  return tool === "triggers_delete" ? reviewGuard(db, workspaceId, id) : null;
+  return tool === "agents_delete" ? assistantGuard(db, workspaceId, id, "delete") : null;
 }
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
