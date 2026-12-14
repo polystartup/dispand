@@ -811,9 +811,11 @@ test("fallback approver › nobody else reads the proposal: not its starter back
   // Bo's Job made it and Bo reads the run, but the Approval isn't Bo's any more; Cara reads the run as any member.
   for (const context of [s.bo, s.cara, s.context]) {
     expect(await s.inInbox(context)).toBeUndefined();
-    expect((await s.inRun(context)).proposal).toBeNull();
-    expect((await s.inJob(context)).proposal).toBeNull();
+    // They read whom it waits for, where the conversation can't go on without them.
+    expect(await s.inRun(context)).toMatchObject({ proposal: null, waitsFor: "mia" });
+    expect(await s.inJob(context)).toMatchObject({ proposal: null, waitsFor: "mia" });
   }
+  expect(await s.inRun(s.mia)).not.toHaveProperty("waitsFor");
   // Another workspace: Mia's own Inbox there doesn't list it, and a member of it alone doesn't find the run.
   const elsewhere = { organizationId: "org_b", workspaceId: "ws_b" };
   const dan = await personContext(s.context, "dan", "member");

@@ -182,6 +182,8 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     ...(recovery ? { recovery } : {}),
     ...(isConsultConfirm(q) ? { consultConfirm: true as const } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
+    // Who may answer it now (null: no person, as a consult), for `runQuestion` to tell its reader whom it waits for.
+    ...(status === "pending" ? { addresseeId: q.addresseeId } : {}),
     ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
     // A steered Job's offer has no scope (`offerForQuestion`): nothing to choose, so none is shown.
     ...(q.remember?.scopes.length

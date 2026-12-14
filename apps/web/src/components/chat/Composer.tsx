@@ -16,6 +16,8 @@ type Props = {
   tools?: ReactNode;
   open: boolean;
   waiting?: "question" | "proposal";
+  /** Set when none of what waits is the reader's to answer: whom it waits for, or null when no name can be given. */
+  waitsFor?: string | null;
   busy: boolean;
   error: string | null;
   /** The messages queued while the agent works (`QueuedMessages`). */
@@ -27,6 +29,15 @@ type Props = {
 // At module level, so the list's memo keeps it from one render to the next.
 const composerAttachment = () => <ComposerAttachment />;
 
+function WaitingHint({ open, waiting, waitsFor }: Pick<Props, "open" | "waiting" | "waitsFor">) {
+  const { t } = useTranslation("chat");
+  if (waitsFor) return t("waitsForPerson", { name: waitsFor });
+  if (waitsFor === null) return t("waitsForOther");
+  // Closed, what still waits is a checkpoint's Approval, which can outlive its run: its answer decides the root's work.
+  if (!open) return t("answerAboveOver");
+  return t(waiting === "proposal" ? "draftWhileWaiting" : "answerAbove");
+}
+
 export function ChatComposer({
   runId,
   firstMeeting,
@@ -35,6 +46,7 @@ export function ChatComposer({
   tools,
   open,
   waiting,
+  waitsFor,
   busy,
   error,
   queued,
@@ -77,10 +89,9 @@ export function ChatComposer({
           {error}
         </p>
       )}
-      {/* Closed, what still waits is a checkpoint's Approval, which can outlive its run: its answer decides the root's work. */}
       {waiting && (
         <p className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted">
-          {t(!open ? "answerAboveOver" : waiting === "proposal" ? "draftWhileWaiting" : "answerAbove")}
+          <WaitingHint open={open} waiting={waiting} waitsFor={waitsFor} />
         </p>
       )}
       {queued}

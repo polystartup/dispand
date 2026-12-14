@@ -53,6 +53,7 @@ const NOT_USES: Record<string, string> = {
   "engine/discovery.ts": "finds the workspaces with a question to move on (a lapsed hop, or an addressee deleted): moves nothing itself",
   "engine/interactions.ts": "the Audit row of a question as it is recorded",
   "engine/views.ts": "shows a question's addressee and hop on its Job's page, to whoever may read the run: never answers or notifies",
+  "workflows/procedures.ts": "tells whoever reads the run whom a pending question waits for: never answers or notifies one",
   "runners/test-support.ts": "a test helper's insert",
   "engine/roots.ts": "writes a checkpoint's Approval, which is no escalation",
   "platform/proposals.ts":

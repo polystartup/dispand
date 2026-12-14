@@ -64,6 +64,7 @@ Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
 outcome for the Job, never the item itself, which only its addressee reads and answers.
+Likewise a pending question or Approval tells whoever may read its run whom it waits for (`waitsFor`).
 
 **What Dispand does:** the role is read at each request, and an agent changes what agents may do
 only through an item a person approved. A member is trusted with what the list above reaches: a runner paired to a workspace, and a credential added to it, serve

@@ -43,6 +43,8 @@
   "message": "Message",
   "over": "This conversation is over",
   "answerAbove": "Answer the question above to continue.",
+  "waitsForPerson": "Waiting for {{name}} to answer the question above.",
+  "waitsForOther": "Waiting for an answer from someone else.",
   "draftWhileWaiting": "You can draft a message here. Send it after each proposal has a decision.",
   "answerAboveOver": "Your answer above decides whether the work this conversation started goes on.",
   "newConversation": "New conversation",
