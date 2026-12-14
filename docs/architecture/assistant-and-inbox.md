@@ -84,7 +84,7 @@
   the ids it names and a key; a signal whose key an Approval of the Assistant's names and the
   owner denied in the last 30 days is left out, and a Job limited to some tables isn't told
   of the others. The model only proposes, one proposal per signal (the platform skill's
-  `references/review.md`). A scheduled Job has no chat, so its questions are already
+  `references/review.md`), or one for all of them in a steered conversation. A scheduled Job has no chat, so its questions are already
   `notifications`: its Approvals go to the Inbox with no change to `request_approval`.
 - **The platform skill:** the skill package `dispand-platform` (`assistant/skill/`: its
   `SKILL.md` and references on Dispand's concepts, triggers and how to propose a setup), bundled

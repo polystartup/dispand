@@ -652,6 +652,18 @@ test("every kind of item reads as one whole sentence, its references by name", (
   }
 });
 
+test("a row's values show whole, whatever its fields are called", () => {
+  for (const values of [
+    { kind: "primitive", Note: "shown" },
+    { tableId: "t1", required: true, Note: "shown" },
+  ]) {
+    const item = { tool: "rows_create", input: { tableId: "t1", values }, refs: ["tableId"], used: false };
+    const { container, unmount } = render(<ProposalItems proposal={{ id: "p", status: "asked", names: named, items: [item] }} />);
+    expect(container.querySelector("pre")?.textContent).toBe(JSON.stringify(values, null, 2));
+    unmount();
+  }
+});
+
 test("a field's sentences carry its type in words", () => {
   const { container } = render(
     <ProposalItems

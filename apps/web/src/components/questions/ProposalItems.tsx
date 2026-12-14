@@ -277,6 +277,9 @@ export function Value({
   const format = useFormat();
   const describeSchedule = useDescribeSchedule();
   const list = Array.isArray(value) ? value : null;
+  // A row's cells, by field: shown as they are, whatever their fields are called, never read as a setting below.
+  if (name === "values")
+    return <pre className="whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-mono text-[12.5px]">{JSON.stringify(value, null, 2)}</pre>;
   if (isItemRef(value)) return <ItemRef at={value.$item} items={items} names={names} />;
   // Read by name, never taken on trust ("all" tables is not an id).
   if (isRef && value !== "all") {

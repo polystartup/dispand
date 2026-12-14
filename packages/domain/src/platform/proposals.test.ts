@@ -1161,6 +1161,32 @@ test("a whole setup in one proposal: later items name what earlier ones create, 
   expect((await context.db.select().from(tablesTable)).filter((t) => t.name === "Matters")).toHaveLength(1);
 });
 
+test("a table, its rows by their fields' names, and an agent are made by one proposal", async () => {
+  const s = await setup(["configure", "data"]);
+  const id = s.idOf(
+    await s.propose([
+      { tool: "tables_create", input: { name: "Suppliers" } },
+      { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Phone", type: "text" } },
+      { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Name: "Acme", Phone: "555" } } },
+      { tool: "agents_create", input: { ...s.newAgent, dataTables: [{ $item: 0 }] } },
+    ]),
+  );
+  await s.settle(id, "approved");
+  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({ ok: true, output: { next: "Every item is made." } });
+  const table = (await call(router.tables.list, undefined, { context: s.context })).find((t) => t.name === "Suppliers")!;
+  const [name, phone] = (await call(router.tables.get, { id: table.id }, { context: s.context })).fields;
+  expect((await call(router.rows.list, { tableId: table.id }, { context: s.context })).rows).toMatchObject([
+    { values: { [name!.id]: "Acme", [phone!.id]: "555" } },
+  ]);
+  // A name the table won't have is refused before anyone is asked, and a table that exists is written by field id only.
+  const unknown = await s.propose([
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Phone: "555" } } },
+  ]);
+  expect(unknown).toMatchObject({ ok: false, error: expect.stringContaining('(Name), and "Phone" isn\'t one') });
+  expect(await s.tool("rows_create", { tableId: table.id, values: { Name: "Borel" } })).toMatchObject({ ok: false });
+});
+
 test("apply stops at a refused item, never runs what names it, and goes on from the first item not made", async () => {
   const s = await setup();
   const { context } = s;
