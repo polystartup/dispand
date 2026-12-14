@@ -4,6 +4,7 @@ import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, proposals, questions, runs, stepRuns } from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
+import { CONTENT_ITEM_KEPT, CONTENT_ITEMS } from "./words.ts";
 
 // A run's content, and what retention does with it (`docs/architecture/retention.md`). Every
 // column of a run's rows is either part of its record (kept) or content (removed); a table whose
@@ -151,11 +152,12 @@ export const RUN_ROWS = [
       "spendingId",
     ],
   ),
-  // The agent's words leading its card go; the items, which are the workspace's configuration once made, stay.
+  // The agent's words leading its card go. Of its items, the workspace's configuration stays, and a row's or a memory's
+  // write keeps where it wrote (`CONTENT_ITEMS`).
   rows(
     proposals,
-    ["outcome", "difference", "groups"],
-    ["id", "ownerId", "runId", "agentId", "items", "plugin", "status", "questionId", "createdAt", "settledAt"],
+    ["outcome", "difference", "groups", "items"],
+    ["id", "ownerId", "runId", "agentId", "plugin", "status", "questionId", "createdAt", "settledAt"],
   ),
 ] as const;
 
@@ -187,6 +189,13 @@ const answerKept = sql`case ${questions.answer}->>'kind'
   when 'confirm-outputs' then ${questions.answer} - 'feedback'
   when 'consult' then jsonb_build_object('kind', 'consult', 'outcome', ${questions.answer}->'outcome', 'text', '')
   else jsonb_build_object('kind', ${questions.answer}->'kind') end`;
+
+/** A proposal's items without the values its row and memory writes hold (`CONTENT_ITEMS`), each marked so; the others as they are. */
+const itemsKept = sql`coalesce((select jsonb_agg(
+  case when item->>'tool' in ${CONTENT_ITEMS}
+    then item || jsonb_build_object('contentRemoved', true, 'input', (select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) from jsonb_each(item->'input') where key in ${CONTENT_ITEM_KEPT}))
+    else item end order by at)
+  from jsonb_array_elements(${proposals.items}) with ordinality as listed(item, at)), '[]'::jsonb)`;
 
 /**
  * Empties the run's content, as `RUN_ROWS` and `RUN_ROWS_DELETED` say, with its Audit row (what the
@@ -228,11 +237,8 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .update(questions)
       .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
-    // A proposal still asked keeps its lead, as its question does.
-    await tx
-      .update(proposals)
-      .set({ outcome: null, difference: null, groups: null })
-      .where(and(eq(proposals.runId, runId), ne(proposals.status, "asked")));
+    // Whatever its status: a run's end withdraws a proposal still asked (`withdrawProposal`), so none waits for an answer here.
+    await tx.update(proposals).set({ outcome: null, difference: null, groups: null, items: itemsKept }).where(eq(proposals.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

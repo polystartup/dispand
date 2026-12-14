@@ -31,3 +31,11 @@ export function answerWithoutWords(a: Answer): Answer {
       return { kind: "consult", outcome: a.outcome, text: "" };
   }
 }
+
+/**
+ * The items of a proposal that hold content: a row's values, a memory's entry. Any other item sets
+ * the workspace up or names rows by id, and stays whole (`runs.test.ts` places every proposable tool).
+ */
+export const CONTENT_ITEMS = ["rows_create", "rows_update", "memory_add", "memory_update", "memory_remove"];
+/** What such an item keeps of its input: where it wrote, by id, and the memory's scope; never an entry's path or name. */
+export const CONTENT_ITEM_KEPT = ["id", "tableId", "scope"];

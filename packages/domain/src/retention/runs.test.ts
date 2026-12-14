@@ -1,5 +1,6 @@
 import { call } from "@orpc/server";
 import { eq, getTableColumns, getTableName, is, sql, type Table } from "drizzle-orm";
+import { readFile } from "node:fs/promises";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test } from "vitest";
 import type { Db } from "../db/client.ts";
@@ -19,6 +20,8 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
+import { proposable } from "../platform/proposals.ts";
+import { ALL_TOOLS } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { ownerContext, recordScopes } from "../runners/test-support.ts";
@@ -26,7 +29,7 @@ import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { afterRun, runCursor } from "./period.ts";
 import { RUN_ROWS, RUN_ROWS_DELETED } from "./runs.ts";
-import { answerWithoutWords, payloadWithoutWords } from "./words.ts";
+import { answerWithoutWords, CONTENT_ITEMS, payloadWithoutWords } from "./words.ts";
 import { contentSweepScopes, RUN_BATCH, sweepContent } from "./sweep.ts";
 
 const DAY = 24 * 60 * 60_000;
@@ -160,17 +163,28 @@ async function pastRun(
       ),
       question("pending", "question", { kind: "consult", agentId: "agt_books", question: "Still there?" }, null),
     ]);
-  await db.insert(proposals).values({
-    id: `${id}_prop`,
-    ownerId,
-    runId: id,
-    agentId: "agt_books",
-    items: [{ tool: "tables_create", input: { name: "Salaries" } }],
-    status: "approved",
-    outcome: "Track the salaries paid",
-    difference: "Each salary paid then gets a row.",
-    groups: [{ name: "Salaries are tracked", items: [0] }],
-  });
+  const proposal = { ownerId, runId: id, agentId: "agt_books" };
+  const entry = { scope: "table", tableId: "table_1", path: "bob.md", name: "Bob's pay", description: "Bob earns 3,000", type: "fact", body: "3,000 a month" };
+  await db.insert(proposals).values([
+    {
+      ...proposal,
+      id: `${id}_prop`,
+      items: [
+        { tool: "tables_create", input: { name: "Salaries" }, usedAt: "2026-01-01T00:00:00Z", createdId: "table_1" },
+        { tool: "rows_create", input: { tableId: { $item: 0 }, values: { field_1: "3,000" } }, usedAt: "2026-01-01T00:00:00Z" },
+        { tool: "memory_add", input: entry, usedAt: "2026-01-01T00:00:00Z", failed: true },
+      ],
+      status: "approved",
+      outcome: "Track the salaries paid",
+      difference: "Each salary paid then gets a row.",
+      groups: [{ name: "Salaries are tracked", items: [0, 1, 2] }],
+    },
+    // One call each, as a steered Job's are stored (`proposeCall`): never asked for, declined, and asked still.
+    { ...proposal, id: `${id}_prop_draft`, items: [{ tool: "memory_update", input: entry }], status: "draft" },
+    { ...proposal, id: `${id}_prop_no`, items: [{ tool: "rows_update", input: { id: "row_1", values: { field_1: "3,000" } } }], status: "declined" },
+    { ...proposal, id: `${id}_prop_asked`, items: [{ tool: "memory_remove", input: { scope: "agent", path: "bob.md" } }], status: "asked" },
+    { ...proposal, id: `${id}_prop_rows`, items: [{ tool: "rows_delete", input: { ids: ["row_1"] } }], status: "approved" },
+  ]);
   await db.insert(cloudSessions).values({
     id: `${id}_ses`,
     stepRunId: `${id}_step`,
@@ -190,9 +204,42 @@ async function rowsOf(db: Db, id: string) {
     chat_queue: await db.select().from(chatQueue).where(eq(chatQueue.runId, id)).orderBy(chatQueue.id),
     artifacts: await db.select().from(artifacts).where(eq(artifacts.runId, id)),
     questions: await db.select().from(questions).where(eq(questions.runId, id)).orderBy(questions.id),
-    proposals: await db.select().from(proposals).where(eq(proposals.runId, id)),
+    proposals: await db.select().from(proposals).where(eq(proposals.runId, id)).orderBy(proposals.id),
   } as Record<string, Record<string, unknown>[]>;
 }
+
+/** The items of `pastRun`'s proposals once swept, in the order of their ids: where each wrote stays, what it wrote doesn't. */
+const SWEPT_ITEMS = [
+  [
+    { tool: "tables_create", input: { name: "Salaries" }, usedAt: "2026-01-01T00:00:00Z", createdId: "table_1" },
+    { tool: "rows_create", input: { tableId: { $item: 0 } }, usedAt: "2026-01-01T00:00:00Z", contentRemoved: true },
+    { tool: "memory_add", input: { scope: "table", tableId: "table_1" }, usedAt: "2026-01-01T00:00:00Z", failed: true, contentRemoved: true },
+  ],
+  [{ tool: "memory_remove", input: { scope: "agent" }, contentRemoved: true }],
+  [{ tool: "memory_update", input: { scope: "table", tableId: "table_1" }, contentRemoved: true }],
+  [{ tool: "rows_update", input: { id: "row_1" }, contentRemoved: true }],
+  [{ tool: "rows_delete", input: { ids: ["row_1"] } }],
+];
+
+test("every write a proposal may list is placed: content a sweep removes, or what stays", () => {
+  // Stays: the workspace's configuration, rows named by id alone, and the words of a skill search a person approved.
+  const stays = /^(tables|fields|agents|triggers|tools|plugins|marketplaces|harnesses|workspace|spending)_|^rows_delete$|^skills_search$/;
+  const names = ALL_TOOLS.filter(proposable).map((t) => t.name);
+  expect(names.filter((name) => !stays.test(name)).sort()).toEqual([...CONTENT_ITEMS].sort());
+});
+
+test("0173 empties the proposals of runs swept before it as a sweep does, and no other", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  await pastRun(db, "run_old", { workspaceId, ownerId }, daysAgo(91));
+  await pastRun(db, "run_recent", { workspaceId, ownerId }, daysAgo(89));
+  const recent = await rowsOf(db, "run_recent");
+  await db.update(runs).set({ contentRemovedAt: now }).where(eq(runs.id, "run_old"));
+  await db.execute(sql.raw(await readFile(new URL("../../drizzle/0173_proposal_run_content.sql", import.meta.url), "utf8")));
+  const { proposals: old } = await rowsOf(db, "run_old");
+  expect(old!.map((p) => p.items)).toEqual(SWEPT_ITEMS);
+  expect(old!.every((p) => p.outcome === null && p.difference === null && p.groups === null)).toBe(true);
+  expect(await rowsOf(db, "run_recent")).toEqual(recent);
+});
 
 const empty = (value: unknown) => value === null || value === "" || (typeof value === "object" && Object.keys(value).length === 0);
 
@@ -215,10 +262,14 @@ test("a run's content goes once it has been over for its organization's content 
         if (column !== "contentRemovedAt" && !(name === "chat_queue" && column === "state"))
           expect(row[column], `${name}.${column}`).toEqual(before[name]![i]![column]);
       // The kinds, decisions and ids some of them keep are checked below; the rest is empty.
-      for (const column of removed) if (!["trigger", "payload", "answer"].includes(column)) expect(empty(row[column]), `${name}.${column}`).toBe(true);
+      for (const column of removed) if (!["trigger", "payload", "answer", "items"].includes(column)) expect(empty(row[column]), `${name}.${column}`).toBe(true);
     });
   }
   expect(after.chat_queue!.map((q) => q.state)).toEqual(["failed", "removed"]);
+  expect(after.proposals!.map((p) => p.items)).toEqual(SWEPT_ITEMS);
+  // Nor is a value left in any other row of the run ("Salaries" is the table's name). No generated id can hold these.
+  expect(JSON.stringify(before)).toMatch(/3,000|bob\.md|Bob's/);
+  expect(JSON.stringify(after)).not.toMatch(/3,000|bob\.md|Bob's/);
   const [run] = after.runs!;
   expect(run!.contentRemovedAt).toEqual(now);
   expect(run!.trigger).toEqual({ type: "poll", triggerId: "trg_1", itemId: "item_1", toolId: "tool_1", action: "list", outputs: {} });

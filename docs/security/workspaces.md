@@ -39,7 +39,8 @@
   is older than `organizations.content_retention_days` (90 by default; a failed run's branch that
   went on ends after the run, and a step left pending records none), the content sweep
   empties its messages, streamed parts, queued messages, artifacts, its questions' and answers'
-  words, its proposals' outcome, difference and group names (an asked one keeps them), its steps'
+  words, its proposals' outcome, difference and group names and the row values and memory entries
+  their items would write, its steps'
   prompts, outputs and errors, its error and what its trigger gave it, and deletes
   its cloud sessions' history, in one transaction with its Audit row; its record (ids, statuses,
   times, token counts, who or what started it) and its configuration stay

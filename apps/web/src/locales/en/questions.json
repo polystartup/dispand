@@ -15,6 +15,7 @@
   "expiredRestarted": "Expired: the agent was restarted and asked again.",
   "expiredEnded": "Expired: its run ended before an answer.",
   "asked": {
+    "approval": "Asked for your approval.",
     "checkpoint": {
       "user_one": "Checkpoint: A start by you had led to {{count}} Job",
       "user_other": "Checkpoint: A start by you had led to {{count}} Jobs",
@@ -174,6 +175,7 @@
     "changeCount_other": "{{count}} proposed changes",
     "refusedCount_one": "{{count}} change was refused.",
     "refusedCount_other": "{{count}} changes were refused.",
+    "contentRemoved": "Retention removed this change’s content.",
     "requestChanges": "Request changes",
     "decline": "Decline",
     "feedback": "What should change?",
