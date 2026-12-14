@@ -196,8 +196,8 @@ Status: Prototype
     conversation (one that would steer it asks again); **Don't consult** refuses them all, and a
     new conversation asks again. Outside a chat this waits in their Inbox. Its questions
     outside a chat go to its person. Until a person has one, Home
-    opens the Assistant's page, a fresh install's first page. It says what Stem is, then asks
-    for the one thing it needs. While the workspace has no harness, a person who manages it
+    opens the Assistant's page, a fresh install's first page. It looks like the chat about to
+    start, short of the one thing it needs. While the workspace has no harness, a person who manages it
     pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
     saves the harness with the values the form would start from: the provider's default model,
     a name such as "Anthropic (API)" and its icon. It asks for the model only when none is found
@@ -207,7 +207,6 @@ Status: Prototype
     the page moves on once one exists. Once there is a harness, the person's Stem is made with
     no choice to make: on the harness just connected, else on the workspace's oldest cloud
     harness, else its oldest CLI harness whose runner is connected, else its oldest harness.
-    Until its first conversation, a line above the chat names that harness and where to change it.
     Its conversations are listed beside the chat, newest first, each named by its first
     message; "New conversation" starts another, and the page's address reopens one. The chat fills
     the page beside the sidebar. "Assistant settings" changes its harness and model for new

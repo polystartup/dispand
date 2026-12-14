@@ -9,6 +9,8 @@ import { ChatInput, ComposerQuote } from "./Thread.tsx";
 
 type Props = {
   runId: string | null;
+  /** The person's first sight of Stem, just started: the field takes the focus. */
+  firstMeeting?: boolean;
   assistantAgentId?: string;
   draftHarnessId?: string;
   tools?: ReactNode;
@@ -27,6 +29,7 @@ const composerAttachment = () => <ComposerAttachment />;
 
 export function ChatComposer({
   runId,
+  firstMeeting,
   assistantAgentId,
   draftHarnessId,
   tools,
@@ -53,6 +56,8 @@ export function ChatComposer({
     <ChatInput
       aria-label={t("message")}
       minRows={1}
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the key form just left with the focus; the chat that replaces it takes it
+      autoFocus={firstMeeting}
       disabled={!open || waiting === "question"}
       placeholder={!open ? t("over") : t("message")}
       onKeyDown={(e) => {
@@ -62,7 +67,7 @@ export function ChatComposer({
           e.currentTarget.closest("form")?.requestSubmit();
         }
       }}
-      className={`${tools ? "w-full basis-full" : "flex-[1_1_12rem]"} min-h-11 min-w-0 resize-none bg-transparent px-2 py-2 text-base leading-relaxed sm:text-[15px] outline-none placeholder:text-faint disabled:opacity-60`}
+      className={`${tools ? "w-full basis-full" : "flex-[1_1_12rem]"} min-h-11 min-w-0 resize-none bg-transparent px-2 py-2 text-base leading-relaxed sm:text-[15px] focus-visible:outline-hidden! placeholder:text-faint disabled:opacity-60`}
     />
   );
   return (
@@ -81,7 +86,7 @@ export function ChatComposer({
       {queued}
       <ComposerPrimitive.AttachmentDropzone asChild disabled={!open || waiting === "question" || busy}>
         <ComposerPrimitive.Root
-          className={`mx-auto flex w-full max-w-3xl flex-wrap items-end rounded-2xl border border-line bg-surface focus-within:border-accent data-[dragging=true]:border-accent data-[dragging=true]:bg-hover ${tools ? "gap-2 p-3" : "gap-1 p-2"}`}
+          className={`mx-auto flex w-full max-w-3xl flex-wrap items-end rounded-2xl border border-line bg-surface focus-within:border-accent has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-accent data-[dragging=true]:border-accent data-[dragging=true]:bg-hover ${tools ? "gap-2 p-3" : "gap-1 p-2"}`}
           onSubmit={(e) => {
             if (running) {
               e.preventDefault();

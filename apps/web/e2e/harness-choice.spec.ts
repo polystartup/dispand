@@ -30,7 +30,7 @@ test("with several harnesses already, Stem is made on the oldest cloud one, with
   await page.reload();
   await hydrated(page);
   await expect(page.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
-  await expect(page.getByText(/^Stem uses First\./)).toBeVisible();
+  await expect(page.getByText(/First-model/)).toBeVisible();
 
   const stem = (await rpc<{ name: string; harnessId: string; builtIn?: string }[]>(page, "agents/list")).find((a) => a.name === "Assistant");
   expect(stem?.harnessId).toBe(first.id);
