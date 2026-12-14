@@ -110,14 +110,14 @@ test("workspace settings follow account preferences and a single picker restores
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
-test("members see workspace resources and a single workspace has no switch control", async () => {
+test("members see workspace resources and a single self-hosted workspace has no heading or switch control", async () => {
   const { user } = await open(true, [workspaceB]);
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   const menu = await screen.findByRole("menu");
   for (const name of ["Audit", "People", "System", /switch workspace/]) expect(within(menu).queryByRole("menuitem", { name })).toBeNull();
   expect(within(menu).getByRole("menuitem", { name: "Agents" })).toBeTruthy();
-  expect(within(menu).getByText("Current workspace")).toBeTruthy();
-  expect(within(menu).getByText("Beta")).toBeTruthy();
+  expect(within(menu).queryByText("Current workspace")).toBeNull();
+  expect(within(menu).queryByText("Beta")).toBeNull();
 });
 
 test("mobile search from the drawer dismisses both on navigation", async () => {
