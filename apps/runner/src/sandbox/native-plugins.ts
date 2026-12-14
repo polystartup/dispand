@@ -50,14 +50,15 @@ const storeOf = (stateDir: string) => join(stateDir, "native-plugins");
 
 /**
  * The folders of a conversation's native plugins, one per plugin, each its digest's folder of the
- * store: kept from an earlier start, or fetched, checked (caps, paths, the digest the start named)
- * and written read-only first. Throws `PluginRefused` before anything is written for a plugin
- * that fails.
+ * store: fetched at each start, as Dispand says each time who may have it, then kept from an
+ * earlier start, or checked (caps, paths, the digest the start named) and written read-only. Throws
+ * `PluginRefused` before anything is written for a plugin that fails.
  */
 export async function nativePluginFolders(stateDir: string, plugins: NativePluginRef[], fetchFiles: FetchNative): Promise<{ pluginId: string; dir: string }[]> {
   const out: { pluginId: string; dir: string }[] = [];
   for (const { pluginId, digest } of plugins) {
     const dir = join(storeOf(stateDir), digest.slice("sha256:".length));
+    const files = await fetchFiles(pluginId, digest);
     // Only ever written whole, after its digest was checked: an existing folder is that revision.
     if (
       await stat(dir).then(
@@ -69,7 +70,6 @@ export async function nativePluginFolders(stateDir: string, plugins: NativePlugi
       continue;
     }
     const what = `The native plugin ${pluginId}`;
-    const files = await fetchFiles(pluginId, digest);
     // Its root `.mcp.json` too: the plugin's own server declarations, filtered by `withoutServers`.
     checkFiles(what, files, isNativePluginPath);
     if (contentDigest(files) !== digest) throw new PluginRefused(`${what}'s files don't have the digest ${digest} its start named`);

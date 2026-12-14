@@ -39,7 +39,7 @@ function serve(given = files) {
   return { asked, fetchFiles };
 }
 
-test("a plugin is written read-only under its digest, then reused without another fetch", async () => {
+test("a plugin is written read-only under its digest, then reused, asked again but not written", async () => {
   state = await mkdtemp(join(tmpdir(), "native-"));
   const fake = serve();
   const [first] = await nativePluginFolders(state, [{ pluginId: "plugin_a", digest }], fake.fetchFiles);
@@ -49,7 +49,10 @@ test("a plugin is written read-only under its digest, then reused without anothe
   expect((await stat(first!.dir)).mode & 0o222).toBe(0);
   const [again] = await nativePluginFolders(state, [{ pluginId: "plugin_a", digest }], fake.fetchFiles);
   expect(again!.dir).toBe(first!.dir);
-  expect(fake.asked).toEqual([`plugin_a@${digest}`]);
+  expect(fake.asked).toEqual([`plugin_a@${digest}`, `plugin_a@${digest}`]);
+  // Refused since: what is kept isn't given either.
+  const refused: FetchNative = async () => Promise.reject(new StartAgain("became a community one"));
+  await expect(nativePluginFolders(state, [{ pluginId: "plugin_a", digest }], refused)).rejects.toThrow(StartAgain);
 });
 
 test("files that aren't the digest the start named, or with an unsafe path, are refused and nothing is kept", async () => {
