@@ -11,7 +11,7 @@ import { NothingToResume, WorkdirRefused } from "./workdir.ts";
  */
 export class Told extends Error {}
 
-/** A start Dispand must send anew, steered (a skill of it became a community one since): reported as a session this runner lost. */
+/** A start Dispand must send anew, steered (a skill or native plugin of it became a community one since): reported as a session this runner lost. */
 export class StartAgain extends Error {}
 
 /** Where a session failed, each with its sentence. */
@@ -34,7 +34,7 @@ export function failure(kind: FailureKind, err: unknown, sessionId: string): Ext
   const detail = err instanceof Error ? err.message : String(err);
   if (err instanceof Told) return { type: "error", message: err.message };
   if (err instanceof StartAgain) {
-    console.log(`dispand-runner: session ${sessionId} starts again steered: a skill of it became a community one`);
+    console.log(`dispand-runner: session ${sessionId} starts again steered: a skill or native plugin of it became a community one`);
     return SESSION_NOT_RUNNING;
   }
   const sentence =

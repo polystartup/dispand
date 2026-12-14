@@ -475,3 +475,28 @@ test("a native removal records the runner and CLI as declined, and a native inst
   await call(router.runners.workspacePlugin, { ...base, dryRun: false, revision: "preview123" }, { context });
   expect(await rows()).toHaveLength(2);
 });
+
+test("a community plugin or skill is never installed natively, where every unsteered session of that CLI would load it; one installed before can be removed", async () => {
+  const { context, request } = await setup();
+  await pluginFixture(context);
+  await context.db.update(plugins).set({ community: true });
+  // Its plugin uninstalled, the package stays its owner's, and marked.
+  await context.db
+    .insert(skillPackages)
+    .values({ id: "skillpkg_1", ownerId: context.ownerId, workspaceId: context.workspaceId, name: "review-code", description: "", community: true });
+  const items = await call(router.runners.workspaceSkills, undefined, { context });
+  expect(items.map((i) => [i.resource.id, i.community])).toEqual([
+    ["plugin_1", true],
+    ["skillpkg_1", true],
+  ]);
+  for (const { resource, sourceKey } of items) {
+    for (const apply of [{ dryRun: true }, { dryRun: false, revision: "preview123" }])
+      await expect(call(router.runners.workspacePlugin, { ...base, resource, sourceKey: sourceKey!, ...apply }, { context })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        data: { key: "runners.communityNative" },
+      });
+  }
+  expect(request).not.toHaveBeenCalled();
+  await call(router.runners.workspacePlugin, { ...base, action: "remove" }, { context });
+  expect(request.mock.calls.at(-1)![1].operation).toMatchObject({ action: "remove" });
+});

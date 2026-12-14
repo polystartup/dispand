@@ -78,7 +78,7 @@ export function PluginInstallItem({ input, shown }: { input: Input; shown: Shown
         </ul>
       )}
       {shown?.community && <CommunitySkills community={shown.community} />}
-      {shown?.runsNatively && <RunsNatively after={shown.runsNatively} />}
+      {shown?.runsNatively && !shown.community && <RunsNatively after={shown.runsNatively} />}
       <p className="text-muted">{t("plugin.note")}</p>
     </div>
   );
@@ -99,6 +99,7 @@ function CommunitySkills({ community }: Readonly<{ community: Community }>) {
       </h3>
       <p className="font-medium text-danger">{t("plugin.community.warning")}</p>
       <p className="text-muted">{t("plugin.community.steers")}</p>
+      <p className="text-muted">{t("plugin.community.native")}</p>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5">
         <dt className="text-muted">{t("plugin.community.source")}</dt>
         <dd className="min-w-0 font-mono [overflow-wrap:anywhere]">

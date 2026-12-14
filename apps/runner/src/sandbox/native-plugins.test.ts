@@ -1,11 +1,15 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { afterEach, expect, test } from "vitest";
+import { StartAgain } from "../failure.ts";
 import { unlock } from "../skills.ts";
 import {
   codexMarketplace,
+  fetchNativePlugin,
   managedLoaded,
   nativePluginFolders,
   nativePluginViews,
@@ -35,7 +39,7 @@ function serve(given = files) {
   return { asked, fetchFiles };
 }
 
-test("a plugin is written read-only under its digest, then reused without another fetch", async () => {
+test("a plugin is written read-only under its digest, then reused, asked again but not written", async () => {
   state = await mkdtemp(join(tmpdir(), "native-"));
   const fake = serve();
   const [first] = await nativePluginFolders(state, [{ pluginId: "plugin_a", digest }], fake.fetchFiles);
@@ -45,7 +49,10 @@ test("a plugin is written read-only under its digest, then reused without anothe
   expect((await stat(first!.dir)).mode & 0o222).toBe(0);
   const [again] = await nativePluginFolders(state, [{ pluginId: "plugin_a", digest }], fake.fetchFiles);
   expect(again!.dir).toBe(first!.dir);
-  expect(fake.asked).toEqual([`plugin_a@${digest}`]);
+  expect(fake.asked).toEqual([`plugin_a@${digest}`, `plugin_a@${digest}`]);
+  // Refused since: what is kept isn't given either.
+  const refused: FetchNative = async () => Promise.reject(new StartAgain("became a community one"));
+  await expect(nativePluginFolders(state, [{ pluginId: "plugin_a", digest }], refused)).rejects.toThrow(StartAgain);
 });
 
 test("files that aren't the digest the start named, or with an unsafe path, are refused and nothing is kept", async () => {
@@ -551,4 +558,17 @@ test("the check at use finds a managed server a CLI loaded from a native plugin,
       plugins,
     ),
   ).toBeNull();
+});
+
+test("a plugin refused as a community one (409) asks Dispand to start the session again; any other refusal fails it", async () => {
+  state = await mkdtemp(join(tmpdir(), "native-"));
+  const server = createServer((req, res) => res.writeHead(req.url!.includes("plugin_community") ? 409 : 404).end());
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const fetchFiles = fetchNativePlugin(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "t0ken");
+  try {
+    await expect(nativePluginFolders(state, [{ pluginId: "plugin_community", digest }], fetchFiles)).rejects.toThrow(StartAgain);
+    await expect(nativePluginFolders(state, [{ pluginId: "plugin_gone", digest }], fetchFiles)).rejects.toThrow("HTTP 404");
+  } finally {
+    server.close();
+  }
 });

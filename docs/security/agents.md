@@ -213,10 +213,12 @@
   marketplace (`PlatformTool.steers`, [plugins](plugins.md)); and a community skill
   ([plugins](plugins.md)) its session gets: an agent carrying one is steered in every Job from its
   start (`launchHere` marks it before any start, cloud or runner, from the skills the session gets),
-  and a person's `/` pick of one steers the conversation in the transaction that adds it. Whatever
-  way a community package comes to a session, an unsteered Job's tooling never holds it
-  (`toolingOf`, at each read), a runner's fetch of one is served only for a session of that
-  runner started steered (`packageForRunner`, under one snapshot of the database; any
+  and a person's `/` pick of one steers the conversation in the transaction that adds it. An agent
+  granted a community plugin's native version is steered the same way, with or without a skill
+  imported from it. Whatever way community content comes to a session, an unsteered Job's tooling
+  never holds it (`toolingOf`, at each read: skill packages and native plugins), a runner's fetch of
+  a community plugin's native files is always refused (a steered session asks for none), its fetch
+  of a community package is served only for a session of that runner started steered (`packageForRunner`, under one snapshot of the database; any
   other session is refused it and never starts, and its Job goes on in a steered start), and a runner
   start sent again as it was numbered unsteered fails rather than carry one. An answer on one side of
   `configure` steers nobody: that is the rule every agent but Stem keeps. The engine marks the

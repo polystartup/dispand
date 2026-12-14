@@ -170,6 +170,7 @@
   (409, `packageForRunner`): the runner reports that session not running (`StartAgain` in
   `failure.ts`), and the engine resumes the conversation in a steered start, which gets the package.
   47 turns older runners away: they name no session, so no community package could go to them.
+  A community plugin's native files get the same 409, for every session (`nativePluginForRunner`).
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

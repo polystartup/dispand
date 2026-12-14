@@ -61,6 +61,7 @@ const pluginParts = {
   definitions: { agents: [], primitives: [], triggers: [] },
   notImported: [],
   nativeBehind: false,
+  community: false,
 };
 
 export const marketplacePlugin = (given: Partial<PluginRow<"marketplace">> = {}): PluginRow<"marketplace"> => ({

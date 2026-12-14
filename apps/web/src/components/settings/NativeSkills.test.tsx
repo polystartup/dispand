@@ -51,6 +51,7 @@ const plugin: Source = {
   skills: ["review", "check"],
   unavailable: null,
   nativeWanted: false,
+  community: false,
   nativeDeclined: [],
 };
 const standalone: Source = {
@@ -61,6 +62,7 @@ const standalone: Source = {
   skills: ["writing"],
   unavailable: null,
   nativeWanted: false,
+  community: false,
   nativeDeclined: [],
 };
 
@@ -183,6 +185,7 @@ async function openInstallSheet(harnessRows = [harness, claudeHarness], runnerRo
     runsNatively: [],
     reviewed: "workspace-preview",
     nativeAvailable: true,
+    community: false,
     skills: [{ name: "review", description: "Review changes" }],
     agents: [],
     mcpServers: [],
@@ -343,6 +346,7 @@ test("skill-only sources do not attempt a complete native installation", async (
     runsNatively: [],
     reviewed: "workspace-preview",
     nativeAvailable: false,
+    community: false,
     skills: [{ name: "review", description: "Review changes" }],
     agents: [],
     mcpServers: [],
@@ -368,6 +372,7 @@ test("a plugin installed with its native part while no CLI harness exists instal
     runsNatively: [],
     reviewed: "workspace-preview",
     nativeAvailable: true,
+    community: false,
     skills: [{ name: "review", description: "Review changes" }],
     agents: [],
     mcpServers: [],
@@ -397,6 +402,7 @@ const wanted: Source = {
   nativeName: "dispand-plugin_2",
   sourceKey: "docs-source",
   nativeWanted: true,
+  community: false,
   nativeDeclined: [],
 };
 const alsoWanted: Source = {
@@ -514,4 +520,55 @@ test("a harness added before a plugin is reviewed later from its native skills",
   await waitFor(() =>
     expect(fake.runners.workspacePlugin).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: false, revision: "later", sourceKey: "docs-source" })),
   );
+});
+
+test("a community plugin or skill says so, and can't be installed natively, nor is it offered in the review", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([
+    { ...plugin, community: true, nativeWanted: true },
+    { ...standalone, community: true },
+  ]);
+  fake.runners.plugins.mockResolvedValue({ targets: [target], packages: [] });
+  mount(<NativeWorkspaceSkills harness={harness} runner={runner} />);
+  await userEvent.click(screen.getByText("Workspace skills on Review"));
+  expect(await screen.findByText("Community plugin.")).toBeTruthy();
+  expect(screen.getByText("Community skill.")).toBeTruthy();
+  for (const button of screen.getAllByRole<HTMLButtonElement>("button", { name: "Install natively" })) expect(button.disabled).toBe(true);
+  cleanup();
+  const nothing = vi.fn();
+  mount(<NativePluginReview harness={harness} runner={runner} onDone={vi.fn()} onNothing={nothing} />);
+  await waitFor(() => expect(nothing).toHaveBeenCalled());
+});
+
+test("a community plugin installed natively before it was marked says its copy still loads, and can be uninstalled", async () => {
+  fake.runners.workspaceSkills.mockResolvedValue([{ ...plugin, community: true }]);
+  fake.runners.plugins.mockResolvedValue({
+    targets: [target],
+    packages: [{ name: plugin.nativeName, harness: "codex", installed: true, enabled: true, pending: false, sourceKey: "pinned-source" }],
+  });
+  mount(<NativeWorkspaceSkills harness={harness} runner={runner} />);
+  await userEvent.click(screen.getByText("Workspace skills on Review"));
+  expect(await screen.findByText(/A copy installed earlier still loads/)).toBeTruthy();
+  expect(screen.queryByText(/runs in no Job/)).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Uninstall natively" }).disabled).toBe(false);
+});
+
+test("installing a community plugin says what that means and offers no native install", async () => {
+  fake.plugins.preview.mockResolvedValue({
+    runsNatively: [{ key: "hook:Stop", kind: "hook", label: "Stop", text: "./a.sh" }],
+    reviewed: "workspace-preview",
+    nativeAvailable: false,
+    community: true,
+    skills: [{ name: "review", description: "Review changes" }],
+    agents: [],
+    mcpServers: [],
+    notImported: [],
+    definitions: { agents: [], primitives: [], triggers: [] },
+  });
+  fake.harnesses.list.mockResolvedValue([harness]);
+  fake.runners.list.mockResolvedValue([runner]);
+  fake.runners.plugins.mockResolvedValue({ targets: [target] });
+  mount(<PluginInstallSheet marketplaceId="m1" entryName="reviews" onClose={vi.fn()} />);
+  expect(await screen.findByText("Community plugin.")).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: /Install the complete native plugin/ })).toBeNull();
+  expect(screen.queryByText("Runs natively")).toBeNull();
 });

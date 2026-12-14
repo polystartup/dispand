@@ -154,7 +154,10 @@
     "community": {
       "title": "Compétence de la communauté",
       "warning": "Ce texte devient des instructions pour les agents qui reçoivent cette compétence. Lisez-le avant d’approuver.",
-      "steers": "Chaque Job d’un agent qui la reçoit vous demande avant chacune de ses modifications.",
+      "plugin": "Plugin de la communauté",
+      "steers": "Chaque Job d’un agent qui en dispose vous demande avant chacune de ses modifications.",
+      "native": "Sa version native n’est jamais installée et ne s’exécute dans aucun Job : les agents n’utilisent que sa copie de l’espace de travail.",
+      "onHarness": "Sa version native ne peut pas être installée ici. Une copie installée auparavant se charge encore dans les autres sessions de ce CLI, qui ne demandent pas avant chaque modification : désinstallez-la.",
       "source": "Source",
       "commit": "Commit",
       "license": "Licence",

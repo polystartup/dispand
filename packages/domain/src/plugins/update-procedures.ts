@@ -447,6 +447,14 @@ async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Re
   return names;
 }
 
+/** Marks the plugin and its skill package community when it was read now from a repository the skill directory gave this workspace; nothing unmarks them. */
+async function markCommunity(tx: Tx, row: PluginRow, url: string): Promise<void> {
+  const market = row.marketplaceId ? await findMarketplace(tx, row.workspaceId, row.marketplaceId) : null;
+  if (!(await fromDirectory(tx, row.workspaceId, market ? [url, market.url] : [url]))) return;
+  await tx.update(pluginsTable).set({ community: true }).where(eq(pluginsTable.id, row.id));
+  await tx.update(skillPackages).set({ community: true }).where(eq(skillPackages.pluginId, row.id));
+}
+
 /**
  * Updates the plugin to its entry's current commit. What its owner left alone follows the
  * plugin; what they changed stays, with the plugin's new value underneath, unless its conflict's
@@ -528,12 +536,9 @@ export const update = managerProcedure
         const skill = await skillPlan(tx, row, contents, input.take, true);
         if (skill) {
           const { skills } = validatePackage(skill.files);
-          // Read now from a repository the skill directory gave this workspace: a community skill from here on, never unmarked.
-          const market = row.marketplaceId ? await findMarketplace(tx, context.access.workspaceId, row.marketplaceId) : null;
-          const community = await fromDirectory(tx, context.access.workspaceId, market ? [url, market.url] : [url]);
           await tx
             .update(skillPackages)
-            .set({ updatedAt: sql`now()`, ...(community ? { community } : {}) })
+            .set({ updatedAt: sql`now()` })
             .where(eq(skillPackages.id, skill.packageId));
           await store(tx, skill.packageId, skill.files, skills);
           await storeUpstream(tx, skill.packageId, skill.next);
@@ -576,6 +581,7 @@ export const update = managerProcedure
             updatedAt: sql`now()`,
           })
           .where(eq(pluginsTable.id, row.id));
+        await markCommunity(tx, row, url);
         return out;
       });
       context.engine.settled(out);
@@ -785,6 +791,7 @@ export const approveNative = managerProcedure
           .update(pluginsTable)
           .set(await nativePin(tx, row.id, files, input.sha))
           .where(eq(pluginsTable.id, row.id));
+        await markCommunity(tx, row, read.url);
         const actor = context.job ? { type: "job" as const, runId: context.job.runId } : { type: "user" as const, userId: context.actorId };
         await recordAudit(tx, {
           workspaceId: row.workspaceId,

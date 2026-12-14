@@ -56,7 +56,7 @@ const agent = {
   plugin: null,
 } as unknown as Agent;
 
-function mount(shown: Agent, rules: Rules = []) {
+function mount(shown: Agent, rules: Rules = [], granted: string[] = []) {
   fake.harnesses.list.mockResolvedValue([cliHarness({ id: "harness_1" })]);
   fake.harnesses.models.mockResolvedValue([{ id: "sonnet", label: "Sonnet" }]);
   fake.skills.list.mockResolvedValue([platform, writing]);
@@ -66,7 +66,7 @@ function mount(shown: Agent, rules: Rules = []) {
   fake.agents.people.mockResolvedValue([{ id: "user_ann", name: "Ann", profile: true }]);
   fake.agents.toolAsk.mockResolvedValue([]);
   fake.agents.cliRules.mockResolvedValue(rules);
-  fake.agents.nativePlugins.mockResolvedValue([]);
+  fake.agents.nativePlugins.mockResolvedValue(granted);
   fake.plugins.list.mockResolvedValue([]);
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -150,6 +150,11 @@ test("an ordinary agent's page keeps its name, description, rights, escalation a
 test("Stem shows its native plugins when its harness is a CLI on a container runner", async () => {
   fake.runners.list.mockResolvedValue([runnerRow({ kind: "container" })]);
   mount(agent);
+  expect(await screen.findByRole("region", { name: "Native plugins" })).toBeTruthy();
+});
+
+test("Stem shows a native plugin it was granted wherever it runs, so it can be taken away", async () => {
+  mount(agent, [], ["plugin_a"]);
   expect(await screen.findByRole("region", { name: "Native plugins" })).toBeTruthy();
 });
 

@@ -73,6 +73,8 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
   const market = await findMarketplace(db, workspaceId, input.marketplaceId);
   const read = await readEntry(market, findEntry(market, input.entryName), allowFile);
   const { contents, nativeRoot, nativeFiles } = read;
+  // As its install would mark it: its native version is then not to install (`workspacePlugin`).
+  const community = await fromDirectory(db, workspaceId, [market.url, read.url]);
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
     market,
@@ -82,7 +84,8 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
       definitions: contents.definitions,
       notImported: contents.notImported,
       reviewed: reviewToken(read, runsNatively.digest),
-      nativeAvailable: nativeRoot !== undefined && market.kind !== "skill-repo",
+      nativeAvailable: nativeRoot !== undefined && market.kind !== "skill-repo" && !community,
+      community,
       runsNatively: runsNatively.after,
     },
   };
@@ -198,6 +201,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           nativeRoot: nativeRoot ?? null,
           nativeWanted: input.nativeInstall,
           nativeDeclined: declined,
+          community,
           layout: contents.layout,
           components: componentsOf(contents),
           definitions: contents.definitions,
@@ -431,11 +435,13 @@ export const list = memberProcedure.handler(async ({ context }) => {
         available: { skills: [], mcpServers: [], agents: [] },
         notImported: [],
         nativeBehind: false,
+        community: false,
       };
     }
     const pkg = packages.find((p) => p.pluginId === r.id);
-    // Its code moved past its native revision (or none was kept): a manager may approve it (`approveNative`).
-    const nativeBehind = markets.find((m) => m.id === r.marketplaceId)?.kind === "marketplace" && r.nativeSha !== r.sha;
+    // Its code moved past its native revision (or none was kept): a manager may approve it (`approveNative`). A community
+    // plugin's runs nowhere: nothing to approve.
+    const nativeBehind = !r.community && markets.find((m) => m.id === r.marketplaceId)?.kind === "marketplace" && r.nativeSha !== r.sha;
     const imported = skillRows.filter((s) => s.packageId === pkg?.id).map((s) => ({ name: s.name, description: s.description }));
     const tools = toolRows.filter((t) => t.pluginId === r.id);
     const agents = agentRows.filter((a) => a.pluginId === r.id);
@@ -448,6 +454,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
       url: r.url,
       sha: r.sha,
       nativeBehind,
+      community: r.community,
       updatedAt: r.updatedAt,
       // The package its skills were imported as: what an agent's skillPackageIds names.
       packageId: pkg?.id ?? null,

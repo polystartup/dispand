@@ -473,13 +473,14 @@ function StemIntro({ name }: { name: string }) {
   );
 }
 
-/** Stem's native plugins, only where they run: a CLI harness on a container runner. */
+/** Stem's native plugins, only where they run, a CLI harness on a container runner, or while it is granted some: a community one steers it anywhere. */
 function StemNativePlugins({ agentId, harnessId }: { agentId: string; harnessId: string }) {
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const runners = useQuery(orpc.runners.list.queryOptions());
   const harness = harnesses.data?.find((h) => h.id === harnessId);
   const container = harness?.type === "cli" && runners.data?.find((r) => r.id === harness.runnerId)?.kind === "container";
-  return container ? <NativePlugins agentId={agentId} /> : null;
+  const granted = useQuery(orpc.agents.nativePlugins.queryOptions({ input: { agentId } }));
+  return container || granted.data?.length ? <NativePlugins agentId={agentId} /> : null;
 }
 
 /** Stem's budget is read on its page: managers change it in Settings › Spending. */
