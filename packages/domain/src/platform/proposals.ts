@@ -1,6 +1,6 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -31,6 +31,7 @@ import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } fro
 import type { Bundle, TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
+import { visible } from "../triggers/procedures.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -792,16 +793,19 @@ const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : typeof value === "string" ? [value] : [];
 
 /**
- * A proposal as its owner reads it: every item whole, with the keys of its input that are ids
- * (`refs`), and a name for each of those ids as they are now. An id with no name here names
- * nothing of the owner's: the Inbox says so.
+ * A proposal as whoever decides on it reads it: every item whole, with the keys of its input that are
+ * ids (`refs`), and a name for each of those ids as they are now. An id with no name here names
+ * nothing the reader may open: the Inbox says so. Null for anyone but the addressee its Approval has
+ * now, read with it (a question moved on, `QuestionFlow.readdress`, takes the right with it), or, while
+ * none asks for it, its Job's person.
  */
-export async function proposalView(db: Db, ownerId: string, proposalId: string) {
+export async function proposalView(db: Db, readerId: string, proposalId: string) {
   const [found] = await db
     .select({ row: proposals, workspaceId: runs.workspaceId })
     .from(proposals)
     .innerJoin(runs, eq(runs.id, proposals.runId))
-    .where(and(eq(proposals.id, proposalId), eq(proposals.ownerId, ownerId)));
+    .leftJoin(questions, eq(questions.id, proposals.questionId))
+    .where(and(eq(proposals.id, proposalId), or(eq(questions.addresseeId, readerId), and(isNull(proposals.questionId), eq(proposals.ownerId, readerId)))));
   if (!found) return null;
   const { row, workspaceId } = found;
   return {
@@ -811,7 +815,7 @@ export async function proposalView(db: Db, ownerId: string, proposalId: string) 
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
-    ...(await itemsView(db, ownerId, row.items, workspaceId)),
+    ...(await itemsView(db, { id: readerId, workspaceId }, row.items)),
   };
 }
 
@@ -933,18 +937,21 @@ function seenOf(tool: string, shown: unknown): unknown {
   return { name, at };
 }
 
+/** Who reads the items, in their workspace. */
+type ItemsReader = { id: string; workspaceId: string };
+
 /**
  * What an item changes, as it is now: an agent's or a trigger's fields the item gives, as they
  * stand. A checkpoint's, against the before it was proposed from: the value its write compares.
  */
-async function beforesOf(db: Db, ownerId: string, items: ProposalItem[], workspaceId?: string) {
+async function beforesOf(db: Db, reader: ItemsReader, items: ProposalItem[]) {
   const updated = strings(items.filter((i) => i.tool === "agents_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const current = new Map(
     (updated.length
       ? await db
           .select({ ...getTableColumns(agents), dataTables: tableScope })
           .from(agents)
-          .where(and(inArray(agents.id, updated), eq(agents.ownerId, ownerId)))
+          .where(and(inArray(agents.id, updated), visible(reader.workspaceId, reader.id)))
       : []
     ).map((a) => [a.id, a]),
   );
@@ -952,12 +959,12 @@ async function beforesOf(db: Db, ownerId: string, items: ProposalItem[], workspa
   // Only a trigger of the proposal's workspace: its agent's.
   const retimed = strings(items.filter((i) => i.tool === "triggers_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const currentTriggers = new Map(
-    (retimed.length && workspaceId
+    (retimed.length
       ? await db
           .select({ ...Object.fromEntries(TRIGGER_BEFORE_KEYS.map((k) => [k, triggers[k]])), id: triggers.id })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
-          .where(and(inArray(triggers.id, retimed), eq(triggers.ownerId, ownerId), eq(agents.workspaceId, workspaceId)))
+          .where(and(inArray(triggers.id, retimed), visible(reader.workspaceId, reader.id)))
       : []
     ).map((t) => [t.id, t as Record<string, unknown>]),
   );
@@ -974,11 +981,14 @@ async function beforesOf(db: Db, ownerId: string, items: ProposalItem[], workspa
   };
 }
 
-/** Items as their owner reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. */
-/** `workspaceId`: the proposal's, which a trigger's before must be of. */
-export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], workspaceId?: string) {
+/**
+ * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
+ * what the reader may open is named, whoever made it: the workspace's things, but another person's Assistant.
+ */
+export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem[]) {
+  const { workspaceId } = reader;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
-  const beforeOf = await beforesOf(db, ownerId, items, workspaceId);
+  const beforeOf = await beforesOf(db, reader, items);
   for (const item of items) {
     const before = beforeOf(item);
     if (before) {
@@ -1048,7 +1058,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       db
         .select({ id: agents.id, name: agents.name })
         .from(agents)
-        .where(and(inArray(agents.id, w), eq(agents.ownerId, ownerId))),
+        .where(and(inArray(agents.id, w), visible(reader.workspaceId, reader.id))),
     (r) => ({ name: r.name }),
   );
   await found(
@@ -1058,7 +1068,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
         .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode, runner: runners.name })
         .from(harnesses)
         .leftJoin(runners, eq(runners.id, harnesses.runnerId))
-        .where(and(inArray(harnesses.id, w), eq(harnesses.ownerId, ownerId))),
+        .where(and(inArray(harnesses.id, w), eq(harnesses.workspaceId, workspaceId))),
     (r) => ({ name: r.name, detail: harnessDetail(r.kind, r.runner, r.permissionMode) }),
   );
   await found(
@@ -1067,7 +1077,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       db
         .select({ id: toolsTable.id, name: toolsTable.name, kind: toolsTable.kind, url: toolsTable.url })
         .from(toolsTable)
-        .where(and(inArray(toolsTable.id, w), eq(toolsTable.ownerId, ownerId))),
+        .where(and(inArray(toolsTable.id, w), eq(toolsTable.workspaceId, workspaceId))),
     (r) => ({ name: r.name, detail: r.kind === "http" ? { text: r.url ?? "" } : say("tools.onRunner") }),
   );
   await found(
@@ -1076,7 +1086,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       db
         .select({ id: plugins.id, name: plugins.name })
         .from(plugins)
-        .where(and(inArray(plugins.id, w), eq(plugins.ownerId, ownerId))),
+        .where(and(inArray(plugins.id, w), eq(plugins.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),
   );
   await found(
@@ -1085,7 +1095,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       db
         .select({ id: skillPackages.id, name: skillPackages.name })
         .from(skillPackages)
-        .where(and(inArray(skillPackages.id, w), eq(skillPackages.ownerId, ownerId))),
+        .where(and(inArray(skillPackages.id, w), eq(skillPackages.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),
   );
   await found(
@@ -1094,7 +1104,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       db
         .select({ id: tables.id, name: tables.name })
         .from(tables)
-        .where(and(inArray(tables.id, w), eq(tables.ownerId, ownerId))),
+        .where(and(inArray(tables.id, w), eq(tables.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),
   );
   await found(
@@ -1104,7 +1114,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
         .select({ id: fields.id, name: fields.name, table: tables.name })
         .from(fields)
         .innerJoin(tables, eq(tables.id, fields.tableId))
-        .where(and(inArray(fields.id, w), eq(fields.ownerId, ownerId))),
+        .where(and(inArray(fields.id, w), eq(tables.workspaceId, workspaceId))),
     (r) => ({ name: r.name, detail: say("data.field.ofTable", { table: r.table }) }),
   );
   await found(
@@ -1114,7 +1124,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
         .select({ id: triggers.id, name: triggers.name, agent: agents.name })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(inArray(triggers.id, w), eq(triggers.ownerId, ownerId))),
+        .where(and(inArray(triggers.id, w), visible(reader.workspaceId, reader.id))),
     (r) => ({ name: r.name, detail: say("agent.ofAgent", { agent: r.agent }) }),
   );
   return {
@@ -1136,7 +1146,7 @@ export async function itemsView(db: Db, ownerId: string, items: ProposalItem[], 
       };
     }),
     names,
-    // A proposal's (given its workspace): what approving does, read from the items and, where they leave it, from what they change as it is now.
-    ...(workspaceId ? { consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)) } : {}),
+    // What approving does, read from the items and, where they leave it, from what they change as it is now.
+    consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)),
   };
 }

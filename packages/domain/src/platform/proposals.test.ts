@@ -19,10 +19,12 @@ import {
   tools as toolsTable,
   triggers,
   user,
+  organizations,
   workspaceMembers,
+  workspaces,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, approveAs, asCli, onCloudSession, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, approveAs, asCli, onCloudSession, ownerContext, personContext } from "../runners/test-support.ts";
 import { fakeSite, fixtureRepo, lawFirm, lawFirmMarket, removePlugin, skillMd } from "../plugins/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { Bundle } from "./bundles.ts";
@@ -31,6 +33,8 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
 import { CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
 import { ALL_TOOLS } from "./call.ts";
+import { ensureAssistant } from "../agents/builtin.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { retarget } from "../tools/store.ts";
 
 /** An agent with `bundles`, a Job of it still going, and what its tools answer. */
@@ -189,8 +193,9 @@ test("a trigger's change shows its fields as they are now beside what they becom
     enabled: true,
     config: { kind: "manual", placement: "button" },
   });
-  const [view2] = (await itemsView(s.context.db, s.context.ownerId, [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }], "ws_other"))
-    .items;
+  const [view2] = (
+    await itemsView(s.context.db, { id: s.context.ownerId, workspaceId: "ws_other" }, [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }])
+  ).items;
   expect(view2!.before).toBeUndefined();
 });
 
@@ -594,8 +599,13 @@ test("the Inbox reads a proposal from the server's row, with a name for every id
   const s = await setup();
   const table = await call(router.tables.create, { name: "Clients" }, { context: s.context });
   await s.context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
-  await s.context.db.insert(tablesTable).values({ id: "table_eve", ownerId: "user_other", workspaceId: s.context.workspaceId, name: "Eve's" } as never);
-  const created = { ...s.newAgent, dataTables: [table.id, "table_eve"] };
+  await s.context.db.insert(organizations).values({ id: "org_eve" });
+  await s.context.db.insert(workspaces).values({ id: "ws_eve", organizationId: "org_eve" });
+  await s.context.db.insert(tablesTable).values([
+    { id: "table_eve", ownerId: "user_other", workspaceId: "ws_eve", name: "Eve's" },
+    { id: "table_shared", ownerId: "user_other", workspaceId: s.context.workspaceId, name: "Shared by Eve" },
+  ] as never);
+  const created = { ...s.newAgent, dataTables: [table.id, "table_eve", "table_shared"] };
   const changed = { ...s.base, id: s.agent.id, systemPrompt: "New." };
   const id = s.idOf(
     await s.propose([
@@ -612,8 +622,10 @@ test("the Inbox reads a proposal from the server's row, with a name for every id
     [s.harness.id]: { kind: "harness", name: "Claude" },
     [table.id]: { kind: "table", name: "Clients" },
     [s.agent.id]: { kind: "agent", name: "Builder" },
+    // A table of the workspace, which every member reads, whoever made it.
+    table_shared: { kind: "table", name: "Shared by Eve" },
   });
-  // Another owner's table has no name here: the Inbox flags it.
+  // Another workspace's table has no name here: the Inbox flags it.
   expect(item.proposal!.names).not.toHaveProperty("table_eve");
   // A request with no proposal, or one that attached nothing, has none.
   const plain = await s.ask({ message: "Plain?" });
@@ -730,7 +742,7 @@ test("a Job limited to some tables can't propose a trigger watching another tabl
   expect(await s.propose([{ tool: "triggers_create", input: watch(mine.id) }], job)).toMatchObject({ ok: true });
 });
 
-test("the owner reads a name for the table, the field, the agent and the tool an item points at; what isn't theirs has none", async () => {
+test("a name shows for the table, the field, the agent and the tool an item points at; what isn't the workspace's has none", async () => {
   const s = await setup();
   const { context } = s;
   const table = await call(router.tables.create, { name: "Clients" }, { context });
@@ -745,10 +757,12 @@ test("the owner reads a name for the table, the field, the agent and the tool an
     transport: "streamable-http",
   });
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
+  await context.db.insert(organizations).values({ id: "org_eve" });
+  await context.db.insert(workspaces).values({ id: "ws_eve", organizationId: "org_eve" });
   await context.db.insert(toolsTable).values({
     id: "tool_eve",
     ownerId: "user_other",
-    workspaceId: context.workspaceId,
+    workspaceId: "ws_eve",
     name: "Eve's",
     kind: "http",
     url: "https://example.com/mcp",
@@ -1591,7 +1605,7 @@ test("a poll trigger's tool is named in the view", async () => {
     transport: "streamable-http",
   });
   const input = { agentId: s.agent.id, name: "New mail", config: { kind: "poll", toolId: "tool_mail", action: "search", idPath: "id" } };
-  const view = await itemsView(s.context.db, s.context.ownerId, [{ tool: "triggers_create", input }] as never);
+  const view = await itemsView(s.context.db, { id: s.context.ownerId, workspaceId: s.context.workspaceId }, [{ tool: "triggers_create", input }] as never);
   expect(view.names.tool_mail).toMatchObject({ kind: "tool", name: "Mail" });
 });
 
@@ -1634,4 +1648,107 @@ test.each(["allow", "deny"] as const)("run snapshots retain proposal scope after
   await s.answer(questionId, decision);
   const run = await call(router.runs.get, { runId: s.job.runId }, { context: s.context });
   expect(run.questions.find((q) => q.id === questionId)?.proposal?.items[0]?.input).toEqual(input);
+});
+
+/**
+ * A Job of Builder that Bo started, then Bo lost the workspace: its Approval goes to Mia, who made
+ * Builder. Cara is another member. The items point at what Cara made, and at Cara's own Assistant.
+ */
+async function asksFallback() {
+  const s = await setup(["configure", "data"]);
+  const { db, workspaceId } = s.context;
+  const [bo, mia, cara] = [
+    await personContext(s.context, "bo", "member"),
+    await personContext(s.context, "mia", "member"),
+    await personContext(s.context, "cara", "member"),
+  ];
+  await db.update(agents).set({ ownerId: "mia" }).where(eq(agents.id, s.agent.id));
+  const table = await call(router.tables.create, { name: "Clients" }, { context: cara });
+  const field = (await call(router.tables.get, { id: table.id }, { context: cara })).fields[0]!.id;
+  const { agentId: carasAssistant } = await ensureAssistant(db, "cara", s.harness.id, workspaceId);
+  const job = { runId: (await call(router.jobs.start, { triggerId: s.trigger.id }, { context: bo })).runId, ownerId: "bo", workspaceId, agentId: s.agent.id };
+  const leave = () => db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
+  const comeBack = () => db.insert(workspaceMembers).values({ workspaceId, userId: "bo", role: "member" });
+  const input = { tableId: table.id, values: { [field]: "Acme" } };
+  const proposalId = s.idOf(
+    await s.propose(
+      [
+        { tool: "rows_create", input },
+        { tool: "agents_set_tool_permission", input: { agentId: carasAssistant, toolId: "tool_none", action: "send", permission: "ask" } },
+      ],
+      job,
+    ),
+  );
+  await leave();
+  const q = await s.ask({ message: "Add Acme?", proposal: proposalId }, job);
+  const inInbox = async (context: typeof bo) => (await call(router.questions.list, { status: "all" }, { context })).find((i) => i.id === q);
+  const inRun = async (context: typeof bo) => (await call(router.runs.get, { runId: job.runId }, { context })).questions.find((i) => i.id === q)!;
+  const inJob = async (context: typeof bo) => (await call(router.jobs.get, { id: job.runId }, { context })).questions.find((i) => i.id === q)!;
+  return { ...s, bo, mia, cara, table, input, job, q, proposalId, carasAssistant, comeBack, inInbox, inRun, inJob };
+}
+
+test("fallback approver › whoever an Approval goes to once its starter is gone reads its proposal in the Inbox and the chat, and decides on it", async () => {
+  const s = await asksFallback();
+  const abort = new AbortController();
+  onTestFinished(() => abort.abort());
+  const stream = (await call(router.runs.stream, { runId: s.job.runId }, { context: s.mia, signal: abort.signal }))[Symbol.asyncIterator]();
+  const first = (await stream.next()).value as { type: "snapshot"; questions: Awaited<ReturnType<typeof s.inRun>>[] };
+  const shown = [(await s.inInbox(s.mia))!, await s.inRun(s.mia), await s.inJob(s.mia), first.questions.find((i) => i.id === s.q)!].map((i) => i.proposal);
+  for (const proposal of shown) {
+    expect(proposal).toMatchObject({ id: s.proposalId, status: "asked", outcome: "Set it up", items: [{ tool: "rows_create", input: s.input }, {}] });
+    // What she may open herself is named, whoever made it; another person's Assistant isn't.
+    expect(proposal!.names).toMatchObject({ [s.table.id]: { kind: "table", name: "Clients" } });
+    expect(proposal!.names).not.toHaveProperty(s.carasAssistant);
+  }
+  await call(router.questions.answer, { questionId: s.q, answer: { kind: "permission", decision: "allow" } }, { context: s.mia });
+  for (;;) {
+    const { value } = (await stream.next()) as { value: { type: string; question?: Awaited<ReturnType<typeof s.inRun>> } };
+    if (value.type !== "question" || value.question?.id !== s.q) continue;
+    expect(value.question).toMatchObject({ status: "answered", proposal: { id: s.proposalId, status: "approved" } });
+    break;
+  }
+  // Decided, it stays in her history.
+  expect((await s.inInbox(s.mia))!.proposal).toMatchObject({ status: "approved" });
+});
+
+test("fallback approver › nobody else reads the proposal: not its starter back in the workspace, a member, a former addressee or another workspace", async () => {
+  const s = await asksFallback();
+  const { db } = s.context;
+  await s.comeBack();
+  // Bo's Job made it and Bo reads the run, but the Approval isn't Bo's any more; Cara reads the run as any member.
+  for (const context of [s.bo, s.cara, s.context]) {
+    expect(await s.inInbox(context)).toBeUndefined();
+    expect((await s.inRun(context)).proposal).toBeNull();
+    expect((await s.inJob(context)).proposal).toBeNull();
+  }
+  // Another workspace: Mia's own Inbox there doesn't list it, and a member of it alone doesn't find the run.
+  const elsewhere = { organizationId: "org_b", workspaceId: "ws_b" };
+  const dan = await personContext(s.context, "dan", "member");
+  await db.insert(organizations).values({ id: "org_b" });
+  await db.insert(workspaces).values({ id: "ws_b", organizationId: "org_b" });
+  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "dan"));
+  for (const userId of ["dan", "mia"]) {
+    await db.insert(organizationMembers).values({ organizationId: "org_b", userId, role: "member" });
+    await db.insert(workspaceMembers).values({ workspaceId: "ws_b", userId, role: "member" });
+  }
+  const at = (context: typeof s.mia, place: typeof elsewhere) => ({
+    ...context,
+    headers: new Headers([...context.headers, [ORGANIZATION_HEADER, place.organizationId], [WORKSPACE_HEADER, place.workspaceId]]),
+  });
+  const mia = at(s.mia, s.context);
+  expect((await s.inInbox(mia))!.proposal).toMatchObject({ id: s.proposalId });
+  expect(await s.inInbox(at(s.mia, elsewhere))).toBeUndefined();
+  for (const context of [at(dan, elsewhere), at(dan, s.context)]) {
+    await expect(s.inRun(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(s.inJob(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  expect(await s.inInbox(at(dan, elsewhere))).toBeUndefined();
+  // Mia is archived: the Approval moves on, to Bo, whose Job it is; back, Mia reads it no more.
+  await db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "mia"));
+  expect(await s.context.engine.sweepEscalations(new Date())).toBe(1);
+  await db.update(user).set({ archivedAt: null }).where(eq(user.id, "mia"));
+  expect(await s.inInbox(mia)).toBeUndefined();
+  expect((await s.inRun(mia)).proposal).toBeNull();
+  expect((await s.inRun(s.bo)).proposal).toMatchObject({ id: s.proposalId, status: "asked" });
+  expect((await s.inInbox(s.bo))!.proposal).toMatchObject({ id: s.proposalId });
 });

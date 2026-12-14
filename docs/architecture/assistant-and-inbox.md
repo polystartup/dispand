@@ -357,7 +357,7 @@
   so a runner that would drop the argument is told to update), kept in the question's input. When the engine records such a question it calls `attachProposal` (draft
   to `asked`, with the question's id; `questions.proposal_id`, migration 0035), and
   `Engine.answer` calls `settleProposal` in the answer's transaction (`approved` on a
-  person's yes, `declined` on a no). `questions.list` adds `proposal` (`proposalView`: the
+  person's yes, `declined` on a no). `questions.list` adds `proposal` (`proposalView`, null for anyone but the question's addressee now: the
   items, each with `refs`, the keys of its input that hold ids according to `REFS`, what it
   `creates`, its `createdId` and whether it `failed`, and the names of those ids, a
   table-change trigger's table and fields and what used items created included); the web shows

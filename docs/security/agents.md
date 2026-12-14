@@ -452,11 +452,17 @@
 - **A proposal is approved by a person, on what the server shows, never on the agent's words.**
   The agent asks with `request_approval`, naming the proposal's id. The server attaches a
   draft of that same run to the question with one conditional update (so a proposal has one
-  question and one answer), and the owner's answer to that question, given through
+  question and one answer), and the answer to that question from its addressee, given through
   `questions.answer` as a signed-in person, approves it; a denial declines it for good. The
-  Inbox and the chat read the items from the server's row and shows each whole, with a name for every id
-  an item points at (the agent, the harness, tools, skills, tables, a field with its table)
-  as resolved for that owner; an id that names nothing of theirs is flagged. Which values of
+  Inbox and the chat read the items from the server's row and show each whole, to the question's
+  addressee alone: whoever it is when the proposal is read (`proposalView` joins the question, and nothing
+  stores the right), so one who answers because the Job's starter is gone or lost access reads
+  what they approve, and one it moved away from no longer does, even for a Job of their own. Anyone else who reads the
+  run sees the Approval without its items. While no question asks for it (a draft, or one whose
+  Approval expired), its Job's person reads it. Every id an item points at shows with a name (the
+  agent, the harness, tools, skills, tables, a field with its table) when it names something
+  of the workspace that reader may open, whoever made it; any other, another person's Assistant and its
+  triggers included, is flagged, and what it changes shows without its current value. Which values of
   an input are ids is the server's own table per tool: any other value is shown as data. The
   card leads with the agent's outcome and difference sentence, and may hold the items in groups
   the agent names (each item in exactly one, a write on what an earlier item creates in that
@@ -464,7 +470,7 @@
   what starts, costs, what is lost) is read by the server from the items (`CONSEQUENCES`,
   every proposable tool classified, tested; a plugin install shows its whole setup as its access, its
   triggers by name, since their kinds are the plugin's definitions), never from the agent's words, and shows on the
-  closed card. A group holding an id that names nothing of the owner's opens. A question for a proposal is not
+  closed card. A group holding a flagged id opens. A question for a proposal is not
   answerable where its items aren't shown: a run's view carries them (`runs.get`, `runs.stream`), and the chat shows them whole. Each card's controls
   answer only its own Question. Only Approve grants the listed scope. Requesting changes
   declines that proposal with the supplied feedback. If the scope is unavailable, the chat
