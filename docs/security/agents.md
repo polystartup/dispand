@@ -341,9 +341,10 @@
   those who do, which every member reads anyway; that check only spares a useless question, since
   the Approval can move and roles change. The role counts as it is at the write, not when the
   person answered: a member's yes applies only if they manage the workspace by then, when they
-  could make the change themselves. What a lowering would pause is counted when it is proposed,
-  among the runs the person it is then asked of may read, and not again if the Approval moves: who
-  it moves to reads that number, which names no run. We accept that. It is refused too unless the setting is still the
+  could make the change themselves. What a lowering would pause is a count of the runs
+  `readableRun` gives the person it is asked of, made once when it is proposed and never again: if
+  the Approval moves, or what they may read changes, it may include runs whoever answers can't
+  open. It names none of them. We accept that. It is refused too unless the setting is still the
   `before` it names. At apply, the same writes run as the approver,
   one workspace's at a time, in one transaction that also checks that the approver still manages
   the workspace, that the setting is still its `before`, that a price's harness still has the
