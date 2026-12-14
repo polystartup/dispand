@@ -164,14 +164,14 @@ async function pastRun(
       question("pending", "question", { kind: "consult", agentId: "agt_books", question: "Still there?" }, null),
     ]);
   const proposal = { ownerId, runId: id, agentId: "agt_books" };
-  const entry = { scope: "table", tableId: "table_1", path: "bob.md", name: "Bob's pay", description: "Bob earns 3000", type: "fact", body: "3000 a month" };
+  const entry = { scope: "table", tableId: "table_1", path: "bob.md", name: "Bob's pay", description: "Bob earns 3,000", type: "fact", body: "3,000 a month" };
   await db.insert(proposals).values([
     {
       ...proposal,
       id: `${id}_prop`,
       items: [
         { tool: "tables_create", input: { name: "Salaries" }, usedAt: "2026-01-01T00:00:00Z", createdId: "table_1" },
-        { tool: "rows_create", input: { tableId: { $item: 0 }, values: { field_1: "3000" } }, usedAt: "2026-01-01T00:00:00Z" },
+        { tool: "rows_create", input: { tableId: { $item: 0 }, values: { field_1: "3,000" } }, usedAt: "2026-01-01T00:00:00Z" },
         { tool: "memory_add", input: entry, usedAt: "2026-01-01T00:00:00Z", failed: true },
       ],
       status: "approved",
@@ -181,7 +181,7 @@ async function pastRun(
     },
     // One call each, as a steered Job's are stored (`proposeCall`): never asked for, declined, and asked still.
     { ...proposal, id: `${id}_prop_draft`, items: [{ tool: "memory_update", input: entry }], status: "draft" },
-    { ...proposal, id: `${id}_prop_no`, items: [{ tool: "rows_update", input: { id: "row_1", values: { field_1: "3000" } } }], status: "declined" },
+    { ...proposal, id: `${id}_prop_no`, items: [{ tool: "rows_update", input: { id: "row_1", values: { field_1: "3,000" } } }], status: "declined" },
     { ...proposal, id: `${id}_prop_asked`, items: [{ tool: "memory_remove", input: { scope: "agent", path: "bob.md" } }], status: "asked" },
     { ...proposal, id: `${id}_prop_rows`, items: [{ tool: "rows_delete", input: { ids: ["row_1"] } }], status: "approved" },
   ]);
@@ -267,8 +267,9 @@ test("a run's content goes once it has been over for its organization's content 
   }
   expect(after.chat_queue!.map((q) => q.state)).toEqual(["failed", "removed"]);
   expect(after.proposals!.map((p) => p.items)).toEqual(SWEPT_ITEMS);
-  // Nor is a value left in any other row of the run ("Salaries" is the table's name).
-  expect(JSON.stringify(after)).not.toMatch(/3000|[Bb]ob/);
+  // Nor is a value left in any other row of the run ("Salaries" is the table's name). No generated id can hold these.
+  expect(JSON.stringify(before)).toMatch(/3,000|bob\.md|Bob's/);
+  expect(JSON.stringify(after)).not.toMatch(/3,000|bob\.md|Bob's/);
   const [run] = after.runs!;
   expect(run!.contentRemovedAt).toEqual(now);
   expect(run!.trigger).toEqual({ type: "poll", triggerId: "trg_1", itemId: "item_1", toolId: "tool_1", action: "list", outputs: {} });
