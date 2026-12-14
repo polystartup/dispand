@@ -1,28 +1,30 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
-  Link: ({ to, search, params, children }: { to: string; search?: Record<string, string>; params?: { runId: string }; children: React.ReactNode }) => (
-    <a href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}>{children}</a>
+  Link: ({ to, search, params, children }: { to: string; search?: Record<string, string>; params?: Record<string, string>; children: React.ReactNode }) => (
+    <a href={to.replace(/\$(\w+)/g, (_, name: string) => params![name]!) + (search ? "?" + new URLSearchParams(search).toString() : "")}>{children}</a>
   ),
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
 }));
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
+const { agentRow, workflowView } = await import("../test/fixtures.ts");
 type Outputs = import("../test/fake-api.ts").Outputs;
+type Run = Outputs["runs"]["get"]["run"];
 
 afterEach(cleanup);
 
 /** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
-function streamJob(finish?: Promise<void>) {
+function streamJob(finish?: Promise<void>, given: Partial<Run> = {}) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
-      const run: Outputs["runs"]["get"]["run"] = {
+      const run: Run = {
         id: "job",
         source: "agent",
         workflowId: null,
@@ -35,6 +37,7 @@ function streamJob(finish?: Promise<void>) {
         createdAt: new Date(0),
         finishedAt: null,
         trigger: { type: "manual" as const },
+        ...given,
       };
       yield { type: "snapshot", steps: [], messages: [], queue: [], questions: [], run };
       if (finish) {
@@ -131,6 +134,30 @@ test("a Job that finishes while its page is open reads its spend once more: the 
   fake.spending.job.mockResolvedValue(spent(190_000));
   act(() => done());
   expect(await screen.findByText("Estimated cost: $0.19")).toBeTruthy();
+});
+
+test.each([
+  ["its workflow's runs", { source: "workflow", workflowId: "wf_1", agentId: null }, false, "Runs", "/settings/workflows/wf_1/runs"],
+  ["every run, once its workflow is archived", { source: "workflow", workflowId: "wf_1", agentId: null }, true, "Runs", "/settings/workflows/runs"],
+  ["its agent's Jobs, for an agent the reader may open", { agentId: "agent_1" }, false, "Clerk", "/settings/agents/agent_1?tab=jobs"],
+] as const)("a former member's run goes back to %s", async (_where, given, archived, name, href) => {
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false });
+  streamJob(undefined, given);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  fake.workflows.get.mockResolvedValue(workflowView({ name: "Invoices", archived }));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  // Once its name is there, the page knows whether its workflow is archived.
+  expect(await screen.findByRole("heading", { name: "workflowId" in given ? "Invoices" : "New mail" })).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href));
+  expect(screen.getByText("Read-only: this run belongs to a former member.")).toBeTruthy();
 });
 
 const chat = {

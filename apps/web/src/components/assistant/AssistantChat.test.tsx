@@ -284,6 +284,14 @@ test("a conversation whose owner can't be read gets no composer", async () => {
   mount("run_ana");
   expect(await screen.findByText("run page run_ana")).toBeTruthy();
   expect(screen.queryByLabelText("Message")).toBeNull();
+  cleanup();
+  // Nor when nothing of it can be read: only a new one.
+  fake.jobs.def.mockRejectedValue(new Error("network"));
+  const { user, opened } = mount("run_ana");
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(opened).toEqual(["new"]);
 });
 
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {

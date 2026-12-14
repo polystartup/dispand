@@ -108,6 +108,9 @@ test("keeps French aliases and matching resource and conversation groups in menu
   expect(within(screen.getByRole("group", { name: "Conversations" })).getByText(/Alex · Ana · /)).toBeTruthy();
   await user.click(screen.getByRole("option", { name: "Outils" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/tools" });
+  // A colleague's conversation opens on its run's page.
+  await user.click(screen.getByRole("option", { name: /Ana/ }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "s" } });
 });
 
 test("retries a failed provider while keeping navigation results", async () => {
