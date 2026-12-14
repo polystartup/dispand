@@ -25,7 +25,7 @@ const counts = meter("engine");
  * contents, a marketplace added; or a community skill, or natively granted plugin, its session gets (`SessionStarts.launchHere`,
  * a person's `/` pick in `selectSkill`).
  */
-export type SteerKind = "consult-answer" | "skill-search" | "plugins-discover" | "plugins-preview" | "marketplace-add" | "community-skill";
+export type SteerKind = "consult-answer" | "skill-search" | "plugins-discover" | "plugins-preview" | "marketplace-add" | "community-skill" | "community-plugin";
 
 /** Whether the Job received outside text: read at each call, never kept anywhere else. */
 export async function isSteered(db: Db | Tx, runId: string): Promise<boolean> {

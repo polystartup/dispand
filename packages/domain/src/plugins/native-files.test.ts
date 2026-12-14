@@ -64,7 +64,8 @@ test("an update moves the native revision, and the runner gets it only while one
 
     await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: [fx.pluginId] }, { context: fx.ctx });
     const sent = await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, first);
-    expect(sent).toEqual({ files: expect.arrayContaining((await fx.native()).map((f) => expect.objectContaining({ path: f.path }))) });
+    if (!sent || sent === "unsteered") throw new Error("not sent");
+    expect(sent.files.map((f) => f.path).sort()).toEqual((await fx.native()).map((f) => f.path).sort());
     // Another runner, whose agents hold no grant, gets nothing.
     expect(await nativePluginForRunner(fx.ctx.db, other, fx.pluginId, first)).toBeNull();
 

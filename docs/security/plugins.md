@@ -88,9 +88,10 @@
   an agent granted it is steered from its start, and a steered session loads no native plugin
   (`asRun`): its agents use the workspace copy of the plugin's skills and tools.
   `nativePluginForRunner` refuses its files whatever the digest, asked at each start even for a
-  revision the supervisor keeps, and the session refused goes on in a steered start. A session
-  already running when the mark lands keeps what it loaded, read before the mark, until its next
-  start, as for a community skill. On the bare install, a native plugin sits in the CLI account,
+  revision the supervisor keeps, and the session refused goes on in a steered start. What was
+  already sent when the mark lands stays, as it was read before the mark: a session keeps the
+  plugin it loaded, or was sent, until its next start, as for a community skill, and a native
+  install under way on a CLI account completes. On the bare install, a native plugin sits in the CLI account,
   where every unsteered session of that CLI loads it and no steered one does, so `workspacePlugin`
   refuses to add a community plugin or skill there; removing one is always possible. One installed
   there before it was marked stays, as it was read then, until a manager removes it or moves it

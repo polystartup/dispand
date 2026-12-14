@@ -374,9 +374,21 @@ export async function steerByCommunity(db: Db, runId: string, nodeId: string): P
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   const agentId = run && (await stepAgentId(db, run, nodeId));
   if (!run || !agentId) return false;
-  const community = (await communityIn(db, await permittedTooling(db, run, agentId))).size > 0;
-  if (community) await db.transaction((tx) => markSteered(tx, runId, "community-skill"));
-  return community;
+  const { skills } = await permittedTooling(db, run, agentId);
+  const skill = (await communityIn(db, { skills, nativePlugins: [] })).size > 0;
+  // By the grant, with or without a revision to mount: what its screen says holds for both. A restricted Job gets no plugin.
+  const [plugin] =
+    skill || run.snapshot?.only
+      ? []
+      : await db
+          .select({ id: plugins.id })
+          .from(agentNativePlugins)
+          .innerJoin(plugins, and(eq(plugins.id, agentNativePlugins.pluginId), eq(plugins.workspaceId, run.workspaceId), eq(plugins.community, true)))
+          .where(eq(agentNativePlugins.agentId, agentId))
+          .limit(1);
+  if (!skill && !plugin) return false;
+  await db.transaction((tx) => markSteered(tx, runId, skill ? "community-skill" : "community-plugin"));
+  return true;
 }
 
 /** `tooling` with every action asking first: nothing unasked, nothing remembered, no "always" offered. */

@@ -2,10 +2,10 @@ import { call } from "@orpc/server";
 import { type ServerToRunner, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, directorySkills, plugins, runners, runs } from "../db/schema.ts";
+import { audit, directorySkills, plugins, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
-import { toolingOf } from "../engine/tooling.ts";
+import { steerByCommunity, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
 import { nativePluginForRunner } from "./runner-servers.ts";
@@ -74,7 +74,7 @@ async function started({ context, agent }: Awaited<ReturnType<typeof setup>>) {
     return found!;
   });
   const [run] = await context.db.select({ at: runs.steeredAt }).from(runs).where(eq(runs.id, runId));
-  return { start, steered: !!run!.at };
+  return { start, steered: !!run!.at, runId };
 }
 
 test("community plugins › an agent granted only the native version runs steered, with no skill imported", async () => {
@@ -86,7 +86,7 @@ test("community plugins › an agent granted only the native version runs steere
   expect(start).toMatchObject({ steered: true });
   expect(steered).toBe(true);
   const rows = await s.context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "job.steered"));
-  expect(rows).toEqual([{ details: { reason: "community-skill" } }]);
+  expect(rows).toEqual([{ details: { reason: "community-plugin" } }]);
 });
 
 test("community plugins › a plugin from a source the directory never gave starts unsteered, with its native version", async () => {
@@ -122,6 +122,36 @@ test("community plugins › an update read from a repository the directory gave 
   const [listed] = await call(router.plugins.list, undefined, { context: s.context });
   // Its native version runs nowhere: no revision waits for a manager.
   expect(listed).toMatchObject({ community: true, nativeBehind: false });
+});
+
+test("community plugins › a grant with no revision kept steers too; a restricted Job, which gets no plugin, isn't steered by it", async () => {
+  const s = await setup();
+  await s.context.db.update(plugins).set({ nativeDigest: null }).where(eq(plugins.id, s.pluginId));
+  const { start, steered, runId } = await started(s);
+  expect(start).toMatchObject({ steered: true });
+  expect(steered).toBe(true);
+  const [run] = await s.context.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, runId));
+  await s.context.db
+    .update(runs)
+    .set({ steeredAt: null, snapshot: { ...run!.snapshot!, only: ["plugin_decide"] } })
+    .where(eq(runs.id, runId));
+  const [step] = await s.context.db.select({ nodeId: stepRuns.nodeId }).from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(await steerByCommunity(s.context.db, runId, step!.nodeId)).toBe(false);
+});
+
+test("community plugins › approving a native revision read from a repository the directory gave since marks the plugin and its skills", async () => {
+  const s = await setup({ listed: false, skills: ["legal-research"] });
+  const sha = s.plugin.commit({ "README.md": "From a Job.\n" });
+  await updatePlugin({ ...s.context, job: await jobIdentity(s.context) }, s.pluginId);
+  const marks = async () => [
+    ...(await s.context.db.select({ community: plugins.community }).from(plugins).where(eq(plugins.id, s.pluginId))),
+    ...(await s.context.db.select({ community: skillPackages.community }).from(skillPackages).where(eq(skillPackages.pluginId, s.pluginId))),
+  ];
+  expect(await marks()).toEqual([{ community: false }, { community: false }]);
+  await s.list();
+  const { reviewed } = await call(router.plugins.nativePreview, { id: s.pluginId }, { context: s.context });
+  await call(router.plugins.approveNative, { id: s.pluginId, sha, reviewed }, { context: s.context });
+  expect(await marks()).toEqual([{ community: true }, { community: true }]);
 });
 
 test("community plugins › the install screen says it is one, and offers no native install", async () => {
