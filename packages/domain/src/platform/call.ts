@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { AuditId } from "../audit/model.ts";
 import { recordAuditAfter, type AuditEntry } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
+import type { TableView } from "../data/tables.ts";
 import type { Db } from "../db/client.ts";
 import { tables } from "../db/schema.ts";
 import { logError } from "../log.ts";
@@ -242,7 +243,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     }
     let approvedInput: unknown = parsed.data;
     if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
-    else if (taken?.added) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.added);
+    else if (taken?.named) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.named);
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
       context: {
         ...app,
@@ -261,7 +262,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     });
     // The item is made: what it created, for the items that name it.
     const created = taken && tool.creates?.id(output);
-    if (taken) await recordOutcome(app.db, taken, created ? { createdId: created } : {});
+    // A new table's one field, for the rows that name it.
+    const nameFieldId = tool.name === "tables_create" ? (output as TableView).fields[0]!.id : undefined;
+    if (taken) await recordOutcome(app.db, taken, { ...(created ? { createdId: created } : {}), ...(nameFieldId ? { nameFieldId } : {}) });
     // Made by `proposal_apply` or by a direct call alike: listed in the generated plugin the proposal names.
     // Bookkeeping only: a failure here never turns the write that was made into a refusal.
     if (taken && created)

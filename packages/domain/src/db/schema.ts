@@ -1259,6 +1259,8 @@ export type ProposalItem = {
   usedAt?: string;
   pending?: true;
   createdId?: string;
+  /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
+  nameFieldId?: string;
   failed?: true;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;

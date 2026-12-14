@@ -1196,16 +1196,18 @@ test("a proposed row's value goes only to the field the proposal made, never to 
       { tool: "tables_create", input: { name: `Suppliers by ${name}` } },
       { tool: "fields_create", input: { ...table, name: "Phone", type: "text" } },
       { tool: "rows_create", input: { ...table, values: { [name]: "Acme" } } },
+      { tool: "fields_create", input: { ...table, name, type: "text" } },
     ];
     const id = s.idOf(await s.propose(items));
     await s.settle(id, "approved");
-    // The table and its field are made, then someone gives the field's name to another before the row is.
+    // The table and its field are made. That field goes, and the proposal's last item gives its name to another before the row is made.
     const made = (await s.tool("tables_create", items[0]!.input)) as { output: { id: string } };
     const tableId = made.output.id;
     await s.tool("fields_create", { ...items[1]!.input, tableId });
     const field = (await call(router.tables.get, { id: tableId }, { context: s.context })).fields.find((f) => f.name === name)!;
-    await call(router.fields.update, { id: field.id, name: "Old" }, { context: s.context });
-    await call(router.fields.create, { tableId, name, type: "text" }, { context: s.context });
+    if (name === "Name") await call(router.fields.delete, { id: field.id }, { context: s.context });
+    else await call(router.fields.update, { id: field.id, name: "Old" }, { context: s.context });
+    expect(await s.tool("fields_create", { ...items[3]!.input, tableId })).toMatchObject({ output: { name } });
     expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({ output: { next: expect.stringContaining(`no field “${name}”`) } });
     expect((await call(router.rows.list, { tableId }, { context: s.context })).rows).toEqual([]);
   }
