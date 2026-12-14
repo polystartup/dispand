@@ -106,7 +106,8 @@ export async function reviewSignals(
         .where(
           and(
             eq(questions.addresseeId, personId),
-            inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
+            eq(runs.workspaceId, workspaceId),
+            eq(runs.source, "agent"),
             // The decisions the reader may see: to a shared Job, the person's Assistant's are private.
             or(isNull(agents.builtIn), eq(agents.ownerId, sees)),
             eq(questions.kind, "approval"),
