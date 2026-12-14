@@ -982,63 +982,66 @@ async function beforesOf(db: Db, reader: ItemsReader, items: ProposalItem[]) {
   };
 }
 
+/** The ids an item points at, by what they name: in its input, in what it changes as it is now (`before`), and what it created. */
+function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefined): [ProposalName["kind"], string[]][] {
+  const { tool } = item;
+  type Config = { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined;
+  const input = (item.input ?? {}) as Record<string, unknown> & { consults?: unknown; parent?: { tableId?: unknown } | null; config?: Config };
+  const points: [ProposalName["kind"], string[]][] = [
+    ["harness", strings(before?.harnessId)],
+    ["table", strings(before?.dataTables)],
+  ];
+  for (const [key, kind] of Object.entries(REFS[tool] ?? {})) points.push([kind, strings(input[key])]);
+  // An agent's consult entries name the agents it may consult.
+  if (tool.startsWith("agents_") && Array.isArray(input.consults))
+    points.push(["agent", input.consults.flatMap((entry: { agentId?: unknown } | null) => strings(entry?.agentId))]);
+  // A primitive table's parent is a table too.
+  if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
+  // What a used item created, named as it is now.
+  const kind = createsOf(tool);
+  if (kind) points.push([kind, strings(item.createdId)]);
+  // A trigger's config, as it becomes and as it is now: a table change's table and fields, the tool a poll calls.
+  if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
+  // "all", every table, is no id.
+  return points.map(([kind, ids]) => [kind, ids.filter((id) => id !== "all")]);
+}
+
+function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined): [ProposalName["kind"], string[]][] {
+  if (config?.kind === "poll") return [["tool", strings(config.toolId)]];
+  if (config?.kind !== "primitive") return [];
+  return [
+    ["table", strings(config.tableId)],
+    ["field", strings(config.fields)],
+  ];
+}
+
+/** An item as `itemsView` returns it, `before` being what it changes as it is now. */
+function itemView(item: ProposalItem, before: Record<string, unknown> | undefined) {
+  const { tool, input, usedAt, createdId, failed, toolPermissions, shown } = item;
+  return {
+    tool,
+    input,
+    used: usedAt !== undefined,
+    pending: item.pending === true && !cutOff(item),
+    failed: failed === true || cutOff(item),
+    refs: Object.keys(REFS[tool] ?? {}),
+    creates: createsOf(tool) ?? null,
+    createdId: createdId ?? null,
+    ...(toolPermissions ? { tools: toolPermissions.map((p) => ({ toolId: p.toolId, runs: p.unasked })) } : {}),
+    ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
+    ...(before ? { before } : {}),
+  };
+}
+
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it: the workspace's things, but another person's Assistant.
  */
 export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem[]) {
   const { workspaceId } = reader;
-  const wanted = new Map<ProposalName["kind"], Set<string>>();
   const beforeOf = await beforesOf(db, reader, items);
-  for (const item of items) {
-    const before = beforeOf(item);
-    if (before) {
-      if (typeof before.harnessId === "string") (wanted.get("harness") ?? wanted.set("harness", new Set()).get("harness")!).add(before.harnessId);
-      if (Array.isArray(before.dataTables))
-        for (const id of before.dataTables as string[]) (wanted.get("table") ?? wanted.set("table", new Set()).get("table")!).add(id);
-    }
-    for (const [key, kind] of Object.entries(REFS[item.tool] ?? {})) {
-      const ids = strings(((item.input ?? {}) as Record<string, unknown>)[key]).filter((id) => !(key === "dataTables" && id === "all"));
-      if (!wanted.has(kind)) wanted.set(kind, new Set());
-      for (const id of ids) wanted.get(kind)!.add(id);
-    }
-    // An agent's consult entries name the agents it may consult.
-    const consults = ((item.input ?? {}) as { consults?: unknown }).consults;
-    if (item.tool.startsWith("agents_") && Array.isArray(consults)) {
-      if (!wanted.has("agent")) wanted.set("agent", new Set());
-      for (const entry of consults) for (const id of strings((entry as { agentId?: unknown } | null)?.agentId)) wanted.get("agent")!.add(id);
-    }
-    // A primitive table's parent is a table too.
-    const parent = ((item.input ?? {}) as { parent?: { tableId?: unknown } | null }).parent;
-    if (item.tool === "tables_set_primitive" && parent) {
-      if (!wanted.has("table")) wanted.set("table", new Set());
-      for (const id of strings(parent.tableId)) wanted.get("table")!.add(id);
-    }
-    // What a used item created, named as it is now.
-    const kind = createsOf(item.tool);
-    if (kind && item.createdId) {
-      if (!wanted.has(kind)) wanted.set(kind, new Set());
-      wanted.get(kind)!.add(item.createdId);
-    }
-    // A table-change trigger names its table and fields inside its config, as it becomes and as it is now.
-    type Config = { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined;
-    for (const config of [((item.input ?? {}) as { config?: Config }).config, before?.config as Config]) {
-      if (item.tool.startsWith("triggers_") && config?.kind === "primitive") {
-        for (const [kind, ids] of [
-          ["table", strings(config.tableId)],
-          ["field", strings(config.fields)],
-        ] as const) {
-          if (!wanted.has(kind)) wanted.set(kind, new Set());
-          for (const id of ids) wanted.get(kind)!.add(id);
-        }
-      }
-      // A poll trigger names the tool it calls.
-      if (item.tool.startsWith("triggers_") && config?.kind === "poll") {
-        if (!wanted.has("tool")) wanted.set("tool", new Set());
-        for (const id of strings(config.toolId)) wanted.get("tool")!.add(id);
-      }
-    }
-  }
+  const wanted = new Map<ProposalName["kind"], Set<string>>();
+  for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
   // A catalog entry, by its name and where its tool's calls go.
   for (const id of wanted.get("catalog") ?? []) {
@@ -1129,23 +1132,7 @@ export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem
     (r) => ({ name: r.name, detail: say("agent.ofAgent", { agent: r.agent }) }),
   );
   return {
-    items: items.map((item) => {
-      const { tool, input, usedAt, createdId, failed, toolPermissions, shown } = item;
-      const before = beforeOf(item);
-      return {
-        tool,
-        input,
-        used: usedAt !== undefined,
-        pending: item.pending === true && !cutOff(item),
-        failed: failed === true || cutOff(item),
-        refs: Object.keys(REFS[tool] ?? {}),
-        creates: createsOf(tool) ?? null,
-        createdId: createdId ?? null,
-        ...(toolPermissions ? { tools: toolPermissions.map((p) => ({ toolId: p.toolId, runs: p.unasked })) } : {}),
-        ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
-        ...(before ? { before } : {}),
-      };
-    }),
+    items: items.map((item) => itemView(item, beforeOf(item))),
     names,
     // What approving does, read from the items and, where they leave it, from what they change as it is now.
     consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)),
