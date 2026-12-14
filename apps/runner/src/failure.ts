@@ -34,7 +34,7 @@ export function failure(kind: FailureKind, err: unknown, sessionId: string): Ext
   const detail = err instanceof Error ? err.message : String(err);
   if (err instanceof Told) return { type: "error", message: err.message };
   if (err instanceof StartAgain) {
-    console.error(`dispand-runner: session ${sessionId} starts again:`, detail);
+    console.log(`dispand-runner: session ${sessionId} starts again steered: a skill of it became a community one`);
     return SESSION_NOT_RUNNING;
   }
   const sentence =

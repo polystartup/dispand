@@ -1,6 +1,6 @@
 import { isSafeRelativePath, TEXT } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
-import type { Db, Tx } from "../db/client.ts";
+import { type Db, inSnapshot, type Tx } from "../db/client.ts";
 import { skillFiles, skillPackages, skills as skillsTable } from "../db/schema.ts";
 import { storableText } from "../cloud/builtins.ts";
 import { sessionTooling } from "../engine/tooling.ts";
@@ -19,12 +19,9 @@ const counts = meter("skills");
 export type CloudSkill = { id: string; packageId: string; name: string; description: string };
 
 /**
- * `read` under one snapshot of the database: whether a skill may reach the session (`toolingOf`) and its text are of one
- * moment, so a package that becomes a community one between the two never reaches an unsteered Job.
+ * The session's skills. Like `readSkill`, under one snapshot: whether a skill may reach the session (`toolingOf`) and its
+ * text are of one moment, so a package that becomes a community one between the two never reaches an unsteered Job.
  */
-const inSnapshot = <T>(db: Db, read: (tx: Tx) => Promise<T>): Promise<T> =>
-  db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
-
 export const sessionSkills = (db: Db, sessionId: string): Promise<CloudSkill[]> => inSnapshot(db, (tx) => skillsOf(tx, sessionId));
 
 async function skillsOf(db: Tx, sessionId: string): Promise<CloudSkill[]> {

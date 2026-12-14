@@ -13,6 +13,10 @@ export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 /** A transaction of `Db`. */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+/** `read` under one snapshot of the database: everything it reads is of one moment, whatever commits meanwhile. */
+export const inSnapshot = <T>(db: Db, read: (tx: Tx) => Promise<T>): Promise<T> =>
+  db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
+
 const defaultMigrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
 const lost = meter("db").counter("dispand.db.connections.lost", { description: "Idle pool connections the database ended, by error kind" });

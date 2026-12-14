@@ -879,7 +879,7 @@ export class Sessions {
       // Stopped meanwhile (a tool server failing as it was cut, say): ended as a stopped start is.
       if (stopped()) return await halt();
       // Its worker goes with the rest, once (`cleanUp`); first when Dispand starts the session again, which writes the same folders.
-      await (err instanceof StartAgain ? cleanUp() : void cleanUp());
+      await (err instanceof StartAgain ? cleanUp(true) : void cleanUp());
       // The server learns why the session didn't start, in words that hold nothing of this machine.
       emit(failure("start", err, start.sessionId));
     } finally {

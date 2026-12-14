@@ -216,7 +216,7 @@
   and a person's `/` pick of one steers the conversation in the transaction that adds it. Whatever
   way a community package comes to a session, an unsteered Job's tooling never holds it
   (`toolingOf`, at each read), a runner's fetch of one is served only for a session of that
-  runner started steered (`packageForRunner`, the package's mark read after its files; any
+  runner started steered (`packageForRunner`, under one snapshot of the database; any
   other session is refused it and never starts, and its Job goes on in a steered start), and a runner
   start sent again as it was numbered unsteered fails rather than carry one. An answer on one side of
   `configure` steers nobody: that is the rule every agent but Stem keeps. The engine marks the

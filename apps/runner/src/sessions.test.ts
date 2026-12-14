@@ -781,7 +781,6 @@ test("a start whose skill only a steered session may have now is reported as a s
   made.push(stateDir);
   const fetch = vi.fn(async () => [] as SkillPackage[]).mockRejectedValueOnce(new StartAgain("skill package hello-check became a community one"));
   const { events, fake, sessions } = await setup({ server: "https://dispand.test", token: "t", stateDir, fetch });
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
   const asked = { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] };
   await sessions.receive({ type: "session.start", n: 1, start: asked });
   expect(events).toEqual([
