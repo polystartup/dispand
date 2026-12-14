@@ -463,9 +463,9 @@
   agent, the harness, tools, skills, tables, a field with its table) when it names something
   of the workspace that reader may open, whoever made it; any other, another person's Assistant and its
   triggers included, is flagged, and what it changes shows without its current value. What the server
-  recorded for an item as it was proposed (`ProposalItem.shown`) shows as recorded, whoever reads it: the agent or
-  trigger a budget is for, by name, and how many Jobs a deletion or a budget stops, counted among those the
-  Job's person may read. Which values of
+  read for an item as it was proposed (`ProposalItem.shown`, less what only its apply checks) shows the same to whoever reads it:
+  the agent or trigger a budget or a limit is for, by name; what a budget already reached has spent, over all it covers; how many Jobs
+  a deletion stops or a limit per Job pauses, counted among those the Job's person may read. Which values of
   an input are ids is the server's own table per tool: any other value is shown as data. The
   card leads with the agent's outcome and difference sentence, and may hold the items in groups
   the agent names (each item in exactly one, a write on what an earlier item creates in that
