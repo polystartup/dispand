@@ -425,7 +425,8 @@ test("a plugin's skill its owner changed is sent to a session as it is in the wo
   await call(router.skills.setFile, { packageId: "skillpkg_plugin", path: "review/notes.md", base64: Buffer.from("Mine.").toString("base64") }, { context });
   const changed = await packageForRunner(context.db, "runner_1", "skillpkg_plugin");
   expect(changed).not.toHaveProperty("nativeKey");
-  expect(changed!.files.map((f) => f.path).sort()).toEqual(["review/SKILL.md", "review/notes.md"]);
+  if (!changed || changed === "unsteered") throw new Error("the package was refused");
+  expect(changed.files.map((f) => f.path).sort()).toEqual(["review/SKILL.md", "review/notes.md"]);
   // Malformed base64 is refused, never stored as an empty file.
   await expect(call(router.skills.setFile, { packageId: "skillpkg_plugin", path: "review/notes.md", base64: "!!!!" }, { context })).rejects.toMatchObject({
     code: "BAD_REQUEST",

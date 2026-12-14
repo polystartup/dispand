@@ -6,7 +6,8 @@ import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/c
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
-import { clearSessions, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
+import { StartAgain } from "./failure.ts";
+import { clearSessions, type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
@@ -682,7 +683,11 @@ test("a session's skills are fetched, loaded as plugins, readable during it, and
   };
   await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
   await ended(events, "ses_1");
-  expect(fetch).toHaveBeenCalledWith("https://dispand.test", "t0ken", [{ packageId: "pkg_1", name: "hello-check" }]);
+  expect(fetch).toHaveBeenCalledWith(
+    "https://dispand.test",
+    "t0ken",
+    expect.objectContaining({ sessionId: "ses_1", skills: [{ packageId: "pkg_1", name: "hello-check" }] }),
+  );
   const dir = sessionPluginsDir(stateDir, "ses_1");
   expect(fake.calls[0]!.plugins).toEqual([{ type: "local", path: join(dir, "hello-check"), skipMcpDiscovery: true }]);
   expect(seen).toEqual(['---\nname: hello-check\ndescription: ""\n---\n\n']);
@@ -769,6 +774,25 @@ test("a skill package that can't be fetched ends the start before any folder is 
   expect(events).toEqual([["ses_1", { type: "error", message: "Dispand refused skill package hello-check (404)" }]]);
   expect(fake.calls).toHaveLength(0);
   await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
+});
+
+test("a start whose skill only a steered session may have now is reported as a session this runner lost, and its steered start runs", async () => {
+  const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
+  made.push(stateDir);
+  const fetch = vi.fn(async () => [] as SkillPackage[]).mockRejectedValueOnce(new StartAgain("skill package hello-check became a community one"));
+  const { events, fake, sessions } = await setup({ server: "https://dispand.test", token: "t", stateDir, fetch });
+  const asked = { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] };
+  await sessions.receive({ type: "session.start", n: 1, start: asked });
+  expect(events).toEqual([
+    ["ses_1", { type: "received", n: 1 }],
+    ["ses_1", SESSION_NOT_RUNNING],
+  ]);
+  expect(fake.calls).toHaveLength(0);
+  expect(sessions.listed()).toEqual([]);
+  // Its resume, the same session under the next number.
+  await sessions.receive({ type: "session.start", n: 2, start: { ...asked, steered: true } });
+  expect(fetch).toHaveBeenLastCalledWith("https://dispand.test", "t", expect.objectContaining({ sessionId: "ses_1", steered: true }));
+  expect(fake.calls).toHaveLength(1);
 });
 
 test("a start still fetching its skills holds up only its own session's messages", async () => {

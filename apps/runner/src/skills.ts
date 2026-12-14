@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { isSafeRelativePath } from "@dispand/runner-protocol";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { Told } from "./failure.ts";
+import { StartAgain, Told } from "./failure.ts";
 
 /**
  * Skill packages a session gets, fetched from Dispand and written read-only under the
@@ -69,14 +69,19 @@ export async function readCapped(res: globalThis.Response, max: number): Promise
 }
 
 /**
- * Fetches each package from `GET <server>/runner/packages/<id>` with the runner's token. The
+ * Fetches each package of a start from `GET <server>/runner/packages/<id>?session=<sessionId>` with the runner's token. The
  * server URL is already https (or loopback http, `serverUrl`); redirects are refused, bodies are
- * capped and every path is checked before anything is written. Throws `SkillsRefused`.
+ * capped and every path is checked before anything is written. Throws `SkillsRefused`, or `StartAgain` when only a
+ * steered session may have one now.
  */
-export async function fetchPackages(server: string, token: string, refs: { packageId: string; name: string }[]): Promise<SkillPackage[]> {
+export async function fetchPackages(
+  server: string,
+  token: string,
+  { sessionId, skills }: { sessionId: string; skills: { packageId: string; name: string }[] },
+): Promise<SkillPackage[]> {
   const packages: SkillPackage[] = [];
-  for (const ref of refs) {
-    const url = `${server}/runner/packages/${encodeURIComponent(ref.packageId)}`;
+  for (const ref of skills) {
+    const url = `${server}/runner/packages/${encodeURIComponent(ref.packageId)}?session=${encodeURIComponent(sessionId)}`;
     let res: globalThis.Response;
     try {
       res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -85,6 +90,7 @@ export async function fetchPackages(server: string, token: string, refs: { packa
     }
     if (res.status !== 200) {
       await res.body?.cancel();
+      if (res.status === 409) throw new StartAgain(`skill package ${ref.name} became a community one`);
       throw new SkillsRefused(`Dispand refused skill package ${ref.name} (${res.status})`);
     }
     const announced = Number(res.headers.get("content-length") ?? 0);

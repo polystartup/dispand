@@ -162,9 +162,10 @@
   `SessionStart` is a union on `harness` (`claude-code`, `codex`, whose permission modes are only
   `default` and `bypassPermissions`) and carries `skills` and `mcpServers` by reference; the engine
   sends none yet. The runner refuses a start with MCP servers, or for Codex, before making its
-  folder. Skills: before the run folder, it fetches each package from `GET /runner/packages/<id>`
-  (Bearer runner token; `packageForRunner` in `skills/runner-access.ts` gives only a package an
-  agent on that runner uses, which needs the agent skills, so none yet). It then writes each one
+  folder. Skills: before the run folder, it fetches each package from
+  `GET /runner/packages/<id>?session=<session id>` (Bearer runner token; `packageForRunner` in
+  `skills/runner-access.ts` gives only a package an agent on that runner uses, which needs the
+  agent skills, so none yet). It then writes each one
   read-only as a plugin under `runnerStateDir()/sessions/<hash of the session id>/plugins/<name>`
   (`apps/runner/src/skills.ts`: the runner's own `.claude-plugin/plugin.json`, then
   `skills/<path>`, each `SKILL.md` rewritten by `canonicalSkillMd` with only `name` and

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
+import { StartAgain } from "./failure.ts";
 import { clearSessions, fetchPackages, removeSkills, sessionPluginsDir, SkillsRefused, writeSkills } from "./skills.ts";
 
 const made: string[] = [];
@@ -138,44 +139,47 @@ test("fetchPackages sends the token, refuses redirects, other names and unsafe b
   const seen: string[] = [];
   const server = createServer((req, res) => {
     seen.push(`${req.url} ${req.headers.authorization}`);
-    if (req.url === "/runner/packages/pkg_1" || req.url === "/runner/packages/pkg_native") {
+    const { pathname } = new URL(req.url!, "http://localhost");
+    if (pathname === "/runner/packages/pkg_1" || pathname === "/runner/packages/pkg_native") {
       res.setHeader("content-type", "application/json");
       return res.end(
         JSON.stringify({
           name: "hello-check",
-          ...(req.url.endsWith("pkg_native") ? { nativePlugin: "dispand-plugin_1", nativeKey: "pinned-source-key" } : {}),
+          ...(pathname.endsWith("pkg_native") ? { nativePlugin: "dispand-plugin_1", nativeKey: "pinned-source-key" } : {}),
           files: [{ path: "hello-check/SKILL.md", base64: Buffer.from("hi").toString("base64") }],
         }),
       );
     }
-    if (req.url === "/runner/packages/pkg_moved") {
+    if (pathname === "/runner/packages/pkg_moved") {
       res.writeHead(302, { location: "/runner/packages/pkg_1" });
       return res.end();
     }
-    if (req.url === "/runner/packages/pkg_bad") return res.end("not json");
-    if (req.url === "/runner/packages/pkg_huge") {
+    if (pathname === "/runner/packages/pkg_bad") return res.end("not json");
+    if (pathname === "/runner/packages/pkg_huge") {
       // Chunked, no length: the cap holds while it streams.
       const chunk = Buffer.alloc(1024 * 1024, 0x20);
       for (let i = 0; i < 20; i++) res.write(chunk);
       return res.end();
     }
+    if (pathname === "/runner/packages/pkg_community") return res.writeHead(409).end();
     res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    const [pkg] = await fetchPackages(url, "t0ken", [{ packageId: "pkg_1", name: "hello-check" }]);
+    const [pkg] = await fetchPackages(url, "t0ken", { sessionId: "ses_1", skills: [{ packageId: "pkg_1", name: "hello-check" }] });
     expect(pkg).toEqual({ name: "hello-check", files: [{ path: "hello-check/SKILL.md", content: Buffer.from("hi") }] });
-    expect(seen).toEqual(["/runner/packages/pkg_1 Bearer t0ken"]);
-    expect((await fetchPackages(url, "t0ken", [{ packageId: "pkg_native", name: "hello-check" }]))[0]).toMatchObject({
+    expect(seen).toEqual(["/runner/packages/pkg_1?session=ses_1 Bearer t0ken"]);
+    expect((await fetchPackages(url, "t0ken", { sessionId: "ses_1", skills: [{ packageId: "pkg_native", name: "hello-check" }] }))[0]).toMatchObject({
       nativePlugin: "dispand-plugin_1",
       nativeKey: "pinned-source-key",
     });
-    await expect(fetchPackages(url, "t", [{ packageId: "pkg_1", name: "other" }])).rejects.toThrow("isn't readable");
-    await expect(fetchPackages(url, "t", [{ packageId: "pkg_moved", name: "hello-check" }])).rejects.toThrow("couldn't fetch");
-    await expect(fetchPackages(url, "t", [{ packageId: "pkg_bad", name: "hello-check" }])).rejects.toThrow("isn't readable");
-    await expect(fetchPackages(url, "t", [{ packageId: "pkg_none", name: "hello-check" }])).rejects.toThrow("(404)");
-    await expect(fetchPackages(url, "t", [{ packageId: "pkg_huge", name: "hello-check" }])).rejects.toThrow("too large");
+    await expect(fetchPackages(url, "t", { sessionId: "ses_1", skills: [{ packageId: "pkg_1", name: "other" }] })).rejects.toThrow("isn't readable");
+    await expect(fetchPackages(url, "t", { sessionId: "ses_1", skills: [{ packageId: "pkg_moved", name: "hello-check" }] })).rejects.toThrow("couldn't fetch");
+    await expect(fetchPackages(url, "t", { sessionId: "ses_1", skills: [{ packageId: "pkg_bad", name: "hello-check" }] })).rejects.toThrow("isn't readable");
+    await expect(fetchPackages(url, "t", { sessionId: "ses_1", skills: [{ packageId: "pkg_none", name: "hello-check" }] })).rejects.toThrow("(404)");
+    await expect(fetchPackages(url, "t", { sessionId: "ses_1", skills: [{ packageId: "pkg_community", name: "hello-check" }] })).rejects.toThrow(StartAgain);
+    await expect(fetchPackages(url, "t", { sessionId: "ses_1", skills: [{ packageId: "pkg_huge", name: "hello-check" }] })).rejects.toThrow("too large");
   } finally {
     server.close();
   }

@@ -105,9 +105,10 @@ export async function sessionTakesSteering(db: Db | Tx, harness: Harness, placem
 
 /**
  * A runner session that wasn't started steered (`SessionStarts.launchHere` marks a step's start so): once its Job is
- * steered, it receives nothing more. As SQL, for the steps of a run (`jobOfToken`).
+ * steered, it receives nothing more. As SQL, for the steps of a run (`jobOfToken`), and for a community package's fetch
+ * (`packageForRunner`).
  */
-export const UNSTEERED_SESSION = sql`(${stepRuns.runnerId} <> ${CLOUD_SOURCE} and coalesce((${stepRuns.start}->>'steered')::boolean, false) = false)`;
+export const UNSTEERED_SESSION = sql<boolean>`(${stepRuns.runnerId} <> ${CLOUD_SOURCE} and coalesce((${stepRuns.start}->>'steered')::boolean, false) = false)`;
 
 /**
  * Whether the step's session must not receive anything now: its Job is steered, and its session runs on a runner without

@@ -100,7 +100,7 @@
   agent's skill packages and effective tools as they are now, kept, for a Job, to those of its
   snapshot. A CLI start carries the skills (the runner fetches each package from
   `/runner/packages/<id>`, which serves a package only to the runner of a harness whose agent
-  has it) and one `runner` MCP server per runner tool of the harness's own runner, named by
+  has it, and a community one only to a session started steered) and one `runner` MCP server per runner tool of the harness's own runner, named by
   `serverName` (lowercase words joined by `_`, never `job` or `dispand`, distinct; the CLI starts
   each behind the runner's MCP proxy, `apps/runner/src/mcp-proxy.ts`, see Attachments); they are
   read at each start, so a resume carries them as they are then, and are never stored with the

@@ -42,7 +42,7 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
  * change a runner of the previous version can't parse or honor; the hub turns older runners away.
  */
-export const PROTOCOL_VERSION = 46;
+export const PROTOCOL_VERSION = 47;
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
 export const STEERED_START_PROTOCOL = 46;
 /**
@@ -187,7 +187,7 @@ const StartFields = {
   resumeCliSessionId: id().min(1).optional(),
   model: id().optional(),
   effort: z.enum(EFFORTS).optional(),
-  /** Skill packages the runner fetches from Dispand, by id; each name is one path segment. */
+  /** Skill packages the runner fetches from Dispand, by id, naming its session (protocol 47); each name is one path segment. */
   skills: z.array(z.object({ packageId: id().min(1), name: id().regex(/^[a-zA-Z0-9_-]{1,64}$/) })).max(50),
   /**
    * The native plugins its agent was granted, each by the digest of its native revision: in the

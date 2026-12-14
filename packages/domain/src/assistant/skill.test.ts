@@ -168,7 +168,8 @@ test("the Assistant's Job gets the platform skill, on a runner and on a cloud ha
   const start = sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toEqual([{ packageId, name: PLATFORM_SKILL }]);
   const fetched = await packageForRunner(context.db, runnerId, packageId);
-  expect(Object.fromEntries(fetched!.files.map((f) => [f.path, Buffer.from(f.base64, "base64").toString()]))).toEqual(build);
+  if (!fetched || fetched === "unsteered") throw new Error("the package was refused");
+  expect(Object.fromEntries(fetched.files.map((f) => [f.path, Buffer.from(f.base64, "base64").toString()]))).toEqual(build);
 
   // A cloud session: its tooling lists it.
   const cloud = await call(
