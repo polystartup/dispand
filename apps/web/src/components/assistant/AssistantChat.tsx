@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, LockKeyhole, Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -212,6 +212,8 @@ function Conversation({
       </FirstMeeting>
     );
   if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
+  // Started in another chat, such as one deleted since: still readable, on its run's page.
+  if (!matches && definition.data) return <Navigate to="/settings/workflows/runs/$runId" params={{ runId }} replace />;
   if (!matches)
     return (
       <div className="space-y-3 p-4">

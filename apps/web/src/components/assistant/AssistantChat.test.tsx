@@ -14,6 +14,7 @@ const { agentRow, attachment, chatDef, cliHarness, cloudHarness, runRow, trigger
 // The harness form reads the tab's workspace (`lib/workspace.tsx`), whose search middleware is made as it loads.
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: unknown }) => children,
+  Navigate: ({ params }: { params: { runId: string } }) => `run page ${params.runId}`,
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
 }));
@@ -234,8 +235,16 @@ test("Stem's chat that can't be made says so once, without asking again", async 
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: null, reviewTriggerId: null });
   fake.agents.chat.mockRejectedValue(new Error("network"));
   mount();
-  expect(await screen.findByText("Stem could not be loaded. Reload the page.")).toBeTruthy();
+  expect(await screen.findByText("Could not load Stem.")).toBeTruthy();
   expect(fake.agents.chat).toHaveBeenCalledTimes(1);
+});
+
+test("a conversation of a chat Stem no longer has opens on its run's page", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "made", reviewTriggerId: null });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatDef("deleted", "agent_a"));
+  mount("run_old");
+  expect(await screen.findByText("run page run_old")).toBeTruthy();
 });
 
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {
