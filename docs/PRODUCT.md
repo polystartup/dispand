@@ -298,7 +298,7 @@ Status: Prototype
 
 An agent’s runner-tool action permissions appear with its other tool permissions. Approved reads and drafts run without repeated questions; actions that require approval still ask. Taking a permission back also restricts sessions already running.
 
-The Assistant uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker; weekly review lives under Assistant options. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
+Stem uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker; weekly review lives under Stem options. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
 
 Stem and dashboard chat widgets open a combined picker from the composer. It shows the agent, named harness, model and reasoning effort; a cloud or terminal icon identifies where the conversation runs. Clicking a column heading searches its options. Plugin agents are grouped under their plugin, and agent search matches qualified names.
 
@@ -307,11 +307,11 @@ Choosing another agent opens that agent’s manual chat and its history. Any mem
 A new cloud harness starts from its API key and provider (a key starting `sk-ant` picks Anthropic until the person picks a provider; OpenAI compatible asks for its base URL). A new Anthropic or OpenAI harness goes to the provider's own API: only a harness saved earlier with another base URL shows and keeps it. Next checks the key with the provider and opens the form preset with the provider's default model and a name such as "Anthropic (API)", numbered when the workspace already has it; when the check fails, the form says why and the fields are filled by hand.
 
 
-In the Assistant, type `/` to find commands and skills from its harness, supplemented with
+In Stem's chat, type `/` to find commands and skills from its harness, supplemented with
 skills installed in Dispand. Search by name or description, use arrows and Enter/Tab to select,
 or click an entry. Add arguments and send when ready; Escape closes the picker. Tab leaves
 a loading or empty picker without submitting anything. Dispand-only
-skills load for that conversation without changing the Assistant's permanent settings. Their
+skills load for that conversation without changing Stem's permanent settings. Their
 required tools retain normal approvals. Wait for a running turn to finish before adding a new
 skill package. Harness discovery failures are shown explicitly; Codex currently exposes its
 skills through this integration, but not its built-in command menu. Built-in Claude commands
@@ -320,7 +320,7 @@ retain Dispand's existing execution restrictions.
 Chat uses assistant-ui's standard composer lifecycle: sending opens a fresh draft immediately;
 if delivery fails, the submitted text, files and quote return ahead of anything typed since.
 Select message text and choose “Quote in reply” to include it with the next message. The
-quote can be removed before sending. Assistant starter prompts fill an editable draft and
+quote can be removed before sending. Stem's starter prompts fill an editable draft and
 never send automatically. While a proposal awaits a decision, you can prepare a message. It stays in the
 composer with its files and quote until you choose to send it after the decision.
 

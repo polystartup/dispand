@@ -1592,7 +1592,7 @@ test("workspace availability filters proposals and invalidates previously review
   expect(PLATFORM_TOOLS.some((t) => t.name === "tools_set_action_enabled")).toBe(false);
 });
 
-test("the Assistant proposes a plugin's install with a pick: approved, it makes the plugin's elements; a commit pushed meanwhile refuses it", async () => {
+test("Stem proposes a plugin's install with a pick: approved, it makes the plugin's elements; a commit pushed meanwhile refuses it", async () => {
   const s = await setup();
   await s.onCloud();
   Object.assign(s.context, { gitFileUrls: true });

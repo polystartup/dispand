@@ -11,13 +11,13 @@ import type { Bundle, TableScope } from "./bundles.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { platformToolCaller } from "./cloud.ts";
 
-// What the Assistant reads to answer questions about the workspace: its harnesses, its Jobs and
+// What Stem reads to answer questions about the workspace: its harnesses, its Jobs and
 // their transcripts, through `configure`.
 
 const KEY = "sk-sentinel-never-shown";
 
 /**
- * A cloud harness (with a key), a runner harness, the Assistant on the cloud one, and an engine
+ * A cloud harness (with a key), a runner harness, Stem on the cloud one, and an engine
  * whose cloud sessions follow `script`.
  */
 async function setup(script: Script[]) {
@@ -37,7 +37,7 @@ async function setup(script: Script[]) {
   await call(router.spending.setPrice, { harnessId: cloud.id, model: "m-large", price: { free: true } }, { context });
   const assistant = await stemOf(context, cloud.id);
   const until = async (runId: string, status: string) => expect((await runEnded(engine, runId)).status).toBe(status);
-  /** Sends the Assistant one message, in a new conversation, and waits for its model's `turns` calls. */
+  /** Sends Stem one message, in a new conversation, and waits for its model's `turns` calls. */
   const ask = async (text: string, turns: number) => {
     const { runId } = await call(router.jobs.start, { triggerId: assistant.triggerId }, { context });
     await engine.sendChat(runId, text);
@@ -50,7 +50,7 @@ async function setup(script: Script[]) {
 
 const toolResults = (items: ChatItem[]) => items.filter((i): i is Extract<ChatItem, { role: "tool" }> => i.role === "tool");
 
-test("the Assistant lists both harnesses with their type, runner and model, and never a key or a base URL", async () => {
+test("Stem lists both harnesses with their type, runner and model, and never a key or a base URL", async () => {
   const s = await setup([use("harnesses_limits", {}), say("You have two.")]);
   await s.ask("Which harnesses do I have?", 2);
   const [result] = toolResults(s.model.inputs[1]!.items);
@@ -117,12 +117,12 @@ test("which agents touch Matters, and when, is answered from agents_list, trigge
   expect(results[2]!.result).toContain("0 9 * * 1");
 });
 
-test("the Assistant lists an agent's Jobs and reads one's transcript", async () => {
+test("Stem lists an agent's Jobs and reads one's transcript", async () => {
   const ids = { agentId: "", runId: "" };
   const s = await setup([
     // The Clerk's Job.
     say("Ada is added."),
-    // The Assistant's.
+    // Stem's.
     () => ({ toolCalls: [{ id: "l", name: "jobs_list", args: { agentId: ids.agentId } }] }),
     () => ({ toolCalls: [{ id: "g", name: "jobs_get", args: { id: ids.runId } }] }),
     say("It added Ada."),

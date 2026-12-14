@@ -111,8 +111,8 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await expect(page.getByRole("checkbox", { name: /Change tables and fields/ })).toBeChecked();
 });
 
-test("a proposal in the Assistant's chat: approved or revised on its card while the message draft stays intact", async ({ page }) => {
-  test.skip(!runner || !harnessId, "needs the Assistant on the fake runner, from the test above");
+test("a proposal in Stem's chat: approved or revised on its card while the message draft stays intact", async ({ page }) => {
+  test.skip(!runner || !harnessId, "needs Stem on the fake runner, from the test above");
   await openApp(page);
   await page.goto("/assistant?run=new");
   const chat = page.getByRole("region", { name: "Stem" });

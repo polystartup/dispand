@@ -75,7 +75,7 @@ test("the skill has an agent that can't run yet drafted on the card, never dropp
   expect(setup).toMatch(/"Ready, except\s+Developer, which waits for a runner\."/);
 });
 
-test("the skill tells the Assistant to give times in the owner's time zone, never in UTC", () => {
+test("the skill tells Stem to give times in the owner's time zone, never in UTC", () => {
   expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(/times in their own time zone[\s\S]*never in UTC/);
 });
 
@@ -127,7 +127,7 @@ test("Stem is made with the platform skill", async () => {
   expect(agent.skills).toEqual([{ packageId: pkg!.id, name: PLATFORM_SKILL }]);
 });
 
-test("the Assistant's Job gets the platform skill, on a runner and on a cloud harness", async () => {
+test("Stem's Job gets the platform skill, on a runner and on a cloud harness", async () => {
   const { context, runnerId, agentId, triggerId, fields } = await withAssistant();
   const packageId = fields.skillPackageIds[0]!;
 
@@ -156,7 +156,7 @@ test("the Assistant's Job gets the platform skill, on a runner and on a cloud ha
   expect((await toolingOf(context.db, run!, agentId)).skills).toEqual([{ packageId, name: PLATFORM_SKILL }]);
 });
 
-test("the Assistant on a cloud harness reads the platform skill", async () => {
+test("Stem on a cloud harness reads the platform skill", async () => {
   const { context, triggerId, fields } = await withAssistant();
   const path = "SKILL.md";
   const model = fakeModel(use("read_skill", { skill: PLATFORM_SKILL, path }), say("I know Dispand."));

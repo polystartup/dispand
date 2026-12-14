@@ -136,7 +136,7 @@ function streams(byRun: Record<string, RunSnapshot>) {
     })();
 }
 
-test("the Assistant's chat starts a Job of its chat trigger with the first message", async () => {
+test("Stem's chat starts a Job of its chat trigger with the first message", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.start.mockResolvedValue({ runId: "run_1" });
@@ -149,7 +149,7 @@ test("the Assistant's chat starts a Job of its chat trigger with the first messa
   expect(screen.getByText("Describe your business or use case and how you'd like to automate it.")).toBeTruthy();
   await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?" }));
   expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone() });
-  // Only the Assistant's chat Jobs are followed.
+  // Only Stem's chat Jobs are followed.
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat" });
   // The URL takes the conversation it started.
   expect(opened).toEqual(["run_1"]);
@@ -576,7 +576,7 @@ test("first run is in French and names Stem", async () => {
   expect(screen.getByRole("button", { name: "Utiliser plutôt Claude Code ou Codex" })).toBeTruthy();
 });
 
-test("returning to the Assistant restores its selected conversation while explicit URLs still win", async () => {
+test("returning to Stem restores its selected conversation while explicit URLs still win", async () => {
   fake.harnesses.list.mockResolvedValue([]);
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.runs.list.mockResolvedValue([job("run_new", "Newer chat", new Date(2000)), job("run_old", "Older chat", new Date(1000))]);
