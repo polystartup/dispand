@@ -63,7 +63,7 @@ test("granting a community plugin says it is one, that the agent's Jobs then ask
   ]);
   fake.agents.nativePlugins.mockResolvedValue([]);
   mount();
-  const review = (await screen.findByRole("checkbox", { name: /review-kit/ })).closest("label")!.textContent!;
+  const review = (await screen.findByRole("checkbox", { name: /review-kit/ })).closest("label")!.textContent;
   expect(review).toContain("Community plugin.");
   expect(review).toContain("Every Job of an agent given it asks you before each change it makes.");
   expect(review).toContain("runs in no Job");
